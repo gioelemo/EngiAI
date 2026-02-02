@@ -20,7 +20,7 @@ dependencies = [
     "engiopt @ git+https://github.com/IDEALLab/EngiOpt.git@127a0469c98886f35e20a54a809278d864369cb5",
     "fabric==3.2.2",
     "flask>=3.0.0",
-    "langchain==1.2.6",
+    "langchain==1.2.7",
     "langchain-community==0.4.1",
     "langchain-core==1.2.7",
     "langchain-google-genai==4.2.0",
