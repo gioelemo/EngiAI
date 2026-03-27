@@ -22,7 +22,7 @@ dependencies = [
     "flask>=3.0.0",
     "langchain==1.2.6",
     "langchain-community==0.4.1",
-    "langchain-core==1.2.7",
+    "langchain-core==1.2.22",
     "langchain-google-genai==4.2.1",
     "langchain-mcp-adapters==0.1.14",
     "langchain-ollama==1.0.1",
