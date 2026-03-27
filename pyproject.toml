@@ -29,7 +29,7 @@ dependencies = [
     "langchain-openai==1.1.7",
     "langchain-tavily==0.2.13",
     "langgraph==1.0.10",
-    "langgraph-checkpoint-postgres==3.0.3",
+    "langgraph-checkpoint-postgres==3.0.5",
     "matplotlib==3.10.6",
     "nest-asyncio>=1.6.0",
     "numpy-stl==3.2.0",
