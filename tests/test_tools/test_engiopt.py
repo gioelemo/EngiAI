@@ -26,6 +26,7 @@ from src.tools.engiopt import (
     _get_artifact_info,
     _import_generator_class,
     _parse_hpc_inputs,
+    _resolve_inference_device,
     _resolve_slurm_config,
     _validate_download_inputs,
     _validate_hpc_resources,
@@ -1251,6 +1252,57 @@ def test_load_wandb_model_invalid_algorithm(tmp_path):
 
     assert result["success"] is False
     assert "unsupported algorithm" in result["error"].lower()
+
+
+@pytest.mark.unit
+def test_resolve_inference_device_auto_prefers_cuda():
+    """Auto device selection should prefer CUDA when available."""
+    with (
+        patch("torch.cuda.is_available", return_value=True),
+        patch("torch.backends.mps.is_available", return_value=False),
+    ):
+        device, error = _resolve_inference_device("auto")
+
+    assert error is None
+    assert device == "cuda"
+
+
+@pytest.mark.unit
+def test_resolve_inference_device_auto_falls_back_to_cpu():
+    """Auto device selection should fall back to CPU when no accelerator exists."""
+    with (
+        patch("torch.cuda.is_available", return_value=False),
+        patch("torch.backends.mps.is_available", return_value=False),
+    ):
+        device, error = _resolve_inference_device("auto")
+
+    assert error is None
+    assert device == "cpu"
+
+
+@pytest.mark.unit
+def test_resolve_inference_device_env_override(monkeypatch):
+    """ML_INFERENCE_DEVICE should override auto mode when set."""
+    monkeypatch.setenv("ML_INFERENCE_DEVICE", "cpu")
+    with (
+        patch("torch.cuda.is_available", return_value=True),
+        patch("torch.backends.mps.is_available", return_value=True),
+    ):
+        device, error = _resolve_inference_device("auto")
+
+    assert error is None
+    assert device == "cpu"
+
+
+@pytest.mark.unit
+def test_resolve_inference_device_explicit_cuda_requires_runtime():
+    """Requesting CUDA explicitly should fail fast when unavailable."""
+    with patch("torch.cuda.is_available", return_value=False):
+        device, error = _resolve_inference_device("cuda")
+
+    assert device == ""
+    assert error is not None
+    assert "cuda" in error.lower()
 
 
 @pytest.mark.unit
