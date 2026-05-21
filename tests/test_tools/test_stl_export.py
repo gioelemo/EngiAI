@@ -483,9 +483,7 @@ def test_smooth_sigma_positive_produces_watertight_mesh(
 
 
 @pytest.mark.integration
-def test_smooth_sigma_negative_is_graceful_error(
-    tmp_path, monkeypatch, solid_design
-):
+def test_smooth_sigma_negative_is_graceful_error(tmp_path, monkeypatch, solid_design):
     """xeltofab rejects negative sigma; the tool surfaces this as success=False."""
     monkeypatch.chdir(tmp_path)
     npy_path = tmp_path / "design.npy"
