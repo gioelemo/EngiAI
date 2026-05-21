@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+import trimesh
 
 from src.tools.stl_export import (
     _check_design_connectivity,
@@ -560,6 +561,118 @@ def test_all_extras_combined_with_mirror_and_scale(
     assert result["is_watertight"] is True
     assert result["scale_xy"] == 2.0
     assert result["scale_z"] == 12.0
+
+
+# ============================================================================
+# Watertightness contract — the "watertight-by-construction" guarantee
+# from xeltofab must survive export, apply_scale, mirroring, and the
+# continuous (thermoelastic2d) path. Regressions in xeltofab itself or
+# in our pipeline (e.g. apply_scale order, threshold handling) should
+# fail one of these tests.
+# ============================================================================
+
+
+@pytest.mark.integration
+def test_default_export_is_watertight(tmp_path, monkeypatch, solid_design):
+    """Baseline: a default conversion reports watertight AND the exported file
+    re-loads as watertight (round-trip catches both xeltofab regressions
+    and STL-export corruption)."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+    assert result["volume_mm3"] is not None
+    assert result["volume_mm3"] > 0
+
+    # Strongest guarantee: load the exported STL fresh and re-verify.
+    reloaded = trimesh.load_mesh(result["stl_path"])
+    assert reloaded.is_watertight, "Exported STL is not watertight after reload"
+    # Volume must agree with what the tool reported (within 1% — trimesh's
+    # is_watertight + volume are pure numerics, so they should match exactly,
+    # but allow a small tolerance for float-precision drift through the file).
+    assert abs(reloaded.volume - result["volume_mm3"]) / result["volume_mm3"] < 0.01
+
+
+@pytest.mark.integration
+def test_scale_xy_preserves_watertight(tmp_path, monkeypatch, solid_design):
+    """apply_scale([scale_xy, scale_xy, 1.0]) must not break the manifold."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "scale_xy": 3.0, "scale_z": 8.0}
+    )
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+
+    reloaded = trimesh.load_mesh(result["stl_path"])
+    assert reloaded.is_watertight
+    # Volume should scale as scale_xy^2 * scale_z relative to unit scale.
+    # We don't assert an absolute value (xeltofab's marching-cubes bounds
+    # depend on the field, not the array shape), but we do check the
+    # volume grew by roughly scale_xy^2 compared to scale_xy=1.
+    baseline = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "scale_xy": 1.0, "scale_z": 8.0}
+    )
+    ratio = result["volume_mm3"] / baseline["volume_mm3"]
+    assert 8.5 < ratio < 9.5, f"Expected ~9x volume for 3x XY scale, got {ratio:.2f}x"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("config", "field_factory"),
+    [
+        pytest.param(
+            {"problem_type": "beams2d"},
+            lambda: np.ones((6, 6), dtype=np.float32),
+            id="solid-binary",
+        ),
+        pytest.param(
+            {"problem_type": "beams2d", "mirror_y": True},
+            # Use a half-beam so mirror_y actually does something meaningful.
+            lambda: np.array(
+                [[1, 1, 0], [1, 1, 1], [1, 1, 0]], dtype=np.float32
+            ),
+            id="mirrored-half-beam",
+        ),
+        pytest.param(
+            {"problem_type": "thermoelastic2d", "threshold": 0.35},
+            # Continuous field: values straddle the 0.35 threshold.
+            lambda: np.linspace(0.1, 0.9, 36).reshape(6, 6).astype(np.float32),
+            id="continuous-threshold",
+        ),
+        pytest.param(
+            {"scale_xy": 2.5, "scale_z": 15.0},
+            lambda: np.ones((6, 6), dtype=np.float32),
+            id="non-default-scaling",
+        ),
+    ],
+)
+def test_watertight_across_configurations(
+    tmp_path, monkeypatch, config, field_factory
+):
+    """Watertightness must hold across all the realistic agent invocation paths."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, field_factory())
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), **config}
+    )
+
+    assert result["success"] is True, result.get("error")
+    assert result["is_watertight"] is True
+
+    reloaded = trimesh.load_mesh(result["stl_path"])
+    assert reloaded.is_watertight, (
+        f"Reloaded STL not watertight for config {config}"
+    )
 
 
 # ============================================================================
