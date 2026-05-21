@@ -601,7 +601,10 @@ def _render_stl_to_image(stl_path: Path, dpi: int = 150) -> bytes | None:
         Image bytes or None if failed
     """
     try:
-        stl_mesh = trimesh.load_mesh(str(stl_path))
+        # force="mesh" concatenates multi-body STLs into a single Trimesh; without
+        # it, trimesh returns a Scene whose .vertices/.faces access would raise
+        # and the renderer would silently drop the STL.
+        stl_mesh = trimesh.load_mesh(str(stl_path), force="mesh")
         vertices = stl_mesh.vertices  # (N, 3)
         # Reconstruct per-face triangle array (M, 3, 3) for Poly3DCollection
         triangles = vertices[stl_mesh.faces]
