@@ -410,6 +410,161 @@ def test_output_always_in_outputs_dir(tmp_path, monkeypatch, solid_design):
 
 
 # ============================================================================
+# xeltofab extra kwargs — behavior and edge cases
+# ============================================================================
+
+
+@pytest.fixture
+def noisy_field():
+    """A 10x10 solid block plus a single-pixel noise blob at (1, 1).
+
+    The blob has area 1, so min_component_area >= 2 should drop it from the mesh.
+    """
+    field = np.zeros((20, 20), dtype=np.float32)
+    field[5:15, 5:15] = 1.0  # main 10x10 component (area 100)
+    field[1, 1] = 1.0  # 1-pixel noise blob
+    return field
+
+
+@pytest.mark.integration
+def test_min_component_area_filters_small_blobs(tmp_path, monkeypatch, noisy_field):
+    """Raising min_component_area drops small disconnected blobs from the mesh."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "noisy.npy"
+    np.save(npy_path, noisy_field)
+
+    no_filter = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "min_component_area": 0}
+    )
+    filtered = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "min_component_area": 10}
+    )
+
+    assert no_filter["success"] is True
+    assert filtered["success"] is True
+    # Filtering the 1-px blob reduces mesh complexity.
+    assert filtered["num_faces"] < no_filter["num_faces"]
+    assert filtered["is_watertight"] is True
+
+
+@pytest.mark.integration
+def test_min_component_area_too_large_is_graceful_error(
+    tmp_path, monkeypatch, solid_design
+):
+    """A min_component_area that filters out everything is a tool failure, not a crash."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "min_component_area": 100_000}
+    )
+
+    assert result["success"] is False
+    # xeltofab's message mentions threshold/material when no geometry survives.
+    assert "STL conversion failed" in result["error"]
+
+
+@pytest.mark.integration
+def test_smooth_sigma_positive_produces_watertight_mesh(
+    tmp_path, monkeypatch, solid_design
+):
+    """A reasonable smoothing sigma still yields a watertight mesh."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "smooth_sigma": 2.0}
+    )
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+
+
+@pytest.mark.integration
+def test_smooth_sigma_negative_is_graceful_error(
+    tmp_path, monkeypatch, solid_design
+):
+    """xeltofab rejects negative sigma; the tool surfaces this as success=False."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "smooth_sigma": -1.0}
+    )
+
+    assert result["success"] is False
+    assert "smooth_sigma" in result["error"]
+
+
+@pytest.mark.integration
+def test_fill_holes_with_custom_threshold(tmp_path, monkeypatch):
+    """fill_holes is compatible with a non-default threshold on continuous designs."""
+    monkeypatch.chdir(tmp_path)
+    field = np.full((10, 10), 0.5, dtype=np.float32)
+    field[4:6, 4:6] = 0.2  # below 0.4 threshold = void region
+    npy_path = tmp_path / "holey.npy"
+    np.save(npy_path, field)
+
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "problem_type": "thermoelastic2d",
+            "threshold": 0.4,
+            "fill_holes": True,
+        }
+    )
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+
+
+@pytest.mark.integration
+def test_all_zero_field_is_graceful_error(tmp_path, monkeypatch):
+    """All-void input is reported as a tool failure rather than crashing the agent."""
+    monkeypatch.chdir(tmp_path)
+    empty = np.zeros((5, 5), dtype=np.float32)
+    npy_path = tmp_path / "empty.npy"
+    np.save(npy_path, empty)
+
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
+
+    assert result["success"] is False
+    assert "STL conversion failed" in result["error"]
+
+
+@pytest.mark.integration
+def test_all_extras_combined_with_mirror_and_scale(
+    tmp_path, monkeypatch, sample_half_beam
+):
+    """Sanity: every new kwarg combined with mirror+scale produces a valid mesh."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, sample_half_beam.astype(np.float32))
+
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "mirror_y": True,
+            "scale_xy": 2.0,
+            "scale_z": 12.0,
+            "threshold": 0.5,
+            "smooth_sigma": 0.5,
+            "fill_holes": True,
+            "min_component_area": 1,
+        }
+    )
+
+    assert result["success"] is True
+    assert result["mirrored"] is True
+    assert result["is_watertight"] is True
+    assert result["scale_xy"] == 2.0
+    assert result["scale_z"] == 12.0
+
+
+# ============================================================================
 # _get_versioned_filename
 # ============================================================================
 

@@ -284,9 +284,12 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912
             "message": message,
         }
     except ValueError as e:
+        # xeltofab raises ValueError for a range of conditions: empty/all-void fields,
+        # min_component_area filtering out everything, negative smooth_sigma,
+        # non-positive thickness, etc. Surface the underlying message verbatim.
         return {
             "success": False,
-            "error": f"No valid cells to convert: {e!s}",
+            "error": f"STL conversion failed: {e!s}",
         }
     except Exception as e:
         return {"success": False, "error": f"STL conversion failed: {e!s}"}
