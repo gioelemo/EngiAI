@@ -155,7 +155,7 @@ Single source of truth for supported generative algorithm IDs. Add an entry to `
 
 ### `convert_design_to_stl`
 
-Convert a 2D design to STL format for 3D printing.
+Convert a 2D design to STL format for 3D printing. Uses [xeltofab](https://xel-to-fab.vercel.app/docs/api/extrude-2d)'s marching-cubes extruder, which produces watertight-by-construction meshes with smoother surfaces than the previous voxel-block backend.
 
 ```python
 from src.tools import convert_design_to_stl
@@ -166,6 +166,10 @@ result = convert_design_to_stl.invoke({
     "scale_z": 10.0,
     "mirror_y": False,
     "threshold": 0.5,
+    # Optional xeltofab pre-processing:
+    "smooth_sigma": 0.0,          # Gaussian smoothing sigma (0 = off)
+    "fill_holes": False,          # close single-pixel pinholes
+    "min_component_area": 0,      # drop disconnected blobs smaller than this many pixels
 })
 ```
 

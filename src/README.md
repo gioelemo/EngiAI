@@ -107,7 +107,7 @@ Contains LangChain tools that agents can use. Each tool is decorated with `@tool
 - **`problems.py`**: Problem registry (single source of truth for all supported problem types)
 - **`rag_tools.py`**: Document retrieval and Q&A tools backed by MMORE
 - **`search.py`**: Web search using Tavily API for retrieving technical information
-- **`stl_export.py`**: Tools for generating STL models from optimization results
+- **`stl_export.py`**: Watertight STL generation from 2D topology optimization results (xeltofab marching-cubes backend)
 - **`web_crawler.py`**: Web crawling for scientific article/content retrieval
 
 
