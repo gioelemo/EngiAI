@@ -144,6 +144,60 @@ def test_connectivity_single_cell():
     assert num_components == 1
 
 
+@pytest.mark.unit
+def test_connectivity_custom_threshold_changes_topology():
+    """Lowering the threshold should re-connect components that the default cutoff splits."""
+    # Two solid blocks linked by a bridge of mid-density cells (0.4).
+    # At the default cutoff (0.5), the bridge is void → 2 components.
+    # At threshold=0.3, the bridge becomes solid → 1 component.
+    field = np.array(
+        [
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+            [0.0, 0.0, 0.4, 0.0, 0.0],
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+        ]
+    )
+    is_conn_default, n_default = _check_design_connectivity(field)
+    is_conn_low, n_low = _check_design_connectivity(field, threshold=0.3)
+
+    assert is_conn_default is False
+    assert n_default > 1
+    assert is_conn_low is True
+    assert n_low == 1
+
+
+@pytest.mark.integration
+def test_thermoelastic_connectivity_uses_user_threshold(tmp_path, monkeypatch):
+    """Regression: thermoelastic2d non_zero_cells and num_components must agree on the same cutoff.
+
+    Pre-fix, _check_design_connectivity hardcoded CELL_THRESHOLD=0.5 while
+    non_zero_count used the user's threshold. With threshold=0.3 on a field
+    whose values fall between 0.3 and 0.5, the result dict would report
+    non_zero_cells > 0 but num_components = 0 — a self-contradiction.
+    """
+    monkeypatch.chdir(tmp_path)
+    # All cells at 0.4: solid at threshold=0.3, void at the default 0.5.
+    field = np.full((5, 5), 0.4, dtype=np.float32)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, field)
+
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "problem_type": "thermoelastic2d",
+            "threshold": 0.3,
+        }
+    )
+
+    assert result["success"] is True
+    # Both signals must reflect the threshold=0.3 segmentation.
+    assert result["non_zero_cells"] == 25  # entire 5x5 above 0.3
+    assert result["num_components"] == 1
+    assert result["connected_design"] is True
+
+
 # ============================================================================
 # convert_design_to_stl — error paths
 # ============================================================================

@@ -20,19 +20,25 @@ from src.tools.engibench import _build_versioned_path
 CELL_THRESHOLD = 0.5
 
 
-def _check_design_connectivity(data: np.ndarray) -> tuple[bool, int]:
+def _check_design_connectivity(
+    data: np.ndarray, threshold: float = CELL_THRESHOLD
+) -> tuple[bool, int]:
     """Check if design forms a single connected component.
 
     Uses 8-connectivity (diagonals count) which is appropriate for 3D printing
     since diagonal voxels share edges when extruded.
 
     Args:
-        data: Design array (will be thresholded at CELL_THRESHOLD)
+        data: Design array (will be thresholded at `threshold`)
+        threshold: Cutoff for binarizing the design. Defaults to CELL_THRESHOLD.
+            Callers should pass the same cutoff used downstream (e.g. xeltofab's
+            `level`) so the connectivity report and the actual extruded geometry
+            describe the same binary segmentation.
 
     Returns:
         Tuple of (is_connected, num_components)
     """
-    binary = (data >= CELL_THRESHOLD).astype(int)
+    binary = (data >= threshold).astype(int)
     structure = np.ones((3, 3))  # 8-connectivity
     _, num_components = label(binary, structure=structure)
     return num_components == 1, int(num_components)
@@ -227,7 +233,11 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912
         height, width = data.shape
         non_zero_count = int(np.count_nonzero(data >= threshold))
 
-        connected_design, num_components = _check_design_connectivity(data)
+        # Use the same cutoff as xeltofab's `level=threshold` so the connectivity
+        # report and the extruded geometry describe the same binary segmentation.
+        connected_design, num_components = _check_design_connectivity(
+            data, threshold=threshold
+        )
 
         tmesh = extrude_2d(
             data.astype(np.float32),
