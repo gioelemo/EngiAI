@@ -636,9 +636,7 @@ def test_scale_xy_preserves_watertight(tmp_path, monkeypatch, solid_design):
         pytest.param(
             {"problem_type": "beams2d", "mirror_y": True},
             # Use a half-beam so mirror_y actually does something meaningful.
-            lambda: np.array(
-                [[1, 1, 0], [1, 1, 1], [1, 1, 0]], dtype=np.float32
-            ),
+            lambda: np.array([[1, 1, 0], [1, 1, 1], [1, 1, 0]], dtype=np.float32),
             id="mirrored-half-beam",
         ),
         pytest.param(
@@ -654,25 +652,19 @@ def test_scale_xy_preserves_watertight(tmp_path, monkeypatch, solid_design):
         ),
     ],
 )
-def test_watertight_across_configurations(
-    tmp_path, monkeypatch, config, field_factory
-):
+def test_watertight_across_configurations(tmp_path, monkeypatch, config, field_factory):
     """Watertightness must hold across all the realistic agent invocation paths."""
     monkeypatch.chdir(tmp_path)
     npy_path = tmp_path / "design.npy"
     np.save(npy_path, field_factory())
 
-    result = convert_design_to_stl.invoke(
-        {"npy_file_path": str(npy_path), **config}
-    )
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path), **config})
 
     assert result["success"] is True, result.get("error")
     assert result["is_watertight"] is True
 
     reloaded = trimesh.load_mesh(result["stl_path"])
-    assert reloaded.is_watertight, (
-        f"Reloaded STL not watertight for config {config}"
-    )
+    assert reloaded.is_watertight, f"Reloaded STL not watertight for config {config}"
 
 
 # ============================================================================
