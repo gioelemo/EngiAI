@@ -130,9 +130,7 @@ def test_connectivity_full_design():
 
 @pytest.mark.unit
 def test_connectivity_threshold_applied():
-    continuous = np.array(
-        [[0.8, 0.3, 0.9], [0.2, 0.7, 0.1], [0.6, 0.4, 0.8]]
-    )
+    continuous = np.array([[0.8, 0.3, 0.9], [0.2, 0.7, 0.1], [0.6, 0.4, 0.8]])
     is_connected, num_components = _check_design_connectivity(continuous)
     assert is_connected is True
     assert num_components == 1
@@ -358,18 +356,14 @@ def test_scale_xy_triggers_apply_scale(tmp_path, monkeypatch, solid_design):
     fake_mesh.area = 50.0
 
     with patch("src.tools.stl_export.extrude_2d", return_value=fake_mesh):
-        convert_design_to_stl.invoke(
-            {"npy_file_path": str(npy_path), "scale_xy": 2.5}
-        )
+        convert_design_to_stl.invoke({"npy_file_path": str(npy_path), "scale_xy": 2.5})
 
     fake_mesh.apply_scale.assert_called_once_with([2.5, 2.5, 1.0])
 
     # Reset and verify the scale_xy==1.0 case skips apply_scale
     fake_mesh.reset_mock()
     with patch("src.tools.stl_export.extrude_2d", return_value=fake_mesh):
-        convert_design_to_stl.invoke(
-            {"npy_file_path": str(npy_path), "scale_xy": 1.0}
-        )
+        convert_design_to_stl.invoke({"npy_file_path": str(npy_path), "scale_xy": 1.0})
 
     fake_mesh.apply_scale.assert_not_called()
 

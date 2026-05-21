@@ -51,17 +51,11 @@ python inspect_mmore.py --list
 
 ---
 
-### 1. 3D Heatmap to STL (`3D_heatmap_to_stl.py`)
-
-**Purpose**: Convert 3D volumetric density fields (NumPy arrays) into STL meshes. Thin wrapper around marching-cubes extraction — used to turn 3D topology-optimization outputs into printable solids.
-
-> **Note**: For **2D** designs, use the `convert_design_to_stl` chatbot tool in [src/tools/stl_export.py](../src/tools/stl_export.py) — it wraps xeltofab's `extrude_2d` and produces watertight meshes directly. The standalone 2D scripts that used to live here have been retired.
-
----
-
-### 2. Architecture Diagram Generator (`generate_architecture_diagram.py`)
+### 1. Architecture Diagram Generator (`generate_architecture_diagram.py`)
 
 **Purpose**: Generate visual architecture diagrams of the multi-agent system.
+
+> **Note**: For converting topology-optimization arrays to STL, use the `convert_design_to_stl` chatbot tool in [src/tools/stl_export.py](../src/tools/stl_export.py) — it wraps xeltofab's `extrude_2d` and produces watertight meshes directly. The standalone 2D/3D heatmap-to-STL scripts that used to live here have been retired.
 
 ---
 
