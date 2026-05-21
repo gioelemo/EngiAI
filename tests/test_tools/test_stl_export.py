@@ -1,21 +1,20 @@
 """
 Tests for STL export functionality.
 
-These tests cover 2D array to 3D STL mesh conversion including mirroring,
-versioning, and mesh generation.
+Covers 2D array to 3D STL mesh conversion via xeltofab's extrude_2d backend:
+mirroring, versioning, connectivity reporting, and the result-dict contract
+that the benchmark scorer depends on.
 """
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+import trimesh
 
 from src.tools.stl_export import (
-    TRIMESH_AVAILABLE,
     _check_design_connectivity,
-    _check_mesh_watertightness,
-    _create_stl_from_heatmap_extruded,
     _get_versioned_filename,
     _mirror_beam_along_y,
     convert_design_to_stl,
@@ -28,889 +27,698 @@ from src.tools.stl_export import (
 
 @pytest.fixture
 def sample_2d_array():
-    """Create a simple 2D binary array for testing."""
+    """Simple 2D binary array for testing."""
     return np.array([[1, 0, 1], [0, 1, 0], [1, 1, 1]])
 
 
 @pytest.fixture
 def sample_half_beam():
-    """Create a simple half-beam array for mirroring tests."""
+    """Simple half-beam array for mirroring tests."""
     return np.array([[1, 1], [0, 1], [1, 1]])
 
 
 @pytest.fixture
 def empty_array():
-    """Create an array with all zeros."""
+    """All-zeros array."""
     return np.zeros((3, 3))
 
 
 @pytest.fixture
-def temp_outputs_dir(tmp_path):
-    """Create a temporary outputs directory."""
-    outputs = tmp_path / "outputs"
-    outputs.mkdir()
-    return outputs
+def solid_design():
+    """Fully-filled design that produces a clean watertight mesh."""
+    return np.ones((5, 5))
 
 
 # ============================================================================
-# HELPER FUNCTION TESTS
+# _mirror_beam_along_y
 # ============================================================================
 
 
 @pytest.mark.unit
 def test_mirror_beam_along_y_basic(sample_half_beam):
-    """Test basic Y-axis mirroring."""
     result = _mirror_beam_along_y(sample_half_beam)
-
-    # Original shape (3, 2) should become (3, 4)
     assert result.shape == (3, 4)
-
-    # Check that mirroring is correct with original data structure
-    # The mirrored beam should be symmetric
     expected = np.array([[1, 1, 1, 1], [1, 0, 0, 1], [1, 1, 1, 1]])
     np.testing.assert_array_equal(result, expected)
 
 
 @pytest.mark.unit
 def test_mirror_beam_along_y_symmetry(sample_half_beam):
-    """Test that mirrored result is symmetric."""
     result = _mirror_beam_along_y(sample_half_beam)
-
-    # Left half should match right half (mirrored)
-    left_half = result[:, : result.shape[1] // 2]
-    right_half = result[:, result.shape[1] // 2 :]
-
-    np.testing.assert_array_equal(left_half, np.fliplr(right_half))
+    left = result[:, : result.shape[1] // 2]
+    right = result[:, result.shape[1] // 2 :]
+    np.testing.assert_array_equal(left, np.fliplr(right))
 
 
 @pytest.mark.unit
 def test_mirror_beam_single_column():
-    """Test mirroring a single column array."""
     single_col = np.array([[1], [0], [1]])
     result = _mirror_beam_along_y(single_col)
-
     assert result.shape == (3, 2)
-    expected = np.array([[1, 1], [0, 0], [1, 1]])
-    np.testing.assert_array_equal(result, expected)
-
-
-@pytest.mark.unit
-def test_create_stl_simple_array(sample_2d_array):
-    """Test STL mesh creation from simple 2D array."""
-    mesh = _create_stl_from_heatmap_extruded(
-        sample_2d_array, scale_z=10.0, scale_xy=1.0
-    )
-
-    # Check mesh was created
-    assert mesh is not None
-    assert len(mesh.vectors) > 0
-
-    # Each non-zero cell should generate 12 triangles (2 per face, 6 faces)
-    non_zero_count = np.count_nonzero(sample_2d_array)
-    expected_triangles = non_zero_count * 12
-    assert len(mesh.vectors) == expected_triangles
-
-
-@pytest.mark.unit
-def test_create_stl_empty_array_raises_error(empty_array):
-    """Test that empty array raises ValueError."""
-    with pytest.raises(ValueError):
-        _create_stl_from_heatmap_extruded(empty_array)
-
-
-@pytest.mark.unit
-def test_create_stl_with_threshold():
-    """Test that values below threshold are skipped."""
-    # Array with values below threshold (0.5)
-    array_with_threshold = np.array([[0.2, 0.8], [0.6, 0.3]])
-
-    mesh = _create_stl_from_heatmap_extruded(array_with_threshold)
-
-    # Only values >= 0.5 should generate cubes (0.8 and 0.6)
-    expected_triangles = 2 * 12  # 2 cells * 12 triangles per cube
-    assert len(mesh.vectors) == expected_triangles
-
-
-@pytest.mark.unit
-def test_create_stl_scaling():
-    """Test mesh creation with custom scaling."""
-    simple_array = np.array([[1]])
-
-    mesh = _create_stl_from_heatmap_extruded(simple_array, scale_z=20.0, scale_xy=2.0)
-
-    # Check that vertices are scaled correctly
-    assert mesh is not None
-    # With scale_xy=2.0, the cube should be 2x2
-    # With scale_z=20.0, height should be 20
-    vertices = mesh.vectors.reshape(-1, 3)
-    max_z = np.max(vertices[:, 2])
-    assert max_z == 20.0
+    np.testing.assert_array_equal(result, np.array([[1, 1], [0, 0], [1, 1]]))
 
 
 # ============================================================================
-# CONVERT_DESIGN_TO_STL TOOL TESTS
-# ============================================================================
-
-
-@pytest.mark.unit
-def test_convert_design_missing_file():
-    """Test conversion with non-existent input file."""
-    result = convert_design_to_stl.invoke({"npy_file_path": "nonexistent.npy"})
-
-    assert result["success"] is False
-    assert "File not found" in result["error"]
-
-
-@pytest.mark.unit
-def test_convert_design_basic(tmp_path, sample_2d_array):
-    """Test basic design conversion."""
-    # Create test npy file
-    npy_path = tmp_path / "test_design.npy"
-    np.save(npy_path, sample_2d_array)
-
-    # Create outputs directory in tmp_path
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-        # Setup mock to use tmp_path
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "output.stl"),
-            }
-        )
-
-    assert result["success"] is True
-    assert "stl_path" in result
-    assert "num_triangles" in result
-    assert result["non_zero_cells"] == 6  # From sample array
-
-
-@pytest.mark.unit
-def test_convert_design_with_mirroring(tmp_path, sample_half_beam):
-    """Test conversion with Y-axis mirroring."""
-    npy_path = tmp_path / "half_beam.npy"
-    np.save(npy_path, sample_half_beam)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "mirror_y": True,
-                "stl_file_path": str(outputs_dir / "mirrored.stl"),
-            }
-        )
-
-    assert result["success"] is True
-    assert result["mirrored"] is True
-    # Original shape (3, 2) should become (3, 4) after mirroring
-    assert result["design_shape"] == (3, 4)
-
-
-@pytest.mark.unit
-def test_convert_design_custom_scaling(tmp_path, sample_2d_array):
-    """Test conversion with custom scale parameters."""
-    npy_path = tmp_path / "design.npy"
-    np.save(npy_path, sample_2d_array)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "scale_xy": 2.0,
-                "scale_z": 15.0,
-                "stl_file_path": str(outputs_dir / "scaled.stl"),
-            }
-        )
-
-    assert result["success"] is True
-    assert result["scale_xy"] == 2.0
-    assert result["scale_z"] == 15.0
-
-
-@pytest.mark.unit
-def test_convert_design_wrong_dimensions(tmp_path):
-    """Test conversion with wrong array dimensions."""
-    # Create 3D array instead of 2D
-    wrong_dim_array = np.ones((3, 3, 3))
-    npy_path = tmp_path / "wrong_dim.npy"
-    np.save(npy_path, wrong_dim_array)
-
-    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
-
-    assert result["success"] is False
-    assert "Expected 2D array" in result["error"]
-
-
-@pytest.mark.unit
-def test_convert_design_empty_array_error(tmp_path, empty_array):
-    """Test conversion with all-zero array."""
-    npy_path = tmp_path / "empty.npy"
-    np.save(npy_path, empty_array)
-
-    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
-
-    assert result["success"] is False
-    assert "No valid cells" in result["error"]
-
-
-@pytest.mark.unit
-def test_convert_design_default_output_path(tmp_path, sample_2d_array):
-    """Test that default output path follows structured naming pattern."""
-    import re
-
-    npy_path = tmp_path / "my_design.npy"
-    np.save(npy_path, sample_2d_array)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        # Mock mesh.save to avoid actual file creation
-        with patch("src.tools.stl_export.mesh.Mesh.save"):
-            result = convert_design_to_stl.invoke(
-                {"npy_file_path": str(npy_path), "problem_type": "beams2d"}
-            )
-
-    assert result["success"] is True
-    # Expected pattern: beams2d_design_exported_YYYYMMDD_HHMMSS_mmm_N.stl
-    pattern = r"beams2d_design_exported_\d{8}_\d{6}_\d{3}_\d+\.stl"
-    assert re.search(pattern, result["stl_path"]), (
-        f"STL path doesn't match pattern: {result['stl_path']}"
-    )
-    assert "beams2d_design_exported_" in result["stl_path"]
-
-
-@pytest.mark.unit
-def test_convert_design_output_in_outputs_dir(tmp_path, sample_2d_array):
-    """Test that output is always placed in outputs/ directory."""
-    npy_path = tmp_path / "design.npy"
-    np.save(npy_path, sample_2d_array)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        # Try to specify output in different directory
-        with patch("src.tools.stl_export.mesh.Mesh.save"):
-            result = convert_design_to_stl.invoke(
-                {
-                    "npy_file_path": str(npy_path),
-                    "stl_file_path": "somewhere/else/file.stl",
-                }
-            )
-
-    assert result["success"] is True
-    # Should be redirected to outputs/
-    assert "outputs" in result["stl_path"]
-
-
-@pytest.mark.unit
-def test_convert_design_result_structure(tmp_path, sample_2d_array):
-    """Test that result contains all expected fields."""
-    npy_path = tmp_path / "design.npy"
-    np.save(npy_path, sample_2d_array)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "test.stl"),
-            }
-        )
-
-    # Check all expected fields are present
-    assert "success" in result
-    assert "stl_path" in result
-    assert "npy_path" in result
-    assert "design_shape" in result
-    assert "num_triangles" in result
-    assert "non_zero_cells" in result
-    assert "scale_xy" in result
-    assert "scale_z" in result
-    assert "mirrored" in result
-    assert "message" in result
-
-
-@pytest.mark.unit
-def test_stl_naming_matches_npy_pattern(tmp_path, sample_2d_array):
-    """Test that STL files use same naming pattern as NPY files."""
-    import re
-
-    npy_path = tmp_path / "design.npy"
-    np.save(npy_path, sample_2d_array)
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        # Mock mesh.save to avoid actual file creation
-        with patch("src.tools.stl_export.mesh.Mesh.save"):
-            result = convert_design_to_stl.invoke(
-                {"npy_file_path": str(npy_path), "problem_type": "beams2d"}
-            )
-
-    # Verify structured naming pattern
-    pattern = r"beams2d_design_exported_\d{8}_\d{6}_\d{3}_\d+\.stl"
-    assert re.search(pattern, result["stl_path"]), (
-        f"STL path doesn't match pattern: {result['stl_path']}"
-    )
-
-    # Verify contains problem_type prefix
-    assert "beams2d_design_" in result["stl_path"]
-
-    # Verify contains _exported suffix
-    assert "_exported_" in result["stl_path"]
-
-
-@pytest.mark.unit
-def test_convert_design_binary_rounding():
-    """Test that non-binary values are rounded."""
-    # Array with fractional values
-    fractional_array = np.array([[0.7, 0.3], [0.9, 0.1]])
-
-    # After rounding, should become [[1, 0], [1, 0]]
-    # This means 2 non-zero cells
-    expected_non_zero = 2
-
-    # We can test the rounding logic directly
-    rounded = np.round(fractional_array)
-    assert np.count_nonzero(rounded) == expected_non_zero
-
-
-# ============================================================================
-# EDGE CASES AND INTEGRATION
-# ============================================================================
-
-
-@pytest.mark.unit
-def test_large_array_triangle_count():
-    """Test triangle count for larger array."""
-    large_array = np.ones((10, 10))
-
-    mesh = _create_stl_from_heatmap_extruded(large_array)
-
-    # 100 cells, each with 12 triangles
-    assert len(mesh.vectors) == 100 * 12
-
-
-@pytest.mark.unit
-def test_single_cell_mesh():
-    """Test mesh creation for single non-zero cell."""
-    single_cell = np.array([[1]])
-
-    mesh = _create_stl_from_heatmap_extruded(single_cell)
-
-    # 1 cube = 12 triangles (2 per face, 6 faces)
-    assert len(mesh.vectors) == 12
-
-
-@pytest.mark.unit
-def test_mesh_vectors_structure():
-    """Test that mesh vectors have correct structure."""
-    simple_array = np.array([[1]])
-
-    mesh = _create_stl_from_heatmap_extruded(simple_array)
-
-    # Each triangle should have 3 vertices
-    assert mesh.vectors.shape[1] == 3
-    # Each vertex should have 3 coordinates (x, y, z)
-    assert mesh.vectors.shape[2] == 3
-
-
-# ============================================================================
-# CONNECTIVITY CHECK TESTS
+# _check_design_connectivity
 # ============================================================================
 
 
 @pytest.mark.unit
 def test_connectivity_single_connected_component():
-    """Test that a fully connected design returns connected=True."""
-    # L-shaped connected design
-    connected = np.array(
-        [
-            [1, 1, 0],
-            [0, 1, 0],
-            [0, 1, 1],
-        ]
-    )
+    connected = np.array([[1, 1, 0], [0, 1, 0], [0, 1, 1]])
     is_connected, num_components = _check_design_connectivity(connected)
-
     assert is_connected is True
     assert num_components == 1
 
 
 @pytest.mark.unit
 def test_connectivity_diagonal_connection():
-    """Test that diagonally connected cells count as connected (8-connectivity)."""
-    # Diagonal connection - should be connected with 8-connectivity
-    diagonal = np.array(
-        [
-            [1, 0, 0],
-            [0, 1, 0],
-            [0, 0, 1],
-        ]
-    )
+    diagonal = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
     is_connected, num_components = _check_design_connectivity(diagonal)
-
     assert is_connected is True
     assert num_components == 1
 
 
 @pytest.mark.unit
 def test_connectivity_disconnected_components():
-    """Test that disconnected regions are detected."""
-    # Two separate regions (corners)
-    disconnected = np.array(
-        [
-            [1, 0, 1],
-            [0, 0, 0],
-            [1, 0, 1],
-        ]
-    )
+    disconnected = np.array([[1, 0, 1], [0, 0, 0], [1, 0, 1]])
     is_connected, num_components = _check_design_connectivity(disconnected)
-
     assert is_connected is False
-    assert num_components == 4  # Four separate corner cells
+    assert num_components == 4
 
 
 @pytest.mark.unit
 def test_connectivity_two_components():
-    """Test detection of exactly two disconnected components."""
-    # Two separate horizontal bars
-    two_bars = np.array(
-        [
-            [1, 1, 1],
-            [0, 0, 0],
-            [1, 1, 1],
-        ]
-    )
+    two_bars = np.array([[1, 1, 1], [0, 0, 0], [1, 1, 1]])
     is_connected, num_components = _check_design_connectivity(two_bars)
-
     assert is_connected is False
     assert num_components == 2
 
 
 @pytest.mark.unit
 def test_connectivity_empty_design():
-    """Test that empty design has zero components."""
-    empty = np.zeros((3, 3))
-    is_connected, num_components = _check_design_connectivity(empty)
-
+    is_connected, num_components = _check_design_connectivity(np.zeros((3, 3)))
     assert is_connected is False
     assert num_components == 0
 
 
 @pytest.mark.unit
 def test_connectivity_full_design():
-    """Test that fully filled design is connected."""
-    full = np.ones((5, 5))
-    is_connected, num_components = _check_design_connectivity(full)
-
+    is_connected, num_components = _check_design_connectivity(np.ones((5, 5)))
     assert is_connected is True
     assert num_components == 1
 
 
 @pytest.mark.unit
 def test_connectivity_threshold_applied():
-    """Test that values below threshold are treated as void."""
-    # Values below 0.5 threshold should be ignored
-    continuous = np.array(
-        [
-            [0.8, 0.3, 0.9],
-            [0.2, 0.7, 0.1],
-            [0.6, 0.4, 0.8],
-        ]
-    )
-    # After threshold: [[1,0,1], [0,1,0], [1,0,1]]
-    # With 8-connectivity, all corners connect through center
+    continuous = np.array([[0.8, 0.3, 0.9], [0.2, 0.7, 0.1], [0.6, 0.4, 0.8]])
     is_connected, num_components = _check_design_connectivity(continuous)
-
     assert is_connected is True
     assert num_components == 1
 
 
 @pytest.mark.unit
 def test_connectivity_single_cell():
-    """Test single cell design is connected."""
-    single = np.array([[1]])
-    is_connected, num_components = _check_design_connectivity(single)
-
+    is_connected, num_components = _check_design_connectivity(np.array([[1]]))
     assert is_connected is True
     assert num_components == 1
 
 
 @pytest.mark.unit
-def test_connectivity_in_stl_output(tmp_path, sample_2d_array):
-    """Test that connectivity info is included in STL export output."""
+def test_connectivity_custom_threshold_changes_topology():
+    """Lowering the threshold should re-connect components that the default cutoff splits."""
+    # Two solid blocks linked by a bridge of mid-density cells (0.4).
+    # At the default cutoff (0.5), the bridge is void → 2 components.
+    # At threshold=0.3, the bridge becomes solid → 1 component.
+    field = np.array(
+        [
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+            [0.0, 0.0, 0.4, 0.0, 0.0],
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+            [0.9, 0.9, 0.4, 0.9, 0.9],
+        ]
+    )
+    is_conn_default, n_default = _check_design_connectivity(field)
+    is_conn_low, n_low = _check_design_connectivity(field, threshold=0.3)
+
+    assert is_conn_default is False
+    assert n_default > 1
+    assert is_conn_low is True
+    assert n_low == 1
+
+
+@pytest.mark.integration
+def test_thermoelastic_connectivity_uses_user_threshold(tmp_path, monkeypatch):
+    """Regression: thermoelastic2d non_zero_cells and num_components must agree on the same cutoff.
+
+    Pre-fix, _check_design_connectivity hardcoded CELL_THRESHOLD=0.5 while
+    non_zero_count used the user's threshold. With threshold=0.3 on a field
+    whose values fall between 0.3 and 0.5, the result dict would report
+    non_zero_cells > 0 but num_components = 0 — a self-contradiction.
+    """
+    monkeypatch.chdir(tmp_path)
+    # All cells at 0.4: solid at threshold=0.3, void at the default 0.5.
+    field = np.full((5, 5), 0.4, dtype=np.float32)
     npy_path = tmp_path / "design.npy"
-    np.save(npy_path, sample_2d_array)
+    np.save(npy_path, field)
 
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "test.stl"),
-            }
-        )
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "problem_type": "thermoelastic2d",
+            "threshold": 0.3,
+        }
+    )
 
     assert result["success"] is True
-    assert "connected_design" in result
-    assert "num_components" in result
-    assert isinstance(result["connected_design"], bool)
-    assert isinstance(result["num_components"], int)
-
-
-# ============================================================================
-# WATERTIGHTNESS CHECKING TESTS
-# ============================================================================
-
-
-@pytest.mark.unit
-def test_check_mesh_watertightness_basic(sample_2d_array):
-    """Test that watertightness check returns expected fields."""
-    # Create a mesh
-    mesh = _create_stl_from_heatmap_extruded(sample_2d_array)
-
-    # Check watertightness
-    result = _check_mesh_watertightness(mesh)
-
-    # Assert all expected keys present
-    assert "is_watertight" in result
-    assert "volume_mm3" in result
-    assert "surface_area_mm2" in result
-    assert "num_vertices" in result
-    assert "num_faces" in result
-    assert "watertight_check_available" in result
-    assert "mesh_validation_time" in result
-
-    # Check types (values may be None if trimesh not available)
-    if result["watertight_check_available"]:
-        assert isinstance(result["is_watertight"], bool)
-        assert isinstance(result["surface_area_mm2"], float)
-        assert isinstance(result["num_vertices"], int)
-        assert isinstance(result["num_faces"], int)
-        assert isinstance(result["mesh_validation_time"], float)
-        assert result["mesh_validation_time"] >= 0
-    else:
-        # Without trimesh, should have minimal info
-        assert result["is_watertight"] is None
-        assert result["volume_mm3"] is None
-
-
-@pytest.mark.unit
-def test_check_mesh_watertightness_without_trimesh(sample_2d_array):
-    """Test graceful degradation when trimesh not available."""
-    # Create a mesh
-    mesh = _create_stl_from_heatmap_extruded(sample_2d_array)
-
-    # Mock trimesh as unavailable
-    import src.tools.stl_export
-
-    original_available = src.tools.stl_export.TRIMESH_AVAILABLE
-    src.tools.stl_export.TRIMESH_AVAILABLE = False
-
-    try:
-        result = _check_mesh_watertightness(mesh)
-
-        # Should return with check unavailable
-        assert result["watertight_check_available"] is False
-        assert result["is_watertight"] is None
-        assert result["volume_mm3"] is None
-        assert result["mesh_validation_time"] == 0.0
-        # Should still get face count from numpy-stl
-        assert result["num_faces"] == len(mesh.vectors)
-    finally:
-        # Restore original value
-        src.tools.stl_export.TRIMESH_AVAILABLE = original_available
-
-
-@pytest.mark.unit
-def test_watertightness_in_convert_output(tmp_path, sample_2d_array):
-    """Test that STL conversion includes watertightness metrics."""
-    npy_path = tmp_path / "design.npy"
-    np.save(npy_path, sample_2d_array)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "test.stl"),
-            }
-        )
-
-    # Verify watertightness metrics are included
-    assert result["success"] is True
-    assert "is_watertight" in result
-    assert "volume_mm3" in result
-    assert "surface_area_mm2" in result
-    assert "num_vertices" in result
-    assert "num_faces" in result
-    assert "watertight_check_available" in result
-    assert "mesh_validation_time" in result
-
-
-@pytest.mark.unit
-def test_connectivity_vs_watertightness_independence(tmp_path):
-    """Test that 2D connectivity and 3D watertightness are tracked separately."""
-    # Create a simple connected design
-    design = np.array([[1, 1, 1], [1, 1, 1], [1, 1, 1]])
-
-    npy_path = tmp_path / "design.npy"
-    np.save(npy_path, design)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "test.stl"),
-            }
-        )
-
-    # Verify both metrics exist independently
-    assert result["success"] is True
-    assert "connected_design" in result
-    assert "num_components" in result
-    assert "is_watertight" in result
-
-    # Both should be tracked even if connected
-    assert result["connected_design"] is True
+    # Both signals must reflect the threshold=0.3 segmentation.
+    assert result["non_zero_cells"] == 25  # entire 5x5 above 0.3
     assert result["num_components"] == 1
-    # is_watertight tracked separately (value depends on trimesh availability)
+    assert result["connected_design"] is True
+
+
+# ============================================================================
+# convert_design_to_stl — error paths
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_convert_design_missing_file():
+    result = convert_design_to_stl.invoke({"npy_file_path": "nonexistent.npy"})
+    assert result["success"] is False
+    assert "File not found" in result["error"]
+
+
+@pytest.mark.unit
+def test_convert_design_wrong_dimensions(tmp_path):
+    wrong_dim = np.ones((3, 3, 3))
+    npy_path = tmp_path / "wrong_dim.npy"
+    np.save(npy_path, wrong_dim)
+
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
+    assert result["success"] is False
+    assert "Expected 2D array" in result["error"]
+
+
+# ============================================================================
+# convert_design_to_stl — happy paths (integration with real xeltofab)
+# ============================================================================
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not TRIMESH_AVAILABLE, reason="trimesh not installed")
-def test_watertightness_with_simple_design(tmp_path):
-    """Integration test with actual trimesh validation."""
-    # Create a simple connected design that should be watertight
-    design = np.array([[1, 1, 1], [1, 1, 1], [1, 1, 1]])
-
+def test_convert_design_basic(tmp_path, monkeypatch, sample_2d_array):
+    """Basic conversion writes an STL and returns success."""
+    monkeypatch.chdir(tmp_path)
     npy_path = tmp_path / "design.npy"
-    np.save(npy_path, design)
+    np.save(npy_path, sample_2d_array)
 
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
 
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "test.stl"),
-            }
-        )
-
-    # With trimesh available, should have full validation
     assert result["success"] is True
-    assert result["watertight_check_available"] is True
-    assert isinstance(result["is_watertight"], bool)
-    assert isinstance(result["volume_mm3"], (float, type(None)))
-    assert isinstance(result["surface_area_mm2"], float)
-    assert result["surface_area_mm2"] > 0
-    assert isinstance(result["num_vertices"], int)
-    assert result["num_vertices"] > 0
-    assert isinstance(result["mesh_validation_time"], float)
-    assert result["mesh_validation_time"] >= 0
+    assert "stl_path" in result
+    assert Path(result["stl_path"]).exists()
+    assert result["num_triangles"] > 0
+    assert result["num_faces"] == result["num_triangles"]
+    assert result["non_zero_cells"] == 6  # six 1s in the sample array
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not TRIMESH_AVAILABLE, reason="trimesh not installed")
-def test_watertightness_metrics_accuracy(tmp_path):
-    """Test that volume/area calculations are reasonable for known geometry."""
-    # Create 2x2 grid with all cells filled
-    design = np.ones((2, 2))
+def test_convert_design_with_mirroring(tmp_path, monkeypatch, sample_half_beam):
+    """mirror_y=True doubles the width and reports mirrored=True."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "half_beam.npy"
+    np.save(npy_path, sample_half_beam)
 
-    npy_path = tmp_path / "design.npy"
-    np.save(npy_path, design)
-
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
-
-    scale_xy = 10.0
-    scale_z = 5.0
-
-    with patch("src.tools.stl_export.Path") as mock_path_class:
-
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
-
-        mock_path_class.side_effect = path_side_effect
-
-        result = convert_design_to_stl.invoke(
-            {
-                "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "test.stl"),
-                "scale_xy": scale_xy,
-                "scale_z": scale_z,
-            }
-        )
-
-    # Expected: 2x2 grid of cubes, each cube is scale_xy x scale_xy x scale_z
-    # Total volume = 4 cubes * (10 * 10 * 5) = 2000
-    # But trimesh might report slightly different due to shared faces
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "mirror_y": True}
+    )
 
     assert result["success"] is True
-    if result["is_watertight"]:
-        # Volume should be in reasonable range
-        assert result["volume_mm3"] is not None
-        assert result["volume_mm3"] > 1000  # At least 50% of theoretical
-        assert result["volume_mm3"] < 3000  # Not more than 150% of theoretical
-
-    # Surface area should be positive
-    assert result["surface_area_mm2"] > 0
+    assert result["mirrored"] is True
+    # Original (3, 2) → mirrored width (3, 4)
+    assert result["design_shape"] == (3, 4)
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not TRIMESH_AVAILABLE, reason="trimesh not installed")
-def test_mesh_repair_functionality(tmp_path):
-    """Test that mesh repair is attempted and tracked."""
-    # Create a simple connected design
-    design = np.array([[1, 1, 1], [1, 1, 1], [1, 1, 1]])
-
+def test_convert_design_custom_scaling(tmp_path, monkeypatch, solid_design):
+    """scale_xy and scale_z are echoed and applied to the mesh bounds."""
+    monkeypatch.chdir(tmp_path)
     npy_path = tmp_path / "design.npy"
-    np.save(npy_path, design)
+    np.save(npy_path, solid_design)
 
-    outputs_dir = tmp_path / "outputs"
-    outputs_dir.mkdir()
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "scale_xy": 2.0,
+            "scale_z": 15.0,
+        }
+    )
 
-    with patch("src.tools.stl_export.Path") as mock_path_class:
+    assert result["success"] is True
+    assert result["scale_xy"] == 2.0
+    assert result["scale_z"] == 15.0
 
-        def path_side_effect(path_str):
-            if path_str == "outputs":
-                return outputs_dir
-            return Path(path_str)
 
-        mock_path_class.side_effect = path_side_effect
+# ============================================================================
+# Scorer-contract regression — these keys MUST be in the result dict.
+# task_completion_scorer.py reads them by name at lines 629-637.
+# ============================================================================
 
+
+@pytest.mark.integration
+def test_result_dict_preserves_scorer_contract(tmp_path, monkeypatch, solid_design):
+    """The benchmark scorer reads these exact keys — they must always be present."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "scale_xy": 1.5,
+            "scale_z": 12.0,
+            "mirror_y": False,
+            "threshold": 0.5,
+        }
+    )
+
+    # Scorer keys from task_completion_scorer.py:629-637
+    required_keys = {
+        "success",
+        "stl_path",
+        "num_vertices",
+        "num_faces",
+        "scale_xy",
+        "scale_z",
+        "mirrored",
+        "threshold",
+        "message",
+    }
+    assert required_keys.issubset(result.keys())
+    assert result["scale_xy"] == 1.5
+    assert result["scale_z"] == 12.0
+    assert result["mirrored"] is False
+    assert result["threshold"] == 0.5
+
+
+@pytest.mark.integration
+def test_result_dict_full_field_set(tmp_path, monkeypatch, solid_design):
+    """All historically-published result fields are still present."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
+
+    expected = {
+        "success",
+        "stl_path",
+        "npy_path",
+        "design_shape",
+        "num_triangles",
+        "num_faces",
+        "num_vertices",
+        "non_zero_cells",
+        "connected_design",
+        "num_components",
+        "scale_xy",
+        "scale_z",
+        "mirrored",
+        "threshold",
+        "is_watertight",
+        "volume_mm3",
+        "surface_area_mm2",
+        "watertight_check_available",
+        "message",
+    }
+    assert expected.issubset(result.keys())
+
+
+# ============================================================================
+# xeltofab parameter pass-through (unit tests with mocking)
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_xeltofab_extra_params_forwarded(tmp_path, monkeypatch, solid_design):
+    """smooth_sigma, fill_holes, min_component_area must reach extrude_2d."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    fake_mesh = MagicMock()
+    fake_mesh.faces = np.zeros((10, 3))
+    fake_mesh.vertices = np.zeros((20, 3))
+    fake_mesh.is_watertight = True
+    fake_mesh.volume = 100.0
+    fake_mesh.area = 50.0
+
+    with patch("src.tools.stl_export.extrude_2d", return_value=fake_mesh) as mock_extr:
         result = convert_design_to_stl.invoke(
             {
                 "npy_file_path": str(npy_path),
-                "stl_file_path": str(outputs_dir / "test.stl"),
+                "smooth_sigma": 0.8,
+                "fill_holes": True,
+                "min_component_area": 5,
+                "threshold": 0.4,
+                "scale_z": 12.0,
             }
         )
 
-    # Verify repair metrics are present
     assert result["success"] is True
-    assert "repair_attempted" in result
-    assert "mesh_repaired" in result
-    assert isinstance(result["repair_attempted"], bool)
-    assert isinstance(result["mesh_repaired"], bool)
+    kwargs = mock_extr.call_args.kwargs
+    assert kwargs["thickness"] == 12.0
+    assert kwargs["level"] == 0.4
+    assert kwargs["field_type"] == "density"
+    assert kwargs["smooth_sigma"] == 0.8
+    assert kwargs["fill_holes"] is True
+    assert kwargs["min_component_area"] == 5
 
-    # If mesh was initially non-watertight, repair should have been attempted
-    # If repair succeeded, is_watertight should be True and mesh_repaired should be True
-    if result["mesh_repaired"]:
-        assert result["is_watertight"] is True
-        assert result["repair_attempted"] is True
-        # After repair, volume should be available
-        assert result["volume_mm3"] is not None
-        assert result["volume_mm3"] > 0
+
+@pytest.mark.unit
+def test_scale_xy_triggers_apply_scale(tmp_path, monkeypatch, solid_design):
+    """scale_xy != 1.0 must call tmesh.apply_scale; scale_xy == 1.0 must not."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    fake_mesh = MagicMock()
+    fake_mesh.faces = np.zeros((10, 3))
+    fake_mesh.vertices = np.zeros((20, 3))
+    fake_mesh.is_watertight = True
+    fake_mesh.volume = 100.0
+    fake_mesh.area = 50.0
+
+    with patch("src.tools.stl_export.extrude_2d", return_value=fake_mesh):
+        convert_design_to_stl.invoke({"npy_file_path": str(npy_path), "scale_xy": 2.5})
+
+    fake_mesh.apply_scale.assert_called_once_with([2.5, 2.5, 1.0])
+
+    # Reset and verify the scale_xy==1.0 case skips apply_scale
+    fake_mesh.reset_mock()
+    with patch("src.tools.stl_export.extrude_2d", return_value=fake_mesh):
+        convert_design_to_stl.invoke({"npy_file_path": str(npy_path), "scale_xy": 1.0})
+
+    fake_mesh.apply_scale.assert_not_called()
+
+
+# ============================================================================
+# Naming pattern
+# ============================================================================
+
+
+@pytest.mark.integration
+def test_default_output_path_pattern(tmp_path, monkeypatch, solid_design):
+    """Default output path follows {problem_type}_design_exported_<timestamp>_N.stl."""
+    import re
+
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "problem_type": "beams2d"}
+    )
+
+    assert result["success"] is True
+    pattern = r"beams2d_design_exported_\d{8}_\d{6}_\d{3}_\d+\.stl"
+    assert re.search(pattern, result["stl_path"]), result["stl_path"]
+
+
+@pytest.mark.integration
+def test_output_always_in_outputs_dir(tmp_path, monkeypatch, solid_design):
+    """Even when stl_file_path points elsewhere, output is redirected to outputs/."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "stl_file_path": "somewhere/else/file.stl",
+        }
+    )
+
+    assert result["success"] is True
+    assert "outputs" in result["stl_path"]
+
+
+# ============================================================================
+# xeltofab extra kwargs — behavior and edge cases
+# ============================================================================
+
+
+@pytest.fixture
+def noisy_field():
+    """A 10x10 solid block plus a single-pixel noise blob at (1, 1).
+
+    The blob has area 1, so min_component_area >= 2 should drop it from the mesh.
+    """
+    field = np.zeros((20, 20), dtype=np.float32)
+    field[5:15, 5:15] = 1.0  # main 10x10 component (area 100)
+    field[1, 1] = 1.0  # 1-pixel noise blob
+    return field
+
+
+@pytest.mark.integration
+def test_min_component_area_filters_small_blobs(tmp_path, monkeypatch, noisy_field):
+    """Raising min_component_area drops small disconnected blobs from the mesh."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "noisy.npy"
+    np.save(npy_path, noisy_field)
+
+    no_filter = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "min_component_area": 0}
+    )
+    filtered = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "min_component_area": 10}
+    )
+
+    assert no_filter["success"] is True
+    assert filtered["success"] is True
+    # Filtering the 1-px blob reduces mesh complexity.
+    assert filtered["num_faces"] < no_filter["num_faces"]
+    assert filtered["is_watertight"] is True
+
+
+@pytest.mark.integration
+def test_min_component_area_too_large_is_graceful_error(
+    tmp_path, monkeypatch, solid_design
+):
+    """A min_component_area that filters out everything is a tool failure, not a crash."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "min_component_area": 100_000}
+    )
+
+    assert result["success"] is False
+    # xeltofab's message mentions threshold/material when no geometry survives.
+    assert "STL conversion failed" in result["error"]
+
+
+@pytest.mark.integration
+def test_smooth_sigma_positive_produces_watertight_mesh(
+    tmp_path, monkeypatch, solid_design
+):
+    """A reasonable smoothing sigma still yields a watertight mesh."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "smooth_sigma": 2.0}
+    )
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+
+
+@pytest.mark.integration
+def test_smooth_sigma_negative_is_graceful_error(tmp_path, monkeypatch, solid_design):
+    """xeltofab rejects negative sigma; the tool surfaces this as success=False."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "smooth_sigma": -1.0}
+    )
+
+    assert result["success"] is False
+    assert "smooth_sigma" in result["error"]
+
+
+@pytest.mark.integration
+def test_fill_holes_with_custom_threshold(tmp_path, monkeypatch):
+    """fill_holes is compatible with a non-default threshold on continuous designs."""
+    monkeypatch.chdir(tmp_path)
+    field = np.full((10, 10), 0.5, dtype=np.float32)
+    field[4:6, 4:6] = 0.2  # below 0.4 threshold = void region
+    npy_path = tmp_path / "holey.npy"
+    np.save(npy_path, field)
+
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "problem_type": "thermoelastic2d",
+            "threshold": 0.4,
+            "fill_holes": True,
+        }
+    )
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+
+
+@pytest.mark.integration
+def test_all_zero_field_is_graceful_error(tmp_path, monkeypatch):
+    """All-void input is reported as a tool failure rather than crashing the agent."""
+    monkeypatch.chdir(tmp_path)
+    empty = np.zeros((5, 5), dtype=np.float32)
+    npy_path = tmp_path / "empty.npy"
+    np.save(npy_path, empty)
+
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
+
+    assert result["success"] is False
+    assert "STL conversion failed" in result["error"]
+
+
+@pytest.mark.integration
+def test_all_extras_combined_with_mirror_and_scale(
+    tmp_path, monkeypatch, sample_half_beam
+):
+    """Sanity: every new kwarg combined with mirror+scale produces a valid mesh."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, sample_half_beam.astype(np.float32))
+
+    result = convert_design_to_stl.invoke(
+        {
+            "npy_file_path": str(npy_path),
+            "mirror_y": True,
+            "scale_xy": 2.0,
+            "scale_z": 12.0,
+            "threshold": 0.5,
+            "smooth_sigma": 0.5,
+            "fill_holes": True,
+            "min_component_area": 1,
+        }
+    )
+
+    assert result["success"] is True
+    assert result["mirrored"] is True
+    assert result["is_watertight"] is True
+    assert result["scale_xy"] == 2.0
+    assert result["scale_z"] == 12.0
+
+
+# ============================================================================
+# Watertightness contract — the "watertight-by-construction" guarantee
+# from xeltofab must survive export, apply_scale, mirroring, and the
+# continuous (thermoelastic2d) path. Regressions in xeltofab itself or
+# in our pipeline (e.g. apply_scale order, threshold handling) should
+# fail one of these tests.
+# ============================================================================
+
+
+@pytest.mark.integration
+def test_default_export_is_watertight(tmp_path, monkeypatch, solid_design):
+    """Baseline: a default conversion reports watertight AND the exported file
+    re-loads as watertight (round-trip catches both xeltofab regressions
+    and STL-export corruption)."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+    assert result["volume_mm3"] is not None
+    assert result["volume_mm3"] > 0
+
+    # Strongest guarantee: load the exported STL fresh and re-verify.
+    reloaded = trimesh.load_mesh(result["stl_path"])
+    assert reloaded.is_watertight, "Exported STL is not watertight after reload"
+    # Volume must agree with what the tool reported (within 1% — trimesh's
+    # is_watertight + volume are pure numerics, so they should match exactly,
+    # but allow a small tolerance for float-precision drift through the file).
+    assert abs(reloaded.volume - result["volume_mm3"]) / result["volume_mm3"] < 0.01
+
+
+@pytest.mark.integration
+def test_scale_xy_preserves_watertight(tmp_path, monkeypatch, solid_design):
+    """apply_scale([scale_xy, scale_xy, 1.0]) must not break the manifold."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, solid_design)
+
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "scale_xy": 3.0, "scale_z": 8.0}
+    )
+
+    assert result["success"] is True
+    assert result["is_watertight"] is True
+
+    reloaded = trimesh.load_mesh(result["stl_path"])
+    assert reloaded.is_watertight
+    # Volume should scale as scale_xy^2 * scale_z relative to unit scale.
+    # We don't assert an absolute value (xeltofab's marching-cubes bounds
+    # depend on the field, not the array shape), but we do check the
+    # volume grew by roughly scale_xy^2 compared to scale_xy=1.
+    baseline = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "scale_xy": 1.0, "scale_z": 8.0}
+    )
+    ratio = result["volume_mm3"] / baseline["volume_mm3"]
+    assert 8.5 < ratio < 9.5, f"Expected ~9x volume for 3x XY scale, got {ratio:.2f}x"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("config", "field_factory"),
+    [
+        pytest.param(
+            {"problem_type": "beams2d"},
+            lambda: np.ones((6, 6), dtype=np.float32),
+            id="solid-binary",
+        ),
+        pytest.param(
+            {"problem_type": "beams2d", "mirror_y": True},
+            # Use a half-beam so mirror_y actually does something meaningful.
+            lambda: np.array([[1, 1, 0], [1, 1, 1], [1, 1, 0]], dtype=np.float32),
+            id="mirrored-half-beam",
+        ),
+        pytest.param(
+            {"problem_type": "thermoelastic2d", "threshold": 0.35},
+            # Continuous field: values straddle the 0.35 threshold.
+            lambda: np.linspace(0.1, 0.9, 36).reshape(6, 6).astype(np.float32),
+            id="continuous-threshold",
+        ),
+        pytest.param(
+            {"scale_xy": 2.5, "scale_z": 15.0},
+            lambda: np.ones((6, 6), dtype=np.float32),
+            id="non-default-scaling",
+        ),
+    ],
+)
+def test_watertight_across_configurations(tmp_path, monkeypatch, config, field_factory):
+    """Watertightness must hold across all the realistic agent invocation paths."""
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design.npy"
+    np.save(npy_path, field_factory())
+
+    result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path), **config})
+
+    assert result["success"] is True, result.get("error")
+    assert result["is_watertight"] is True
+
+    reloaded = trimesh.load_mesh(result["stl_path"])
+    assert reloaded.is_watertight, f"Reloaded STL not watertight for config {config}"
 
 
 # ============================================================================
@@ -920,34 +728,27 @@ def test_mesh_repair_functionality(tmp_path):
 
 @pytest.mark.unit
 def test_versioned_filename_nonexistent_file(tmp_path):
-    """File that does not exist → path returned unchanged."""
     p = tmp_path / "beam.stl"
     assert _get_versioned_filename(p) == p
 
 
 @pytest.mark.unit
 def test_versioned_filename_adds_v1(tmp_path):
-    """Existing file with no _vN suffix → _v1 appended."""
     p = tmp_path / "beam.stl"
     p.touch()
-    result = _get_versioned_filename(p)
-    assert result == tmp_path / "beam_v1.stl"
+    assert _get_versioned_filename(p) == tmp_path / "beam_v1.stl"
 
 
 @pytest.mark.unit
 def test_versioned_filename_increments_existing_version(tmp_path):
-    """Stem already ending in _v2 and that file also exists → returns _v3."""
     p = tmp_path / "beam_v2.stl"
     p.touch()
-    result = _get_versioned_filename(p)
-    assert result == tmp_path / "beam_v3.stl"
+    assert _get_versioned_filename(p) == tmp_path / "beam_v3.stl"
 
 
 @pytest.mark.unit
 def test_versioned_filename_skips_taken_versions(tmp_path):
-    """_v1 and _v2 already exist → returns _v3."""
     (tmp_path / "beam.stl").touch()
     (tmp_path / "beam_v1.stl").touch()
     (tmp_path / "beam_v2.stl").touch()
-    result = _get_versioned_filename(tmp_path / "beam.stl")
-    assert result == tmp_path / "beam_v3.stl"
+    assert _get_versioned_filename(tmp_path / "beam.stl") == tmp_path / "beam_v3.stl"

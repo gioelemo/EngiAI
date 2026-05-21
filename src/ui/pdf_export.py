@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
+import trimesh
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from PIL import Image
 from reportlab.lib import colors
@@ -29,7 +30,6 @@ from reportlab.platypus import (
 from reportlab.platypus import (
     Image as RLImage,
 )
-from stl import mesh
 
 from src.ui.media_display import find_images_in_text, find_stl_files_in_text
 
@@ -601,31 +601,33 @@ def _render_stl_to_image(stl_path: Path, dpi: int = 150) -> bytes | None:
         Image bytes or None if failed
     """
     try:
-        # Load the STL file
-        stl_mesh = mesh.Mesh.from_file(str(stl_path))
+        # force="mesh" concatenates multi-body STLs into a single Trimesh; without
+        # it, trimesh returns a Scene whose .vertices/.faces access would raise
+        # and the renderer would silently drop the STL.
+        stl_mesh = trimesh.load_mesh(str(stl_path), force="mesh")
+        vertices = stl_mesh.vertices  # (N, 3)
+        # Reconstruct per-face triangle array (M, 3, 3) for Poly3DCollection
+        triangles = vertices[stl_mesh.faces]
 
-        # Create a new plot with white background
         fig = plt.figure(figsize=(8, 6), facecolor="white")
         ax = fig.add_subplot(111, projection="3d")
 
-        # Get mesh bounds for proper scaling
         max_range = max(
-            stl_mesh.points[:, 0].max() - stl_mesh.points[:, 0].min(),
-            stl_mesh.points[:, 1].max() - stl_mesh.points[:, 1].min(),
-            stl_mesh.points[:, 2].max() - stl_mesh.points[:, 2].min(),
+            vertices[:, 0].max() - vertices[:, 0].min(),
+            vertices[:, 1].max() - vertices[:, 1].min(),
+            vertices[:, 2].max() - vertices[:, 2].min(),
         )
 
-        mid_x = (stl_mesh.points[:, 0].max() + stl_mesh.points[:, 0].min()) * 0.5
-        mid_y = (stl_mesh.points[:, 1].max() + stl_mesh.points[:, 1].min()) * 0.5
-        mid_z = (stl_mesh.points[:, 2].max() + stl_mesh.points[:, 2].min()) * 0.5
+        mid_x = (vertices[:, 0].max() + vertices[:, 0].min()) * 0.5
+        mid_y = (vertices[:, 1].max() + vertices[:, 1].min()) * 0.5
+        mid_z = (vertices[:, 2].max() + vertices[:, 2].min()) * 0.5
 
         ax.set_xlim(mid_x - max_range * 0.6, mid_x + max_range * 0.6)
         ax.set_ylim(mid_y - max_range * 0.6, mid_y + max_range * 0.6)
         ax.set_zlim(mid_z - max_range * 0.6, mid_z + max_range * 0.6)
 
-        # Create the mesh collection
         mesh_collection = Poly3DCollection(
-            stl_mesh.vectors,
+            triangles,
             facecolors="lightblue",
             edgecolors="darkblue",
             linewidths=0.5,
