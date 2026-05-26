@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+agent_outputs/*.py
+agent_outputs/*.raw.txt
+agent_outputs/manifest.json
+results.json
+images/
+generator.pth
+discriminator.pth
+wandb/

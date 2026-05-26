@@ -13,12 +13,16 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-ast
+        # Spike harnesses contain skeleton templates with `<fill here>`
+        # placeholders that aren't syntactically valid Python yet.
+        exclude: ^benchmarks/spikes/
       - id: check-added-large-files
       - id: check-merge-conflict
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
       - id: detect-private-key
       - id: debug-statements
+        exclude: ^benchmarks/spikes/
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.1
     hooks:
