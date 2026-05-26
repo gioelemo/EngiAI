@@ -1,0 +1,29 @@
+[
+  {
+    "seed": 1,
+    "model": "openai:gpt-5.4-mini",
+    "code_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4-mini/dcgan_attempt_seed1_20260526T095838Z.py",
+    "raw_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4-mini/dcgan_attempt_seed1_20260526T095838Z.raw.txt",
+    "raw_chars": 8617,
+    "code_chars": 8603,
+    "ok": true
+  },
+  {
+    "seed": 2,
+    "model": "openai:gpt-5.4-mini",
+    "code_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4-mini/dcgan_attempt_seed2_20260526T095852Z.py",
+    "raw_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4-mini/dcgan_attempt_seed2_20260526T095852Z.raw.txt",
+    "raw_chars": 7553,
+    "code_chars": 7539,
+    "ok": true
+  },
+  {
+    "seed": 3,
+    "model": "openai:gpt-5.4-mini",
+    "code_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4-mini/dcgan_attempt_seed3_20260526T095903Z.py",
+    "raw_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4-mini/dcgan_attempt_seed3_20260526T095903Z.raw.txt",
+    "raw_chars": 7826,
+    "code_chars": 7812,
+    "ok": true
+  }
+]

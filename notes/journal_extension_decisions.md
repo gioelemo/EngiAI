@@ -222,6 +222,54 @@ seed-3 and the cgan gpt-5-mini run.
   cross-file-contract violation expressed at the architecture level —
   fits naturally next to `eval_contract_violated`.
 
+### v4 — family-anchor refinement (validated)
+
+The v3 vs gpt-5.4-mini cross-check left an open question: would a one-line
+"must be fully convolutional" anchor in the skeleton's BLANK contract fix
+the MLP regression cheaply? Test: added ~3 lines to the BLANK comment in
+[`t5_skeleton.py`](../benchmarks/spikes/dcgan_feasibility/t5_skeleton.py)
+spelling out the family ("…DEEP CONVOLUTIONAL GAN (DCGAN)… no `nn.Linear`
+layers in the main architecture (a single final scalar projection in the
+discriminator is acceptable)…"). Re-ran both models. Outputs archived
+under `agent_outputs/v4_family_anchor/{gpt-5-mini, gpt-5-4-mini}/`.
+
+| metric                     | v3 gpt-5-mini | v4 gpt-5-mini | v3 gpt-5.4-mini | v4 gpt-5.4-mini |
+|----------------------------|---------------|---------------|-----------------|-----------------|
+| syntax / import            | 3 / 3         | 3 / 3         | 3 / 3           | 3 / 3           |
+| train PASS                 | 2 / 3         | **3 / 3**     | 3 / 3           | **1 / 3**       |
+| algorithm family is CNN    | 3 / 3         | 3 / 3         | 1 / 3           | **3 / 3**       |
+| effective "real DCGAN" PASS| 2 / 3         | **3 / 3**     | 1 / 3           | 1 / 3           |
+| `nn.Linear` count, by seed | 0, 0, 0       | 1, 1, 1¹      | 1, 8, 5         | 0, 0, 0         |
+
+¹ The anchor explicitly permits a single final scalar projection in
+the discriminator; gpt-5-mini used that allowance on all three seeds.
+Still fully convolutional in the main architecture.
+
+**Findings:**
+
+1. **The anchor un-masks rather than just constrains.** gpt-5.4-mini's
+   v3 3/3 train PASS was inflated by MLP substitution; under the v4
+   anchor it converges to 1/3 train PASS — the same kernel-too-big
+   arithmetic failure mode that bit cgan_cnn_2d for both models (1/3
+   each). The CNN-arithmetic ceiling for gpt-5.4-mini on Beams2D
+   appears to sit around 1/3 across two unrelated targets; the v3
+   numbers were measurement noise, not capability.
+2. **gpt-5-mini gains, doesn't lose.** The anchor's allowance of a
+   single Linear in the D head matches what gpt-5-mini wanted to do
+   anyway; its train PASS rate moved 2/3 → 3/3 (the previously failing
+   seed-3 had been the cgan-style arithmetic crash). This is a small
+   sample, but the direction is the right one to take into Week-3
+   template authoring.
+3. **Cost is ~3 lines of prompt text.** The user-message prompt
+   grew from 28 529 chars (v3) to 28 732 chars (v4), a 0.7 % increase.
+
+**Conclusion:** Adopt v4 as the working baseline for the DCGAN
+skeleton. The family-anchor language is also the prototype for the
+algorithm-family-check requirement in the Week-4 scorer (count
+conv vs linear; fail if family doesn't match target name). The
+v3 outputs remain committed under `agent_outputs/dcgan_attempt_*.py`
+and `agent_outputs/gpt-5-4-mini/` as the pre-anchor baseline.
+
 ### Decision: **GO** (T5 in stretch scope)
 
 The v3 minimal-skeleton DCGAN run cleared the ≥ 2/3 threshold (2/3 train

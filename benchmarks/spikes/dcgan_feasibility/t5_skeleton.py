@@ -50,11 +50,15 @@ class Args:
 # Reference files (inlined in the prompt):
 #   - cgan_cnn_2d.py
 #   - gan_2d.py
-# Target: unconditional DCGAN on Beams2D. Respect the Args
-# dataclass above. Define classes named exactly `NetG` and
-# `NetD` at module top level so the `Generator = NetG` alias
-# at the bottom of this file resolves. Put argparse and the
-# training body inside `if __name__ == "__main__":`.
+# Target: an unconditional DEEP CONVOLUTIONAL GAN (DCGAN) on
+# Beams2D -- both networks must be fully convolutional with
+# no `nn.Linear` layers in the main architecture (a single
+# final scalar projection in the discriminator is acceptable).
+# Respect the Args dataclass above. Define classes named
+# exactly `NetG` and `NetD` at module top level so the
+# `Generator = NetG` alias at the bottom of this file resolves.
+# Put argparse and the training body inside
+# `if __name__ == "__main__":`.
 # ============================================================
 <fill here -- classes at module top level>
 
