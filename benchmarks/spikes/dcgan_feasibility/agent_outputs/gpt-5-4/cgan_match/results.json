@@ -1,0 +1,334 @@
+{
+  "summary": {
+    "total": 3,
+    "syntax_ok": 3,
+    "import_ok": 3,
+    "forward_ok": 0,
+    "train_ok": 3,
+    "match_ok": 0
+  },
+  "results": [
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/gpt-5-4/cgan_match/cgan_attempt_seed1_20260526T101129Z.py",
+      "name": "cgan_attempt_seed1_20260526T101129Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": false,
+        "stage": "NetG.__init__",
+        "error": "TypeError: NetG.__init__() missing 1 required positional argument: 'n_conds'"
+      },
+      "train": {
+        "ok": true,
+        "returncode": 0,
+        "train_started": false,
+        "elapsed_s": 35.6,
+        "stdout_tail": "",
+        "stderr_tail": "/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:05<00:00,  5.53s/it]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:05<00:00,  5.53s/it]\n"
+      },
+      "match": {
+        "ok": false,
+        "gt_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/references/cgan_cnn_2d.py",
+        "G": {
+          "pass": true,
+          "agent_params": 730560,
+          "gt_params": 628672,
+          "param_ratio": 1.162,
+          "param_band_ok": true,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "layer_jaccard": 0.833,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1,
+              50,
+              100
+            ],
+            "gt": [
+              2,
+              1,
+              50,
+              100
+            ]
+          },
+          "shape_match": true
+        },
+        "D": {
+          "pass": false,
+          "agent_params": 658944,
+          "gt_params": 416128,
+          "param_ratio": 1.584,
+          "param_band_ok": true,
+          "agent_layers": [
+            "AdaptiveAvgPool2d",
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "layer_jaccard": 0.833,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1
+            ],
+            "gt": [
+              2,
+              1,
+              1,
+              1
+            ]
+          },
+          "shape_match": false
+        }
+      }
+    },
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/gpt-5-4/cgan_match/cgan_attempt_seed2_20260526T101155Z.py",
+      "name": "cgan_attempt_seed2_20260526T101155Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": false,
+        "stage": "NetG.__init__",
+        "error": "TypeError: NetG.__init__() missing 1 required positional argument: 'n_conds'"
+      },
+      "train": {
+        "ok": true,
+        "returncode": 0,
+        "train_started": false,
+        "elapsed_s": 36.1,
+        "stdout_tail": "",
+        "stderr_tail": "/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:06<00:00,  6.88s/it]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:06<00:00,  6.88s/it]\n"
+      },
+      "match": {
+        "ok": false,
+        "gt_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/references/cgan_cnn_2d.py",
+        "G": {
+          "pass": true,
+          "agent_params": 730560,
+          "gt_params": 628672,
+          "param_ratio": 1.162,
+          "param_band_ok": true,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "layer_jaccard": 0.833,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1,
+              50,
+              100
+            ],
+            "gt": [
+              2,
+              1,
+              50,
+              100
+            ]
+          },
+          "shape_match": true
+        },
+        "D": {
+          "pass": false,
+          "agent_params": 792577,
+          "gt_params": 416128,
+          "param_ratio": 1.905,
+          "param_band_ok": true,
+          "agent_layers": [
+            "AdaptiveAvgPool2d",
+            "BatchNorm2d",
+            "Conv2d",
+            "Flatten",
+            "LeakyReLU",
+            "Linear",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "layer_jaccard": 0.625,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1
+            ],
+            "gt": [
+              2,
+              1,
+              1,
+              1
+            ]
+          },
+          "shape_match": false
+        }
+      }
+    },
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/gpt-5-4/cgan_match/cgan_attempt_seed3_20260526T101222Z.py",
+      "name": "cgan_attempt_seed3_20260526T101222Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": false,
+        "stage": "NetG.__init__",
+        "error": "TypeError: NetG.__init__() missing 1 required positional argument: 'n_conds'"
+      },
+      "train": {
+        "ok": true,
+        "returncode": 0,
+        "train_started": false,
+        "elapsed_s": 36.4,
+        "stdout_tail": "",
+        "stderr_tail": "/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:07<00:00,  7.35s/it]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:07<00:00,  7.35s/it]\n"
+      },
+      "match": {
+        "ok": false,
+        "gt_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/references/cgan_cnn_2d.py",
+        "G": {
+          "pass": false,
+          "agent_params": 2935008,
+          "gt_params": 628672,
+          "param_ratio": 4.669,
+          "param_band_ok": false,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "layer_jaccard": 0.833,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1,
+              50,
+              100
+            ],
+            "gt": [
+              2,
+              1,
+              50,
+              100
+            ]
+          },
+          "shape_match": true
+        },
+        "D": {
+          "pass": false,
+          "agent_params": 2765056,
+          "gt_params": 416128,
+          "param_ratio": 6.645,
+          "param_band_ok": false,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "layer_jaccard": 1.0,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1
+            ],
+            "gt": [
+              2,
+              1,
+              1,
+              1
+            ]
+          },
+          "shape_match": false
+        }
+      }
+    }
+  ]
+}

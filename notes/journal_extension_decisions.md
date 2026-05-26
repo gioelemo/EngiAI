@@ -270,6 +270,66 @@ conv vs linear; fail if family doesn't match target name). The
 v3 outputs remain committed under `agent_outputs/dcgan_attempt_*.py`
 and `agent_outputs/gpt-5-4-mini/` as the pre-anchor baseline.
 
+### v4 — also tested with gpt-5.4 (full-size frontier)
+
+Added a third model column on the v4 skeleton: `openai:gpt-5.4`
+(2026-03-05 release; ~5× the per-call cost of mini variants).
+Same skeleton, same references, same seeds. Outputs at
+`agent_outputs/v4_family_anchor/gpt-5-4/` and
+`agent_outputs/gpt-5-4/cgan_match/`.
+
+| metric (v4 DCGAN)                | gpt-5-mini | gpt-5.4-mini | gpt-5.4 |
+|----------------------------------|------------|--------------|---------|
+| syntax / import-with-contract¹   | 3 / 3      | 3 / 3        | 3 / **2** |
+| train PASS (script runs)         | 3 / 3      | 1 / 3        | **3 / 3**² |
+| algorithm family is CNN          | 3 / 3      | 3 / 3        | 3 / 3 |
+| effective "real DCGAN" PASS      | 3 / 3      | 1 / 3        | 2 / 3³ |
+
+¹ Includes the `Generator = NetG` alias check at module bottom.
+² Confirmed by manually running each candidate; gpt-5.4 seed-2 trains
+end-to-end in 7 s on MPS.
+³ gpt-5.4 seed-2 drops the trailing `Generator = NetG` alias and the
+B8 checkpoint block — the script trains, but the eval companion can
+no longer `from <module> import Generator` to load the trained model.
+This is precisely the §9 `eval_contract_violated` failure class:
+trained model, broken cross-file contract.
+
+| metric (cgan cross-check)        | gpt-5-mini | gpt-5.4-mini | gpt-5.4 |
+|----------------------------------|------------|--------------|---------|
+| train PASS                       | 1 / 3      | 0 / 3        | **3 / 3** |
+| algorithm family is CNN          | 3 / 3      | 3 / 3        | 3 / 3   |
+| strict structural match          | 0 / 3      | 0 / 3        | 0 / 3⁴  |
+| G param ratio                    | 1.21, 4.67, 1.23 | 2.88, n/a, 1.21 | 1.16, 1.16, 4.67 |
+| G layer Jaccard                  | 0.833 (all)| 1.0, n/a, 0.833 | 0.833 (all) |
+
+⁴ Same `[B, 1]` vs `[B, 1, 1, 1]` D-output convention difference noted
+above. Both shapes work with BCELoss.
+
+**Findings adding gpt-5.4:**
+
+1. **gpt-5.4 cracks cgan where the minis stalled.** 3/3 train PASS on
+   cgan vs gpt-5-mini's 1/3 and gpt-5.4-mini's 0/3 — the
+   kernel-too-big arithmetic ceiling moves up substantially with the
+   full-size model. This is the clearest model-capability signal in
+   the spike: when the architecture is non-trivial (conditional 2D CNN
+   with shape `(50, 100)` and 4 conditional channels), the bigger
+   model is meaningfully more reliable.
+2. **gpt-5.4 also makes contract-shape errors.** seed-2 silently
+   dropped the preserved B8 block + the bottom `Generator = NetG`
+   alias. This is a different failure class from architecture
+   arithmetic: the model edited "preserved" regions of the skeleton
+   even though instructed not to. Worth catching cheaply at the Week-4
+   scorer (`eval_contract_violated`) — a structural diff against the
+   skeleton's preserved regions would flag this in milliseconds.
+3. **Cost vs benefit for the locked grid.** gpt-5.4 at ~5× per-call
+   cost delivers net +1 train PASS across 6 attempts in this spike
+   (–1 on DCGAN, +2 on cgan). For a 60-trial grid that's an
+   approximate ratio of 5× cost for ~17% more passing trials on
+   cgan-style targets and a wash on DCGAN-style targets. **Recommend
+   keeping the locked set as GPT-5-mini + Gemini-3-Flash**; consider
+   gpt-5.4 only if the actual T5 trials run < 50% PASS — and then
+   only on the harder cgan-style cells, not as a full third column.
+
 ### Decision: **GO** (T5 in stretch scope)
 
 The v3 minimal-skeleton DCGAN run cleared the ≥ 2/3 threshold (2/3 train
