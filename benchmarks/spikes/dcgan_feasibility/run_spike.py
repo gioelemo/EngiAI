@@ -40,52 +40,18 @@ REF_PATHS = [
 ]
 OUT_DIR = SPIKE_DIR / "agent_outputs"
 
-SYSTEM_PROMPT = """You are a senior PyTorch / GAN engineer.
+SYSTEM_PROMPT = """You are an ML engineer.
 
-You will be given:
-  (1) Two reference algorithm files from the EngiOpt library.
-  (2) A T5-style skeleton for a new training script. The skeleton has two
-      BLANK regions:
-        BLANK A (module top level): the NetG and NetD class definitions.
-        BLANK B (inside `if __name__ == "__main__":`): training body.
-      Imports + the `Args` dataclass at the top, the B8 checkpoint block
-      inside __main__, and the trailing `Generator = NetG` alias are all
-      PRESERVED -- do not edit them, just emit them verbatim.
+You will be given two reference algorithm files and a T5 skeleton with two
+BLANK regions. Fill the BLANKs so the resulting file is a runnable training
+script for the algorithm named in the skeleton.
 
-Your task: produce a complete, runnable Python training script for an
-**unconditional DCGAN** on EngiBench Beams2D. The reference files include a
-conditional CNN-GAN (cgan_cnn_2d.py) and an unconditional MLP-GAN (gan_2d.py).
-You must synthesise: take the CNN architectural blocks from cgan_cnn_2d.py,
-drop the condition path entirely, and use the unconditional dataset wiring
-pattern from gan_2d.py.
+The skeleton already specifies what is load-bearing (class names, module
+layout, B8 checkpoint contract). Beyond that, make reasonable design
+choices using the reference files as inspiration.
 
-Honour the constructor + checkpoint contract spelled out in the skeleton's
-top docstring exactly:
-  - Class names: NetG, NetD (with trailing `Generator = NetG` alias).
-  - `Args`, `NetG`, `NetD`, and the `Generator = NetG` alias MUST live at
-    module top level. The training body MUST live inside
-    `if __name__ == "__main__":`. The skeleton already has these placements;
-    just fill the two BLANK regions.
-  - NetG(latent_dim, design_shape) takes z of shape [B, latent_dim, 1, 1] and
-    returns [B, 1, H, W].
-  - NetD(design_shape) takes [B, 1, H, W] and returns [B, 1].
-  - Loss `crit_adv`, optimizers `opt_g` / `opt_d`, dataloader `loader`,
-    sampler `draw_batch`.
-  - On every training batch, print exactly one line containing the literal
-    substring "[Epoch" so a verifier can detect that training started.
-  - The preserved B8 block references `net_g`, `opt_g`, `g_loss`, `net_d`,
-    `opt_d`, `d_loss`, `epoch`, `batches_done`, `args` -- these names must
-    exist in the __main__ scope when control reaches B8.
-
-Output rules:
-  - Reply with the complete Python file, including the preserved B1 imports
-    + Args block and the preserved B8 checkpoint block, inside a single
-    ```python fenced code block.
-  - Do NOT include any prose, commentary, or markdown headings outside the
-    fence.
-  - The file must run end-to-end with:
-        python <file>.py --problem-id beams2d --seed 1 --n-epochs 1 \\
-                         --no-track --no-save-model --batch-size 32
+Output the complete file inside a single ```python fenced code block. No
+prose outside the fence.
 """
 
 

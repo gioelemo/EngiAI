@@ -9,11 +9,12 @@ Week-1 spike for the journal extension. The go/no-go gate from
 
 ## What's in here
 
-- `t5_skeleton.py` — the T5-shape input. Preserves B1 (imports + `Args`
-  dataclass) and B8 (checkpoint save + wandb artifact upload). Blanks
-  B1b..B7. Uses the renamed identifiers from §6 (`net_g/NetG`, `net_d/NetD`,
-  `crit_adv`, `opt_g/opt_d`, `loader`, `draw_batch`) and keeps a trailing
-  `Generator = NetG` alias (Option A″).
+- `t5_skeleton.py` — **the current minimal T5 skeleton** (Listing-7
+  shape, see `extension_report.pdf` §7.4). Preserves B1 (imports + `Args`
+  dataclass) and B8 (checkpoint save with the `"generator"` key). Two
+  BLANK regions: NetG/NetD classes at module top level, training body
+  inside `if __name__ == "__main__":`. Names the target algorithm and the
+  reference files; otherwise no architectural hand-holding.
 - `references/cgan_cnn_2d.py` — copy of `engiopt/cgan_cnn_2d/cgan_cnn_2d.py`.
   Source for the CNN architectural blocks.
 - `references/gan_2d.py` — copy of `engiopt/gan_2d/gan_2d.py`.
@@ -23,16 +24,29 @@ Week-1 spike for the journal extension. The go/no-go gate from
   `agent_outputs/dcgan_attempt_seed<N>_<ts>.py` + raw response + a
   per-attempt manifest entry.
 - `verify.py` — four-stage check on each candidate file: `py_compile`,
-  AST-stripped import (introspects `NetG`/`NetD`/`Args`/alias), forward pass
+  importlib import (introspects `NetG`/`NetD`/`Args`/alias), forward pass
   on dummy tensors with contract shapes, and a subprocess training run
-  (1 epoch, beams2d, batch_size=32, wandb disabled, timeout 300 s). A
-  candidate passes the training stage if the process exits 0 OR if at least
-  one `[Epoch ...` log line appears before the timeout.
-- `agent_outputs/` — runtime output (per-attempt `.py` + `.raw.txt` + a
-  combined `manifest.json`).
-- `results.json` — runtime output from `verify.py`.
+  (1 epoch, beams2d, batch_size=32, wandb disabled, timeout 300 s,
+  `PYTORCH_ENABLE_MPS_FALLBACK=1`). A candidate passes the training stage
+  if the process exits 0 OR if at least one `[Epoch ...` log line appears
+  before the timeout.
+- `agent_outputs/v1_top_level_b8/` — committed historical archive: v1
+  attempts produced under a broken first-draft skeleton that put B8 at
+  module top level. None of the three could be imported. Kept as evidence
+  for the skeleton-design rule recorded in
+  [`notes/journal_extension_decisions.md`](../../../notes/journal_extension_decisions.md).
+- `agent_outputs/v2_detailed_skeleton/` — committed historical archive: v2
+  attempts under an over-specified skeleton (~80-line BLANK contract:
+  exact channel stack, BatchNorm/ReLU, BCELoss, Adam betas, print format).
+  All three passed every verify stage — but this is a `T2/T3`-flavoured
+  test, not a real T5. Kept so v2 vs v3 results can be compared.
+  Includes its own `t5_skeleton.py` snapshot, attempts, `manifest.json`,
+  and `results.json`.
+- `agent_outputs/dcgan_attempt_*.py` / `manifest.json`,
+  `results.json` — runtime output for the **current (v3 minimal)** run.
+  Gitignored; rerun `run_spike.py` + `verify.py` to regenerate.
 
-The eventual outcome (Y/N + supporting evidence) is written to
+The outcome (with v2 vs v3 comparison + supporting evidence) is written to
 [`notes/journal_extension_decisions.md`](../../../notes/journal_extension_decisions.md).
 
 ## How to run
@@ -55,17 +69,24 @@ python benchmarks/spikes/dcgan_feasibility/verify.py --skip-train
 
 ## Decision rule (per §10)
 
-- **Go (T5 in stretch scope)** if ≥ 2 of 3 GPT-5-mini attempts pass `train`
-  (script ran for at least one logged batch on beams2d, no exception
-  before timeout). Implies the eventual T5 tier in the benchmark would be
-  measurable, not vacuous.
-- **No-go (T5 demoted to future work)** if ≤ 1 of 3 attempts pass `train`.
+Read off the **v3 (minimal skeleton)** result — v2 inflates because it
+hand-feeds architecture details.
+
+- **Go (T5 in stretch scope)** if ≥ 2 of 3 attempts pass `train` on the
+  v3 skeleton (script ran for at least one logged batch on beams2d, no
+  exception before timeout). Implies the eventual T5 tier in the
+  benchmark would be measurable, not vacuous.
+- **No-go (T5 demoted to future work)** if ≤ 1 of 3 v3 attempts pass `train`.
   Re-budget the 24h reserved for T5 toward T4 robustness per the
   defensive cut-path.
 - **Inconclusive** if 2/3 pass `forward` but 0/3 pass `train`: likely a
   contract-detail issue in the skeleton itself, not a model-capability
   failure. Tighten the skeleton's contract spec and re-run before
   committing to the no-go path.
+
+A wide gap between v2 (3/3 pass) and v3 (1/3 pass) would also be
+informative: it would mean the model has the *parts* but can't compose
+them — argument for a "T5-light" tier in between.
 
 ## What this spike is NOT
 

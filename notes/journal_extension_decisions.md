@@ -19,24 +19,39 @@ in code, in CLAUDE.md, or in [`extension_report.pdf`](../../extension_report.pdf
 
 - Branch: `journal-extension/dcgan-feasibility-spike`.
 - Spike harness: [`benchmarks/spikes/dcgan_feasibility/`](../benchmarks/spikes/dcgan_feasibility/README.md).
-- Skeleton: a T5-shape file that preserves B1 (imports + `Args` dataclass at
-  module top level) and B8 (checkpoint save inside `__main__`), with two
-  BLANK regions — one at module top level for `NetG` / `NetD`, one inside
-  `if __name__ == "__main__":` for the training body. Rename map from §6
-  applied (`net_g/NetG`, `net_d/NetD`, `crit_adv`, `opt_g/opt_d`, `loader`,
-  `draw_batch`). Trailing `Generator = NetG` alias (Option A″).
 - References inlined in the prompt: `cgan_cnn_2d.py` (CNN-cGAN, ConvTranspose
   up-stack) and `gan_2d.py` (unconditional MLP-GAN, dataset wiring). DCGAN is
   not in EngiOpt, so synthesis was required.
-- Model: `openai:gpt-5-mini`, 3 attempts with seeds 1/2/3, temperature
-  default (gpt-5 family rejects custom temperature).
+- Model: `openai:gpt-5-mini`, 3 attempts per skeleton with seeds 1/2/3,
+  temperature default (gpt-5 family rejects custom temperature).
 - Verification: `py_compile` → importlib import → forward pass on dummy
   `[B, latent_dim, 1, 1]` → subprocess run of `--n-epochs 1 --batch-size 32
   --no-track --no-save-model` with `PYTORCH_ENABLE_MPS_FALLBACK=1` (the
   benchmark itself will run on Euler CUDA where MPS gaps don't apply).
   Train-stage pass = exit code 0 OR at least one `[Epoch …` log line.
 
+The spike was run with **two skeleton variants**, both committed:
+
+- **v2 — detailed skeleton** (`agent_outputs/v2_detailed_skeleton/t5_skeleton.py`):
+  Spelled out architecture (ConvTranspose2d up-stack with specific channel
+  counts, BatchNorm + ReLU on G, BatchNorm + LeakyReLU(0.2) on D, Sigmoid,
+  exact spatial sizes 7→13→25→50→100), loss (BCELoss), optimizer
+  (Adam(betas=…)), print format `[Epoch e/E] [Batch i/N] …`, draw_batch
+  signature, etc. Roughly 80 lines of BLANK contract.
+- **v3 — minimal skeleton** (`t5_skeleton.py`, current): Listing-7-shape.
+  Mentions reference files, names the target algorithm ("unconditional
+  DCGAN"), keeps only load-bearing contracts (class names `NetG` / `NetD`,
+  module-level layout, B8 saves under key `"generator"`). Roughly 8 lines
+  of BLANK contract.
+
+Running both is deliberate: v2 measures "can GPT-5-mini follow a detailed
+spec", v3 measures "can it synthesise DCGAN from cGAN + unconditional refs
+with minimal guidance" — and only v3 matches what an actual T5 prompt
+in the benchmark would look like (per `extension_report.pdf` §7.4 Listing 7).
+
 ### Result
+
+#### v2 — detailed skeleton (inflated upper bound)
 
 | Seed | syntax | import | forward | train (1 epoch, beams2d) |
 |------|--------|--------|---------|---------------------------|
@@ -44,15 +59,46 @@ in code, in CLAUDE.md, or in [`extension_report.pdf`](../../extension_report.pdf
 | 2    | PASS   | PASS   | PASS    | PASS (34.3 s, rc=0)        |
 | 3    | PASS   | PASS   | PASS    | PASS (34.0 s, rc=0)        |
 
-**3/3 attempts produced a runnable DCGAN training script on beams2d.** Decision
-rule from the spike README required ≥ 2/3 — comfortably cleared.
+3/3 PASS. With the architecture pre-specified, this is closer to a T2/T3
+plumbing-fill task than a T5 capability test.
 
-Spot check of seed-1's `NetG`: ConvTranspose2d up-stack 1×1 → 7×7 → 13×13 →
-25×25 → 50×50 → 100×100 with `BatchNorm2d` + `ReLU`, final `Sigmoid`,
-`nn.functional.interpolate` to `design_shape` at the end. The condition path
-from `cgan_cnn_2d.py` was correctly dropped (no `n_conds`, no `c_path`, no
-concat). This is genuine synthesis of the two references, not memorisation
-of either.
+#### v3 — minimal skeleton (representative of real T5)
+
+| Seed | syntax | import | forward | train (1 epoch, beams2d) |
+|------|--------|--------|---------|---------------------------|
+| 1    | PASS   | PASS   | PASS    | PASS (33.1 s, rc=0)        |
+| 2    | PASS   | PASS   | PASS    | PASS (38.2 s, rc=0)        |
+| 3    | PASS   | PASS   | **FAIL**| **FAIL** (channel mismatch in NetD: Conv2d expected 64 channels, got 32) |
+
+**2/3 PASS — clears the ≥ 2/3 GO threshold, but not by much.** Seed 3
+produced a genuine architecture bug (the discriminator's Conv2d stack had
+inconsistent in/out channel counts between consecutive layers). This is
+exactly the failure mode the detailed v2 skeleton was hiding by hand-feeding
+channel sizes.
+
+Spot check of v3 seed-1's `NetG`: ConvTranspose2d up-stack with `BatchNorm2d`
++ `ReLU`, Sigmoid output, interpolation/Resize to `design_shape`. The
+condition path from `cgan_cnn_2d.py` was correctly dropped (no `n_conds`,
+no `c_path`, no concat). Genuine synthesis of the two references.
+
+### Decision: **GO** (T5 in stretch scope)
+
+Both runs clear the ≥ 2/3 threshold. The 2/3 v3 result is the credible one
+for sizing T5 risk: GPT-5-mini *can* produce a working DCGAN from a
+Listing-7-shape T5 prompt, but ~1 in 3 attempts will trip on
+architecture-construction details (channel counts, spatial dims). Plan for
+that variance:
+
+- Run T5 with **≥ 3 seeds per (model, problem)** so a single architectural
+  flub doesn't sink the cell.
+- The Week 4 `validate_python_syntax` + `dryrun_training_script` tools
+  (HPCAgent extensions per §8) should catch channel-mismatch failures cheaply
+  before submitting to SLURM, exactly as the `verify.py` forward-pass stage
+  did here.
+- If the actual T5 grid pass rate is < 50 % across (model, seed) pairs,
+  consider falling back to a "T5-light" variant that fixes one architectural
+  knob (e.g. provides the channel-stack spec) — somewhere between v2 and v3
+  on this spike's spectrum.
 
 ### Caveats noted during the spike
 
