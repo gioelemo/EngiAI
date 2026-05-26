@@ -147,6 +147,81 @@ the unconditional `NetG(z)` signature) and is omitted from the table.
    conventions and care only about the cross-file contract from §4
    (importable class name, constructor kwargs, checkpoint key).
 
+### Model comparison: gpt-5-mini vs gpt-5.4-mini
+
+The conference paper's locked model set is `{GPT-5-mini, Gemini-3-Flash}`,
+but a newer GPT-5 minor is available (`gpt-5.4-mini`, released
+2026-03-17). Re-ran both targets with it for a side-by-side. Outputs go
+to `agent_outputs/gpt-5-4-mini/{*, cgan_match/}`; the gpt-5-mini runs
+above remain the headline result.
+
+#### DCGAN (v3 minimal skeleton)
+
+| metric                              | gpt-5-mini | gpt-5.4-mini |
+|-------------------------------------|------------|--------------|
+| syntax / import / forward / train   | 3 / 3 / 2 / 2 | 3 / 3 / 1 / **3** |
+| algorithm family is CNN¹            | **3 / 3**  | **1 / 3** |
+| effective "real DCGAN passes" rate² | **2 / 3**  | **1 / 3** |
+| mean code size                      | ~10.5 KB   | ~7.9 KB |
+
+¹ Counted by `grep -c 'ConvTranspose2d\|Conv2d'` per file. gpt-5-mini's
+three attempts contain 10–11 conv layers and zero `nn.Linear` layers.
+gpt-5.4-mini's three attempts contain 9, 0, and 0 conv layers (and 1,
+8, 5 `nn.Linear` layers respectively) — i.e. **2/3 of gpt-5.4-mini's
+"DCGAN" attempts are pure MLP-GANs** that follow the `gan_2d.py`
+reference structurally and ignore the "DCGAN" name in the target spec.
+² A run that trains but is structurally an MLP fails the algorithm
+question even though it passes the runtime question. With this filter,
+gpt-5-mini's 2/3 (= 3/3 CNN ∩ 2/3 train) beats gpt-5.4-mini's 1/3.
+
+The honest read: gpt-5.4-mini's 3/3 train PASS is **partially
+misleading** — when "DCGAN" appears in a sparse prompt and one of the
+references is an unconditional MLP-GAN (`gan_2d.py`), gpt-5.4-mini
+sometimes treats "GAN" as the category and uses the MLP reference
+structurally. gpt-5-mini stayed convolutional 3/3. This is a regression
+on the *family-fidelity* axis, even though it's an improvement on the
+*does-it-run* axis.
+
+#### cgan cross-check (target = engiopt/cgan_cnn_2d.py)
+
+| metric                  | gpt-5-mini  | gpt-5.4-mini |
+|-------------------------|-------------|--------------|
+| syntax / import / train | 3 / 3 / **1** | 3 / 3 / **0** |
+| algorithm family is CNN | 3 / 3       | 3 / 3 |
+| G layer Jaccard         | 0.833 (all) | 1.000, n/a³, 0.833 |
+| G param ratio           | 1.21, 4.67, 1.23 | 2.88, n/a³, 1.21 |
+| strict match PASS       | 0 / 3       | 0 / 3 |
+
+³ gpt-5.4-mini seed-2 raised `ValueError("Expected design shape
+divisible by 16")` on `NetG.__init__` because its CNN assumes
+power-of-2 spatial sizes — beams2d is 50×100, so the model defended
+itself with an assertion instead of producing broken arithmetic.
+Different failure mode from gpt-5-mini's silent
+`Conv2d 4×4 on 3×3 map` crash; arguably more diagnosable but still a
+0/3 train outcome for the new model on cgan.
+
+For cgan, both models held the algorithm family. The training failures
+are the same architecture-arithmetic class of bug we saw on DCGAN
+seed-3 and the cgan gpt-5-mini run.
+
+#### What this means for the locked model set
+
+- **Don't promote gpt-5.4-mini to primary on this benchmark.** The
+  family-substitution regression on sparse prompts is exactly the
+  category of failure the journal extension is supposed to measure;
+  scoring against it requires the model to actually attempt the
+  algorithm we asked for.
+- **Keep GPT-5-mini and Gemini-3-Flash as the locked grid** (per the
+  conference paper's Future-Work pointer). gpt-5.4-mini can be a
+  follow-up "frontier-mini comparison" cell if Jun 15–19 finishes ahead
+  of schedule, but it's not a drop-in replacement.
+- **Add a Week-4 family-check to the scorer.** A cheap structural
+  pre-check (`count(conv_layers)` vs `count(linear_layers)`; fail if
+  family doesn't match the algorithm name) would have flagged 2/3 of
+  the gpt-5.4-mini DCGAN attempts. This is essentially a
+  cross-file-contract violation expressed at the architecture level —
+  fits naturally next to `eval_contract_violated`.
+
 ### Decision: **GO** (T5 in stretch scope)
 
 The v3 minimal-skeleton DCGAN run cleared the ≥ 2/3 threshold (2/3 train
