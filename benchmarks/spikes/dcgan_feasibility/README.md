@@ -54,11 +54,24 @@ The outcome (with v2 vs v3 comparison + supporting evidence) is written to
 ```bash
 # From repo root, with .env loaded (OPENAI_API_KEY must be set):
 
+# --- DCGAN feasibility (default target; pure capability test) ---
+
 # 1. Sample 3 completions from GPT-5-mini.
 python benchmarks/spikes/dcgan_feasibility/run_spike.py
 
 # 2. Verify them all (writes results.json).
 python benchmarks/spikes/dcgan_feasibility/verify.py
+
+# --- cgan_cnn_2d cross-check (target exists in engiopt, structural match) ---
+
+# 1. Sample 3 cgan completions (different skeleton + references).
+python benchmarks/spikes/dcgan_feasibility/run_spike.py --target cgan
+
+# 2. Verify + structural match against engiopt's real cgan_cnn_2d.
+python benchmarks/spikes/dcgan_feasibility/verify.py \
+    --glob 'cgan_match/cgan_attempt_*.py' \
+    --match-against benchmarks/spikes/dcgan_feasibility/references/cgan_cnn_2d.py \
+    --out benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/results.json
 
 # Optional: smaller / different model:
 python benchmarks/spikes/dcgan_feasibility/run_spike.py --model openai:gpt-4.1 --seeds 7 8 9
@@ -66,6 +79,28 @@ python benchmarks/spikes/dcgan_feasibility/run_spike.py --model openai:gpt-4.1 -
 # Optional: skip the (slowest) subprocess training stage:
 python benchmarks/spikes/dcgan_feasibility/verify.py --skip-train
 ```
+
+### Targets
+
+| target | skeleton              | refs                            | output subdir           | match check |
+|--------|-----------------------|---------------------------------|-------------------------|-------------|
+| dcgan  | t5_skeleton.py        | cgan_cnn_2d.py + gan_2d.py      | agent_outputs/          | — (no DCGAN ground truth in engiopt) |
+| cgan   | t5_skeleton_cgan.py   | gan_2d.py + cgan_cnn_3d.py      | agent_outputs/cgan_match/ | structural vs engiopt/cgan_cnn_2d.py |
+
+### Match check (`--match-against`)
+
+Compares each agent file's `NetG` / `NetD` to the ground-truth file's
+`Generator` / `Discriminator`:
+
+- **Param ratio**: PASS if `agent_params / gt_params` ∈ [0.3, 3.0].
+- **Layer Jaccard**: PASS if Jaccard overlap of the multiset of `nn.Module`
+  class names used is ≥ 0.6.
+- **Forward output shape**: PASS if exact match (the v1 spike treated this
+  strictly; the writeup notes a known false-positive on `[B, 1]` vs
+  `[B, 1, 1, 1]` convention differences).
+
+Per-network `match.G.pass` / `match.D.pass` = all three sub-checks PASS.
+Per-attempt `match.ok` = both networks PASS.
 
 ## Decision rule (per §10)
 

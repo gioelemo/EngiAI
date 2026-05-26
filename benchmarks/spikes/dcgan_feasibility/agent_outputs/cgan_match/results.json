@@ -1,0 +1,310 @@
+{
+  "summary": {
+    "total": 3,
+    "syntax_ok": 3,
+    "import_ok": 3,
+    "forward_ok": 0,
+    "train_ok": 1,
+    "match_ok": 0
+  },
+  "results": [
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed1_20260526T093020Z.py",
+      "name": "cgan_attempt_seed1_20260526T093020Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": false,
+        "stage": "NetG.__init__",
+        "error": "TypeError: NetG.__init__() missing 1 required positional argument: 'n_conds'"
+      },
+      "train": {
+        "ok": false,
+        "returncode": 1,
+        "train_started": false,
+        "elapsed_s": 31.4,
+        "stdout_tail": "Using device: mps\nDesign shape: (50, 100), n_conds: 4\nStarting 2D conditional CNN-GAN training...\n",
+        "stderr_tail": "envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n  0%|          | 0/1 [00:01<?, ?it/s]\nTraceback (most recent call last):\n  File \"/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed1_20260526T093020Z.py\", line 345, in <module>\n    pred_fake = net_d(gen_designs, conds.view(batch_size, n_conds, 1, 1) if n_conds > 0 else conds)\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1773, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1784, in _call_impl\n    return forward_call(*args, **kwargs)\n  File \"/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed1_20260526T093020Z.py\", line 206, in forward\n    out = self.final_conv(\n        F.pad(h, (1, 1, 1, 1), mode=\"constant\", value=0)\n    )  # pad to 4x4 then final_conv -> 1x1 if kernel_size=4\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1773, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1784, in _call_impl\n    return forward_call(*args, **kwargs)\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/conv.py\", line 548, in forward\n    return self._conv_forward(input, self.weight, self.bias)\n           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/conv.py\", line 543, in _conv_forward\n    return F.conv2d(\n           ~~~~~~~~^\n        input, weight, bias, self.stride, self.padding, self.dilation, self.groups\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\nRuntimeError: Calculated padded input size per channel: (3 x 3). Kernel size: (4 x 4). Kernel size can't be greater than actual input size\n"
+      },
+      "match": {
+        "ok": false,
+        "gt_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/references/cgan_cnn_2d.py",
+        "G": {
+          "pass": true,
+          "agent_params": 763104,
+          "gt_params": 628672,
+          "param_ratio": 1.214,
+          "param_band_ok": true,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "layer_jaccard": 0.833,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1,
+              50,
+              100
+            ],
+            "gt": [
+              2,
+              1,
+              50,
+              100
+            ]
+          },
+          "shape_match": true
+        },
+        "D": {
+          "pass": false,
+          "agent_params": 694400,
+          "gt_params": 416128,
+          "param_ratio": 1.669,
+          "param_band_ok": true,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "layer_jaccard": 0.8,
+          "jaccard_ok": true,
+          "shape": {
+            "error": "RuntimeError: Calculated padded input size per channel: (3 x 3). Kernel size: (4 x 4). Kernel size can't be greater than actual input size"
+          },
+          "shape_match": false
+        }
+      }
+    },
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed2_20260526T093139Z.py",
+      "name": "cgan_attempt_seed2_20260526T093139Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": false,
+        "stage": "NetG.__init__",
+        "error": "TypeError: NetG.__init__() missing 1 required positional argument: 'n_conds'"
+      },
+      "train": {
+        "ok": false,
+        "returncode": 1,
+        "train_started": false,
+        "elapsed_s": 142.2,
+        "stdout_tail": "Using device: mps\nDesign shape: (50, 100)\nNumber of conditions: 4\n",
+        "stderr_tail": "/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n  0%|          | 0/1 [00:01<?, ?it/s]\nTraceback (most recent call last):\n  File \"/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed2_20260526T093139Z.py\", line 361, in <module>\n    real_pred = net_d(batch_designs, conds_in)\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1773, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1784, in _call_impl\n    return forward_call(*args, **kwargs)\n  File \"/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed2_20260526T093139Z.py\", line 207, in forward\n    out = self.final(h)  # (B,1,1,1) or small spatial\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1773, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/module.py\", line 1784, in _call_impl\n    return forward_call(*args, **kwargs)\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/conv.py\", line 548, in forward\n    return self._conv_forward(input, self.weight, self.bias)\n           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/torch/nn/modules/conv.py\", line 543, in _conv_forward\n    return F.conv2d(\n           ~~~~~~~~^\n        input, weight, bias, self.stride, self.padding, self.dilation, self.groups\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\nRuntimeError: Calculated padded input size per channel: (3 x 6). Kernel size: (4 x 4). Kernel size can't be greater than actual input size\n"
+      },
+      "match": {
+        "ok": false,
+        "gt_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/references/cgan_cnn_2d.py",
+        "G": {
+          "pass": false,
+          "agent_params": 2935008,
+          "gt_params": 628672,
+          "param_ratio": 4.669,
+          "param_band_ok": false,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "layer_jaccard": 0.833,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1,
+              64,
+              100
+            ],
+            "gt": [
+              2,
+              1,
+              50,
+              100
+            ]
+          },
+          "shape_match": false
+        },
+        "D": {
+          "pass": false,
+          "agent_params": 728448,
+          "gt_params": 416128,
+          "param_ratio": 1.751,
+          "param_band_ok": true,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "layer_jaccard": 1.0,
+          "jaccard_ok": true,
+          "shape": {
+            "error": "RuntimeError: Calculated padded input size per channel: (3 x 6). Kernel size: (4 x 4). Kernel size can't be greater than actual input size"
+          },
+          "shape_match": false
+        }
+      }
+    },
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed3_20260526T093252Z.py",
+      "name": "cgan_attempt_seed3_20260526T093252Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": false,
+        "stage": "NetG.__init__",
+        "error": "TypeError: NetG.__init__() missing 1 required positional argument: 'n_conds'"
+      },
+      "train": {
+        "ok": true,
+        "returncode": 0,
+        "train_started": false,
+        "elapsed_s": 37.7,
+        "stdout_tail": "Training on device: mps\n",
+        "stderr_tail": "/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:07<00:00,  7.81s/it]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:07<00:00,  7.81s/it]\n"
+      },
+      "match": {
+        "ok": false,
+        "gt_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/references/cgan_cnn_2d.py",
+        "G": {
+          "pass": true,
+          "agent_params": 775312,
+          "gt_params": 628672,
+          "param_ratio": 1.233,
+          "param_band_ok": true,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "ConvTranspose2d",
+            "ReLU",
+            "Sequential",
+            "Tanh"
+          ],
+          "layer_jaccard": 0.833,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1,
+              50,
+              100
+            ],
+            "gt": [
+              2,
+              1,
+              50,
+              100
+            ]
+          },
+          "shape_match": true
+        },
+        "D": {
+          "pass": false,
+          "agent_params": 662784,
+          "gt_params": 416128,
+          "param_ratio": 1.593,
+          "param_band_ok": true,
+          "agent_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential"
+          ],
+          "gt_layers": [
+            "BatchNorm2d",
+            "Conv2d",
+            "LeakyReLU",
+            "Sequential",
+            "Sigmoid"
+          ],
+          "layer_jaccard": 0.8,
+          "jaccard_ok": true,
+          "shape": {
+            "agent": [
+              2,
+              1
+            ],
+            "gt": [
+              2,
+              1,
+              1,
+              1
+            ]
+          },
+          "shape_match": false
+        }
+      }
+    }
+  ]
+}

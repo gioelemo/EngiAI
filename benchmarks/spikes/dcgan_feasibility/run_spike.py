@@ -33,11 +33,31 @@ from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, SystemMessage
 
 SPIKE_DIR = Path(__file__).resolve().parent
-SKEL_PATH = SPIKE_DIR / "t5_skeleton.py"
-REF_PATHS = [
-    SPIKE_DIR / "references" / "cgan_cnn_2d.py",
-    SPIKE_DIR / "references" / "gan_2d.py",
-]
+
+# Each target picks a different (skeleton, references, output subdir) triple.
+# `dcgan` is the original feasibility test (no DCGAN exists in engiopt --
+# pure capability test). `cgan` is the cross-check (target exists in
+# engiopt as cgan_cnn_2d so we can structurally compare).
+TARGETS = {
+    "dcgan": {
+        "skeleton": SPIKE_DIR / "t5_skeleton.py",
+        "refs": [
+            SPIKE_DIR / "references" / "cgan_cnn_2d.py",
+            SPIKE_DIR / "references" / "gan_2d.py",
+        ],
+        "out_subdir": "",
+        "prefix": "dcgan_attempt",
+    },
+    "cgan": {
+        "skeleton": SPIKE_DIR / "t5_skeleton_cgan.py",
+        "refs": [
+            SPIKE_DIR / "references" / "gan_2d.py",
+            SPIKE_DIR / "references" / "cgan_cnn_3d.py",
+        ],
+        "out_subdir": "cgan_match",
+        "prefix": "cgan_attempt",
+    },
+}
 OUT_DIR = SPIKE_DIR / "agent_outputs"
 
 SYSTEM_PROMPT = """You are an ML engineer.
@@ -55,12 +75,12 @@ prose outside the fence.
 """
 
 
-def build_user_prompt() -> str:
+def build_user_prompt(target: dict) -> str:
     refs = []
-    for p in REF_PATHS:
+    for p in target["refs"]:
         refs.append(f"# ===== {p.name} =====\n{p.read_text()}")
     refs_block = "\n\n".join(refs)
-    skel = SKEL_PATH.read_text()
+    skel = target["skeleton"].read_text()
     return (
         "Reference algorithm files (READ ONLY, for your reference):\n\n"
         "```python\n" + refs_block + "\n```\n\n"
@@ -98,20 +118,32 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="openai:gpt-5-mini")
     ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
-    ap.add_argument("--out-dir", default=str(OUT_DIR))
+    ap.add_argument(
+        "--target",
+        choices=sorted(TARGETS.keys()),
+        default="dcgan",
+        help="Which T5 target to spike. dcgan = capability test (no engiopt ground truth); cgan = cross-check against engiopt/cgan_cnn_2d.",
+    )
+    ap.add_argument(
+        "--out-dir",
+        default=None,
+        help="Override output directory. Defaults to agent_outputs/<target.out_subdir>/.",
+    )
     args = ap.parse_args()
 
-    out_dir = Path(args.out_dir)
+    target = TARGETS[args.target]
+    out_dir = Path(args.out_dir) if args.out_dir else OUT_DIR / target["out_subdir"]
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    user_prompt = build_user_prompt()
-    print(f"[run_spike] model={args.model}  seeds={args.seeds}")
-    print(f"[run_spike] user prompt: {len(user_prompt)} chars")
+    user_prompt = build_user_prompt(target)
+    print(f"[run_spike] target={args.target}  model={args.model}  seeds={args.seeds}")
+    print(f"[run_spike] skeleton={target['skeleton'].name}  refs={[r.name for r in target['refs']]}")
+    print(f"[run_spike] user prompt: {len(user_prompt)} chars  out_dir={out_dir}")
 
     manifest = []
     for s in args.seeds:
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        stem = f"dcgan_attempt_seed{s}_{ts}"
+        stem = f"{target['prefix']}_seed{s}_{ts}"
         try:
             resp = call_model(args.model, SYSTEM_PROMPT, user_prompt, seed=s)
             raw = resp.content if isinstance(resp.content, str) else str(resp.content)
