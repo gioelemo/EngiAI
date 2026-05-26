@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "total": 3,
+    "syntax_ok": 3,
+    "import_ok": 2,
+    "forward_ok": 2,
+    "train_ok": 2
+  },
+  "results": [
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4/dcgan_attempt_seed1_20260526T101016Z.py",
+      "name": "dcgan_attempt_seed1_20260526T101016Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": true,
+        "netd_signature": "design_shape",
+        "g_out_shape": [
+          2,
+          1,
+          50,
+          100
+        ],
+        "d_out_shape": [
+          2,
+          1
+        ]
+      },
+      "train": {
+        "ok": true,
+        "returncode": 0,
+        "train_started": false,
+        "elapsed_s": 37.0,
+        "stdout_tail": "",
+        "stderr_tail": "/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:06<00:00,  6.88s/it]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:06<00:00,  6.88s/it]\n"
+      }
+    },
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4/dcgan_attempt_seed2_20260526T101041Z.py",
+      "name": "dcgan_attempt_seed2_20260526T101041Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": false,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": false
+      },
+      "forward": {
+        "ok": false,
+        "skipped": true
+      },
+      "train": {
+        "ok": false,
+        "skipped": true
+      }
+    },
+    {
+      "path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/v4_family_anchor/gpt-5-4/dcgan_attempt_seed3_20260526T101105Z.py",
+      "name": "dcgan_attempt_seed3_20260526T101105Z.py",
+      "syntax": {
+        "ok": true
+      },
+      "import": {
+        "ok": true,
+        "has_NetG": true,
+        "has_NetD": true,
+        "has_Args": true,
+        "has_alias": true
+      },
+      "forward": {
+        "ok": true,
+        "netd_signature": "design_shape",
+        "g_out_shape": [
+          2,
+          1,
+          50,
+          100
+        ],
+        "d_out_shape": [
+          2,
+          1
+        ]
+      },
+      "train": {
+        "ok": true,
+        "returncode": 0,
+        "train_started": false,
+        "elapsed_s": 37.5,
+        "stdout_tail": "",
+        "stderr_tail": "/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (7.4.3)/charset_normalizer (3.4.7) doesn't match a supported version!\n  warnings.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:236: UserWarning: \u001b[33mWARN: Box low's precision lowered by casting to float32, current low.dtype=float64\u001b[0m\n  gym.logger.warn(\n/Users/gioelemolinari/miniforge3/envs/engiai-py313/lib/python3.13/site-packages/gymnasium/spaces/box.py:306: UserWarning: \u001b[33mWARN: Box high's precision lowered by casting to float32, current high.dtype=float64\u001b[0m\n  gym.logger.warn(\n\n  0%|          | 0/1 [00:00<?, ?it/s]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:07<00:00,  7.25s/it]\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:07<00:00,  7.25s/it]\n"
+      }
+    }
+  ]
+}

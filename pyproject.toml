@@ -113,6 +113,10 @@ exclude = [
     "venv",
     "benchmarks/shared/metrics.py",
     "thesis",
+    # Spike harnesses contain skeleton templates with `<fill here>`
+    # placeholders and LLM-produced training scripts. Out of scope for
+    # static lint (already excluded from pyright/mypy above).
+    "benchmarks/spikes",
 ]
 
 # Same as Black.
@@ -266,6 +270,9 @@ exclude = [
   "build",
   "docs",
   "benchmarks/shared/metrics.py",
+  # Spike harnesses contain template files with `<fill here>` placeholders
+  # and LLM-produced training scripts. Out of scope for static checking.
+  "benchmarks/spikes",
 ]
 enableTypeIgnoreComments = true
 reportMissingImports = "none"
@@ -282,6 +289,7 @@ exclude = [
   "build",
   "docs",
   "benchmarks/shared/metrics.py",
+  "benchmarks/spikes",
 ]
 [[tool.mypy.overrides]]
 module = [

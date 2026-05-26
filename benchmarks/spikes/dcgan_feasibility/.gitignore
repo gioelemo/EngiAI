@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+# Ignore runtime artifacts at the top of agent_outputs/, but KEEP
+# archived per-version subdirectories (v1_top_level_b8/, v2_detailed_skeleton/,
+# ...) committed as historical evidence for the writeup.
+/agent_outputs/*.py
+/agent_outputs/*.raw.txt
+/agent_outputs/manifest.json
+/results.json
+images/
+generator.pth
+discriminator.pth
+wandb/

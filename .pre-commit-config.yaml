@@ -13,18 +13,25 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-ast
+        # Spike harnesses contain skeleton templates with `<fill here>`
+        # placeholders that aren't syntactically valid Python yet.
+        exclude: ^benchmarks/spikes/
       - id: check-added-large-files
       - id: check-merge-conflict
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
       - id: detect-private-key
       - id: debug-statements
+        exclude: ^benchmarks/spikes/
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.1
     hooks:
       - id: codespell
         args:
-          - --skip=*.ipynb,*.lock
+          # agent_outputs/ contains LLM-generated training scripts and
+          # raw API responses; excluded since codespell can't reason
+          # about non-English tokens or LLM artifacts.
+          - --skip=*.ipynb,*.lock,*/agent_outputs/*
           - --ignore-words-list=ot,sade,vermillion,iterm,whit,multline
   - repo: https://gitlab.ethz.ch/sis/tools/conventional-commit-lint
     rev: 0.9.0
