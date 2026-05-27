@@ -42,6 +42,7 @@ Usage as a library (this is how the Week-4 scorer should integrate):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import re
 import sys
 import tempfile
@@ -98,6 +99,28 @@ class ValidationReport:
         return asdict(self)
 
 
+def _prime_engibench() -> None:
+    """Force-load engibench.utils.all_problems so it gets cached.
+
+    The engibench package runs `BUILTIN_PROBLEMS = list_problems()` at the
+    top of `engibench/utils/all_problems.py`, and `list_problems()` reads
+    `engibench.problems.__file__`. On Linux + Python 3.13.13 (the GitHub
+    Actions hosted runner), that attribute is missing the first time the
+    chain is loaded from inside a `compile`+`exec`-ed module, raising
+    `AttributeError: __file__`. Calling the import here -- in the
+    validator's own clean import context, before any candidate exec --
+    avoids the problem: engibench's top-level initialization runs once,
+    succeeds, and is cached in `sys.modules`; subsequent
+    `from engibench.utils.all_problems import BUILTIN_PROBLEMS` lines
+    inside candidate files become trivial dict lookups.
+
+    Failures are tolerated quietly. If engibench itself is broken, the
+    candidate's own import statement will surface the underlying error.
+    """
+    with contextlib.suppress(Exception):
+        import engibench.utils.all_problems  # noqa: F401, PLC0415
+
+
 def _import_candidate(path: Path):
     """Import a candidate file without invoking its `if __name__ == "__main__":` body.
 
@@ -117,6 +140,7 @@ def _import_candidate(path: Path):
     ``_is_type`` and crashes with ``AttributeError: 'NoneType' object
     has no attribute '__dict__'`` if the entry is missing.
     """
+    _prime_engibench()
     mod_name = f"_contract_candidate_{path.stem}"
     mod = types.ModuleType(mod_name)
     mod.__file__ = str(path)

@@ -26,8 +26,22 @@ from benchmarks.problems.training_code_beams2d.contract_validator import (
 
 @pytest.fixture(scope="module")
 def cgan_cnn_2d_path() -> Path:
-    """Resolve the installed engiopt/cgan_cnn_2d/cgan_cnn_2d.py file."""
+    """Resolve the installed engiopt/cgan_cnn_2d/cgan_cnn_2d.py file.
+
+    Also force-loads ``engibench.utils.all_problems`` so its top-level
+    ``BUILTIN_PROBLEMS = list_problems()`` initializer runs once in the
+    test's own context. Without this, the first transitive import of
+    that module from inside the validator's ``compile`` + ``exec`` chain
+    raises ``AttributeError: __file__`` on Linux + Python 3.13.13 (the
+    GitHub Actions hosted-runner combo). If even the direct import fails
+    here, skip rather than fail -- the tests would surface confusing
+    exec-time errors otherwise.
+    """
     engiopt = pytest.importorskip("engiopt")
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
     candidate = Path(engiopt.__file__).parent / "cgan_cnn_2d" / "cgan_cnn_2d.py"
     if not candidate.exists():
         pytest.skip(f"engiopt cgan_cnn_2d.py not found at {candidate}")
