@@ -42,6 +42,7 @@ Usage as a library (this is how the Week-4 scorer should integrate):
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import re
 import sys
@@ -65,9 +66,34 @@ BEAMS2D_DESIGN_SHAPE: tuple[int, int] = (50, 100)
 # the suffix. The negative lookbehind rejects matches preceded by an
 # identifier character, leaving f-string interpolations like
 # `f"{...}_generator"` as the only matches.
-_GENERATOR_CKPT_KEY_RE = re.compile(r"""["']generator["']""")
 _ARTIFACT_NAME_RE = re.compile(r"""(?<![A-Za-z0-9_])_generator["':]""")
 _SEED_ALIAS_RE = re.compile(r"seed_(?:\d+|\{)")
+
+
+def _file_declares_generator_ckpt_key(src: str) -> bool:
+    """Return True iff the source declares a dict literal with a ``"generator"`` key.
+
+    Walks the AST and inspects every ``ast.Dict`` node for a string-constant
+    key equal to ``"generator"``. This is the right granularity for engiopt's
+    B8 checkpoint convention (``ckpt_gen = {"generator": ..., ...}`` then
+    ``torch.save(ckpt_gen, ...)``): the dict literal is what carries the
+    key, regardless of whether it gets saved immediately or via a variable.
+
+    Stricter than a plain regex over the source -- a docstring, comment, or
+    log message that happens to contain the literal string ``"generator"``
+    is ignored because it does not appear in any ``ast.Dict`` node.
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key in node.keys:
+            if isinstance(key, ast.Constant) and key.value == "generator":
+                return True
+    return False
 
 
 @dataclass
@@ -252,13 +278,16 @@ def check_checkpoint(
             f"class-level round-trip failed: {type(e).__name__}: {e}",
         )
 
-    # (b) Source-level grep -- the file itself must save under the key.
-    if not _GENERATOR_CKPT_KEY_RE.search(src):
+    # (b) Source-level AST walk -- the file itself must declare a dict
+    # literal with a "generator" key. AST-based so docstrings, comments,
+    # or log messages that happen to contain the string "generator" don't
+    # falsely satisfy the contract.
+    if not _file_declares_generator_ckpt_key(src):
         return ContractResult(
             "checkpoint",
             False,
-            'class-level round-trip passes, but the source file does not contain the "generator" key '
-            "in any string literal. Likely the B8 checkpoint block was dropped or renamed.",
+            "class-level round-trip passes, but no dict literal in the source declares a "
+            '"generator" key. Likely the B8 checkpoint block was dropped or renamed.',
         )
 
     return ContractResult(

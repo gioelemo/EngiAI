@@ -172,6 +172,45 @@ def test_missing_checkpoint_key_fails_checkpoint(
 
 
 @pytest.mark.unit
+def test_docstring_mentioning_generator_key_does_not_satisfy_checkpoint(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
+    """Negative: a docstring mentioning the "generator" key isn't enough.
+
+    Guards against the false positive the Copilot review flagged on the
+    initial PR: the previous regex-based source check would match the
+    literal string `"generator"` in a docstring, comment, or log message,
+    so a candidate could rename the actual dict key (real contract
+    violation) while keeping a textual mention and still pass contract 3.
+
+    The AST-based check looks specifically at `ast.Dict` keys, so this
+    file -- which only mentions the key in prose -- must fail.
+    """
+    dst = tmp_path / "docstring_only.py"
+    text = cgan_cnn_2d_path.read_text()
+    # Rename the real dict key so the AST walk has nothing to find.
+    text = text.replace(
+        '"generator": generator.state_dict()',
+        '"net_g_state": generator.state_dict()',
+    )
+    # Append a throwaway function whose docstring mentions the literal
+    # `"generator"` key in prose. Goes at the end so `from __future__`
+    # imports stay at the top of the module.
+    text = text + (
+        "\n\n"
+        "def _checkpoint_docstring():\n"
+        '    """The trained model is stored under the "generator" key."""\n'
+    )
+    dst.write_text(text)
+
+    report = validate(dst)
+    assert report.symbol.ok
+    assert report.signature.ok
+    assert not report.checkpoint.ok
+    assert "dict literal" in report.checkpoint.detail.lower()
+
+
+@pytest.mark.unit
 def test_missing_artifact_name_fails_artifact_name(
     cgan_cnn_2d_path: Path, tmp_path: Path
 ) -> None:
