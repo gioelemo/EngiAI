@@ -101,16 +101,27 @@ class ValidationReport:
 def _import_candidate(path: Path):
     """Import a candidate file without invoking its `if __name__ == "__main__":` body.
 
-    Python 3.13's @dataclass requires the module to be registered in
-    `sys.modules` before exec_module, otherwise it crashes at
-    `dataclasses._is_type`. This is the same pattern as the spike's
-    verify.py.
+    Two attributes have to be set explicitly before `exec_module`:
+
+      * `sys.modules[mod_name] = mod` -- Python 3.13's `@dataclass` looks
+        up `cls.__module__` in `sys.modules` during `_is_type`, and
+        crashes with `AttributeError: 'NoneType' object has no attribute
+        '__dict__'` if the entry isn't there.
+      * `mod.__file__ = str(path)` -- engiopt's training files read
+        `os.path.basename(__file__)` at module-import time (e.g. to derive
+        a default `algo` field on the `Args` dataclass). `module_from_spec`
+        usually populates `__file__` from `spec.origin`, but Python
+        3.13.13's site-packages-loader path on Linux CI doesn't always
+        do so, raising `AttributeError: __file__` from inside
+        `exec_module`. Setting it ourselves makes the loader behaviour
+        consistent across platforms.
     """
     mod_name = f"_contract_candidate_{path.stem}"
-    spec = importlib.util.spec_from_file_location(mod_name, path)
+    spec = importlib.util.spec_from_file_location(mod_name, str(path))
     if spec is None or spec.loader is None:
         raise RuntimeError(f"could not build module spec for {path}")
     mod = importlib.util.module_from_spec(spec)
+    mod.__file__ = str(path)
     sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
