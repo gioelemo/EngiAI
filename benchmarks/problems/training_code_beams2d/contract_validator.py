@@ -42,11 +42,11 @@ Usage as a library (this is how the Week-4 scorer should integrate):
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import re
 import sys
 import tempfile
 import traceback
+import types
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -101,29 +101,28 @@ class ValidationReport:
 def _import_candidate(path: Path):
     """Import a candidate file without invoking its `if __name__ == "__main__":` body.
 
-    Two attributes have to be set explicitly before `exec_module`:
+    Uses an explicit ``compile`` + ``exec`` rather than
+    ``importlib.util.spec_from_file_location`` + ``exec_module``. The
+    loader-machinery path was raising ``AttributeError: __file__`` from
+    inside ``exec_module`` on Linux CI (Python 3.13.13) even after
+    setting ``mod.__file__`` on the freshly-constructed module --
+    apparently some path in ``SourceFileLoader.exec_module`` (or one
+    of the transitive imports it triggers) re-reads the attribute and
+    finds it cleared. compile+exec avoids the loader entirely and
+    makes module attributes purely a function of what we set on
+    ``mod.__dict__`` before the exec call.
 
-      * `sys.modules[mod_name] = mod` -- Python 3.13's `@dataclass` looks
-        up `cls.__module__` in `sys.modules` during `_is_type`, and
-        crashes with `AttributeError: 'NoneType' object has no attribute
-        '__dict__'` if the entry isn't there.
-      * `mod.__file__ = str(path)` -- engiopt's training files read
-        `os.path.basename(__file__)` at module-import time (e.g. to derive
-        a default `algo` field on the `Args` dataclass). `module_from_spec`
-        usually populates `__file__` from `spec.origin`, but Python
-        3.13.13's site-packages-loader path on Linux CI doesn't always
-        do so, raising `AttributeError: __file__` from inside
-        `exec_module`. Setting it ourselves makes the loader behaviour
-        consistent across platforms.
+    ``sys.modules[mod_name] = mod`` is still load-bearing: Python 3.13's
+    ``@dataclass`` looks up ``cls.__module__`` in ``sys.modules`` during
+    ``_is_type`` and crashes with ``AttributeError: 'NoneType' object
+    has no attribute '__dict__'`` if the entry is missing.
     """
     mod_name = f"_contract_candidate_{path.stem}"
-    spec = importlib.util.spec_from_file_location(mod_name, str(path))
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"could not build module spec for {path}")
-    mod = importlib.util.module_from_spec(spec)
+    mod = types.ModuleType(mod_name)
     mod.__file__ = str(path)
     sys.modules[mod_name] = mod
-    spec.loader.exec_module(mod)
+    code = compile(path.read_text(), str(path), "exec")
+    exec(code, mod.__dict__)
     return mod
 
 
