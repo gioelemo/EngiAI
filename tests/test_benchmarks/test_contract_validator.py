@@ -7,7 +7,9 @@ Negative cases: derived from the positive file with a targeted single-
 contract violation. Each test confirms that exactly the expected
 contract fails while the others continue to pass (or, when an upstream
 check fails, are skipped). The "import-fail" case exercises the
-exception-handling path where all four checks are marked failed.
+exception-handling path where the three dynamic checks (symbol,
+signature, checkpoint) fail while the static `artifact_name` check
+remains independent and can still pass.
 """
 
 from __future__ import annotations
