@@ -135,7 +135,9 @@ def check_symbol(mod) -> ContractResult:
     return ContractResult("symbol", True, f"resolved to {mod.Generator.__qualname__}")
 
 
-def check_signature(mod, *, latent_dim: int, n_conds: int, design_shape: tuple[int, int]) -> ContractResult:
+def check_signature(
+    mod, *, latent_dim: int, n_conds: int, design_shape: tuple[int, int]
+) -> ContractResult:
     """Contract 2: `Generator(latent_dim, n_conds, design_shape)` constructs.
 
     The engiopt eval companions instantiate the generator via these exact
@@ -190,7 +192,9 @@ def check_checkpoint(
 
     # (a) Class-level round-trip.
     try:
-        g = generator_cls(latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape)
+        g = generator_cls(
+            latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+        )
         with tempfile.NamedTemporaryFile(suffix=".pth", delete=False) as f:
             ckpt_path = Path(f.name)
         try:
@@ -198,15 +202,21 @@ def check_checkpoint(
             ckpt = th.load(ckpt_path, weights_only=True)
             if "generator" not in ckpt:
                 return ContractResult(
-                    "checkpoint", False, "round-trip lost the 'generator' key (torch.save / torch.load mismatch)."
+                    "checkpoint",
+                    False,
+                    "round-trip lost the 'generator' key (torch.save / torch.load mismatch).",
                 )
-            generator_cls(latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape).load_state_dict(
-                ckpt["generator"]
-            )
+            generator_cls(
+                latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+            ).load_state_dict(ckpt["generator"])
         finally:
             ckpt_path.unlink(missing_ok=True)
     except Exception as e:
-        return ContractResult("checkpoint", False, f"class-level round-trip failed: {type(e).__name__}: {e}")
+        return ContractResult(
+            "checkpoint",
+            False,
+            f"class-level round-trip failed: {type(e).__name__}: {e}",
+        )
 
     # (b) Source-level grep -- the file itself must save under the key.
     if not _GENERATOR_CKPT_KEY_RE.search(src):
@@ -217,7 +227,9 @@ def check_checkpoint(
             "in any string literal. Likely the B8 checkpoint block was dropped or renamed.",
         )
 
-    return ContractResult("checkpoint", True, "class-level round-trip + source mentions \"generator\" key")
+    return ContractResult(
+        "checkpoint", True, 'class-level round-trip + source mentions "generator" key'
+    )
 
 
 def check_artifact_name(src: str) -> ContractResult:
@@ -243,7 +255,9 @@ def check_artifact_name(src: str) -> ContractResult:
             "`_generator` artifact name found but no `seed_{seed}` alias. Eval companions look up "
             "the artifact by `seed_{seed}`.",
         )
-    return ContractResult("artifact_name", True, "found both `_generator` name and `seed_{seed}` alias")
+    return ContractResult(
+        "artifact_name", True, "found both `_generator` name and `seed_{seed}` alias"
+    )
 
 
 def validate(
@@ -272,12 +286,16 @@ def validate(
             symbol=skip,
             signature=skip,
             checkpoint=skip,
-            artifact_name=check_artifact_name(src),  # purely static, so still informative
+            artifact_name=check_artifact_name(
+                src
+            ),  # purely static, so still informative
             extras={"import_error": traceback.format_exc(limit=4)},
         )
 
     symbol = check_symbol(mod)
-    signature = check_signature(mod, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape)
+    signature = check_signature(
+        mod, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+    )
     checkpoint = check_checkpoint(
         mod, src, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
     )
@@ -301,7 +319,9 @@ def _print_report(report: ValidationReport) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Validate the section-4 cross-file contracts on a candidate training file.")
+    ap = argparse.ArgumentParser(
+        description="Validate the section-4 cross-file contracts on a candidate training file."
+    )
     ap.add_argument("path", help="Path to a candidate training file (a single .py).")
     ap.add_argument("--latent-dim", type=int, default=BEAMS2D_LATENT_DIM)
     ap.add_argument("--n-conds", type=int, default=BEAMS2D_N_CONDS)

@@ -70,7 +70,9 @@ def test_validate_honors_custom_constructor_kwargs(cgan_cnn_2d_path: Path) -> No
 
 
 @pytest.mark.unit
-def test_missing_generator_symbol_fails_symbol(cgan_cnn_2d_path: Path, tmp_path: Path) -> None:
+def test_missing_generator_symbol_fails_symbol(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
     """Negative: renaming the class without keeping an alias breaks contract 1.
 
     The skeleton-design rule from the DCGAN spike (option A″ in section 6 of
@@ -87,7 +89,9 @@ def test_missing_generator_symbol_fails_symbol(cgan_cnn_2d_path: Path, tmp_path:
     )
     # Also retarget the only other in-file reference, otherwise the file
     # itself can't import.
-    dst.write_text(dst.read_text().replace("generator = Generator(", "generator = _NotGenerator("))
+    dst.write_text(
+        dst.read_text().replace("generator = Generator(", "generator = _NotGenerator(")
+    )
 
     report = validate(dst)
     assert not report.symbol.ok
@@ -95,7 +99,9 @@ def test_missing_generator_symbol_fails_symbol(cgan_cnn_2d_path: Path, tmp_path:
 
 
 @pytest.mark.unit
-def test_wrong_constructor_signature_fails_signature(cgan_cnn_2d_path: Path, tmp_path: Path) -> None:
+def test_wrong_constructor_signature_fails_signature(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
     """Negative: dropping the `n_conds` kwarg breaks contract 2.
 
     This is the exact failure mode the spike found when a model wrote
@@ -112,11 +118,15 @@ def test_wrong_constructor_signature_fails_signature(cgan_cnn_2d_path: Path, tmp
     report = validate(dst)
     assert report.symbol.ok  # class still imports
     assert not report.signature.ok
-    assert "n_conds" in report.signature.detail or "TypeError" in report.signature.detail
+    assert (
+        "n_conds" in report.signature.detail or "TypeError" in report.signature.detail
+    )
 
 
 @pytest.mark.unit
-def test_missing_checkpoint_key_fails_checkpoint(cgan_cnn_2d_path: Path, tmp_path: Path) -> None:
+def test_missing_checkpoint_key_fails_checkpoint(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
     """Negative: B8 saving under a non-canonical key breaks contract 3.
 
     The class round-trip part of the check still passes (we run our own
@@ -135,7 +145,9 @@ def test_missing_checkpoint_key_fails_checkpoint(cgan_cnn_2d_path: Path, tmp_pat
     # `_generator` which the regex also catches; we leave that alone so
     # contract 4 stays green).
     text = dst.read_text()
-    text = text.replace('th.save(ckpt_gen, "generator.pth")', 'th.save(ckpt_gen, "net_g.pth")')
+    text = text.replace(
+        'th.save(ckpt_gen, "generator.pth")', 'th.save(ckpt_gen, "net_g.pth")'
+    )
     dst.write_text(text)
 
     report = validate(dst)
@@ -146,7 +158,9 @@ def test_missing_checkpoint_key_fails_checkpoint(cgan_cnn_2d_path: Path, tmp_pat
 
 
 @pytest.mark.unit
-def test_missing_artifact_name_fails_artifact_name(cgan_cnn_2d_path: Path, tmp_path: Path) -> None:
+def test_missing_artifact_name_fails_artifact_name(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
     """Negative: renaming the wandb artifact's `_generator` suffix breaks contract 4."""
     dst = tmp_path / "wrong_artifact.py"
     text = cgan_cnn_2d_path.read_text()
