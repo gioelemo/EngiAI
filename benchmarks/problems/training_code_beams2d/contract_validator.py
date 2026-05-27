@@ -76,29 +76,78 @@ _ARTIFACT_NAME_RE = re.compile(r"""(?<![A-Za-z0-9_])_generator["':]""")
 _SEED_ALIAS_RE = re.compile(r"seed_(?:\d+|\{)")
 
 
-def _file_declares_generator_ckpt_key(src: str) -> bool:
-    """Return True iff the source declares a dict literal with a ``"generator"`` key.
+def _dict_has_string_key(node: ast.Dict, key: str) -> bool:
+    """Return True iff ``node`` has a string-constant key equal to ``key``."""
+    return any(isinstance(k, ast.Constant) and k.value == key for k in node.keys)
 
-    Walks the AST and inspects every ``ast.Dict`` node for a string-constant
-    key equal to ``"generator"``. This is the right granularity for engiopt's
-    B8 checkpoint convention (``ckpt_gen = {"generator": ..., ...}`` then
-    ``torch.save(ckpt_gen, ...)``): the dict literal is what carries the
-    key, regardless of whether it gets saved immediately or via a variable.
 
-    Stricter than a plain regex over the source -- a docstring, comment, or
-    log message that happens to contain the literal string ``"generator"``
-    is ignored because it does not appear in any ``ast.Dict`` node.
+def _file_saves_dict_with_generator_key(src: str) -> bool:
+    """Return True iff some ``torch.save`` / ``th.save`` call saves a dict with key ``"generator"``.
+
+    Two accepted shapes (the only ones engiopt's B8 convention actually uses):
+
+      * **Inline**:  ``torch.save({"generator": ..., ...}, ckpt_path)``
+      * **Variable-bound**:
+            ``ckpt_gen = {"generator": ..., ...}``
+            ``torch.save(ckpt_gen, ckpt_path)``
+
+    For the variable-bound case we do a single-assignment scan: any
+    top-level ``ast.Assign`` whose target is a bare ``Name`` and whose
+    value is a Dict literal contributes the dict's string keys to a
+    ``bindings`` table; a later ``torch.save(<name>, ...)`` call is
+    matched against that table.
+
+    Stricter than the earlier "any dict literal with a ``"generator"``
+    key anywhere in the file" check (the issue Copilot's PR review
+    flagged): an unrelated ``_doc = {"generator": "DCGAN reference"}``
+    no longer satisfies the contract on its own -- the dict must
+    actually flow into a ``torch.save`` call.
+
+    Known false-negatives (acceptable for engiopt's B8 convention,
+    documented so a future tightening pass knows where to look):
+
+      * Dict built incrementally (``ckpt = {}; ckpt["generator"] = ...``).
+      * Dict reassigned through more than one variable
+        (``a = {...}; b = a; torch.save(b, ...)``).
+      * Conditional / branched assignments.
     """
     try:
         tree = ast.parse(src)
     except SyntaxError:
         return False
+
+    # Pass 1: gather single-assignment bindings of bare names to Dict literals.
+    bindings: dict[str, set[str]] = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Dict):
+        if not isinstance(node, ast.Assign):
             continue
-        for key in node.keys:
-            if isinstance(key, ast.Constant) and key.value == "generator":
-                return True
+        if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+            continue
+        if not isinstance(node.value, ast.Dict):
+            continue
+        varname = node.targets[0].id
+        bindings[varname] = {
+            k.value
+            for k in node.value.keys
+            if isinstance(k, ast.Constant) and isinstance(k.value, str)
+        }
+
+    # Pass 2: find torch.save / th.save calls and check the first arg.
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute) or func.attr != "save":
+            continue
+        if not isinstance(func.value, ast.Name) or func.value.id not in ("torch", "th"):
+            continue
+        if not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Dict) and _dict_has_string_key(first, "generator"):
+            return True
+        if isinstance(first, ast.Name) and "generator" in bindings.get(first.id, set()):
+            return True
     return False
 
 
@@ -336,20 +385,25 @@ def check_checkpoint(
             f"class-level round-trip failed: {type(e).__name__}: {e}",
         )
 
-    # (b) Source-level AST walk -- the file itself must declare a dict
-    # literal with a "generator" key. AST-based so docstrings, comments,
-    # or log messages that happen to contain the string "generator" don't
-    # falsely satisfy the contract.
-    if not _file_declares_generator_ckpt_key(src):
+    # (b) Source-level AST walk -- the file's torch.save / th.save call
+    # must actually save a dict that has "generator" as a key. Anchored
+    # to the save call (not just any dict literal anywhere in the file)
+    # so a stray unrelated dict like `_meta = {"generator": "DCGAN"}`
+    # doesn't satisfy the contract on its own.
+    if not _file_saves_dict_with_generator_key(src):
         return ContractResult(
             "checkpoint",
             False,
-            "class-level round-trip passes, but no dict literal in the source declares a "
-            '"generator" key. Likely the B8 checkpoint block was dropped or renamed.',
+            "class-level round-trip passes, but no torch.save call in the source "
+            'persists a dict with a "generator" key (inline or via a single-assignment '
+            "variable binding). Likely the B8 checkpoint block was dropped, renamed, "
+            "or saves under a different key.",
         )
 
     return ContractResult(
-        "checkpoint", True, 'class-level round-trip + source mentions "generator" key'
+        "checkpoint",
+        True,
+        'class-level round-trip + torch.save call persists a dict with the "generator" key',
     )
 
 

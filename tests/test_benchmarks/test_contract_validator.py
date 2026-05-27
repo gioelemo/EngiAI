@@ -209,7 +209,12 @@ def test_docstring_mentioning_generator_key_does_not_satisfy_checkpoint(
     assert report.symbol.ok
     assert report.signature.ok
     assert not report.checkpoint.ok
-    assert "dict literal" in report.checkpoint.detail.lower()
+    # Detail mentions either torch.save or "generator" -- the stricter
+    # check now anchors on the save call, not on any dict-literal mention.
+    assert (
+        "torch.save" in report.checkpoint.detail.lower()
+        or "generator" in report.checkpoint.detail.lower()
+    )
 
 
 @pytest.mark.unit
@@ -240,6 +245,83 @@ def test_missing_artifact_name_fails_artifact_name(
 
 
 @pytest.mark.unit
+def test_unsaved_dict_with_generator_key_does_not_satisfy_checkpoint(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
+    """Negative: a stray ``{"generator": ...}`` dict that never flows into ``torch.save`` isn't enough.
+
+    Guards against the second-round false positive Copilot's PR review
+    flagged on contract 3: the previous AST check accepted any dict
+    literal in the file with a ``"generator"`` key, even if that dict was
+    unrelated to the checkpoint and never passed to ``torch.save``. The
+    tightened helper ties the key check to the first arg of a
+    ``torch.save`` call (inline dict, or a variable assigned to a dict
+    literal earlier in the module), so a stray reference must fail.
+    """
+    dst = tmp_path / "stray_dict_only.py"
+    text = cgan_cnn_2d_path.read_text()
+    # Rename the real saved dict key so the actual torch.save call no
+    # longer persists a "generator" key.
+    text = text.replace(
+        '"generator": generator.state_dict()',
+        '"net_g_state": generator.state_dict()',
+    )
+    # Append a stray dict that mentions "generator" as a key but is never
+    # saved -- its job is to demonstrate that the previous looser check
+    # would falsely accept this file.
+    text = text + (
+        "\n\n"
+        "# Stray reference dict, never passed to torch.save.\n"
+        '_unrelated_metadata = {"generator": "DCGAN reference for citation"}\n'
+    )
+    dst.write_text(text)
+
+    report = validate(dst)
+    assert report.symbol.ok
+    assert report.signature.ok
+    assert not report.checkpoint.ok
+    assert "torch.save" in report.checkpoint.detail.lower() or (
+        "generator" in report.checkpoint.detail.lower()
+    )
+
+
+@pytest.mark.unit
+def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
+    """Positive: inline ``torch.save({"generator": ...}, ...)`` should satisfy contract 3.
+
+    engiopt's canonical file uses the variable-bound pattern
+    (``ckpt_gen = {...}; th.save(ckpt_gen, ...)``). This test covers the
+    inline variant -- the helper should accept both shapes since both
+    end up persisting a dict with the ``"generator"`` key.
+    """
+    dst = tmp_path / "inline_save.py"
+    text = cgan_cnn_2d_path.read_text()
+    # Rewrite the B8 block to use an inline save instead of a variable.
+    text = text.replace(
+        "ckpt_gen = {\n"
+        '                        "epoch": epoch,\n'
+        '                        "batches_done": batches_done,\n'
+        '                        "generator": generator.state_dict(),\n'
+        '                        "optimizer_generator": optimizer_generator.state_dict(),\n'
+        '                        "loss": g_loss.item(),\n'
+        "                    }",
+        "ckpt_gen = None",  # placeholder so the variable still exists
+    )
+    text = text.replace(
+        'th.save(ckpt_gen, "generator.pth")',
+        'th.save({"generator": generator.state_dict()}, "generator.pth")',
+    )
+    dst.write_text(text)
+
+    report = validate(dst)
+    assert report.symbol.ok
+    assert report.signature.ok
+    assert report.checkpoint.ok
+
+
+@pytest.mark.unit
 def test_comments_mentioning_artifact_patterns_do_not_satisfy_artifact_name(
     tmp_path: Path,
 ) -> None:
@@ -259,6 +341,8 @@ def test_comments_mentioning_artifact_patterns_do_not_satisfy_artifact_name(
     dst.write_text(
         '"""Module docstring mentions _generator and seed_{seed} patterns."""\n'
         "\n"
+        "import torch  # noqa: F401\n"
+        "\n"
         '# Comments referencing wandb.Artifact("foo_generator") and\n'
         "# wandb.log_artifact(..., aliases=[f'seed_{seed}']) -- the file\n"
         "# mentions both patterns in prose but neither call is real.\n"
@@ -275,9 +359,13 @@ def test_comments_mentioning_artifact_patterns_do_not_satisfy_artifact_name(
         "        pass\n"
         "\n"
         "\n"
-        '# Satisfy contract 3 (dict literal with "generator" key) so the\n'
-        "# upstream checks pass and the test isolates contract 4's behavior.\n"
-        '_ckpt = {"generator": None}\n'
+        "# Satisfy contract 3 (a torch.save call persisting a dict with\n"
+        '# a "generator" key) so the upstream checks pass and the test\n'
+        "# isolates contract 4's behavior. The save is unreachable\n"
+        "# because of the earlier raise-free top-level guard below.\n"
+        "if False:  # pragma: no cover - keeps torch.save off the exec hot path\n"
+        '    _ckpt = {"generator": None}\n'
+        '    torch.save(_ckpt, "noop.pth")\n'
     )
 
     report = validate(dst)
