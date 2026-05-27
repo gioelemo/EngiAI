@@ -319,3 +319,13 @@ def test_unimportable_file_fails_all(tmp_path: Path) -> None:
     assert report.artifact_name.ok  # static AST walk, unaffected by import failure
     assert not report.ok
     assert "import_error" in report.extras
+    # Each ContractResult's `name` matches the field it lives in, so
+    # consumers iterating `(r.name, r.ok)` over the report (and the
+    # CLI's print loop) get the contract identity right. This guards
+    # against a regression to a single shared ContractResult(name="import")
+    # bound to all three dynamic fields, which was the original failure
+    # mode Copilot's PR review flagged.
+    assert report.symbol.name == "symbol"
+    assert report.signature.name == "signature"
+    assert report.checkpoint.name == "checkpoint"
+    assert report.artifact_name.name == "artifact_name"

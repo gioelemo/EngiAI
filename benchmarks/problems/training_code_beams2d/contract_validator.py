@@ -408,16 +408,22 @@ def validate(
     try:
         mod = _import_candidate(path)
     except Exception as e:
-        skip = ContractResult("import", False, f"{type(e).__name__}: {e}")
+        # Build one failed ContractResult per dynamic contract so each
+        # report field's `name` matches the field it lives in. The shared
+        # detail string carries the import error -- the cause is the same,
+        # but consumers that iterate `(r.name, r.ok)` over the report
+        # (and the CLI's print loop) get the contract identity right
+        # instead of three confusing "import: FAIL" rows.
+        detail = f"{type(e).__name__}: {e}"
         return ValidationReport(
             path=str(path),
             ok=False,
-            symbol=skip,
-            signature=skip,
-            checkpoint=skip,
-            artifact_name=check_artifact_name(
-                src
-            ),  # purely static, so still informative
+            symbol=ContractResult("symbol", False, detail),
+            signature=ContractResult("signature", False, detail),
+            checkpoint=ContractResult("checkpoint", False, detail),
+            # Static AST walk; informative even when the dynamic checks
+            # are blocked by an import failure.
+            artifact_name=check_artifact_name(src),
             extras={"import_error": traceback.format_exc(limit=4)},
         )
 
