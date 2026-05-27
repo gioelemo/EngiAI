@@ -398,9 +398,13 @@ def validate(
 ) -> ValidationReport:
     """Run all four contract checks on a candidate training file.
 
-    Returns a ValidationReport with `ok=True` iff every contract passes.
-    On an import failure, all four contract checks are marked failed and
-    the traceback is stored under `extras["import_error"]`.
+    Returns a ValidationReport with ``ok=True`` iff every contract passes.
+    On an import failure, the three dynamic checks (``symbol``,
+    ``signature``, ``checkpoint``) are marked failed with the import
+    error as their ``detail`` while the static ``artifact_name`` check
+    still runs against the source text (it only needs ``ast.parse``,
+    not module exec). The import traceback is stored under
+    ``extras["import_error"]``.
     """
     path = Path(path)
     src = path.read_text() if path.exists() else ""
