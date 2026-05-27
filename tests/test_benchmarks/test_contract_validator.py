@@ -322,6 +322,85 @@ def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
 
 
 @pytest.mark.unit
+def test_seed_alias_on_wrong_artifact_does_not_satisfy_artifact_name(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
+    """Negative: a seed alias on a non-generator artifact isn't enough.
+
+    Guards against the data-flow gap Copilot's PR review flagged on
+    contract 4: the previous AST helper found a `_generator`
+    `wandb.Artifact(...)` call and a `wandb.log_artifact(..., aliases=
+    [seed_...])` call *independently*, so a candidate could log the
+    generator artifact without an alias and tag a different artifact
+    (e.g. the discriminator) with the seed alias. Under the previous
+    check that file would falsely pass contract 4 even though the
+    eval companion would then fail to resolve the seed-tagged version
+    of the generator artifact.
+
+    The tightened helper tracks the variable bound to each
+    ``wandb.Artifact(..._generator...)`` call and only counts seed
+    aliases on ``log_artifact`` calls whose first arg refers to that
+    specific variable (or inlines a generator Artifact directly).
+    """
+    dst = tmp_path / "alias_on_wrong_artifact.py"
+    text = cgan_cnn_2d_path.read_text()
+    # Strip the seed alias from the generator log_artifact call; leave
+    # the discriminator's log_artifact call (still has its seed alias)
+    # exactly as-is. The generator artifact is now logged WITHOUT an
+    # alias, so contract 4 must fail.
+    text = text.replace(
+        'wandb.log_artifact(artifact_gen, aliases=[f"seed_{args.seed}"])',
+        "wandb.log_artifact(artifact_gen)",
+    )
+    dst.write_text(text)
+
+    report = validate(dst)
+    assert report.symbol.ok
+    assert report.signature.ok
+    assert report.checkpoint.ok
+    assert not report.artifact_name.ok
+    # Detail mentions either the linked-alias requirement or seed.
+    detail = report.artifact_name.detail.lower()
+    assert "seed" in detail or "aliases" in detail
+
+
+@pytest.mark.unit
+def test_inline_log_artifact_with_inline_generator_satisfies_artifact_name(
+    cgan_cnn_2d_path: Path, tmp_path: Path
+) -> None:
+    """Positive: ``wandb.log_artifact(wandb.Artifact(..._generator...), aliases=[seed_...])`` works.
+
+    engiopt's canonical file uses the variable-bound shape
+    (``artifact_gen = wandb.Artifact(...); wandb.log_artifact(artifact_gen,
+    ...)``). This test covers the inline variant, where the Artifact is
+    constructed directly inside the log_artifact call.
+    """
+    dst = tmp_path / "inline_log_artifact.py"
+    text = cgan_cnn_2d_path.read_text()
+    # Replace the four-line `artifact_gen = ...` + `add_file` + `log_artifact`
+    # block with a single inline `log_artifact(wandb.Artifact(...), aliases=...)`
+    # call. Drop the add_file call to keep the rewrite mechanical (the test
+    # asserts contract 4, not file presence).
+    text = text.replace(
+        'artifact_gen = wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")\n'
+        '                        artifact_gen.add_file("generator.pth")',
+        "",
+    )
+    text = text.replace(
+        'wandb.log_artifact(artifact_gen, aliases=[f"seed_{args.seed}"])',
+        'wandb.log_artifact(wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model"), '
+        'aliases=[f"seed_{args.seed}"])',
+    )
+    dst.write_text(text)
+
+    report = validate(dst)
+    assert report.symbol.ok
+    assert report.signature.ok
+    assert report.checkpoint.ok
+    assert report.artifact_name.ok, report.artifact_name.detail
+
+
+@pytest.mark.unit
 def test_comments_mentioning_artifact_patterns_do_not_satisfy_artifact_name(
     tmp_path: Path,
 ) -> None:

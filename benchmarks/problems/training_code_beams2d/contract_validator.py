@@ -151,56 +151,131 @@ def _file_saves_dict_with_generator_key(src: str) -> bool:
     return False
 
 
+def _is_generator_artifact_call(node: ast.AST) -> bool:
+    """True iff ``node`` is a ``wandb.Artifact(<name>, ...)`` call whose
+    first positional argument's source matches ``_ARTIFACT_NAME_RE``
+    (i.e. a name ending in ``_generator``).
+    """
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if not isinstance(func, ast.Attribute) or func.attr != "Artifact":
+        return False
+    if not node.args:
+        return False
+    return bool(_ARTIFACT_NAME_RE.search(ast.unparse(node.args[0])))
+
+
 def _file_logs_generator_artifact(src: str) -> tuple[bool, bool]:
     """Detect canonical engiopt artifact-logging in the source AST.
 
-    Returns ``(has_artifact_call, has_seed_alias)``. Both must be True for
-    contract 4 to pass. We anchor both regexes to actual ``ast.Call``
-    sites rather than running them over the whole source so a docstring,
-    comment, or unrelated string literal mentioning ``_generator`` or
-    ``seed_{...}`` cannot satisfy the contract on its own:
+    Returns ``(has_artifact_call, has_seed_alias)``. Both must be True
+    for contract 4 to pass. Anchoring the check to AST structure means
+    a docstring or comment can't satisfy the contract on its own, and
+    -- crucially -- ``has_seed_alias`` is tied to the *same artifact*
+    that ``has_artifact_call`` matched, not to any ``log_artifact``
+    call anywhere in the file.
 
-      * ``has_artifact_call`` is True iff there exists a ``wandb.Artifact(...)``
-        call whose first positional argument's source (via
-        ``ast.unparse``) matches ``_ARTIFACT_NAME_RE`` -- typically an
-        f-string ending in ``_generator``.
+      * ``has_artifact_call`` is True iff there exists a
+        ``wandb.Artifact(<name>, ...)`` call whose first positional
+        argument's source matches ``_ARTIFACT_NAME_RE`` -- typically
+        an f-string ending in ``_generator``.
       * ``has_seed_alias`` is True iff there exists a
-        ``wandb.log_artifact(...)`` call whose ``aliases=`` keyword
-        argument's source matches ``_SEED_ALIAS_RE`` -- typically a
-        list literal containing ``f"seed_{...}"``.
+        ``wandb.log_artifact(<artifact>, ..., aliases=[<seed-pattern>])``
+        call where ``<artifact>`` either:
+          1. inlines a generator ``wandb.Artifact(...)`` call, OR
+          2. is an ``ast.Name`` whose single-assignment binding (scanned
+             over the module) points at a generator ``wandb.Artifact(...)``
+             call.
+        The aliases value's source must match ``_SEED_ALIAS_RE``
+        (``seed_{...}`` or ``seed_<int>``).
 
-    Known false-negative: if the artifact name or alias list is held in
-    a variable and that variable is passed to ``wandb.Artifact`` /
-    ``wandb.log_artifact``, the check won't follow the binding. Acceptable
-    for the engiopt B8 convention (always inlined), and the cost of
-    chasing variables is higher than the value of catching that variant.
+    Tying the seed alias to the specific generator artifact closes the
+    gap Copilot's PR review flagged: a candidate that logs the
+    generator artifact without a seed alias and tags an unrelated
+    artifact (e.g. the discriminator) with ``seed_{seed}`` no longer
+    passes.
+
+    Known false-negatives (documented for a future tightening pass --
+    none of these are shapes engiopt's B8 convention uses):
+
+      * Artifact bound via a multi-hop chain (``a = wandb.Artifact(...);
+        b = a; wandb.log_artifact(b, ...)``).
+      * Artifact name held in a string variable and passed in
+        (``name = f"..._generator"; wandb.Artifact(name, ...)``).
     """
     try:
         tree = ast.parse(src)
     except SyntaxError:
         return False, False
 
-    has_artifact = False
-    has_seed_alias = False
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if not isinstance(func, ast.Attribute):
-            continue
-        if func.attr == "Artifact" and node.args:
-            arg_src = ast.unparse(node.args[0])
-            if _ARTIFACT_NAME_RE.search(arg_src):
-                has_artifact = True
-        elif func.attr == "log_artifact":
-            for kw in node.keywords:
-                if kw.arg == "aliases":
-                    if _SEED_ALIAS_RE.search(ast.unparse(kw.value)):
-                        has_seed_alias = True
-                    break
-
+    generator_artifact_vars = _collect_generator_artifact_vars(tree)
+    has_artifact = bool(generator_artifact_vars) or _has_generator_artifact_call(tree)
+    has_seed_alias = _has_linked_seed_alias(tree, generator_artifact_vars)
     return has_artifact, has_seed_alias
+
+
+def _collect_generator_artifact_vars(tree: ast.AST) -> set[str]:
+    """Names bound by ``<name> = wandb.Artifact(<g-name>, ...)``.
+
+    The binding lets the seed-alias check connect a
+    ``log_artifact(<name>, aliases=...)`` call back to the specific
+    Artifact constructor it refers to.
+    """
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+            continue
+        if _is_generator_artifact_call(node.value):
+            bound.add(node.targets[0].id)
+    return bound
+
+
+def _has_generator_artifact_call(tree: ast.AST) -> bool:
+    """True iff any ``wandb.Artifact(..._generator...)`` call exists (assigned or inline)."""
+    return any(_is_generator_artifact_call(node) for node in ast.walk(tree))
+
+
+def _has_linked_seed_alias(tree: ast.AST, generator_vars: set[str]) -> bool:
+    """True iff some ``log_artifact(<g-artifact>, ..., aliases=[seed_...])`` exists.
+
+    ``<g-artifact>`` is either an ``ast.Name`` in ``generator_vars`` or an
+    inline ``wandb.Artifact(..._generator...)`` call. The seed regex is
+    applied to the source of the ``aliases=`` kwarg only.
+    """
+    for node in ast.walk(tree):
+        if not _is_log_artifact_call_referring_to_generator(node, generator_vars):
+            continue
+        if _log_artifact_has_seed_alias(node):
+            return True
+    return False
+
+
+def _is_log_artifact_call_referring_to_generator(
+    node: ast.AST, generator_vars: set[str]
+) -> bool:
+    """True iff ``node`` is ``wandb.log_artifact(<g-artifact>, ...)``."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if not isinstance(func, ast.Attribute) or func.attr != "log_artifact":
+        return False
+    if not node.args:
+        return False
+    first = node.args[0]
+    if isinstance(first, ast.Name):
+        return first.id in generator_vars
+    return _is_generator_artifact_call(first)
+
+
+def _log_artifact_has_seed_alias(node: ast.Call) -> bool:
+    """True iff ``node`` has an ``aliases=`` kwarg whose source matches ``_SEED_ALIAS_RE``."""
+    for kw in node.keywords:
+        if kw.arg == "aliases":
+            return bool(_SEED_ALIAS_RE.search(ast.unparse(kw.value)))
+    return False
 
 
 @dataclass
@@ -432,14 +507,16 @@ def check_artifact_name(src: str) -> ContractResult:
         return ContractResult(
             "artifact_name",
             False,
-            "`_generator` artifact call found but no `wandb.log_artifact(..., aliases=[...])` "
-            "with a `seed_{seed}` element. Eval companions look up the artifact by "
-            "`seed_{seed}` alias.",
+            "`_generator` artifact call found, but no `wandb.log_artifact(<generator_artifact>, "
+            "..., aliases=[...])` call ties a `seed_{seed}` alias to that specific artifact. "
+            "Eval companions look up the generator artifact by `seed_{seed}` alias -- an alias "
+            "attached to a different artifact (e.g. the discriminator) doesn't satisfy contract 4.",
         )
     return ContractResult(
         "artifact_name",
         True,
-        "found `wandb.Artifact(..._generator...)` call and `log_artifact(..., aliases=[seed_...])`",
+        "found `wandb.Artifact(..._generator...)` call and a matching "
+        "`log_artifact(<generator>, ..., aliases=[seed_...])`",
     )
 
 
