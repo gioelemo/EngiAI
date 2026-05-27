@@ -54,9 +54,15 @@ from pathlib import Path
 
 import torch as th
 
-# Canonical contract values for Beams2D's cGAN family. Override per problem
-# if other problems join the benchmark grid later.
-BEAMS2D_LATENT_DIM = 100
+# Canonical contract values for Beams2D's cGAN family. Matches the
+# defaults in engiopt's `cgan_cnn_2d/cgan_cnn_2d.py` Args dataclass --
+# critically, latent_dim is 32 there (not the DCGAN-paper default 100),
+# and the eval companion instantiates `Generator(latent_dim=run.config[
+# "latent_dim"], ...)`. Validating with the wrong default could falsely
+# reject a candidate that specialised its generator for the
+# eval-companion's 32-dim latent space. Override per problem if other
+# cGAN-family problems join the grid later.
+BEAMS2D_LATENT_DIM = 32
 BEAMS2D_N_CONDS = 4
 BEAMS2D_DESIGN_SHAPE: tuple[int, int] = (50, 100)
 
