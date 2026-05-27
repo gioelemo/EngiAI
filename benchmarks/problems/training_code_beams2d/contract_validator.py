@@ -294,6 +294,10 @@ def _has_linked_seed_alias(
             node, generator_vars, wandb_names
         ):
             continue
+        # `_is_log_artifact_call_referring_to_generator` already verified
+        # node is an `ast.Call`; the isinstance below narrows the type for
+        # mypy so the `_log_artifact_has_seed_alias(node)` call typechecks.
+        assert isinstance(node, ast.Call)
         if _log_artifact_has_seed_alias(node):
             return True
     return False
