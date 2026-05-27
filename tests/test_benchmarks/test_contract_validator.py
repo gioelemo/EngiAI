@@ -238,6 +238,55 @@ def test_missing_artifact_name_fails_artifact_name(
 
 
 @pytest.mark.unit
+def test_comments_mentioning_artifact_patterns_do_not_satisfy_artifact_name(
+    tmp_path: Path,
+) -> None:
+    """Negative: comment / docstring mentions of `_generator` and `seed_{...}` don't pass.
+
+    Guards against the false positive Copilot's PR review flagged on
+    contract 4: the previous source-level regex would match the patterns
+    anywhere in the file (comments, docstrings, unrelated string
+    literals), so a candidate could fail to log a wandb artifact at all
+    while still passing the contract.
+
+    The AST-based check looks specifically for `wandb.Artifact(...)` and
+    `wandb.log_artifact(..., aliases=[...])` call sites, so a synthetic
+    file that mentions both patterns only in prose must fail.
+    """
+    dst = tmp_path / "comments_only.py"
+    dst.write_text(
+        '"""Module docstring mentions _generator and seed_{seed} patterns."""\n'
+        "\n"
+        '# Comments referencing wandb.Artifact("foo_generator") and\n'
+        "# wandb.log_artifact(..., aliases=[f'seed_{seed}']) -- the file\n"
+        "# mentions both patterns in prose but neither call is real.\n"
+        "\n"
+        "\n"
+        "class Generator:\n"
+        "    def __init__(self, latent_dim, n_conds, design_shape):\n"
+        "        pass\n"
+        "\n"
+        "    def state_dict(self):\n"
+        "        return {}\n"
+        "\n"
+        "    def load_state_dict(self, sd):\n"
+        "        pass\n"
+        "\n"
+        "\n"
+        '# Satisfy contract 3 (dict literal with "generator" key) so the\n'
+        "# upstream checks pass and the test isolates contract 4's behavior.\n"
+        '_ckpt = {"generator": None}\n'
+    )
+
+    report = validate(dst)
+    assert report.symbol.ok
+    assert report.signature.ok
+    assert report.checkpoint.ok
+    assert not report.artifact_name.ok
+    assert "wandb" in report.artifact_name.detail.lower()
+
+
+@pytest.mark.unit
 def test_unimportable_file_fails_all(tmp_path: Path) -> None:
     """Negative: a candidate that raises at import time is fully failed.
 
@@ -245,23 +294,28 @@ def test_unimportable_file_fails_all(tmp_path: Path) -> None:
     blows up, the three dynamic checks (symbol / signature / checkpoint)
     are marked failed without exception, an `import_error` traceback is
     surfaced in `extras`, and the overall report is `ok=False`. The
-    static `artifact_name` check still runs because it reads the source
-    text directly -- here we plant a canonical f-string-shaped artifact
-    name so the static check stays green, confirming the static and
-    dynamic paths are decoupled.
+    static `artifact_name` check still runs because it walks the AST
+    directly -- here we plant unreachable but syntactically-valid
+    `wandb.Artifact(...)` / `wandb.log_artifact(...)` calls behind the
+    raise so the AST walk sees real call sites and the static check
+    stays green, confirming the static and dynamic paths are decoupled.
     """
     dst = tmp_path / "broken.py"
     dst.write_text(
         "raise RuntimeError('intentional contract-validator test failure')\n"
-        # The `}_generator"` substring matches `_ARTIFACT_NAME_RE`'s
-        # canonical f-string-ending shape; `seed_{` matches the alias regex.
-        'ARTIFACT_NAME_HINT = f"{args.problem_id}_{args.algo}_generator:seed_{args.seed}"\n'
+        "# Code below never executes (the raise short-circuits the module),\n"
+        "# but ast.parse still sees the calls -- the static contract-4\n"
+        "# check verifies it walks the AST independently of the dynamic\n"
+        "# checks failing.\n"
+        "import wandb  # noqa: F401\n"
+        'artifact = wandb.Artifact(f"{problem_id}_{algo}_generator", type="model")\n'
+        'wandb.log_artifact(artifact, aliases=[f"seed_{args.seed}"])\n'
     )
 
     report = validate(dst)
     assert not report.symbol.ok
     assert not report.signature.ok
     assert not report.checkpoint.ok
-    assert report.artifact_name.ok  # static check, unaffected by import failure
+    assert report.artifact_name.ok  # static AST walk, unaffected by import failure
     assert not report.ok
     assert "import_error" in report.extras

@@ -102,6 +102,58 @@ def _file_declares_generator_ckpt_key(src: str) -> bool:
     return False
 
 
+def _file_logs_generator_artifact(src: str) -> tuple[bool, bool]:
+    """Detect canonical engiopt artifact-logging in the source AST.
+
+    Returns ``(has_artifact_call, has_seed_alias)``. Both must be True for
+    contract 4 to pass. We anchor both regexes to actual ``ast.Call``
+    sites rather than running them over the whole source so a docstring,
+    comment, or unrelated string literal mentioning ``_generator`` or
+    ``seed_{...}`` cannot satisfy the contract on its own:
+
+      * ``has_artifact_call`` is True iff there exists a ``wandb.Artifact(...)``
+        call whose first positional argument's source (via
+        ``ast.unparse``) matches ``_ARTIFACT_NAME_RE`` -- typically an
+        f-string ending in ``_generator``.
+      * ``has_seed_alias`` is True iff there exists a
+        ``wandb.log_artifact(...)`` call whose ``aliases=`` keyword
+        argument's source matches ``_SEED_ALIAS_RE`` -- typically a
+        list literal containing ``f"seed_{...}"``.
+
+    Known false-negative: if the artifact name or alias list is held in
+    a variable and that variable is passed to ``wandb.Artifact`` /
+    ``wandb.log_artifact``, the check won't follow the binding. Acceptable
+    for the engiopt B8 convention (always inlined), and the cost of
+    chasing variables is higher than the value of catching that variant.
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return False, False
+
+    has_artifact = False
+    has_seed_alias = False
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute):
+            continue
+        if func.attr == "Artifact" and node.args:
+            arg_src = ast.unparse(node.args[0])
+            if _ARTIFACT_NAME_RE.search(arg_src):
+                has_artifact = True
+        elif func.attr == "log_artifact":
+            for kw in node.keywords:
+                if kw.arg == "aliases":
+                    if _SEED_ALIAS_RE.search(ast.unparse(kw.value)):
+                        has_seed_alias = True
+                    break
+
+    return has_artifact, has_seed_alias
+
+
 @dataclass
 class ContractResult:
     """Outcome of one of the four section-4 contract checks."""
@@ -302,30 +354,38 @@ def check_checkpoint(
 
 
 def check_artifact_name(src: str) -> ContractResult:
-    """Contract 4: source contains a `_generator` suffixed name + `seed_{seed}` alias.
+    """Contract 4: source logs a ``_generator`` artifact with a ``seed_{seed}`` alias.
 
     The exact pattern in `evaluate_cgan_cnn_2d.py:71-73` is
-    `{problem_id}_{algo}_generator:seed_{seed}`. We don't call wandb;
-    we statically grep for the two halves of that pattern.
+    ``{problem_id}_{algo}_generator:seed_{seed}``. We don't call wandb;
+    we walk the AST for ``wandb.Artifact(...)`` and
+    ``wandb.log_artifact(..., aliases=[...])`` call sites and match the
+    two halves of the canonical pattern against those argument
+    expressions only. Anchoring the check to real call sites means a
+    docstring, comment, or unrelated string literal can't satisfy the
+    contract on its own (the failure mode Copilot's PR review flagged
+    when the patterns were grepped from anywhere in the source).
     """
-    has_artifact = bool(_ARTIFACT_NAME_RE.search(src))
-    has_seed_alias = bool(_SEED_ALIAS_RE.search(src))
+    has_artifact, has_seed_alias = _file_logs_generator_artifact(src)
     if not has_artifact:
         return ContractResult(
             "artifact_name",
             False,
-            "no `_generator` artifact name found in source. Eval companions resolve the wandb "
-            "artifact by this exact suffix.",
+            "no `wandb.Artifact(...)` call with a `_generator`-suffixed name found in source. "
+            "Eval companions resolve the wandb artifact by this exact suffix.",
         )
     if not has_seed_alias:
         return ContractResult(
             "artifact_name",
             False,
-            "`_generator` artifact name found but no `seed_{seed}` alias. Eval companions look up "
-            "the artifact by `seed_{seed}`.",
+            "`_generator` artifact call found but no `wandb.log_artifact(..., aliases=[...])` "
+            "with a `seed_{seed}` element. Eval companions look up the artifact by "
+            "`seed_{seed}` alias.",
         )
     return ContractResult(
-        "artifact_name", True, "found both `_generator` name and `seed_{seed}` alias"
+        "artifact_name",
+        True,
+        "found `wandb.Artifact(..._generator...)` call and `log_artifact(..., aliases=[seed_...])`",
     )
 
 
