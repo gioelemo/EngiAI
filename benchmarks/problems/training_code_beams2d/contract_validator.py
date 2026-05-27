@@ -151,15 +151,46 @@ def _file_saves_dict_with_generator_key(src: str) -> bool:
     return False
 
 
-def _is_generator_artifact_call(node: ast.AST) -> bool:
-    """True iff ``node`` is a ``wandb.Artifact(<name>, ...)`` call whose
+def _collect_wandb_aliases(tree: ast.AST) -> set[str]:
+    """Return the set of names that refer to the wandb module in this file.
+
+    Handles plain and aliased imports:
+
+      * ``import wandb``                  → ``{"wandb"}``
+      * ``import wandb as wb``            → ``{"wb"}``
+      * ``import wandb as wb, foo as bar`` → ``{"wb"}``
+
+    Used to distinguish ``wandb.Artifact(...)`` calls (which honour the
+    contract) from ``foo.Artifact(...)`` calls on an unrelated namespace
+    (which don't), per Copilot's PR review.
+
+    Known false-negative: ``from wandb import Artifact, log_artifact``
+    followed by bare ``Artifact(...)`` / ``log_artifact(...)`` calls.
+    engiopt always uses ``import wandb`` so this is acceptable for the
+    canonical case; documented here so a future tightening pass knows.
+    """
+    aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "wandb":
+                    aliases.add(alias.asname or alias.name)
+    return aliases
+
+
+def _is_generator_artifact_call(node: ast.AST, wandb_names: set[str]) -> bool:
+    """True iff ``node`` is a ``<wandb>.Artifact(<name>, ...)`` call whose
     first positional argument's source matches ``_ARTIFACT_NAME_RE``
-    (i.e. a name ending in ``_generator``).
+    (i.e. a name ending in ``_generator``) AND whose receiver is a Name
+    in ``wandb_names`` (so ``foo.Artifact("x_generator")`` on some
+    unrelated namespace does not count).
     """
     if not isinstance(node, ast.Call):
         return False
     func = node.func
     if not isinstance(func, ast.Attribute) or func.attr != "Artifact":
+        return False
+    if not isinstance(func.value, ast.Name) or func.value.id not in wandb_names:
         return False
     if not node.args:
         return False
@@ -209,13 +240,22 @@ def _file_logs_generator_artifact(src: str) -> tuple[bool, bool]:
     except SyntaxError:
         return False, False
 
-    generator_artifact_vars = _collect_generator_artifact_vars(tree)
-    has_artifact = bool(generator_artifact_vars) or _has_generator_artifact_call(tree)
-    has_seed_alias = _has_linked_seed_alias(tree, generator_artifact_vars)
+    wandb_names = _collect_wandb_aliases(tree)
+    if not wandb_names:
+        # File doesn't `import wandb` at all -- the contract is by
+        # definition unsatisfied, and the receiver-aware helpers below
+        # would short-circuit on every node anyway.
+        return False, False
+
+    generator_artifact_vars = _collect_generator_artifact_vars(tree, wandb_names)
+    has_artifact = bool(generator_artifact_vars) or _has_generator_artifact_call(
+        tree, wandb_names
+    )
+    has_seed_alias = _has_linked_seed_alias(tree, generator_artifact_vars, wandb_names)
     return has_artifact, has_seed_alias
 
 
-def _collect_generator_artifact_vars(tree: ast.AST) -> set[str]:
+def _collect_generator_artifact_vars(tree: ast.AST, wandb_names: set[str]) -> set[str]:
     """Names bound by ``<name> = wandb.Artifact(<g-name>, ...)``.
 
     The binding lets the seed-alias check connect a
@@ -228,17 +268,21 @@ def _collect_generator_artifact_vars(tree: ast.AST) -> set[str]:
             continue
         if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
             continue
-        if _is_generator_artifact_call(node.value):
+        if _is_generator_artifact_call(node.value, wandb_names):
             bound.add(node.targets[0].id)
     return bound
 
 
-def _has_generator_artifact_call(tree: ast.AST) -> bool:
+def _has_generator_artifact_call(tree: ast.AST, wandb_names: set[str]) -> bool:
     """True iff any ``wandb.Artifact(..._generator...)`` call exists (assigned or inline)."""
-    return any(_is_generator_artifact_call(node) for node in ast.walk(tree))
+    return any(
+        _is_generator_artifact_call(node, wandb_names) for node in ast.walk(tree)
+    )
 
 
-def _has_linked_seed_alias(tree: ast.AST, generator_vars: set[str]) -> bool:
+def _has_linked_seed_alias(
+    tree: ast.AST, generator_vars: set[str], wandb_names: set[str]
+) -> bool:
     """True iff some ``log_artifact(<g-artifact>, ..., aliases=[seed_...])`` exists.
 
     ``<g-artifact>`` is either an ``ast.Name`` in ``generator_vars`` or an
@@ -246,7 +290,9 @@ def _has_linked_seed_alias(tree: ast.AST, generator_vars: set[str]) -> bool:
     applied to the source of the ``aliases=`` kwarg only.
     """
     for node in ast.walk(tree):
-        if not _is_log_artifact_call_referring_to_generator(node, generator_vars):
+        if not _is_log_artifact_call_referring_to_generator(
+            node, generator_vars, wandb_names
+        ):
             continue
         if _log_artifact_has_seed_alias(node):
             return True
@@ -254,20 +300,27 @@ def _has_linked_seed_alias(tree: ast.AST, generator_vars: set[str]) -> bool:
 
 
 def _is_log_artifact_call_referring_to_generator(
-    node: ast.AST, generator_vars: set[str]
+    node: ast.AST, generator_vars: set[str], wandb_names: set[str]
 ) -> bool:
-    """True iff ``node`` is ``wandb.log_artifact(<g-artifact>, ...)``."""
+    """True iff ``node`` is ``<wandb>.log_artifact(<g-artifact>, ...)``.
+
+    Receiver must be a Name bound to the wandb module (so
+    ``logger.log_artifact(...)`` on some unrelated namespace does not
+    count).
+    """
     if not isinstance(node, ast.Call):
         return False
     func = node.func
     if not isinstance(func, ast.Attribute) or func.attr != "log_artifact":
+        return False
+    if not isinstance(func.value, ast.Name) or func.value.id not in wandb_names:
         return False
     if not node.args:
         return False
     first = node.args[0]
     if isinstance(first, ast.Name):
         return first.id in generator_vars
-    return _is_generator_artifact_call(first)
+    return _is_generator_artifact_call(first, wandb_names)
 
 
 def _log_artifact_has_seed_alias(node: ast.Call) -> bool:

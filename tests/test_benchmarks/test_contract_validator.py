@@ -401,6 +401,68 @@ def test_inline_log_artifact_with_inline_generator_satisfies_artifact_name(
 
 
 @pytest.mark.unit
+def test_non_wandb_artifact_call_does_not_satisfy_artifact_name(tmp_path: Path) -> None:
+    """Negative: Artifact / log_artifact methods on a non-wandb receiver don't count.
+
+    Guards against the namespace-confusion gap Copilot's PR review flagged:
+    the previous AST helper matched any ``.Artifact(...)`` or
+    ``.log_artifact(...)`` attribute call regardless of the receiver, so
+    a ``foo.Artifact("x_generator")`` call on some unrelated namespace
+    would falsely satisfy contract 4 even though the eval companion
+    looks up the artifact via ``wandb`` specifically.
+
+    The tightened helper scans ``import wandb [as <alias>]`` statements
+    and only matches calls whose receiver is bound to the wandb module.
+    """
+    dst = tmp_path / "non_wandb.py"
+    dst.write_text(
+        '"""Candidate that uses a non-wandb namespace for Artifact / log_artifact."""\n'
+        "\n"
+        "import torch  # noqa: F401\n"
+        "\n"
+        "\n"
+        "class _FakeWandb:\n"
+        "    def Artifact(self, name, **kwargs):\n"
+        "        return self\n"
+        "\n"
+        "    def log_artifact(self, artifact, **kwargs):\n"
+        "        return self\n"
+        "\n"
+        "\n"
+        "foo = _FakeWandb()\n"
+        "\n"
+        "\n"
+        "class Generator:\n"
+        "    def __init__(self, latent_dim, n_conds, design_shape):\n"
+        "        pass\n"
+        "\n"
+        "    def state_dict(self):\n"
+        "        return {}\n"
+        "\n"
+        "    def load_state_dict(self, sd):\n"
+        "        pass\n"
+        "\n"
+        "\n"
+        "# Contracts 3 satisfied: a real torch.save call with a dict literal\n"
+        '# whose "generator" key flows in via single-assignment binding.\n'
+        "if False:  # pragma: no cover - unreachable but AST-visible\n"
+        '    _ckpt = {"generator": None}\n'
+        '    torch.save(_ckpt, "noop.pth")\n'
+        "    # Contract 4 would falsely pass under the previous looser check\n"
+        "    # because attribute names match. The tightened check requires the\n"
+        "    # receiver to be wandb, which `foo` is not.\n"
+        '    artifact = foo.Artifact(f"{problem_id}_{algo}_generator")\n'
+        '    foo.log_artifact(artifact, aliases=[f"seed_{seed}"])\n'
+    )
+
+    report = validate(dst)
+    assert report.symbol.ok
+    assert report.signature.ok
+    assert report.checkpoint.ok
+    assert not report.artifact_name.ok
+
+
+@pytest.mark.unit
 def test_comments_mentioning_artifact_patterns_do_not_satisfy_artifact_name(
     tmp_path: Path,
 ) -> None:
