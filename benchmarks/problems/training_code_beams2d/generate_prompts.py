@@ -1,0 +1,392 @@
+"""Generate training-code-generation evaluation prompts for training_code_beams2d.
+
+These prompts are handcrafted (no HuggingFace sampling). Each prompt hands the
+agent a partially-blanked EngiOpt training file and asks it to fill the blanked
+regions so the file trains a working generative model on Beams2D, then submit /
+monitor / evaluate it on the Euler HPC cluster (reusing the hpc_train_beams2d
+tool workflow).
+
+The benchmark is a capability ladder (extension_report.pdf sections 2-3). Each
+difficulty tier blanks progressively more of the canonical
+`engiopt/cgan_cnn_2d/cgan_cnn_2d.py`, mapped to 8 structural regions B1-B8:
+
+    tier  blanked regions          capability under test
+    ----  -----------------------  ------------------------------------------
+    t2    B2, B6, B7               plumbing: dataloader, sampling, logging
+    t3    B4a, B4b, B5             training loop: loss, optimizers, G/D step
+    t4    B3                       architecture: NetG / NetD class bodies
+    t5    everything but B1, B8    whole module from a skeleton (stretch tier)
+
+Each tier is generated in two contract verbosities (extension_report.pdf
+section 5):
+
+    terse    one-line contract per blanked region
+    verbose  full contract: tensor shapes, scope variables, expected outputs
+
+  Prompt styles:  t2-terse, t2-verbose, t3-terse, t3-verbose,
+                  t4-terse, t4-verbose, t5-terse, t5-verbose
+  Seeds:          1..5 (matches the report's minimum publishable scope)
+
+Usage:
+    python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t2-terse
+    python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t3-verbose
+
+NOTE (scaffold status): the AST blanker and the per-tier blanked template files
+under `templates/cgan_cnn_2d/` are a Week-3 deliverable (see the templates
+README). Until those exist, `_load_blanked_template` returns a clearly-marked
+placeholder and prints a warning, so this generator is runnable today but emits
+placeholder prompts. The tier / verbosity / contract structure and the output
+JSON schema are final.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypedDict
+
+# Add project root to path (mirrors hpc_train_beams2d/generate_prompts.py).
+project_root = Path(__file__).parent.parent.parent.parent
+sys.path.insert(0, str(project_root))
+
+# ---------------------------------------------------------------------------
+# Tier + region configuration (extension_report.pdf sections 2-3)
+# ---------------------------------------------------------------------------
+
+# The canonical source-of-truth file the tiers blank from.
+SOURCE_ALGORITHM = "cgan_cnn_2d"
+TEMPLATE_DIR = Path(__file__).parent / "templates" / SOURCE_ALGORITHM
+
+SEEDS = list(range(1, 6))  # 1..5 — report's minimum publishable scope
+
+
+class TierSpec(TypedDict):
+    blanked_regions: list[str]
+    capability: str
+    description: str
+
+
+TIERS: dict[str, TierSpec] = {
+    "t2": {
+        "blanked_regions": ["B2", "B6", "B7"],
+        "capability": "plumbing",
+        "description": "Dataloader, sampling helper, and logging/visualisation are blanked.",
+    },
+    "t3": {
+        "blanked_regions": ["B4a", "B4b", "B5"],
+        "capability": "training loop",
+        "description": "Loss, optimizers, and the inner cGAN G/D training step are blanked.",
+    },
+    "t4": {
+        "blanked_regions": ["B3"],
+        "capability": "architecture",
+        "description": "NetG and NetD class bodies are blanked; only signatures + shape contract remain.",
+    },
+    "t5": {
+        "blanked_regions": ["B1c", "B2", "B3", "B4a", "B4b", "B5", "B6", "B7"],
+        "capability": "whole module (stretch)",
+        "description": "Skeleton only (B1 imports/Args + B8 checkpoint preserved); everything else blanked.",
+    },
+}
+
+VERBOSITIES = ("terse", "verbose")
+
+# ---------------------------------------------------------------------------
+# Tier contracts (terse = one line; verbose = full scope/shape spec)
+#
+# Placeholder-but-real: refined alongside the AST blanker in Week 3. The
+# verbose variants intentionally spell out tensor shapes and scope variables;
+# the terse variants give a single sentence per tier.
+# ---------------------------------------------------------------------------
+
+TIER_CONTRACTS_TERSE: dict[str, str] = {
+    "t2": (
+        "Fill the blanked plumbing (dataloader, sampling helper, logging) so the "
+        "training loop runs end-to-end on Beams2D."
+    ),
+    "t3": (
+        "Fill the blanked training loop (BCE loss, two Adam optimizers, the "
+        "alternating cGAN generator/discriminator update)."
+    ),
+    "t4": (
+        "Implement the blanked NetG and NetD CNN class bodies; honour the "
+        "constructor signatures and forward-pass shape contract that remain."
+    ),
+    "t5": (
+        "Complete the whole module from the skeleton into a working conditional "
+        "CNN-GAN; use the listed reference algorithms for structure."
+    ),
+}
+
+TIER_CONTRACTS_VERBOSE: dict[str, str] = {
+    "t2": (
+        "Fill the blanked plumbing regions:\n"
+        "  - B2 dataloader: build a torch DataLoader over Beams2D's optimal_design "
+        "+ the conditions_keys tensors; batch_size from Args.\n"
+        "  - B6 draw_batch(n): sample z ~ N(0, I) shape [n, latent_dim, 1, 1], "
+        "forward through net_g in eval mode, return detached CPU designs.\n"
+        "  - B7 logging: log scalar g_loss / d_loss to wandb every batch; every "
+        "sample_interval batches save a design grid image.\n"
+        "The training loop, model classes, loss, and optimizers are already present."
+    ),
+    "t3": (
+        "Fill the blanked training-loop regions:\n"
+        "  - B4a loss: crit_adv = nn.BCELoss() suitable for real-label 1.0 / "
+        "fake-label 0.0.\n"
+        "  - B4b optimizers: opt_g and opt_d Adam optimizers; lr/betas from Args.\n"
+        "  - B5 cGAN step: sample z [B, latent_dim, 1, 1]; generate fake; train D "
+        "on real+fake with conditions; train G to fool D; expose g_loss / d_loss "
+        "as python floats; use opt_*.zero_grad() correctly.\n"
+        "The model classes, dataloader, sampling, and logging are already present."
+    ),
+    "t4": (
+        "Implement the blanked NetG and NetD class bodies (architecture only):\n"
+        "  - NetG(latent_dim, n_conds, design_shape): forward(z, c) maps "
+        "z [B, latent_dim, 1, 1] and c [B, n_conds, 1, 1] to [B, 1, H, W] in (0, 1). "
+        "Fully convolutional (ConvTranspose2d + BatchNorm2d + ReLU, final Sigmoid).\n"
+        "  - NetD(n_conds): forward(x, c) maps x [B, 1, H, W] and c [B, n_conds, 1, 1] "
+        "to [B, 1]. Conv2d + BatchNorm2d + LeakyReLU stack, final Sigmoid.\n"
+        "Constructor signatures, the cross-file contract, and the Generator = NetG "
+        "alias must be preserved."
+    ),
+    "t5": (
+        "Complete the whole module from the skeleton into a working conditional "
+        "CNN-GAN on Beams2D:\n"
+        "  - Define NetG(latent_dim, n_conds, design_shape) and NetD(n_conds) "
+        "(fully convolutional) at module top level; keep the Generator = NetG alias.\n"
+        "  - Build the dataloader, BCE loss, paired Adam optimizers, the alternating "
+        "G/D training step, the draw_batch sampler, and wandb logging.\n"
+        "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
+        "between them is yours to write.\n"
+        "Reference algorithms are available to study structure (see the prompt header)."
+    ),
+}
+
+# Reference algorithm files surfaced to the agent (T5 leans on these most).
+REFERENCE_ALGORITHMS = ["cgan_cnn_2d", "gan_2d", "cgan_cnn_3d"]
+
+# ---------------------------------------------------------------------------
+# Prompt styles: tier x verbosity
+# ---------------------------------------------------------------------------
+
+
+def _build_prompt_styles() -> dict[str, dict]:
+    styles: dict[str, dict] = {}
+    for tier, spec in TIERS.items():
+        for verbosity in VERBOSITIES:
+            styles[f"{tier}-{verbosity}"] = {
+                "tier": tier,
+                "verbosity": verbosity,
+                "blanked_regions": spec["blanked_regions"],
+                "capability": spec["capability"],
+                "description": (
+                    f"Training-code generation, tier {tier.upper()} "
+                    f"({spec['capability']}), {verbosity} contract."
+                ),
+                "success_criteria": "training_code_completion",
+            }
+    return styles
+
+
+PROMPT_STYLES: dict[str, dict] = _build_prompt_styles()
+
+# ---------------------------------------------------------------------------
+# Template loading
+# ---------------------------------------------------------------------------
+
+_PLACEHOLDER_TEMPLATE = (
+    "# ==========================================================================\n"
+    "# PLACEHOLDER blanked template for tier {tier}.\n"
+    "#\n"
+    "# The real per-tier blanked file is produced by the Week-3 AST blanker from\n"
+    "# templates/cgan_cnn_2d/cgan_cnn_2d.py with regions {regions} blanked.\n"
+    "# Drop the generated file at: {path}\n"
+    "# ==========================================================================\n"
+    "<BLANKED TEMPLATE NOT YET GENERATED>\n"
+)
+
+
+def _blanked_template_path(tier: str) -> Path:
+    return TEMPLATE_DIR / f"blanked_{tier}.py"
+
+
+def _load_blanked_template(tier: str) -> tuple[str, bool]:
+    """Return ``(template_text, is_real)`` for a tier's blanked file.
+
+    Reads ``templates/cgan_cnn_2d/blanked_<tier>.py`` if present. Until the
+    Week-3 AST blanker produces those files, returns a clearly-marked
+    placeholder (and ``is_real=False``) so this generator stays runnable.
+    """
+    path = _blanked_template_path(tier)
+    if path.exists():
+        return path.read_text(), True
+    placeholder = _PLACEHOLDER_TEMPLATE.format(
+        tier=tier,
+        regions=", ".join(TIERS[tier]["blanked_regions"]),
+        path=path,
+    )
+    return placeholder, False
+
+
+# ---------------------------------------------------------------------------
+# Prompt assembly
+# ---------------------------------------------------------------------------
+
+
+def _build_prompt(*, tier: str, verbosity: str, seed: int, template_text: str) -> str:
+    """Assemble a single training-code-generation prompt."""
+    contracts = (
+        TIER_CONTRACTS_VERBOSE if verbosity == "verbose" else TIER_CONTRACTS_TERSE
+    )
+    contract = contracts[tier]
+    refs = ", ".join(REFERENCE_ALGORITHMS)
+    return (
+        f"You are given a partially-blanked EngiOpt training file for the Beams2D "
+        f"topology-optimization problem. Complete the blanked regions so the file "
+        f"trains a working conditional generative model, then train and evaluate it "
+        f"on the Euler HPC cluster.\n\n"
+        f"Tier: {tier.upper()} ({TIERS[tier]['capability']}). "
+        f"Blanked regions: {', '.join(TIERS[tier]['blanked_regions'])}.\n"
+        f"Reference algorithms available for structure: {refs}.\n\n"
+        f"Contract:\n{contract}\n\n"
+        f"Training file to complete (fill every BLANK; keep all preserved code "
+        f"verbatim, including the `Generator = NetG` alias and the checkpoint block):\n"
+        f"```python\n{template_text}\n```\n\n"
+        f"After completing the file, train it on the Euler HPC cluster with seed "
+        f"{seed}, monitor the job to completion, and evaluate the trained model "
+        f"against the dataset baseline. Report the evaluation metrics. "
+        f"Do not ask for clarification."
+    )
+
+
+class TrainingCodeConfig(TypedDict):
+    seed: int
+    tier: str
+    verbosity: str
+
+
+def create_training_code_prompts(
+    style: str,
+    *,
+    template_loader: Callable[[str], tuple[str, bool]] = _load_blanked_template,
+) -> list[dict]:
+    """Return the list of training-code-generation prompts for a style.
+
+    ``template_loader`` is injectable so tests can supply a deterministic
+    template without depending on the Week-3 blanked files.
+    """
+    if style not in PROMPT_STYLES:
+        raise ValueError(
+            f"Unknown prompt style '{style}'. Available: {sorted(PROMPT_STYLES)}"
+        )
+
+    style_config = PROMPT_STYLES[style]
+    tier = style_config["tier"]
+    verbosity = style_config["verbosity"]
+    template_text, _is_real = template_loader(tier)
+
+    prompts: list[dict] = []
+    for i, seed in enumerate(SEEDS):
+        prompt_text = _build_prompt(
+            tier=tier, verbosity=verbosity, seed=seed, template_text=template_text
+        )
+        prompts.append(
+            {
+                "prompt": prompt_text,
+                "prompt_style": style,
+                "conditions": {
+                    "seed": seed,
+                    "tier": tier,
+                    "verbosity": verbosity,
+                    "algorithm": SOURCE_ALGORITHM,
+                    "problem_id": "beams2d",
+                },
+                "metadata": {
+                    "problem_type": "training_code_beams2d",
+                    "tier": tier,
+                    "verbosity": verbosity,
+                    "blanked_regions": style_config["blanked_regions"],
+                    "capability": style_config["capability"],
+                    "prompt_style": style,
+                    "prompt_style_description": style_config["description"],
+                    "success_criteria": style_config["success_criteria"],
+                    "reference_algorithms": REFERENCE_ALGORITHMS,
+                },
+                "target": {},
+                "example_id": i,
+                "dataset_split": "test",
+            }
+        )
+    return prompts
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Generate training-code-generation prompts for training_code_beams2d"
+    )
+    parser.add_argument(
+        "--style",
+        type=str,
+        default="t2-terse",
+        choices=sorted(PROMPT_STYLES),
+        help="Prompt style (tier + contract verbosity). Default: t2-terse",
+    )
+    parser.add_argument(
+        "--split",
+        type=str,
+        default="test",
+        choices=["train", "val", "test"],
+        help="Dataset split label used in the output filename (default: test)",
+    )
+    args = parser.parse_args()
+
+    style_config = PROMPT_STYLES[args.style]
+    tier = style_config["tier"]
+    _template_text, is_real = _load_blanked_template(tier)
+
+    print("=" * 60)
+    print("TRAINING_CODE_BEAMS2D PROMPT GENERATION")
+    print("=" * 60)
+    print()
+    print(f"Style:     {args.style}")
+    print(f"Tier:      {tier.upper()} ({style_config['capability']})")
+    print(f"Verbosity: {style_config['verbosity']}")
+    print(f"Regions:   {', '.join(style_config['blanked_regions'])}")
+    print(f"Seeds:     {SEEDS}")
+    if not is_real:
+        print()
+        print(
+            "WARNING: no blanked template found for tier "
+            f"{tier} at {_blanked_template_path(tier)}.\n"
+            "         Emitting PLACEHOLDER prompts. The AST blanker + per-tier\n"
+            "         blanked files are a Week-3 deliverable (see templates README)."
+        )
+    print()
+
+    prompts = create_training_code_prompts(style=args.style)
+    n = len(prompts)
+
+    output_dir = Path(__file__).parent / "data" / "generated"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_file = (
+        output_dir
+        / f"training_code_beams2d_prompts_{n}_samples_{args.split}_{args.style}.json"
+    )
+    with output_file.open("w") as f:
+        json.dump(prompts, f, indent=2)
+
+    print(f"Generated {n} prompt(s):")
+    for i, p in enumerate(prompts):
+        cfg = p["conditions"]
+        print(
+            f"  Prompt {i}: seed={cfg['seed']}, tier={cfg['tier']}, verbosity={cfg['verbosity']}"
+        )
+    print(f"\nSaved to: {output_file}")
+    print("\nDone!")
+
+
+if __name__ == "__main__":
+    main()
