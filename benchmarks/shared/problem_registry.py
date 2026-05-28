@@ -309,6 +309,57 @@ PROBLEMS: dict[str, ProblemConfig] = {
         },
         prompt_file_template="hpc_train_photonics2d_prompts_10_samples_{split}_{style}.json",
     ),
+    "training_code_beams2d": ProblemConfig(
+        name="training_code_beams2d",
+        dataset_name="",  # Handcrafted tier prompts — no HuggingFace sampling
+        design_field="optimal_design",
+        # Informational only (objectives=[] -> objective_extractor is unused).
+        # The agent's core action is writing the blanked training file.
+        tool_name="write_training_script",
+        objectives=[],  # Model quality scored by the training_code scorer (Week 4)
+        # Forward-looking: the `training_code` scorer is a Week-4 deliverable.
+        # evaluate_agent.py only dispatches primary_scorer at run time, and this
+        # problem is not runnable until its blanked templates + the new HPCAgent
+        # tools land — so registering the name now is import-safe (PROBLEM_CONFIGS
+        # reads only dataset_name + prompt_file_template).
+        primary_scorer="training_code",
+        conditions=[
+            ConditionConfig(
+                name="seed",
+                field_name="seed",
+                constraint_type="none",
+                aliases=["training_seed"],
+            ),
+            ConditionConfig(
+                name="tier",
+                field_name="tier",
+                constraint_type="none",
+                aliases=["difficulty_tier"],
+            ),
+            ConditionConfig(
+                name="verbosity",
+                field_name="verbosity",
+                constraint_type="none",
+                aliases=["contract_verbosity"],
+            ),
+        ],
+        # Mirrors the section-9 scoring weights. self_correction_used (0.05
+        # bonus) is dropped for v1 per the kickoff-plan improvement; its weight
+        # is absorbed into model_quality_score (the primary result), keeping
+        # 0.50 -> 0.55. The eval_contract_violated binary failure-class is NOT a
+        # weighted dimension — it is a gate supplied by this package's
+        # contract_validator.py and applied by the Week-4 scorer. Category
+        # weights are provisional and finalized with that scorer.
+        score_categories={
+            "model_quality": {"weight": 0.55, "model_quality_score": 1.0},
+            "code_quality": {"weight": 0.15, "code_quality_score": 1.0},
+            "job_completion": {"weight": 0.10, "job_completed": 1.0},
+            "dryrun": {"weight": 0.10, "dryrun_passed": 1.0},
+            "syntax": {"weight": 0.05, "syntax_valid": 1.0},
+            "slurm_accepted": {"weight": 0.05, "slurm_accepted": 1.0},
+        },
+        prompt_file_template="training_code_beams2d_prompts_5_samples_{split}_{style}.json",
+    ),
 }
 
 

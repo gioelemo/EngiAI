@@ -110,6 +110,33 @@ class TestProblemConfig:
         objective_weights = sum(obj.weight for obj in config.objectives)
         assert 0.99 <= objective_weights <= 1.01
 
+    def test_training_code_beams2d_config(self):
+        """Test that the training_code_beams2d config is valid.
+
+        Handcrafted-prompt archetype (like hpc_train_beams2d): no HuggingFace
+        dataset, no objectives. The `training_code` primary scorer and the
+        section-9-mirroring score categories are forward-looking (Week-4).
+        """
+        config = get_problem_config("training_code_beams2d")
+        assert config.name == "training_code_beams2d"
+        assert config.dataset_name == ""
+        assert config.objectives == []
+        assert config.primary_scorer == "training_code"
+        # Conditions: seed / tier / verbosity (all informational, not constraints).
+        cond_names = [c.name for c in config.conditions]
+        assert cond_names == ["seed", "tier", "verbosity"]
+        assert config.get_constraint_conditions() == []
+        # Category weights mirror section 9 and sum to 1.0 (model_quality
+        # absorbs the dropped self_correction_used bonus: 0.50 -> 0.55).
+        category_total = sum(c["weight"] for c in config.score_categories.values())
+        assert 0.99 <= category_total <= 1.01
+        assert config.score_categories["model_quality"]["weight"] == 0.55
+        # Prompt-file template matches generate_prompts.py's output naming
+        # (5 seeds -> "..._5_samples_{split}_{style}.json").
+        assert config.prompt_file_template == (
+            "training_code_beams2d_prompts_5_samples_{split}_{style}.json"
+        )
+
     def test_weights_sum_to_one(self):
         """Test that category weights and metric weights sum to approximately 1.0."""
         config = get_problem_config("beams2d")
