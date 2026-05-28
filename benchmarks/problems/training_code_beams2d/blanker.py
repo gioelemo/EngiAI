@@ -135,8 +135,17 @@ def _validate_source(source: str, spans: dict[str, RegionSpan]) -> None:
         content = "\n".join(lines[span.start + 1 : span.end])
         if not content.strip():
             continue  # an empty region is allowed (degenerate, blank-to-nothing)
+        # Parse the region inside a dummy function scope. Many regions are
+        # method bodies that contain `return` (e.g. a forward pass), which is
+        # illegal at module scope -- wrapping makes those valid while a marker
+        # that genuinely splits a statement (e.g. a dangling `1 +`) still fails
+        # to parse. A function body is a superset of the statements a region
+        # can legitimately hold (the source never uses `import *`).
+        probe = "def _region_probe():\n" + textwrap.indent(
+            textwrap.dedent(content), "    "
+        )
         try:
-            ast.parse(textwrap.dedent(content))
+            ast.parse(probe)
         except SyntaxError as e:
             raise BlankerError(
                 f"region '{span.region_id}' does not wrap a complete statement "

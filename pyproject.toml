@@ -117,6 +117,10 @@ exclude = [
     # placeholders and LLM-produced training scripts. Out of scope for
     # static lint (already excluded from pyright/mypy above).
     "benchmarks/spikes",
+    # Benchmark template artifacts: the renamed/region-tagged source-of-truth
+    # (intentionally mirrors engiopt's style) and the blanked variants derived
+    # from it. Static content, not project code.
+    "benchmarks/problems/training_code_beams2d/templates",
 ]
 
 # Same as Black.
@@ -273,6 +277,9 @@ exclude = [
   # Spike harnesses contain template files with `<fill here>` placeholders
   # and LLM-produced training scripts. Out of scope for static checking.
   "benchmarks/spikes",
+  # Benchmark template artifacts (renamed/region-tagged source-of-truth +
+  # blanked variants); static content, not project code.
+  "benchmarks/problems/training_code_beams2d/templates",
 ]
 enableTypeIgnoreComments = true
 reportMissingImports = "none"
@@ -290,6 +297,7 @@ exclude = [
   "docs",
   "benchmarks/shared/metrics.py",
   "benchmarks/spikes",
+  "benchmarks/problems/training_code_beams2d/templates",
 ]
 [[tool.mypy.overrides]]
 module = [

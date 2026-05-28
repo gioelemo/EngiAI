@@ -195,6 +195,32 @@ def test_region_splitting_a_statement_raises() -> None:
         blank(bad, set())
 
 
+def test_region_with_return_statement_validates() -> None:
+    """A method-body region containing `return` is valid (not a split).
+
+    `return` is illegal at module scope, so the AST alignment check parses
+    region content inside a dummy function scope. A forward-pass body -- the
+    common B3 case -- must validate.
+    """
+    src = textwrap.dedent(
+        """\
+        class NetG:
+            def forward(self, z):
+                # REGION B3.G.forward
+                h = self.layers(z)
+                return h
+                # END B3.G.forward
+        """
+    )
+    out = blank(src, {"B3.G.forward"}, contracts={"B3.G.forward": "compose layers"})
+    assert "# BLANK B3.G.forward" in out
+    assert "return h" not in out
+    # Blanking nothing keeps the return and stays valid Python.
+    kept = blank(src, set())
+    ast.parse(kept)
+    assert "return h" in kept
+
+
 def test_contract_multiline_is_commented() -> None:
     out = blank(
         _TAGGED,
