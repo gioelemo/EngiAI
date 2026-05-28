@@ -169,6 +169,42 @@ TIER_CONTRACTS_VERBOSE: dict[str, str] = {
 REFERENCE_ALGORITHMS = ["cgan_cnn_2d", "gan_2d", "cgan_cnn_3d"]
 
 # ---------------------------------------------------------------------------
+# Optimal tool-call workflow (extension_report.pdf section 8, Figure 2)
+#
+# The efficiency scorer compares the agent's actual tool calls against this
+# sequence. `evaluate_agent.py` defaults a missing `optimal_tool_calls` to the
+# generative-design optimize -> simulate -> render sequence, which is wrong for
+# this HPC training-code workflow -- so every prompt record must carry its own.
+#
+# Provisional: `write_training_script`, `validate_python_syntax`,
+# `validate_slurm_script`, `dryrun_training_script`, and `load_template_skeleton`
+# are the Week-3/4 HPCAgent extensions (section 8). `submit_slurm_job`,
+# `monitor_job_until_complete`, and `evaluate_model` already exist (reused from
+# hpc_train_beams2d). `diagnose_job_failure` is the failure-recovery path and is
+# intentionally excluded from the happy-path optimum.
+# ---------------------------------------------------------------------------
+
+_CORE_WORKFLOW = [
+    {"name": "write_training_script", "count": 1},
+    {"name": "validate_python_syntax", "count": 1},
+    {"name": "validate_slurm_script", "count": 1},
+    {"name": "dryrun_training_script", "count": 1},
+    {"name": "submit_slurm_job", "count": 1},
+    {"name": "monitor_job_until_complete", "count": 1},
+    {"name": "evaluate_model", "count": 1},
+]
+
+# T5 hands the agent only a skeleton + a list of reference algorithms, so the
+# optimal path begins with a `load_template_skeleton` fetch (section 5). T2-T4
+# embed the blanked file inline, so they skip it.
+_T5_WORKFLOW = [{"name": "load_template_skeleton", "count": 1}, *_CORE_WORKFLOW]
+
+
+def _optimal_tool_calls(tier: str) -> list[dict]:
+    return _T5_WORKFLOW if tier == "t5" else _CORE_WORKFLOW
+
+
+# ---------------------------------------------------------------------------
 # Prompt styles: tier x verbosity
 # ---------------------------------------------------------------------------
 
@@ -177,6 +213,7 @@ def _build_prompt_styles() -> dict[str, dict]:
     styles: dict[str, dict] = {}
     for tier, spec in TIERS.items():
         for verbosity in VERBOSITIES:
+            tool_calls = _optimal_tool_calls(tier)
             styles[f"{tier}-{verbosity}"] = {
                 "tier": tier,
                 "verbosity": verbosity,
@@ -187,6 +224,8 @@ def _build_prompt_styles() -> dict[str, dict]:
                     f"({spec['capability']}), {verbosity} contract."
                 ),
                 "success_criteria": "training_code_completion",
+                "optimal_tool_calls": tool_calls,
+                "optimal_call_count": len(tool_calls),
             }
     return styles
 
@@ -314,7 +353,14 @@ def create_training_code_prompts(
                     "prompt_style_description": style_config["description"],
                     "success_criteria": style_config["success_criteria"],
                     "reference_algorithms": REFERENCE_ALGORITHMS,
+                    "expected_workflow_steps": [
+                        tc["name"] for tc in style_config["optimal_tool_calls"]
+                    ],
                 },
+                # Efficiency scoring: the HPC training-code workflow, not the
+                # optimize/simulate/render default evaluate_agent.py falls back to.
+                "optimal_tool_calls": style_config["optimal_tool_calls"],
+                "optimal_call_count": style_config["optimal_call_count"],
                 "target": {},
                 "example_id": i,
                 "dataset_split": "test",

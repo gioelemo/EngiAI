@@ -57,9 +57,45 @@ def test_each_style_generates_one_prompt_per_seed(style: str) -> None:
         assert meta["problem_type"] == "training_code_beams2d"
         assert meta["blanked_regions"] == TIERS[tier]["blanked_regions"]
         assert meta["success_criteria"] == "training_code_completion"
+        # Efficiency-scoring fields must be present so evaluate_agent.py does
+        # not fall back to its optimize/simulate/render default sequence.
+        assert "optimal_tool_calls" in p
+        assert "optimal_call_count" in p
+        assert p["optimal_call_count"] == len(p["optimal_tool_calls"])
         seeds_seen.append(cond["seed"])
 
     assert seeds_seen == SEEDS
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", sorted(PROMPT_STYLES))
+def test_optimal_tool_calls_are_the_hpc_training_workflow(style: str) -> None:
+    """The optimal sequence is the HPC training-code workflow, never the default.
+
+    Regression guard for the gap Copilot's PR review flagged: without these
+    fields, evaluate_agent.py scores tool usage against
+    optimize/simulate/render.
+    """
+    prompts = create_training_code_prompts(style, template_loader=_dummy_loader)
+    tier = style.rsplit("-", 1)[0]
+    for p in prompts:
+        names = [tc["name"] for tc in p["optimal_tool_calls"]]
+        # The core HPC training-code workflow is always present, in order.
+        assert "write_training_script" in names
+        assert "submit_slurm_job" in names
+        assert "monitor_job_until_complete" in names
+        assert "evaluate_model" in names
+        # The optimize/simulate/render default must NOT appear.
+        assert "optimize_design" not in names
+        assert "simulate_design" not in names
+        assert "render_design" not in names
+        # T5 begins with a load_template_skeleton fetch; T2-T4 embed inline.
+        if tier == "t5":
+            assert names[0] == "load_template_skeleton"
+        else:
+            assert "load_template_skeleton" not in names
+        # metadata.expected_workflow_steps mirrors the tool-call names.
+        assert p["metadata"]["expected_workflow_steps"] == names
 
 
 @pytest.mark.unit
