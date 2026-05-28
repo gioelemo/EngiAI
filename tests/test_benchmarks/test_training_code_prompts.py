@@ -154,6 +154,16 @@ def test_default_loader_preserves_contracts_in_every_tier() -> None:
 
 
 @pytest.mark.unit
+def test_missing_source_of_truth_raises_clear_error(tmp_path, monkeypatch) -> None:
+    """A missing source-of-truth gives a what/where hint, not a bare error."""
+    from benchmarks.problems.training_code_beams2d import generate_prompts as gp
+
+    monkeypatch.setattr(gp, "SOURCE_OF_TRUTH", tmp_path / "does_not_exist.py")
+    with pytest.raises(FileNotFoundError, match="source-of-truth not found"):
+        gp._load_blanked_template("t2")
+
+
+@pytest.mark.unit
 def test_t4_default_prompt_keeps_signatures_blanks_bodies() -> None:
     """End-to-end: a real (non-injected) T4 prompt blanks bodies, keeps signatures."""
     prompts = create_training_code_prompts("t4-verbose")  # default loader

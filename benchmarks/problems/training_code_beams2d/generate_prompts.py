@@ -275,6 +275,12 @@ def _load_blanked_template(tier: str) -> str:
     prompt's ``Contract:`` section (see ``_build_prompt``) rather than in the
     per-region BLANK markers, so the markers stay bare here.
     """
+    if not SOURCE_OF_TRUTH.exists():
+        raise FileNotFoundError(
+            f"source-of-truth not found: {SOURCE_OF_TRUTH}\n"
+            "Expected the region-tagged template committed at "
+            "benchmarks/problems/training_code_beams2d/templates/cgan_cnn_2d/cgan_cnn_2d.py"
+        )
     source = SOURCE_OF_TRUTH.read_text()
     return blanker.blank(source, set(TIERS[tier]["blanked_regions"]))
 
