@@ -10,12 +10,18 @@ The benchmark is a capability ladder (extension_report.pdf sections 2-3). Each
 difficulty tier blanks progressively more of the canonical
 `engiopt/cgan_cnn_2d/cgan_cnn_2d.py`, mapped to 8 structural regions B1-B8:
 
-    tier  blanked regions          capability under test
-    ----  -----------------------  ------------------------------------------
-    t2    B2, B6, B7               plumbing: dataloader, sampling, logging
-    t3    B4a, B4b, B5             training loop: loss, optimizers, G/D step
-    t4    B3                       architecture: NetG / NetD class bodies
-    t5    everything but B1, B8    whole module from a skeleton (stretch tier)
+    tier  blanked regions                       capability under test
+    ----  ------------------------------------  ---------------------------------
+    t2    B2, B6, B7                            plumbing: dataloader, sampling, logging
+    t3    B4a, B4b, B5                          training loop: loss, optimizers, G/D step
+    t4    B3.{G,D}.{init,forward}               architecture: NetG / NetD class bodies
+    t5    B1c, B2, B3.*, B4a, B4b, B5, B6, B7   whole module from a skeleton (stretch tier)
+
+B3 is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
+B3.D.forward) so T4 keeps the class + method signatures and shape-contract
+docstrings and blanks only the bodies (section 7.3). B1a (imports/Args) and B8
+(checkpoint) are never blanked. The authoritative region sets live in ``TIERS``
+below; this table is the human-readable summary.
 
 Each tier is generated in two contract verbosities (extension_report.pdf
 section 5):
@@ -31,12 +37,12 @@ Usage:
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t2-terse
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t3-verbose
 
-NOTE (scaffold status): the AST blanker and the per-tier blanked template files
-under `templates/cgan_cnn_2d/` are a Week-3 deliverable (see the templates
-README). Until those exist, `_load_blanked_template` returns a clearly-marked
-placeholder and prints a warning, so this generator is runnable today but emits
-placeholder prompts. The tier / verbosity / contract structure and the output
-JSON schema are final.
+Each tier's blanked template is produced on the fly by the AST blanker
+(``blanker.py``) from the single region-tagged source-of-truth
+``templates/cgan_cnn_2d/cgan_cnn_2d.py`` -- no committed per-tier blanked
+files. The contract for each tier/verbosity is carried in the prompt's
+``Contract:`` section; the embedded code's ``# BLANK <id>`` markers show where
+to fill.
 """
 
 from __future__ import annotations
@@ -51,6 +57,8 @@ from typing import TypedDict
 # Add project root to path (mirrors hpc_train_beams2d/generate_prompts.py).
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
+
+from benchmarks.problems.training_code_beams2d import blanker  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Tier + region configuration (extension_report.pdf sections 2-3)
@@ -81,12 +89,31 @@ TIERS: dict[str, TierSpec] = {
         "description": "Loss, optimizers, and the inner cGAN G/D training step are blanked.",
     },
     "t4": {
-        "blanked_regions": ["B3"],
+        # B3 is tagged at the method-body level in the source-of-truth so the
+        # class/method signatures + shape-contract docstrings are preserved.
+        "blanked_regions": [
+            "B3.G.init",
+            "B3.G.forward",
+            "B3.D.init",
+            "B3.D.forward",
+        ],
         "capability": "architecture",
         "description": "NetG and NetD class bodies are blanked; only signatures + shape contract remain.",
     },
     "t5": {
-        "blanked_regions": ["B1c", "B2", "B3", "B4a", "B4b", "B5", "B6", "B7"],
+        "blanked_regions": [
+            "B1c",
+            "B2",
+            "B3.G.init",
+            "B3.G.forward",
+            "B3.D.init",
+            "B3.D.forward",
+            "B4a",
+            "B4b",
+            "B5",
+            "B6",
+            "B7",
+        ],
         "capability": "whole module (stretch)",
         "description": "Skeleton only (B1 imports/Args + B8 checkpoint preserved); everything else blanked.",
     },
@@ -233,41 +260,29 @@ def _build_prompt_styles() -> dict[str, dict]:
 PROMPT_STYLES: dict[str, dict] = _build_prompt_styles()
 
 # ---------------------------------------------------------------------------
-# Template loading
+# Template loading -- blank the tier's regions from the region-tagged
+# source-of-truth on the fly (no committed blanked_<tier>.py files).
 # ---------------------------------------------------------------------------
 
-_PLACEHOLDER_TEMPLATE = (
-    "# ==========================================================================\n"
-    "# PLACEHOLDER blanked template for tier {tier}.\n"
-    "#\n"
-    "# The real per-tier blanked file is produced by the Week-3 AST blanker from\n"
-    "# templates/cgan_cnn_2d/cgan_cnn_2d.py with regions {regions} blanked.\n"
-    "# Drop the generated file at: {path}\n"
-    "# ==========================================================================\n"
-    "<BLANKED TEMPLATE NOT YET GENERATED>\n"
-)
+SOURCE_OF_TRUTH = TEMPLATE_DIR / f"{SOURCE_ALGORITHM}.py"
 
 
-def _blanked_template_path(tier: str) -> Path:
-    return TEMPLATE_DIR / f"blanked_{tier}.py"
+def _load_blanked_template(tier: str) -> str:
+    """Return the tier's blanked template, derived from the source-of-truth.
 
-
-def _load_blanked_template(tier: str) -> tuple[str, bool]:
-    """Return ``(template_text, is_real)`` for a tier's blanked file.
-
-    Reads ``templates/cgan_cnn_2d/blanked_<tier>.py`` if present. Until the
-    Week-3 AST blanker produces those files, returns a clearly-marked
-    placeholder (and ``is_real=False``) so this generator stays runnable.
+    Reads the region-tagged ``templates/cgan_cnn_2d/cgan_cnn_2d.py`` and runs
+    the blanker over the tier's region set. Contracts are carried in the
+    prompt's ``Contract:`` section (see ``_build_prompt``) rather than in the
+    per-region BLANK markers, so the markers stay bare here.
     """
-    path = _blanked_template_path(tier)
-    if path.exists():
-        return path.read_text(), True
-    placeholder = _PLACEHOLDER_TEMPLATE.format(
-        tier=tier,
-        regions=", ".join(TIERS[tier]["blanked_regions"]),
-        path=path,
-    )
-    return placeholder, False
+    if not SOURCE_OF_TRUTH.exists():
+        raise FileNotFoundError(
+            f"source-of-truth not found: {SOURCE_OF_TRUTH}\n"
+            "Expected the region-tagged template committed at "
+            "benchmarks/problems/training_code_beams2d/templates/cgan_cnn_2d/cgan_cnn_2d.py"
+        )
+    source = SOURCE_OF_TRUTH.read_text()
+    return blanker.blank(source, set(TIERS[tier]["blanked_regions"]))
 
 
 # ---------------------------------------------------------------------------
@@ -310,12 +325,12 @@ class TrainingCodeConfig(TypedDict):
 def create_training_code_prompts(
     style: str,
     *,
-    template_loader: Callable[[str], tuple[str, bool]] = _load_blanked_template,
+    template_loader: Callable[[str], str] = _load_blanked_template,
 ) -> list[dict]:
     """Return the list of training-code-generation prompts for a style.
 
     ``template_loader`` is injectable so tests can supply a deterministic
-    template without depending on the Week-3 blanked files.
+    blanked template without reading the source-of-truth from disk.
     """
     if style not in PROMPT_STYLES:
         raise ValueError(
@@ -325,7 +340,7 @@ def create_training_code_prompts(
     style_config = PROMPT_STYLES[style]
     tier = style_config["tier"]
     verbosity = style_config["verbosity"]
-    template_text, _is_real = template_loader(tier)
+    template_text = template_loader(tier)
 
     prompts: list[dict] = []
     for i, seed in enumerate(SEEDS):
@@ -391,7 +406,6 @@ def main() -> None:
 
     style_config = PROMPT_STYLES[args.style]
     tier = style_config["tier"]
-    _template_text, is_real = _load_blanked_template(tier)
 
     print("=" * 60)
     print("TRAINING_CODE_BEAMS2D PROMPT GENERATION")
@@ -402,14 +416,7 @@ def main() -> None:
     print(f"Verbosity: {style_config['verbosity']}")
     print(f"Regions:   {', '.join(style_config['blanked_regions'])}")
     print(f"Seeds:     {SEEDS}")
-    if not is_real:
-        print()
-        print(
-            "WARNING: no blanked template found for tier "
-            f"{tier} at {_blanked_template_path(tier)}.\n"
-            "         Emitting PLACEHOLDER prompts. The AST blanker + per-tier\n"
-            "         blanked files are a Week-3 deliverable (see templates README)."
-        )
+    print(f"Source:    {SOURCE_OF_TRUTH}")
     print()
 
     prompts = create_training_code_prompts(style=args.style)

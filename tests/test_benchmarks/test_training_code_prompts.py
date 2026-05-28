@@ -1,9 +1,9 @@
 """Tests for benchmarks/problems/training_code_beams2d/generate_prompts.py.
 
-The prompt-assembly logic is exercised with an injected dummy template so the
-tests don't depend on the Week-3 AST-blanked template files. They confirm the
-tier/verbosity matrix, the output JSON schema, and that the terse vs verbose
-contracts actually differ.
+The prompt-assembly logic is exercised with an injected dummy template so most
+tests don't read the source-of-truth from disk. They confirm the tier/verbosity
+matrix, the output JSON schema, and that the terse vs verbose contracts differ.
+A separate test exercises the real blanker-backed default loader.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (
 _DUMMY_TEMPLATE = "# dummy blanked template\n<FILL HERE>\n"
 
 
-def _dummy_loader(_tier: str) -> tuple[str, bool]:
-    return _DUMMY_TEMPLATE, True
+def _dummy_loader(_tier: str) -> str:
+    return _DUMMY_TEMPLATE
 
 
 @pytest.mark.unit
@@ -119,17 +119,56 @@ def test_unknown_style_raises() -> None:
 
 
 @pytest.mark.unit
-def test_placeholder_loader_marks_template_not_real(tmp_path, monkeypatch) -> None:
-    """With no blanked files on disk, the real loader returns a placeholder.
+@pytest.mark.parametrize("tier", sorted(TIERS))
+def test_default_loader_blanks_from_source_of_truth(tier: str) -> None:
+    """The real loader blanks the tier's regions from the tagged source.
 
-    Confirms the scaffold stays runnable before the Week-3 blanker exists:
-    `_load_blanked_template` returns ``is_real=False`` and a marker string.
+    Replaces the old placeholder-loader test: the loader now derives the
+    blanked template on the fly via the blanker, so each tier's regions become
+    ``# BLANK <id>`` markers and no ``# REGION`` markers survive.
     """
+    from benchmarks.problems.training_code_beams2d import blanker
     from benchmarks.problems.training_code_beams2d import generate_prompts as gp
 
-    # Point the template dir at an empty tmp dir so no blanked_*.py exists.
-    monkeypatch.setattr(gp, "TEMPLATE_DIR", tmp_path)
-    text, is_real = gp._load_blanked_template("t2")
-    assert is_real is False
-    assert "PLACEHOLDER" in text
-    assert "B2, B6, B7" in text  # the tier's regions are named in the placeholder
+    text = gp._load_blanked_template(tier)
+    for region in TIERS[tier]["blanked_regions"]:
+        assert f"# BLANK {region}" in text
+    # No real REGION/END markers survive. (A substring check would false-match
+    # the source-of-truth's module docstring, which mentions "# REGION" in
+    # prose; parse_regions's strict per-line regex ignores that.)
+    assert not blanker.parse_regions(text)
+    assert text.count("<fill here>") == len(TIERS[tier]["blanked_regions"])
+
+
+@pytest.mark.unit
+def test_default_loader_preserves_contracts_in_every_tier() -> None:
+    """Every tier keeps the cross-file contract anchors the validator checks."""
+    from benchmarks.problems.training_code_beams2d import generate_prompts as gp
+
+    for tier in TIERS:
+        text = gp._load_blanked_template(tier)
+        assert "class NetG(nn.Module):" in text
+        assert "class NetD(nn.Module):" in text
+        assert "Generator = NetG" in text
+        assert '"generator": net_g.state_dict()' in text
+
+
+@pytest.mark.unit
+def test_missing_source_of_truth_raises_clear_error(tmp_path, monkeypatch) -> None:
+    """A missing source-of-truth gives a what/where hint, not a bare error."""
+    from benchmarks.problems.training_code_beams2d import generate_prompts as gp
+
+    monkeypatch.setattr(gp, "SOURCE_OF_TRUTH", tmp_path / "does_not_exist.py")
+    with pytest.raises(FileNotFoundError, match="source-of-truth not found"):
+        gp._load_blanked_template("t2")
+
+
+@pytest.mark.unit
+def test_t4_default_prompt_keeps_signatures_blanks_bodies() -> None:
+    """End-to-end: a real (non-injected) T4 prompt blanks bodies, keeps signatures."""
+    prompts = create_training_code_prompts("t4-verbose")  # default loader
+    embedded = prompts[0]["prompt"]
+    assert "# BLANK B3.G.init" in embedded
+    assert "# BLANK B3.G.forward" in embedded
+    assert "def forward(self, z: th.Tensor, c: th.Tensor) -> th.Tensor:" in embedded
+    assert "self.up_blocks = nn.Sequential(" not in embedded  # body gone
