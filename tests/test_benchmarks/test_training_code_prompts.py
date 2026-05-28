@@ -77,7 +77,6 @@ def test_optimal_tool_calls_are_the_hpc_training_workflow(style: str) -> None:
     optimize/simulate/render.
     """
     prompts = create_training_code_prompts(style, template_loader=_dummy_loader)
-    tier = style.rsplit("-", 1)[0]
     for p in prompts:
         names = [tc["name"] for tc in p["optimal_tool_calls"]]
         # The core HPC training-code workflow is always present, in order.
@@ -89,11 +88,10 @@ def test_optimal_tool_calls_are_the_hpc_training_workflow(style: str) -> None:
         assert "optimize_design" not in names
         assert "simulate_design" not in names
         assert "render_design" not in names
-        # T5 begins with a load_template_skeleton fetch; T2-T4 embed inline.
-        if tier == "t5":
-            assert names[0] == "load_template_skeleton"
-        else:
-            assert "load_template_skeleton" not in names
+        # The scaffold embeds the blanked file inline for every tier, so no
+        # tier's optimum includes a (redundant) load_template_skeleton fetch.
+        # That tool re-enters when Week-3 switches T5 to tool-based delivery.
+        assert "load_template_skeleton" not in names
         # metadata.expected_workflow_steps mirrors the tool-call names.
         assert p["metadata"]["expected_workflow_steps"] == names
 

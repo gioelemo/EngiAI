@@ -15,7 +15,7 @@ rather than "hand-author another blanked file".
 | `blanked_t2.py` | TODO | AST blanker, regions B2/B6/B7 |
 | `blanked_t3.py` | TODO | AST blanker, regions B4a/B4b/B5 |
 | `blanked_t4.py` | TODO | AST blanker, region B3 |
-| `blanked_t5.py` | TODO | AST blanker, everything but B1/B8 |
+| `blanked_t5.py` | TODO | AST blanker, preserving B1a (imports/Args) + B1b (`__main__` prelude) + B8; B1c model-init is blanked (it depends on the agent-written B3 classes) |
 
 `generate_prompts.py` reads `blanked_<tier>.py` from this directory. Until the
 blanker lands it falls back to a clearly-marked placeholder and prints a

@@ -194,14 +194,14 @@ _CORE_WORKFLOW = [
     {"name": "evaluate_model", "count": 1},
 ]
 
-# T5 hands the agent only a skeleton + a list of reference algorithms, so the
-# optimal path begins with a `load_template_skeleton` fetch (section 5). T2-T4
-# embed the blanked file inline, so they skip it.
-_T5_WORKFLOW = [{"name": "load_template_skeleton", "count": 1}, *_CORE_WORKFLOW]
-
-
-def _optimal_tool_calls(tier: str) -> list[dict]:
-    return _T5_WORKFLOW if tier == "t5" else _CORE_WORKFLOW
+# NOTE: `load_template_skeleton` is intentionally NOT in the optimum. This
+# scaffold embeds the blanked file inline in every tier's prompt (including
+# T5's skeleton), so the agent never needs to fetch it -- adding the tool to
+# the optimum would penalize an agent for correctly skipping a redundant
+# fetch. The report (section 5/8) envisions T5 fetching reference *contents*
+# via `load_template_skeleton` instead of inlining; when the Week-3 tool-based
+# delivery lands, the prompt delivery and this optimum will be updated
+# together. Until then the optimal sequence is uniform across tiers.
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +213,7 @@ def _build_prompt_styles() -> dict[str, dict]:
     styles: dict[str, dict] = {}
     for tier, spec in TIERS.items():
         for verbosity in VERBOSITIES:
-            tool_calls = _optimal_tool_calls(tier)
+            tool_calls = _CORE_WORKFLOW
             styles[f"{tier}-{verbosity}"] = {
                 "tier": tier,
                 "verbosity": verbosity,
