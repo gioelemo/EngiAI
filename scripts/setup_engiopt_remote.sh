@@ -37,7 +37,7 @@ VENV_DIR="${VENV_DIR:-$HOME/venvs/engiai}"
 SLURM_STACK_MODULE="${SLURM_STACK_MODULE:-stack/2024-06}"
 SLURM_GCC_MODULE="${SLURM_GCC_MODULE:-gcc/12.2.0}"
 SLURM_PYTHON_MODULE="${SLURM_PYTHON_MODULE:-python_cuda/3.11.6}"
-SLURM_CUDA_MODULE="${SLURM_CUDA_MODULE:-cuda/12.4.1}"
+SLURM_CUDA_MODULE="${SLURM_CUDA_MODULE:-cuda/12.1.1}"  # the version python_cuda/3.11.6 depends on
 
 FORCE=0
 SKIP_MODULES=0
@@ -86,11 +86,19 @@ load_modules() {
   fi
 
   log "Loading modules: $SLURM_STACK_MODULE $SLURM_GCC_MODULE $SLURM_PYTHON_MODULE $SLURM_CUDA_MODULE"
-  # Lmod init scripts reference unset vars; relax nounset around module calls.
-  set +u
+  # Lmod init scripts reference unset vars, and `module load` can exit non-zero on a
+  # dependency warning even when the interpreter loads fine; relax errexit/nounset
+  # around the calls and verify Python afterwards rather than trusting the exit code.
+  set +u +e
   module purge
   module load "$SLURM_STACK_MODULE" "$SLURM_GCC_MODULE" "$SLURM_PYTHON_MODULE" "$SLURM_CUDA_MODULE"
-  set -u
+  set -u -e
+
+  if ! command -v python &>/dev/null; then
+    echo "ERROR: 'python' not found after loading modules. Check the module names" >&2
+    echo "       (SLURM_PYTHON_MODULE=$SLURM_PYTHON_MODULE)." >&2
+    exit 1
+  fi
 }
 
 # --- 2. Clone (or update) EngiOpt at the pinned commit -----------------------

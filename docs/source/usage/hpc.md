@@ -56,7 +56,7 @@ If you prefer to do it by hand:
 
 ```bash
 ssh euler
-module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.4.1
+module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.1.1
 git clone https://github.com/IDEALLab/EngiOpt.git ~/EngiOpt
 git -C ~/EngiOpt checkout 127a0469c98886f35e20a54a809278d864369cb5
 python -m venv ~/venvs/engiai
@@ -74,7 +74,7 @@ The EngiOpt path (`~/EngiOpt`) and venv path (`~/venvs/engiai`) are configurable
 You must always load the modules before activating the venv, since it depends on the module-provided Python:
 
 ```bash
-module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.4.1
+module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.1.1
 source ~/venvs/engiai/bin/activate
 ```
 
