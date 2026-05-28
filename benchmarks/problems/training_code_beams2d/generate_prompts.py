@@ -10,12 +10,18 @@ The benchmark is a capability ladder (extension_report.pdf sections 2-3). Each
 difficulty tier blanks progressively more of the canonical
 `engiopt/cgan_cnn_2d/cgan_cnn_2d.py`, mapped to 8 structural regions B1-B8:
 
-    tier  blanked regions          capability under test
-    ----  -----------------------  ------------------------------------------
-    t2    B2, B6, B7               plumbing: dataloader, sampling, logging
-    t3    B4a, B4b, B5             training loop: loss, optimizers, G/D step
-    t4    B3                       architecture: NetG / NetD class bodies
-    t5    everything but B1, B8    whole module from a skeleton (stretch tier)
+    tier  blanked regions                       capability under test
+    ----  ------------------------------------  ---------------------------------
+    t2    B2, B6, B7                            plumbing: dataloader, sampling, logging
+    t3    B4a, B4b, B5                          training loop: loss, optimizers, G/D step
+    t4    B3.{G,D}.{init,forward}               architecture: NetG / NetD class bodies
+    t5    B1c, B2, B3.*, B4a, B4b, B5, B6, B7   whole module from a skeleton (stretch tier)
+
+B3 is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
+B3.D.forward) so T4 keeps the class + method signatures and shape-contract
+docstrings and blanks only the bodies (section 7.3). B1a (imports/Args) and B8
+(checkpoint) are never blanked. The authoritative region sets live in ``TIERS``
+below; this table is the human-readable summary.
 
 Each tier is generated in two contract verbosities (extension_report.pdf
 section 5):
