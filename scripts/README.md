@@ -4,6 +4,23 @@ This directory contains utility scripts and examples for the Engineering Assista
 
 ## Available Scripts
 
+### HPC / Cluster Setup
+
+#### Remote EngiOpt Setup (`setup_engiopt_remote.sh`)
+
+One-time setup for running training jobs on an HPC cluster (e.g. ETH Euler). Copy it to the cluster and run it after SSHing in. It loads the required modules, clones EngiOpt at the pinned commit into `$HOME/EngiOpt`, creates a venv at `~/venvs/engiai`, and installs the pinned `engibench` + `engiopt`.
+
+```bash
+# on the cluster login node
+./setup_engiopt_remote.sh            # idempotent: reuse clone/venv, re-check pin
+./setup_engiopt_remote.sh --force    # wipe and recreate clone + venv
+./setup_engiopt_remote.sh --help     # full flag/env-var list
+```
+
+Defaults match the Settings UI (EngiOpt Path, Virtual Environment Path) and the pins in `pyproject.toml`. See the [HPC Integration guide](../docs/source/usage/hpc.md) for details.
+
+---
+
 ### Paper Import & Database Management
 
 #### Local Paper Import (`import_local_papers.py`)
