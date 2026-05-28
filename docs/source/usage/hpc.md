@@ -35,27 +35,46 @@ ssh euler
 
 ## Remote Python Environment Setup
 
-The HPC agent submits SLURM jobs that run inside a Python virtual environment on the cluster. You need to create this environment once:
+The HPC agent submits SLURM jobs that run training from a clone of **EngiOpt** (`cd $HOME/EngiOpt`) inside a Python virtual environment. You need both the clone and the venv on the cluster. This is a one-time setup.
+
+### Recommended: setup script
+
+Copy the repo's `scripts/setup_engiopt_remote.sh` to the cluster and run it after SSHing in. It loads the modules, clones EngiOpt at the pinned commit into `$HOME/EngiOpt`, creates the venv at `~/venvs/engiai`, and installs the pinned `engibench` + `engiopt`:
 
 ```bash
 ssh euler
-module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.8.0
+# from the engineer-assistant checkout, copy the script over, e.g.:
+#   scp scripts/setup_engiopt_remote.sh euler:~/
+./setup_engiopt_remote.sh
+```
+
+The script is idempotent (re-running re-checks the pin and reuses the venv); pass `--force` to wipe and recreate both. Defaults can be overridden via environment variables (`ENGIOPT_DIR`, `VENV_DIR`, `SLURM_PYTHON_MODULE`, …) — run with `--help` for the full list.
+
+### Manual setup
+
+If you prefer to do it by hand:
+
+```bash
+ssh euler
+module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.1.1
+git clone https://github.com/IDEALLab/EngiOpt.git ~/EngiOpt
+git -C ~/EngiOpt checkout 127a0469c98886f35e20a54a809278d864369cb5
 python -m venv ~/venvs/engiai
 source ~/venvs/engiai/bin/activate
 pip install "engibench @ git+https://github.com/IDEALLab/EngiBench.git@5983750dd498cc01e926dc7199f455d928f338ec"
-pip install "engiopt @ git+https://github.com/IDEALLab/EngiOpt.git@127a0469c98886f35e20a54a809278d864369cb5"
+pip install -e ~/EngiOpt
 ```
 
 ```{note}
-The commit hashes above must match the versions pinned in `pyproject.toml`. Check there for the latest pins if this doc is outdated.
+The commit hashes above must match the versions pinned in `pyproject.toml`. The script reads the same pins; check `pyproject.toml` if either is outdated.
 ```
 
-The venv path (`~/venvs/engiai`) is configurable in the Settings UI under **SLURM Configuration > Virtual Environment Path**.
+The EngiOpt path (`~/EngiOpt`) and venv path (`~/venvs/engiai`) are configurable in the Settings UI under **SLURM Configuration > EngiOpt Path** and **Virtual Environment Path**.
 
 You must always load the modules before activating the venv, since it depends on the module-provided Python:
 
 ```bash
-module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.8.0
+module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.1.1
 source ~/venvs/engiai/bin/activate
 ```
 
