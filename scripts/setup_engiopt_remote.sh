@@ -113,6 +113,11 @@ setup_clone() {
     git -C "$ENGIOPT_DIR" fetch --quiet origin "$ENGIOPT_COMMIT" \
       || git -C "$ENGIOPT_DIR" fetch --quiet origin
   else
+    if [[ -d "$ENGIOPT_DIR" && -n "$(ls -A "$ENGIOPT_DIR" 2>/dev/null)" ]]; then
+      echo "ERROR: $ENGIOPT_DIR exists but is not a git repo (perhaps an interrupted" >&2
+      echo "       clone). Pass --force to remove and re-clone it." >&2
+      exit 1
+    fi
     log "Cloning EngiOpt into $ENGIOPT_DIR"
     git clone --quiet "$ENGIOPT_REPO" "$ENGIOPT_DIR"
   fi
@@ -126,8 +131,12 @@ setup_venv() {
     rm -rf "$VENV_DIR"
   fi
 
-  if [[ -d "$VENV_DIR" ]]; then
+  if [[ -f "$VENV_DIR/bin/activate" ]]; then
     log "Reusing existing venv at $VENV_DIR"
+  elif [[ -d "$VENV_DIR" && -n "$(ls -A "$VENV_DIR" 2>/dev/null)" ]]; then
+    echo "ERROR: $VENV_DIR exists but is not a valid venv (no bin/activate)." >&2
+    echo "       Pass --force to remove and recreate it." >&2
+    exit 1
   else
     log "Creating venv at $VENV_DIR using $(python --version 2>&1)"
     mkdir -p "$(dirname "$VENV_DIR")"
