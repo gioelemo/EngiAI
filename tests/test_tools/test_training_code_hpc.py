@@ -245,6 +245,24 @@ def test_slurm_sanity_flags_structural_problems():
 
 
 @pytest.mark.unit
+def test_slurm_sanity_python_in_comment_does_not_count():
+    """A `# python` mention in a comment must not satisfy the python check."""
+    commented = "#!/bin/bash\n#SBATCH --job-name=x\n# remember to run python later\n"
+    assert any("python" in i for i in _slurm_sanity(commented))
+
+
+@pytest.mark.unit
+def test_slurm_sanity_accepts_python_after_shell_separators():
+    """Our real command runs python after `mkdir && cd &&`, not at line start."""
+    realistic = (
+        "#!/bin/bash\n"
+        "#SBATCH --job-name=x\n"
+        "mkdir -p $SCRATCH/run && cd $SCRATCH/run && python $HOME/x.py --seed 1\n"
+    )
+    assert _slurm_sanity(realistic) == []
+
+
+@pytest.mark.unit
 def test_validate_slurm_script_sanity_failure_skips_ssh(tmp_path, mock_conn):
     """A structurally invalid script fails locally without connecting."""
     bad = tmp_path / "bad.slurm"

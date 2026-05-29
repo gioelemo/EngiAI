@@ -285,7 +285,14 @@ def _slurm_sanity(text: str) -> list[str]:
         issues.append("missing shebang (e.g. `#!/bin/bash`) on the first line")
     if "#SBATCH" not in text:
         issues.append("no `#SBATCH` directives found")
-    if "python " not in text:
+    # Look for a real `python` invocation, ignoring comment lines so a `# python`
+    # mention can't satisfy the check. (Our generated command runs python after
+    # `mkdir ... && cd ... &&`, so a line-anchored `^python` check would miss it.)
+    if not any(
+        re.search(r"\bpython\b", line)
+        for line in text.splitlines()
+        if not line.lstrip().startswith("#")
+    ):
         issues.append("no `python` command found -- the job would train nothing")
     return issues
 
