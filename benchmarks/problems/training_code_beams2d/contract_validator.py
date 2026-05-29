@@ -577,6 +577,70 @@ def check_artifact_name(src: str) -> ContractResult:
     )
 
 
+def validate_with_module(
+    path: Path,
+    *,
+    latent_dim: int = BEAMS2D_LATENT_DIM,
+    n_conds: int = BEAMS2D_N_CONDS,
+    design_shape: tuple[int, int] = BEAMS2D_DESIGN_SHAPE,
+) -> tuple[ValidationReport, types.ModuleType | None]:
+    """Run all four contract checks AND return the imported candidate module.
+
+    Identical contract logic to :func:`validate`, but also returns the
+    imported module so a caller can run *additional* checks on it (e.g. a
+    generator forward pass) without importing -- and re-executing -- the
+    candidate a second time. The module is ``None`` iff the import failed,
+    in which case the report carries the import error exactly as
+    :func:`validate` describes.
+
+    Returns a ``(report, module)`` tuple.
+    """
+    path = Path(path)
+    src = path.read_text() if path.exists() else ""
+
+    try:
+        mod = _import_candidate(path)
+    except Exception as e:
+        # Build one failed ContractResult per dynamic contract so each
+        # report field's `name` matches the field it lives in. The shared
+        # detail string carries the import error -- the cause is the same,
+        # but consumers that iterate `(r.name, r.ok)` over the report
+        # (and the CLI's print loop) get the contract identity right
+        # instead of three confusing "import: FAIL" rows.
+        detail = f"{type(e).__name__}: {e}"
+        report = ValidationReport(
+            path=str(path),
+            ok=False,
+            symbol=ContractResult("symbol", False, detail),
+            signature=ContractResult("signature", False, detail),
+            checkpoint=ContractResult("checkpoint", False, detail),
+            # Static AST walk; informative even when the dynamic checks
+            # are blocked by an import failure.
+            artifact_name=check_artifact_name(src),
+            extras={"import_error": traceback.format_exc(limit=4)},
+        )
+        return report, None
+
+    symbol = check_symbol(mod)
+    signature = check_signature(
+        mod, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+    )
+    checkpoint = check_checkpoint(
+        mod, src, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+    )
+    artifact = check_artifact_name(src)
+
+    report = ValidationReport(
+        path=str(path),
+        ok=all(r.ok for r in (symbol, signature, checkpoint, artifact)),
+        symbol=symbol,
+        signature=signature,
+        checkpoint=checkpoint,
+        artifact_name=artifact,
+    )
+    return report, mod
+
+
 def validate(
     path: Path,
     *,
@@ -593,49 +657,15 @@ def validate(
     still runs against the source text (it only needs ``ast.parse``,
     not module exec). The import traceback is stored under
     ``extras["import_error"]``.
+
+    Thin wrapper over :func:`validate_with_module` that discards the
+    module -- use that function directly when you also need the imported
+    module (and want to avoid re-importing the candidate).
     """
-    path = Path(path)
-    src = path.read_text() if path.exists() else ""
-
-    try:
-        mod = _import_candidate(path)
-    except Exception as e:
-        # Build one failed ContractResult per dynamic contract so each
-        # report field's `name` matches the field it lives in. The shared
-        # detail string carries the import error -- the cause is the same,
-        # but consumers that iterate `(r.name, r.ok)` over the report
-        # (and the CLI's print loop) get the contract identity right
-        # instead of three confusing "import: FAIL" rows.
-        detail = f"{type(e).__name__}: {e}"
-        return ValidationReport(
-            path=str(path),
-            ok=False,
-            symbol=ContractResult("symbol", False, detail),
-            signature=ContractResult("signature", False, detail),
-            checkpoint=ContractResult("checkpoint", False, detail),
-            # Static AST walk; informative even when the dynamic checks
-            # are blocked by an import failure.
-            artifact_name=check_artifact_name(src),
-            extras={"import_error": traceback.format_exc(limit=4)},
-        )
-
-    symbol = check_symbol(mod)
-    signature = check_signature(
-        mod, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+    report, _ = validate_with_module(
+        path, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
     )
-    checkpoint = check_checkpoint(
-        mod, src, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
-    )
-    artifact = check_artifact_name(src)
-
-    return ValidationReport(
-        path=str(path),
-        ok=all(r.ok for r in (symbol, signature, checkpoint, artifact)),
-        symbol=symbol,
-        signature=signature,
-        checkpoint=checkpoint,
-        artifact_name=artifact,
-    )
+    return report
 
 
 def _print_report(report: ValidationReport) -> None:

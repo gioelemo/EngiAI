@@ -23,6 +23,7 @@ from benchmarks.problems.training_code_beams2d.contract_validator import (
     BEAMS2D_LATENT_DIM,
     BEAMS2D_N_CONDS,
     validate,
+    validate_with_module,
 )
 
 
@@ -71,6 +72,34 @@ def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
     assert report.checkpoint.ok, report.checkpoint.detail
     assert report.artifact_name.ok, report.artifact_name.detail
     assert report.ok
+
+
+@pytest.mark.unit
+def test_validate_with_module_returns_imported_module(cgan_cnn_2d_path: Path) -> None:
+    """The public helper returns the same passing report AND the module.
+
+    Lets a caller run extra checks (e.g. a forward pass) on the module
+    without re-importing -- and re-executing -- the candidate file.
+    """
+    report, mod = validate_with_module(cgan_cnn_2d_path)
+    assert report.ok
+    assert mod is not None
+    # The module is the real imported candidate: its `Generator` alias resolves.
+    assert isinstance(getattr(mod, "Generator", None), type)
+
+
+@pytest.mark.unit
+def test_validate_with_module_returns_none_module_on_import_failure(
+    tmp_path: Path,
+) -> None:
+    """On an import failure the module is None and the report carries the error."""
+    dst = tmp_path / "raises_on_import.py"
+    dst.write_text("raise RuntimeError('intentional import failure')\n")
+
+    report, mod = validate_with_module(dst)
+    assert mod is None
+    assert not report.ok
+    assert "import_error" in report.extras
 
 
 @pytest.mark.unit

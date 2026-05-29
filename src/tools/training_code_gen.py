@@ -305,9 +305,12 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
             "message": f"Syntax error -- fix it before re-validating: {syntax_detail}",
         }
 
-    # 2. Section-4 cross-file contracts (this also imports the candidate; an
-    # import failure is reported via the per-contract details + import_error).
-    report = contract_validator.validate(
+    # 2. Section-4 cross-file contracts. validate_with_module imports the
+    # candidate once and hands back the module so the family + forward checks
+    # below reuse it instead of re-importing (and re-executing) the file. An
+    # import failure is reported via the per-contract details + import_error,
+    # and the returned module is None.
+    report, mod = contract_validator.validate_with_module(
         path,
         latent_dim=BEAMS2D_LATENT_DIM,
         n_conds=BEAMS2D_N_CONDS,
@@ -326,9 +329,10 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
         },
     }
 
-    # 3 + 4. Family + forward pass. Both need the imported module; if the contract
-    # pass already hit an import error, there's nothing to run them against.
-    if import_error:
+    # 3 + 4. Family + forward pass on the already-imported module. If the
+    # contract pass hit an import error, mod is None and there's nothing to
+    # run them against.
+    if mod is None:
         blocked = {
             "ok": False,
             "detail": "skipped: candidate failed to import (see contract details)",
@@ -336,17 +340,12 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
         checks["family"] = dict(blocked)
         checks["forward_pass"] = dict(blocked)
     else:
-        try:
-            mod = contract_validator._import_candidate(path)
-            family, forward = _check_family_and_forward(
-                mod,
-                latent_dim=BEAMS2D_LATENT_DIM,
-                n_conds=BEAMS2D_N_CONDS,
-                design_shape=BEAMS2D_DESIGN_SHAPE,
-            )
-        except Exception as e:  # pragma: no cover - import succeeded once already
-            blocked = {"ok": False, "detail": f"{type(e).__name__}: {e}"}
-            family, forward = dict(blocked), dict(blocked)
+        family, forward = _check_family_and_forward(
+            mod,
+            latent_dim=BEAMS2D_LATENT_DIM,
+            n_conds=BEAMS2D_N_CONDS,
+            design_shape=BEAMS2D_DESIGN_SHAPE,
+        )
         checks["family"] = family
         checks["forward_pass"] = forward
 
