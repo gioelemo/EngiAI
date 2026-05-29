@@ -137,6 +137,26 @@ _NON_MODULE_GENERATOR = textwrap.dedent(
 )
 
 
+_TUPLE_RETURN_GENERATOR = textwrap.dedent(
+    """
+    import torch as th
+    from torch import nn
+
+    class NetG(nn.Module):
+        def __init__(self, latent_dim, n_conds, design_shape):
+            super().__init__()
+            self.design_shape = design_shape
+            self.deconv = nn.ConvTranspose2d(latent_dim, 1, kernel_size=7)
+
+        def forward(self, z, c):
+            # A common PyTorch slip: returning a tuple instead of the tensor.
+            return self.deconv(z), c
+
+    Generator = NetG
+    """
+)
+
+
 def _write(tmp_path: Path, name: str, code: str) -> Path:
     path = tmp_path / name
     path.write_text(code)
@@ -290,6 +310,24 @@ def test_validate_multi_channel_output_fails_forward(tmp_path):
     assert checks["forward_pass"]["ok"] is False
     assert "reshapeable" in checks["forward_pass"]["detail"]
     assert "forward_pass" in result["failed"]
+
+
+@pytest.mark.unit
+def test_validate_tuple_return_fails_forward_preserves_family(tmp_path):
+    """A generator returning a tuple fails forward cleanly, family stays correct.
+
+    The non-Tensor return is handled inside the forward check (not via the
+    caller's catch-all backstop), so the already-computed family result -- the
+    generator IS convolutional -- is preserved rather than blanked.
+    """
+    path = _write(tmp_path, "tuple_return_gen.py", _TUPLE_RETURN_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    assert checks["family"]["ok"] is True  # preserved, not collateral damage
+    assert checks["family"]["conv_layers"] == ["ConvTranspose2d"]
+    assert checks["forward_pass"]["ok"] is False
+    assert "returned tuple" in checks["forward_pass"]["detail"]
 
 
 @pytest.mark.unit

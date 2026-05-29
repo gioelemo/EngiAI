@@ -167,6 +167,20 @@ def _check_family_and_forward(
         }
         return family, forward
 
+    # A generator that returns a tuple/list/dict (a common PyTorch slip) would
+    # blow up the shape checks below. Report a clean forward failure -- and
+    # crucially preserve the (already-computed) family result -- rather than
+    # letting it raise into the caller's backstop, which would blank both.
+    if not isinstance(out, th.Tensor):
+        forward = {
+            "ok": False,
+            "detail": (
+                f"generator forward pass returned {type(out).__name__}, "
+                "expected a single torch.Tensor of shape (batch, channels, H, W)."
+            ),
+        }
+        return family, forward
+
     # The eval companion does `gen_designs.reshape(n_samples, *design_shape)`
     # (evaluate_cgan_cnn_2d.py). That pins both the batch dim and the per-sample
     # element count: every sample must hold exactly design_shape[0] *
