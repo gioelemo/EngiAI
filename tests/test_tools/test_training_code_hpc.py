@@ -1,0 +1,128 @@
+"""Tests for src/tools/training_code_hpc.py.
+
+generate_training_slurm uploads a candidate training file over SSH and writes a
+SLURM wrapper locally. The SSH side is mocked (patching the connection factory,
+mirroring test_hpc.py); the SLURM-building side is real, so the tests assert the
+uploaded path and the generated script's command. `monkeypatch.chdir(tmp_path)`
+keeps the written `outputs/` SLURM file inside the temp dir.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from src.tools.training_code_hpc import generate_training_slurm
+
+_CANDIDATE = "print('a stand-in for a filled-in training script')\n"
+
+
+def _write_candidate(tmp_path: Path, name: str = "cgan_cnn_2d_candidate.py") -> Path:
+    path = tmp_path / name
+    path.write_text(_CANDIDATE)
+    return path
+
+
+@pytest.fixture
+def mock_conn():
+    conn = MagicMock()
+    conn.run_command.return_value = ""
+    return conn
+
+
+@pytest.mark.unit
+def test_generate_training_slurm_uploads_and_writes_slurm(
+    tmp_path, monkeypatch, mock_conn
+):
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path)
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ):
+        result = generate_training_slurm.invoke(
+            {
+                "script_path": str(candidate),
+                "seed": 3,
+                "n_epochs": 5,
+                "host_alias": "euler",
+            }
+        )
+
+    assert result["success"] is True
+    assert result["algorithm"] == "cgan_cnn_2d_candidate"
+    assert result["remote_script"] == "$HOME/training_scripts/cgan_cnn_2d_candidate.py"
+
+    # The candidate was uploaded to the remote scripts dir.
+    mock_conn.run_command.assert_called_once_with("mkdir -p ~/training_scripts")
+    mock_conn.put_file.assert_called_once_with(
+        str(candidate), "~/training_scripts/cgan_cnn_2d_candidate.py"
+    )
+
+    # The SLURM file was written locally and runs the uploaded file with the
+    # mandatory tracking/save flags and the requested seed/epochs.
+    slurm_path = Path(result["slurm_file"])
+    assert slurm_path.exists()
+    assert slurm_path.parent == Path("outputs")
+    body = slurm_path.read_text()
+    assert "$HOME/training_scripts/cgan_cnn_2d_candidate.py" in body
+    assert "--track" in body
+    assert "--save-model" in body
+    assert "--seed 3" in body
+    assert "--n-epochs 5" in body
+    assert '--problem-id "beams2d"' in body
+
+
+@pytest.mark.unit
+def test_generate_training_slurm_algorithm_derived_from_filename(
+    tmp_path, monkeypatch, mock_conn
+):
+    """The algorithm name is the filename stem -- it drives the wandb artifact."""
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path, name="my_run_v2.py")
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ):
+        result = generate_training_slurm.invoke(
+            {"script_path": str(candidate), "host_alias": "euler"}
+        )
+
+    assert result["algorithm"] == "my_run_v2"
+    # Default epochs (200) flow into the command when not overridden.
+    assert "--n-epochs 200" in result["command"]
+    assert Path(result["slurm_file"]).name == "train_my_run_v2_beams2d_seed1.slurm"
+
+
+@pytest.mark.unit
+def test_generate_training_slurm_missing_file(tmp_path):
+    result = generate_training_slurm.invoke(
+        {"script_path": str(tmp_path / "nope.py"), "host_alias": "euler"}
+    )
+    assert result["success"] is False
+    assert "not found" in result["error"]
+
+
+@pytest.mark.unit
+def test_generate_training_slurm_upload_failure_is_structured(tmp_path, monkeypatch):
+    """An SSH/upload error returns a structured failure, not a crash."""
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path)
+
+    failing = MagicMock()
+    failing.run_command.side_effect = RuntimeError("ssh unreachable")
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=failing
+    ):
+        result = generate_training_slurm.invoke(
+            {"script_path": str(candidate), "host_alias": "euler"}
+        )
+
+    assert result["success"] is False
+    assert "Failed to upload" in result["error"]
+    assert result["host_alias"] == "euler"
+    # The upload failed before any SLURM file was written.
+    assert not Path("outputs").exists() or list(Path("outputs").glob("*.slurm")) == []
