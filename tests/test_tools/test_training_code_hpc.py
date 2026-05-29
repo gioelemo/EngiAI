@@ -158,5 +158,6 @@ def test_generate_training_slurm_upload_failure_is_structured(tmp_path, monkeypa
     assert result["success"] is False
     assert "Failed to upload" in result["error"]
     assert result["host_alias"] == "euler"
-    # The upload failed before any SLURM file was written.
-    assert not Path("outputs").exists() or list(Path("outputs").glob("*.slurm")) == []
+    # outputs/ is created only after a successful upload, so on failure it is
+    # never written. tmp_path is fresh per test, so this is hermetic.
+    assert not (tmp_path / "outputs").exists()
