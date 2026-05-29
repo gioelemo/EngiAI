@@ -226,15 +226,16 @@ def write_training_script(
     path.write_text(code)
 
     syntax_ok, syntax_detail = _compile_check(code, path)
+    num_lines = code.count("\n") + 1
     return {
         "success": True,
         "script_path": str(path),
-        "num_lines": code.count("\n") + 1,
+        "num_lines": num_lines,
         "num_chars": len(code),
         "syntax_ok": syntax_ok,
         "syntax_error": None if syntax_ok else syntax_detail,
         "message": (
-            f"Wrote training script to {path} ({code.count(chr(10)) + 1} lines). "
+            f"Wrote training script to {path} ({num_lines} lines). "
             + (
                 "Syntax OK -- now call validate_training_script before submitting."
                 if syntax_ok
