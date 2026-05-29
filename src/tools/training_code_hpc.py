@@ -453,7 +453,11 @@ _SAFE_REMOTE_DIR_RE = re.compile(r"^[A-Za-z0-9._~/-]+$")
 _FAILURE_SIGNATURES: list[tuple[str, re.Pattern[str], str]] = [
     (
         "gpu_oom",
-        re.compile(r"CUDA out of memory|CUDA error: out of memory|OutOfMemoryError"),
+        # `cuda.OutOfMemoryError` (i.e. torch.cuda.*) only -- a bare
+        # OutOfMemoryError / MemoryError can be CPU RAM, which is host_oom, not GPU.
+        re.compile(
+            r"CUDA out of memory|CUDA error: out of memory|cuda\.OutOfMemoryError"
+        ),
         "GPU ran out of memory: reduce batch_size, or request a larger GPU via SLURM_GPUS.",
     ),
     (

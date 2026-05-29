@@ -407,6 +407,7 @@ def test_dryrun_training_script_submit_failure_is_structured(tmp_path, monkeypat
     ("log", "expected"),
     [
         ("RuntimeError: CUDA out of memory. Tried to allocate 2GB", "gpu_oom"),
+        ("torch.cuda.OutOfMemoryError: tried to allocate", "gpu_oom"),
         ("ModuleNotFoundError: No module named 'engiopt'", "missing_dependency"),
         ("RuntimeError: mat1 and mat2 shapes cannot be multiplied", "shape_mismatch"),
         ("wandb: ERROR Run initialization has timed out", "wandb"),
@@ -417,6 +418,16 @@ def test_diagnose_logs_matches_signature(log, expected):
     diagnoses = _diagnose_logs("FAILED", log)
     categories = [d["category"] for d in diagnoses]
     assert expected in categories
+
+
+@pytest.mark.unit
+def test_diagnose_logs_cpu_memory_error_is_not_gpu_oom():
+    """A bare CPU MemoryError must not be misdiagnosed as GPU OOM."""
+    log = "Traceback (most recent call last):\n  File x\nMemoryError\n"
+    categories = [d["category"] for d in _diagnose_logs("FAILED", log)]
+    assert "gpu_oom" not in categories
+    # It falls through to the generic-traceback bucket instead.
+    assert "python_exception" in categories
 
 
 @pytest.mark.unit
