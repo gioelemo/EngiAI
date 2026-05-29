@@ -336,7 +336,23 @@ def test_validate_slurm_script_missing_file(tmp_path):
         {"slurm_file": str(tmp_path / "nope.slurm"), "host_alias": "euler"}
     )
     assert result["success"] is False
-    assert "not found" in result["error"]
+    # Same shape as every other path: a failed file_found check + host_alias,
+    # so callers never KeyError on result["checks"] / result["host_alias"].
+    assert result["checks"]["file_found"]["ok"] is False
+    assert result["host_alias"] == "euler"
+    assert "not found" in result["message"]
+
+
+@pytest.mark.unit
+def test_validate_slurm_script_returns_uniform_shape(tmp_path):
+    """Every return path carries success, checks, host_alias, and message."""
+    bad = tmp_path / "bad.slurm"
+    bad.write_text("echo hello\n")  # fails sanity, no SSH
+    result = validate_slurm_script.invoke(
+        {"slurm_file": str(bad), "host_alias": "euler"}
+    )
+    assert {"success", "checks", "host_alias", "message"} <= set(result)
+    assert result["host_alias"] == "euler"
 
 
 # --- dryrun_training_script -------------------------------------------------

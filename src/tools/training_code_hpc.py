@@ -317,13 +317,29 @@ def validate_slurm_script(
         host_alias: SSH host alias; defaults to ``HPC_HOST_ALIAS`` from the env.
 
     Returns:
-        ``{success, checks: {sanity, test_only}, host_alias, message}``.
-        ``success`` is True iff both checks pass. ``checks[name]`` is
-        ``{"ok": bool, "detail": str}``.
+        Always the same shape: ``{success, checks, host_alias, message}``.
+        ``success`` is True iff every check passed. ``checks`` maps a check name
+        to ``{"ok": bool, "detail": str}``; the set depends on how far validation
+        got -- a missing file reports only ``file_found``, a structural problem
+        only ``sanity``, and a full run both ``sanity`` and ``test_only``. Iterate
+        ``checks`` rather than assuming a fixed key set.
     """
+    if host_alias is None:
+        host_alias = config.hpc_host_alias
+
     path = Path(slurm_file)
     if not path.exists():
-        return {"success": False, "error": f"SLURM file not found: {slurm_file}"}
+        return {
+            "success": False,
+            "checks": {
+                "file_found": {
+                    "ok": False,
+                    "detail": f"SLURM file not found: {slurm_file}",
+                }
+            },
+            "host_alias": host_alias,
+            "message": f"SLURM file not found: {slurm_file}",
+        }
 
     text = path.read_text(encoding="utf-8")
     issues = _slurm_sanity(text)
@@ -331,11 +347,9 @@ def validate_slurm_script(
         return {
             "success": False,
             "checks": {"sanity": {"ok": False, "detail": "; ".join(issues)}},
+            "host_alias": host_alias,
             "message": f"SLURM script is structurally invalid: {'; '.join(issues)}",
         }
-
-    if host_alias is None:
-        host_alias = config.hpc_host_alias
 
     remote = f"{_REMOTE_VALIDATE_DIR}/{path.name}"
     hpc = None
