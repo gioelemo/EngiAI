@@ -417,6 +417,12 @@ def dryrun_training_script(
 # Validated before interpolation into sacct/tail shell commands.
 _JOB_ID_RE = re.compile(r"^\d+(_\d+)?$")
 
+# remote_dir is also interpolated into the tail shell command, so restrict it to
+# plain path characters -- no `$`, spaces, or other metacharacters that could
+# inject (e.g. `$(...)`, `; rm -rf ~`). Same validate-don't-escape stance as the
+# filename/problem_id guards above.
+_SAFE_REMOTE_DIR_RE = re.compile(r"^[A-Za-z0-9._~/-]+$")
+
 # (category, pattern, suggestion) matched line-by-line against the job logs.
 _FAILURE_SIGNATURES: list[tuple[str, re.Pattern[str], str]] = [
     (
@@ -539,6 +545,15 @@ def diagnose_job_failure(
         return {
             "success": False,
             "error": f"Invalid job id '{job_id}': expected a number (optionally with an _array suffix).",
+        }
+    if not _SAFE_REMOTE_DIR_RE.match(remote_dir):
+        return {
+            "success": False,
+            "error": (
+                f"Unsafe remote_dir '{remote_dir}': it is interpolated into a shell "
+                "command on the cluster, so it must match [A-Za-z0-9._~/-]+ (no spaces, "
+                "$, or other shell metacharacters)."
+            ),
         }
 
     if host_alias is None:

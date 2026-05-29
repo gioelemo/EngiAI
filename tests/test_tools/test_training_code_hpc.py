@@ -427,6 +427,24 @@ def test_diagnose_job_failure_rejects_non_numeric_job_id():
 
 
 @pytest.mark.unit
+def test_diagnose_job_failure_rejects_unsafe_remote_dir(mock_conn):
+    """remote_dir is interpolated into a shell command, so reject metacharacters."""
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ) as factory:
+        result = diagnose_job_failure.invoke(
+            {
+                "job_id": "777",
+                "remote_dir": "$(cat ~/.ssh/id_rsa)",
+                "host_alias": "euler",
+            }
+        )
+    assert result["success"] is False
+    assert "Unsafe remote_dir" in result["error"]
+    factory.assert_not_called()
+
+
+@pytest.mark.unit
 def test_diagnose_job_failure_parses_state_and_signature():
     conn = MagicMock()
     # First run_command -> sacct; second -> concatenated logs.
