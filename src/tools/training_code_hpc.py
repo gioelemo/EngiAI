@@ -175,7 +175,7 @@ def generate_training_slurm(
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
     slurm_file = output_dir / f"train_{algorithm}_{problem_id}_seed{seed}.slurm"
-    slurm_file.write_text(slurm_script)
+    slurm_file.write_text(slurm_script, encoding="utf-8")
 
     return {
         "success": True,
