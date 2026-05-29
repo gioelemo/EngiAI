@@ -102,6 +102,35 @@ def test_generate_training_slurm_algorithm_derived_from_filename(
 
 
 @pytest.mark.unit
+def test_generate_training_slurm_build_failure_does_not_upload(
+    tmp_path, monkeypatch, mock_conn
+):
+    """SLURM build happens before the upload -- a build failure strands nothing.
+
+    The pure SLURM-generation runs first, so if it fails the candidate was never
+    uploaded (no orphaned remote file to clean up or re-upload).
+    """
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path)
+
+    with (
+        patch(
+            "src.tools.training_code_hpc._build_slurm_script",
+            side_effect=RuntimeError("slurm build boom"),
+        ),
+        patch(
+            "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+        ),
+        pytest.raises(RuntimeError, match="slurm build boom"),
+    ):
+        generate_training_slurm.invoke(
+            {"script_path": str(candidate), "host_alias": "euler"}
+        )
+
+    mock_conn.put_file.assert_not_called()
+
+
+@pytest.mark.unit
 def test_generate_training_slurm_missing_file(tmp_path):
     result = generate_training_slurm.invoke(
         {"script_path": str(tmp_path / "nope.py"), "host_alias": "euler"}

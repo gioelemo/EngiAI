@@ -141,19 +141,10 @@ def generate_training_slurm(
     remote_upload = f"{_REMOTE_SCRIPT_DIR}/{remote_name}"
     remote_run = f"$HOME/training_scripts/{remote_name}"
 
-    # Upload the candidate to the cluster.
-    try:
-        hpc = create_hpc_connection(host_alias)
-        hpc.run_command(f"mkdir -p {_REMOTE_SCRIPT_DIR}")
-        hpc.put_file(str(local_path), remote_upload)
-    except Exception as e:
-        return {
-            "success": False,
-            "error": f"Failed to upload training script to {host_alias}: {e}",
-            "host_alias": host_alias,
-        }
-
-    # Build the SLURM wrapper, reusing the shared env/module/venv preamble.
+    # Build the SLURM wrapper first -- pure, no side effects -- reusing the
+    # shared env/module/venv preamble. Doing this before the upload keeps the
+    # operation atomic: a generation failure can't strand an orphaned script on
+    # the cluster with nothing returned to the agent.
     cfg = TrainingConfig(
         algorithm=algorithm,
         problem_id=problem_id,  # type: ignore[arg-type]  # tool takes a free-form str
@@ -168,6 +159,19 @@ def generate_training_slurm(
     command = _training_command(remote_run, run_dir, problem_id, seed, n_epochs)
     slurm_script = _build_slurm_script(cfg, slurm, command)
 
+    # Upload the candidate to the cluster.
+    try:
+        hpc = create_hpc_connection(host_alias)
+        hpc.run_command(f"mkdir -p {_REMOTE_SCRIPT_DIR}")
+        hpc.put_file(str(local_path), remote_upload)
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"Failed to upload training script to {host_alias}: {e}",
+            "host_alias": host_alias,
+        }
+
+    # Persist the SLURM job locally, only after a successful upload.
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
     slurm_file = output_dir / f"train_{algorithm}_{problem_id}_seed{seed}.slurm"
