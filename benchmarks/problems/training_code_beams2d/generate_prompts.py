@@ -203,17 +203,27 @@ REFERENCE_ALGORITHMS = ["cgan_cnn_2d", "gan_2d", "cgan_cnn_3d"]
 # generative-design optimize -> simulate -> render sequence, which is wrong for
 # this HPC training-code workflow -- so every prompt record must carry its own.
 #
-# Provisional: `write_training_script`, `validate_python_syntax`,
-# `validate_slurm_script`, `dryrun_training_script`, and `load_template_skeleton`
-# are the Week-3/4 HPCAgent extensions (section 8). `submit_slurm_job`,
-# `monitor_job_until_complete`, and `evaluate_model` already exist (reused from
-# hpc_train_beams2d). `diagnose_job_failure` is the failure-recovery path and is
-# intentionally excluded from the happy-path optimum.
+# Build status (section 8 HPCAgent extensions):
+#   * `write_training_script`, `validate_training_script` -- built (src/tools/
+#     training_code_gen.py). `validate_training_script` supersedes the originally
+#     planned `validate_python_syntax`: it runs py_compile PLUS the section-4
+#     contracts, the algorithm-family check, and a generator forward pass.
+#   * `generate_training_slurm` -- built (src/tools/training_code_hpc.py). The
+#     step the report's Figure 2 implied but didn't name: it uploads the custom
+#     training file and emits its SLURM wrapper. Without it the workflow can't
+#     get an agent-authored file onto the cluster (`generate_training_command`
+#     only runs the fixed `engiopt/<algo>/<algo>.py`).
+#   * `validate_slurm_script`, `dryrun_training_script` -- pending (next Euler PR).
+#   * `submit_slurm_job`, `monitor_job_until_complete`, `evaluate_model` -- exist
+#     (reused from hpc_train_beams2d).
+#   * `diagnose_job_failure` -- failure-recovery path; intentionally excluded
+#     from the happy-path optimum (next Euler PR).
 # ---------------------------------------------------------------------------
 
 _CORE_WORKFLOW = [
     {"name": "write_training_script", "count": 1},
-    {"name": "validate_python_syntax", "count": 1},
+    {"name": "validate_training_script", "count": 1},
+    {"name": "generate_training_slurm", "count": 1},
     {"name": "validate_slurm_script", "count": 1},
     {"name": "dryrun_training_script", "count": 1},
     {"name": "submit_slurm_job", "count": 1},
