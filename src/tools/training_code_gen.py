@@ -1,0 +1,372 @@
+"""Local-testable tools for the training-code-generation workflow.
+
+The training-code-generation benchmark (``benchmarks/problems/training_code_beams2d``)
+asks an agent to fill the blanked regions of a GAN training file, then train and
+evaluate it on the Euler HPC cluster. Two of the workflow's steps run entirely
+locally -- no SSH, no SLURM -- and so live here:
+
+  * :func:`write_training_script` -- persist the agent's filled-in training code
+    to a file the downstream Euler tools (a follow-up PR) can transfer and submit.
+  * :func:`validate_training_script` -- the local gate before anything is shipped
+    to the cluster. It runs, in order:
+        1. a syntax check (``compile``),
+        2. the four ``extension_report.pdf`` section-4 cross-file contracts (via
+           ``contract_validator``: ``Generator`` symbol, constructor signature,
+           ``"generator"`` checkpoint key, ``_generator`` wandb artifact name),
+        3. an algorithm-family check -- the generator must be *convolutional*
+           (the ``cgan_cnn_2d`` family), not a pure MLP, the failure the DCGAN
+           feasibility spike saw from smaller models, and
+        4. a generator forward pass with the beams2d tensor shapes. Construction
+           succeeding (contract 2) does not mean ``forward`` runs: a transposed-conv
+           kernel larger than its input feature map only blows up at call time, and
+           ``py_compile`` / a construct-only check both miss it. The forward pass
+           catches it before a multi-hour Euler job does.
+
+The Euler-dependent tools (generate a SLURM wrapper for the custom file,
+validate the SLURM script, dry-run it, diagnose a failed job) come in a
+follow-up PR -- they need an SSH connection and so can't be unit-tested without
+a cluster.
+
+This module imports ``contract_validator`` from ``benchmarks/``. That is a
+deliberate (if unusual) ``src -> benchmarks`` reference: the section-4 contracts
+are the single source of truth for what a *valid* beams2d cGAN training file
+looks like, and duplicating them here would let the two copies drift.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import torch as th
+from langchain_core.tools import tool
+from torch import nn
+
+from benchmarks.problems.training_code_beams2d import contract_validator
+from benchmarks.problems.training_code_beams2d.contract_validator import (
+    BEAMS2D_DESIGN_SHAPE,
+    BEAMS2D_LATENT_DIM,
+    BEAMS2D_N_CONDS,
+)
+
+logger = logging.getLogger(__name__)
+
+# Default directory for agent-produced training scripts. Kept separate from the
+# top-level ``outputs/`` clutter (STL files, SLURM scripts) so a run's candidate
+# files are easy to find and transfer to Euler.
+_SCRIPT_DIR = Path("outputs") / "training_scripts"
+
+# Batch size for the forward-pass smoke test. Two is enough to exercise the
+# batch dimension without the memory of a real batch.
+_FORWARD_BATCH = 2
+
+# A generator output is an image batch: (batch, channels, height, width).
+_IMAGE_NDIM = 4
+
+
+def _compile_check(src: str, path: Path) -> tuple[bool, str]:
+    """Return ``(ok, detail)`` from compiling ``src`` (no execution)."""
+    try:
+        compile(src, str(path), "exec")
+    except SyntaxError as e:
+        return False, f"{type(e).__name__}: {e}"
+    return True, "compiles without syntax errors"
+
+
+def _check_family_and_forward(
+    mod: Any,
+    *,
+    latent_dim: int,
+    n_conds: int,
+    design_shape: tuple[int, int],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run the family check and the generator forward pass on an imported module.
+
+    Returns ``(family_result, forward_result)``, each a serialisable dict with at
+    least ``{"ok": bool, "detail": str}``. The generator is constructed once and
+    shared by both checks. Construction failure surfaces in *both* results (the
+    family check can't introspect a generator that won't build, and the forward
+    pass can't run it).
+    """
+    generator_cls = getattr(mod, "Generator", None)
+    if generator_cls is None:
+        skip = {"ok": False, "detail": "skipped: no Generator symbol"}
+        return dict(skip), dict(skip)
+
+    try:
+        gen = generator_cls(
+            latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+        )
+    except Exception as e:
+        err = {
+            "ok": False,
+            "detail": f"generator construction failed: {type(e).__name__}: {e}",
+        }
+        return dict(err), dict(err)
+
+    gen.eval()
+
+    # Family check: a cgan_cnn_2d generator is convolutional. A pure-MLP
+    # generator (only nn.Linear) is the wrong family -- the failure mode smaller
+    # models showed in the DCGAN feasibility spike. We require at least one
+    # Conv2d / ConvTranspose2d and deliberately do NOT forbid nn.Linear: a small
+    # linear projection of the latent vector is a legitimate design choice.
+    conv_layers = [
+        type(m).__name__
+        for m in gen.modules()
+        if isinstance(m, (nn.Conv2d, nn.ConvTranspose2d))
+    ]
+    if conv_layers:
+        family = {
+            "ok": True,
+            "detail": f"convolutional generator ({len(conv_layers)} conv layer(s))",
+            "conv_layers": conv_layers,
+        }
+    else:
+        family = {
+            "ok": False,
+            "detail": (
+                "generator has no Conv2d/ConvTranspose2d layers -- looks like an MLP, "
+                "not the convolutional cgan_cnn_2d family. The eval companion and the "
+                "discriminator expect a spatial (image) generator."
+            ),
+            "conv_layers": [],
+        }
+
+    # Forward pass: construction succeeding does not mean forward runs. Catches
+    # the kernel-larger-than-feature-map class of bug that only raises at call
+    # time. Inputs mirror the source-of-truth contract: z (B, latent_dim, 1, 1),
+    # c (B, n_conds, 1, 1); output spatial dims must equal design_shape.
+    z = th.randn(_FORWARD_BATCH, latent_dim, 1, 1)
+    c = th.randn(_FORWARD_BATCH, n_conds, 1, 1)
+    try:
+        with th.no_grad():
+            out = gen(z, c)
+    except Exception as e:
+        forward = {
+            "ok": False,
+            "detail": (
+                f"generator forward pass raised {type(e).__name__}: {e}. "
+                "Construction succeeded but the layers don't compose -- commonly a "
+                "transposed-conv kernel larger than its input feature map."
+            ),
+        }
+        return family, forward
+
+    expected = (_FORWARD_BATCH, design_shape[0], design_shape[1])
+    got_spatial = (
+        (out.shape[0], out.shape[-2], out.shape[-1])
+        if out.ndim == _IMAGE_NDIM
+        else None
+    )
+    if out.ndim == _IMAGE_NDIM and got_spatial == expected:
+        forward = {
+            "ok": True,
+            "detail": f"forward pass produced output shape {tuple(out.shape)}",
+            "output_shape": list(out.shape),
+        }
+    else:
+        forward = {
+            "ok": False,
+            "detail": (
+                f"forward pass ran but output shape {tuple(out.shape)} does not match "
+                f"the expected (batch={_FORWARD_BATCH}, channels, "
+                f"{design_shape[0]}, {design_shape[1]}). The eval companion reshapes "
+                f"each sample to {design_shape}."
+            ),
+            "output_shape": list(out.shape),
+        }
+    return family, forward
+
+
+@tool
+def write_training_script(
+    code: str, filename: str = "cgan_cnn_2d_candidate.py"
+) -> dict[str, Any]:
+    """Persist a filled-in GAN training script to disk for the HPC training workflow.
+
+    Use this after you have completed the blanked regions of the training file.
+    It writes ``code`` verbatim to ``outputs/training_scripts/<filename>`` and
+    reports a quick syntax check. The saved path is what the SLURM-submission
+    tools (next workflow step) transfer to the cluster and run. Always call
+    :func:`validate_training_script` on the returned path before submitting --
+    this tool only persists and syntax-checks; it does not verify the section-4
+    cross-file contracts.
+
+    Args:
+        code: The complete training-script source (every blank filled in).
+        filename: Base name for the saved ``.py`` file (default:
+            ``cgan_cnn_2d_candidate.py``). Any directory part is ignored; the file
+            always lands in ``outputs/training_scripts/``. A missing ``.py``
+            suffix is added.
+
+    Returns:
+        dict with:
+        - success: bool (whether the file was written)
+        - script_path: str (absolute-from-cwd path to the saved file)
+        - num_lines: int
+        - num_chars: int
+        - syntax_ok: bool (advisory; True iff the code compiles)
+        - syntax_error: str | None (the syntax error if syntax_ok is False)
+        - message: str
+    """
+    if not code.strip():
+        return {
+            "success": False,
+            "error": "Refusing to write an empty training script.",
+        }
+
+    _SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
+    name = Path(filename).name or "cgan_cnn_2d_candidate.py"
+    path = _SCRIPT_DIR / name
+    if path.suffix != ".py":
+        path = path.with_suffix(".py")
+
+    path.write_text(code)
+
+    syntax_ok, syntax_detail = _compile_check(code, path)
+    return {
+        "success": True,
+        "script_path": str(path),
+        "num_lines": code.count("\n") + 1,
+        "num_chars": len(code),
+        "syntax_ok": syntax_ok,
+        "syntax_error": None if syntax_ok else syntax_detail,
+        "message": (
+            f"Wrote training script to {path} ({code.count(chr(10)) + 1} lines). "
+            + (
+                "Syntax OK -- now call validate_training_script before submitting."
+                if syntax_ok
+                else f"WARNING: syntax error -- {syntax_detail}"
+            )
+        ),
+    }
+
+
+@tool
+def validate_training_script(script_path: str) -> dict[str, Any]:
+    """Validate a beams2d cGAN training script locally before submitting it to HPC.
+
+    The gate to run before spending cluster time on a training job. Runs four
+    checks in order and reports each independently:
+
+      1. syntax        -- the file compiles.
+      2. contracts     -- the four cross-file contracts the eval companion relies
+                          on: a top-level ``Generator`` symbol, a
+                          ``Generator(latent_dim, n_conds, design_shape)``
+                          constructor, a checkpoint saved under the ``"generator"``
+                          key, and a wandb artifact named ``..._generator`` aliased
+                          with ``seed_{seed}``.
+      3. family        -- the generator is convolutional (the ``cgan_cnn_2d``
+                          family), not a pure MLP.
+      4. forward_pass  -- the generator actually runs a forward pass on the beams2d
+                          tensor shapes and returns an output the eval companion can
+                          reshape (catches a generator that constructs but crashes
+                          or produces the wrong size at call time).
+
+    All checks use the canonical beams2d constants (latent_dim=32, n_conds=4,
+    design_shape=(50, 100)); you do not pass them.
+
+    Args:
+        script_path: Path to a candidate training ``.py`` file (e.g. the
+            ``script_path`` returned by :func:`write_training_script`).
+
+    Returns:
+        dict with:
+        - success: bool (True iff every check passed)
+        - script_path: str
+        - checks: dict mapping each check name (``syntax``, ``symbol``,
+          ``signature``, ``checkpoint``, ``artifact_name``, ``family``,
+          ``forward_pass``) to ``{"ok": bool, "detail": str, ...}``
+        - failed: list[str] (names of the checks that did not pass)
+        - message: str (an actionable summary)
+    """
+    path = Path(script_path)
+    if not path.exists():
+        return {
+            "success": False,
+            "script_path": str(path),
+            "error": f"Training script not found: {script_path}",
+        }
+
+    src = path.read_text()
+
+    # 1. Syntax. A syntax error makes every later check fail with the same cause,
+    # so report it alone -- a single, clear signal beats five identical ones.
+    syntax_ok, syntax_detail = _compile_check(src, path)
+    if not syntax_ok:
+        syntax_only: dict[str, Any] = {
+            "syntax": {"ok": False, "detail": syntax_detail}
+        }
+        return {
+            "success": False,
+            "script_path": str(path),
+            "checks": syntax_only,
+            "failed": ["syntax"],
+            "message": f"Syntax error -- fix it before re-validating: {syntax_detail}",
+        }
+
+    # 2. Section-4 cross-file contracts (this also imports the candidate; an
+    # import failure is reported via the per-contract details + import_error).
+    report = contract_validator.validate(
+        path,
+        latent_dim=BEAMS2D_LATENT_DIM,
+        n_conds=BEAMS2D_N_CONDS,
+        design_shape=BEAMS2D_DESIGN_SHAPE,
+    )
+    import_error = report.extras.get("import_error")
+
+    checks: dict[str, Any] = {
+        "syntax": {"ok": True, "detail": syntax_detail},
+        "symbol": {"ok": report.symbol.ok, "detail": report.symbol.detail},
+        "signature": {"ok": report.signature.ok, "detail": report.signature.detail},
+        "checkpoint": {"ok": report.checkpoint.ok, "detail": report.checkpoint.detail},
+        "artifact_name": {
+            "ok": report.artifact_name.ok,
+            "detail": report.artifact_name.detail,
+        },
+    }
+
+    # 3 + 4. Family + forward pass. Both need the imported module; if the contract
+    # pass already hit an import error, there's nothing to run them against.
+    if import_error:
+        blocked = {
+            "ok": False,
+            "detail": "skipped: candidate failed to import (see contract details)",
+        }
+        checks["family"] = dict(blocked)
+        checks["forward_pass"] = dict(blocked)
+    else:
+        try:
+            mod = contract_validator._import_candidate(path)
+            family, forward = _check_family_and_forward(
+                mod,
+                latent_dim=BEAMS2D_LATENT_DIM,
+                n_conds=BEAMS2D_N_CONDS,
+                design_shape=BEAMS2D_DESIGN_SHAPE,
+            )
+        except Exception as e:  # pragma: no cover - import succeeded once already
+            blocked = {"ok": False, "detail": f"{type(e).__name__}: {e}"}
+            family, forward = dict(blocked), dict(blocked)
+        checks["family"] = family
+        checks["forward_pass"] = forward
+
+    failed = [name for name, result in checks.items() if not result["ok"]]
+    success = not failed
+    if success:
+        message = "All checks passed -- the script is ready to submit to HPC."
+    else:
+        message = "Validation failed: " + "; ".join(
+            f"{name} ({checks[name]['detail']})" for name in failed
+        )
+    if import_error:
+        message += f"\n\nImport traceback:\n{import_error}"
+
+    return {
+        "success": success,
+        "script_path": str(path),
+        "checks": checks,
+        "failed": failed,
+        "message": message,
+    }
