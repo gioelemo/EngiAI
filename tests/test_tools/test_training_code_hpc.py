@@ -1,10 +1,9 @@
 """Tests for src/tools/training_code_hpc.py.
 
-generate_training_slurm uploads a candidate training file over SSH and writes a
-SLURM wrapper locally. The SSH side is mocked (patching the connection factory,
-mirroring test_hpc.py); the SLURM-building side is real, so the tests assert the
-uploaded path and the generated script's command. `monkeypatch.chdir(tmp_path)`
-keeps the written `outputs/` SLURM file inside the temp dir.
+The SSH side is mocked (patching the connection factory, mirroring test_hpc.py);
+the SLURM-building and log-parsing sides are real. `monkeypatch.chdir(tmp_path)`
+keeps any written `outputs/` SLURM file inside the temp dir. The pure log-parser
+`_diagnose_logs` is unit-tested directly (no SSH).
 """
 
 from __future__ import annotations
@@ -14,7 +13,22 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.tools.training_code_hpc import generate_training_slurm
+from src.tools.training_code_hpc import (
+    _diagnose_logs,
+    _slurm_sanity,
+    diagnose_job_failure,
+    dryrun_training_script,
+    generate_training_slurm,
+    validate_slurm_script,
+)
+
+_VALID_SLURM = (
+    "#!/bin/bash\n"
+    "#SBATCH --job-name=test\n"
+    "#SBATCH --time=00:45:00\n"
+    "source ~/venvs/engiai/bin/activate\n"
+    "python $HOME/training_scripts/run.py --seed 1\n"
+)
 
 _CANDIDATE = "print('a stand-in for a filled-in training script')\n"
 
@@ -216,3 +230,228 @@ def test_generate_training_slurm_upload_failure_is_structured(tmp_path, monkeypa
     # outputs/ is created only after a successful upload, so on failure it is
     # never written. tmp_path is fresh per test, so this is hermetic.
     assert not (tmp_path / "outputs").exists()
+
+
+# --- validate_slurm_script --------------------------------------------------
+
+
+@pytest.mark.unit
+def test_slurm_sanity_flags_structural_problems():
+    assert _slurm_sanity(_VALID_SLURM) == []
+    issues = _slurm_sanity("just some text\n")
+    assert any("shebang" in i for i in issues)
+    assert any("#SBATCH" in i for i in issues)
+    assert any("python" in i for i in issues)
+
+
+@pytest.mark.unit
+def test_validate_slurm_script_sanity_failure_skips_ssh(tmp_path, mock_conn):
+    """A structurally invalid script fails locally without connecting."""
+    bad = tmp_path / "bad.slurm"
+    bad.write_text("echo hello\n")
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ) as factory:
+        result = validate_slurm_script.invoke({"slurm_file": str(bad)})
+
+    assert result["success"] is False
+    assert result["checks"]["sanity"]["ok"] is False
+    factory.assert_not_called()
+
+
+@pytest.mark.unit
+def test_validate_slurm_script_test_only_pass(tmp_path):
+    slurm = tmp_path / "train.slurm"
+    slurm.write_text(_VALID_SLURM)
+
+    conn = MagicMock()
+    # mkdir -> "", then sbatch --test-only -> acceptance message.
+    conn.run_command.side_effect = [
+        "",
+        "sbatch: Job 999 to start at 2026-05-29T12:00:00",
+    ]
+
+    with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
+        result = validate_slurm_script.invoke(
+            {"slurm_file": str(slurm), "host_alias": "euler"}
+        )
+
+    assert result["success"] is True
+    assert result["checks"]["sanity"]["ok"] is True
+    assert result["checks"]["test_only"]["ok"] is True
+    assert "Job 999" in result["checks"]["test_only"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_slurm_script_test_only_rejection(tmp_path):
+    slurm = tmp_path / "train.slurm"
+    slurm.write_text(_VALID_SLURM)
+
+    conn = MagicMock()
+    # mkdir ok; sbatch --test-only exits non-zero -> run_command raises.
+    conn.run_command.side_effect = [
+        "",
+        RuntimeError("SSH command failed\nError: sbatch: error: invalid partition"),
+    ]
+
+    with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
+        result = validate_slurm_script.invoke(
+            {"slurm_file": str(slurm), "host_alias": "euler"}
+        )
+
+    assert result["success"] is False
+    assert result["checks"]["test_only"]["ok"] is False
+    assert "sbatch: error" in result["checks"]["test_only"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_slurm_script_missing_file(tmp_path):
+    result = validate_slurm_script.invoke(
+        {"slurm_file": str(tmp_path / "nope.slurm"), "host_alias": "euler"}
+    )
+    assert result["success"] is False
+    assert "not found" in result["error"]
+
+
+# --- dryrun_training_script -------------------------------------------------
+
+
+@pytest.mark.unit
+def test_dryrun_training_script_builds_one_epoch_and_submits(
+    tmp_path, monkeypatch, mock_conn
+):
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path)
+    mock_conn.submit_job.return_value = "54321"
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ):
+        result = dryrun_training_script.invoke(
+            {"script_path": str(candidate), "seed": 2, "host_alias": "euler"}
+        )
+
+    assert result["success"] is True
+    assert result["job_id"] == "54321"
+    # The dryrun is one epoch and uses a distinct local filename.
+    assert "--n-epochs 1" in result["command"]
+    assert (
+        Path(result["slurm_file"]).name
+        == "dryrun_cgan_cnn_2d_candidate_beams2d_seed2.slurm"
+    )
+    mock_conn.submit_job.assert_called_once_with(result["slurm_file"])
+
+
+@pytest.mark.unit
+def test_dryrun_training_script_validation_failure_does_not_submit(tmp_path, mock_conn):
+    """A prep failure (missing file) returns early without submitting."""
+    result = dryrun_training_script.invoke(
+        {"script_path": str(tmp_path / "nope.py"), "host_alias": "euler"}
+    )
+    assert result["success"] is False
+    assert "not found" in result["error"]
+    mock_conn.submit_job.assert_not_called()
+
+
+@pytest.mark.unit
+def test_dryrun_training_script_submit_failure_is_structured(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path)
+
+    conn = MagicMock()
+    conn.run_command.return_value = ""
+    conn.submit_job.side_effect = RuntimeError("sbatch rejected")
+
+    with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
+        result = dryrun_training_script.invoke(
+            {"script_path": str(candidate), "host_alias": "euler"}
+        )
+
+    assert result["success"] is False
+    assert "submission failed" in result["error"]
+
+
+# --- diagnose_job_failure: pure log parser ----------------------------------
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("log", "expected"),
+    [
+        ("RuntimeError: CUDA out of memory. Tried to allocate 2GB", "gpu_oom"),
+        ("ModuleNotFoundError: No module named 'engiopt'", "missing_dependency"),
+        ("RuntimeError: mat1 and mat2 shapes cannot be multiplied", "shape_mismatch"),
+        ("wandb: ERROR Run initialization has timed out", "wandb"),
+        ("FileNotFoundError: No such file or directory: 'data.npy'", "missing_file"),
+    ],
+)
+def test_diagnose_logs_matches_signature(log, expected):
+    diagnoses = _diagnose_logs("FAILED", log)
+    categories = [d["category"] for d in diagnoses]
+    assert expected in categories
+
+
+@pytest.mark.unit
+def test_diagnose_logs_state_based_walltime_and_oom():
+    assert _diagnose_logs("TIMEOUT", "")[0]["category"] == "walltime"
+    assert any(d["category"] == "host_oom" for d in _diagnose_logs("OUT_OF_MEMORY", ""))
+    assert any(
+        d["category"] == "host_oom"
+        for d in _diagnose_logs("FAILED", "slurmstepd: error: oom-kill event")
+    )
+
+
+@pytest.mark.unit
+def test_diagnose_logs_generic_traceback_fallback():
+    log = "Traceback (most recent call last):\n  File x\nValueError: weird\n"
+    diagnoses = _diagnose_logs("FAILED", log)
+    assert diagnoses[0]["category"] == "python_exception"
+
+
+@pytest.mark.unit
+def test_diagnose_logs_no_signature_is_empty():
+    assert _diagnose_logs("COMPLETED", "Training complete!\n") == []
+
+
+# --- diagnose_job_failure: tool ---------------------------------------------
+
+
+@pytest.mark.unit
+def test_diagnose_job_failure_rejects_non_numeric_job_id():
+    result = diagnose_job_failure.invoke(
+        {"job_id": "123; rm -rf ~", "host_alias": "euler"}
+    )
+    assert result["success"] is False
+    assert "Invalid job id" in result["error"]
+
+
+@pytest.mark.unit
+def test_diagnose_job_failure_parses_state_and_signature():
+    conn = MagicMock()
+    # First run_command -> sacct; second -> concatenated logs.
+    conn.run_command.side_effect = [
+        "FAILED|1:0",
+        "Traceback...\nRuntimeError: CUDA out of memory\n----- STDOUT -----\n",
+    ]
+
+    with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
+        result = diagnose_job_failure.invoke({"job_id": "777", "host_alias": "euler"})
+
+    assert result["success"] is True
+    assert result["state"] == "FAILED"
+    assert result["exit_code"] == "1:0"
+    assert result["likely_cause"] == "gpu_oom"
+    assert "CUDA out of memory" in result["log_excerpt"]
+
+
+@pytest.mark.unit
+def test_diagnose_job_failure_ssh_error_is_structured():
+    conn = MagicMock()
+    conn.run_command.side_effect = RuntimeError("connection refused")
+
+    with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
+        result = diagnose_job_failure.invoke({"job_id": "777", "host_alias": "euler"})
+
+    assert result["success"] is False
+    assert "Failed to fetch job logs" in result["error"]

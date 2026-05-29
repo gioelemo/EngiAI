@@ -20,8 +20,18 @@ The emitted ``.slurm`` is written locally; the existing ``submit_slurm_job``
 tool ships it to the cluster and ``sbatch``-es it (the uploaded ``.py`` is
 already in place, referenced by absolute remote path).
 
-The remaining Euler tools (``validate_slurm_script``, ``dryrun_training_script``,
-``diagnose_job_failure``) land in a follow-up PR.
+This module also provides the rest of the section-8 HPC workflow:
+
+  * :func:`validate_slurm_script` -- local structural sanity plus
+    ``sbatch --test-only`` on the cluster (validates directives/resources
+    without queuing the job).
+  * :func:`dryrun_training_script` -- builds a *1-epoch* SLURM job, uploads, and
+    submits it, returning the job id. A clean completion is the cheap signal
+    that the full run will train (it exercises the real dataset load, a
+    forward+backward pass, the checkpoint, and wandb logging).
+  * :func:`diagnose_job_failure` -- pulls a finished job's SLURM state and
+    ``.out``/``.err`` logs and matches them against common failure signatures
+    (GPU OOM, missing dependency, tensor-shape bug, wandb/auth, walltime, ...).
 """
 
 from __future__ import annotations
@@ -87,6 +97,104 @@ def _training_command(
     )
 
 
+def _prepare_training_slurm(  # noqa: PLR0913
+    script_path: str,
+    seed: int,
+    n_epochs: int,
+    problem_id: str,
+    host_alias: str | None,
+    *,
+    slurm_prefix: str,
+) -> dict[str, Any]:
+    """Validate, build, upload, and locally persist a training SLURM job.
+
+    Shared by :func:`generate_training_slurm` (full run) and
+    :func:`dryrun_training_script` (1-epoch smoke run); the only difference is
+    ``n_epochs`` and the ``<slurm_prefix>_...`` local filename. On success the
+    candidate is uploaded to the cluster and the SLURM file is written under
+    ``outputs/``. Returns the core result dict (no caller-facing ``message`` --
+    each tool adds its own); failure dicts carry ``error``.
+
+    Build is done before the upload so a generation failure can't strand an
+    orphaned script on the cluster.
+    """
+    local_path = Path(script_path)
+    if not local_path.exists():
+        return {"success": False, "error": f"Training script not found: {script_path}"}
+
+    if host_alias is None:
+        host_alias = config.hpc_host_alias
+
+    remote_name = local_path.name
+    if not _SAFE_SCRIPT_NAME_RE.match(remote_name):
+        return {
+            "success": False,
+            "error": (
+                f"Unsafe training script filename '{remote_name}': it is run in a shell "
+                "command on the cluster and its stem becomes the wandb artifact name, so "
+                "it must match [A-Za-z0-9._-]+.py (no spaces or shell metacharacters). "
+                "Rename it (e.g. via write_training_script's filename)."
+            ),
+        }
+    if not _SAFE_PROBLEM_ID_RE.match(problem_id):
+        return {
+            "success": False,
+            "error": (
+                f"Unsafe problem_id '{problem_id}': it is interpolated into the training "
+                "command, so it must match [A-Za-z0-9_-]+."
+            ),
+        }
+
+    algorithm = local_path.stem
+    # put_file expands a leading ~ against the remote home; the SLURM body uses
+    # $HOME (bash-expanded at run time) so the command is cwd-independent.
+    remote_upload = f"{_REMOTE_SCRIPT_DIR}/{remote_name}"
+    remote_run = f"$HOME/training_scripts/{remote_name}"
+
+    cfg = TrainingConfig(
+        algorithm=algorithm,
+        problem_id=problem_id,  # type: ignore[arg-type]  # tool takes a free-form str
+        epochs=n_epochs,
+        seed=seed,
+    )
+    slurm = _resolve_slurm_config(cfg)
+    # Run from an isolated per-(algo, seed) dir under scratch (falling back to
+    # $HOME if $SCRATCH is unset) so relative checkpoint/image writes don't
+    # pollute the EngiOpt clone or collide with concurrent seeds.
+    run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{algorithm}_seed{seed}"
+    command = _training_command(remote_run, run_dir, problem_id, seed, n_epochs)
+    slurm_script = _build_slurm_script(cfg, slurm, command)
+
+    # Upload the candidate to the cluster.
+    try:
+        hpc = create_hpc_connection(host_alias)
+        hpc.run_command(f"mkdir -p {_REMOTE_SCRIPT_DIR}")
+        hpc.put_file(str(local_path), remote_upload)
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"Failed to upload training script to {host_alias}: {e}",
+            "host_alias": host_alias,
+        }
+
+    # Persist the SLURM job locally, only after a successful upload.
+    output_dir = Path("outputs")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    slurm_file = (
+        output_dir / f"{slurm_prefix}_{algorithm}_{problem_id}_seed{seed}.slurm"
+    )
+    slurm_file.write_text(slurm_script, encoding="utf-8")
+
+    return {
+        "success": True,
+        "slurm_file": str(slurm_file),
+        "remote_script": remote_run,
+        "algorithm": algorithm,
+        "command": command,
+        "host_alias": host_alias,
+    }
+
+
 @tool
 def generate_training_slurm(
     script_path: str,
@@ -134,88 +242,357 @@ def generate_training_slurm(
         command, host_alias, message}``. On failure (missing file or SSH/upload
         error): ``{success: False, error, ...}``.
     """
-    local_path = Path(script_path)
-    if not local_path.exists():
+    result = _prepare_training_slurm(
+        script_path, seed, n_epochs, problem_id, host_alias, slurm_prefix="train"
+    )
+    if not result["success"]:
+        return result
+
+    result["message"] = (
+        f"Uploaded {Path(script_path).name} to {result['host_alias']}:"
+        f"{_REMOTE_SCRIPT_DIR} and wrote SLURM job to {result['slurm_file']}. "
+        f"Submit it with submit_slurm_job, then monitor and "
+        f"evaluate_model(algorithm='{result['algorithm']}', seed={seed})."
+    )
+    return result
+
+
+# Where validate_slurm_script stages a copy for `sbatch --test-only`, kept out
+# of ~/slurm_jobs so it never collides with a real queued job's script.
+_REMOTE_VALIDATE_DIR = "~/.engiai_slurm_validate"
+
+
+def _slurm_sanity(text: str) -> list[str]:
+    """Return structural problems with a SLURM script (empty list == OK).
+
+    A cheap local guard before paying for an SSH round-trip: catches an empty,
+    truncated, or non-SLURM file.
+    """
+    issues: list[str] = []
+    if not text.lstrip().startswith("#!"):
+        issues.append("missing shebang (e.g. `#!/bin/bash`) on the first line")
+    if "#SBATCH" not in text:
+        issues.append("no `#SBATCH` directives found")
+    if "python " not in text:
+        issues.append("no `python` command found -- the job would train nothing")
+    return issues
+
+
+@tool
+def validate_slurm_script(
+    slurm_file: str, host_alias: str | None = None
+) -> dict[str, Any]:
+    """Validate a SLURM script locally and with ``sbatch --test-only`` on HPC.
+
+    Runs before submitting a real job. Two checks:
+
+      1. **sanity** (local) -- the file has a shebang, ``#SBATCH`` directives,
+         and a ``python`` command. A failure here short-circuits (no SSH).
+      2. **test_only** (cluster) -- uploads the script to a scratch validate dir
+         and runs ``sbatch --test-only``, which checks the directives/resources
+         and reports when the job *would* start, without ever queuing it.
+
+    Args:
+        slurm_file: Path to a local ``.slurm`` script (e.g. from
+            ``generate_training_slurm``).
+        host_alias: SSH host alias; defaults to ``HPC_HOST_ALIAS`` from the env.
+
+    Returns:
+        ``{success, checks: {sanity, test_only}, host_alias, message}``.
+        ``success`` is True iff both checks pass. ``checks[name]`` is
+        ``{"ok": bool, "detail": str}``.
+    """
+    path = Path(slurm_file)
+    if not path.exists():
+        return {"success": False, "error": f"SLURM file not found: {slurm_file}"}
+
+    text = path.read_text(encoding="utf-8")
+    issues = _slurm_sanity(text)
+    if issues:
         return {
             "success": False,
-            "error": f"Training script not found: {script_path}",
+            "checks": {"sanity": {"ok": False, "detail": "; ".join(issues)}},
+            "message": f"SLURM script is structurally invalid: {'; '.join(issues)}",
         }
 
     if host_alias is None:
         host_alias = config.hpc_host_alias
 
-    remote_name = local_path.name
-    if not _SAFE_SCRIPT_NAME_RE.match(remote_name):
-        return {
-            "success": False,
-            "error": (
-                f"Unsafe training script filename '{remote_name}': it is run in a shell "
-                "command on the cluster and its stem becomes the wandb artifact name, so "
-                "it must match [A-Za-z0-9._-]+.py (no spaces or shell metacharacters). "
-                "Rename it (e.g. via write_training_script's filename)."
-            ),
-        }
-    if not _SAFE_PROBLEM_ID_RE.match(problem_id):
-        return {
-            "success": False,
-            "error": (
-                f"Unsafe problem_id '{problem_id}': it is interpolated into the training "
-                "command, so it must match [A-Za-z0-9_-]+."
-            ),
-        }
-
-    algorithm = local_path.stem
-    # put_file expands a leading ~ against the remote home; the SLURM body uses
-    # $HOME (bash-expanded at run time) so the command is cwd-independent.
-    remote_upload = f"{_REMOTE_SCRIPT_DIR}/{remote_name}"
-    remote_run = f"$HOME/training_scripts/{remote_name}"
-
-    # Build the SLURM wrapper first -- pure, no side effects -- reusing the
-    # shared env/module/venv preamble. Doing this before the upload keeps the
-    # operation atomic: a generation failure can't strand an orphaned script on
-    # the cluster with nothing returned to the agent.
-    cfg = TrainingConfig(
-        algorithm=algorithm,
-        problem_id=problem_id,  # type: ignore[arg-type]  # tool takes a free-form str
-        epochs=n_epochs,
-        seed=seed,
-    )
-    slurm = _resolve_slurm_config(cfg)
-    # Run from an isolated per-(algo, seed) dir under scratch (falling back to
-    # $HOME if $SCRATCH is unset) so relative checkpoint/image writes don't
-    # pollute the EngiOpt clone or collide with concurrent seeds.
-    run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{algorithm}_seed{seed}"
-    command = _training_command(remote_run, run_dir, problem_id, seed, n_epochs)
-    slurm_script = _build_slurm_script(cfg, slurm, command)
-
-    # Upload the candidate to the cluster.
+    remote = f"{_REMOTE_VALIDATE_DIR}/{path.name}"
     try:
         hpc = create_hpc_connection(host_alias)
-        hpc.run_command(f"mkdir -p {_REMOTE_SCRIPT_DIR}")
-        hpc.put_file(str(local_path), remote_upload)
+        hpc.run_command(f"mkdir -p {_REMOTE_VALIDATE_DIR}")
+        hpc.put_file(str(path), remote)
+        # run_command raises on a non-zero exit; sbatch --test-only exits
+        # non-zero (with `sbatch: error: ...` on stderr) for an invalid script,
+        # so a raise here *is* the validation failure, not a tool error.
+        test_detail = hpc.run_command(f"sbatch --test-only {remote}")
+        test_ok = True
+    except Exception as e:
+        test_ok = False
+        test_detail = str(e)
+
+    checks = {
+        "sanity": {"ok": True, "detail": "shebang + #SBATCH + python command present"},
+        "test_only": {"ok": test_ok, "detail": test_detail},
+    }
+    return {
+        "success": test_ok,
+        "checks": checks,
+        "host_alias": host_alias,
+        "message": (
+            "SLURM script validated -- sbatch --test-only accepted it."
+            if test_ok
+            else f"sbatch --test-only rejected the script: {test_detail}"
+        ),
+    }
+
+
+@tool
+def dryrun_training_script(
+    script_path: str,
+    seed: int = 1,
+    problem_id: str = "beams2d",
+    host_alias: str | None = None,
+) -> dict[str, Any]:
+    """Submit a 1-epoch training job to catch runtime errors before the full run.
+
+    Builds a SLURM job exactly like ``generate_training_slurm`` but with
+    ``--n-epochs 1``, uploads the candidate, and ``sbatch``-es it. A clean
+    completion is the cheap end-to-end signal that the full run will train: it
+    exercises the real dataset load, a forward+backward pass, the checkpoint, and
+    wandb logging -- failures a local check can't see (kernel/shape bugs that
+    only fire on real data, missing cluster deps, CUDA issues, wandb auth).
+
+    The job runs asynchronously. Monitor it with ``monitor_job_until_complete``;
+    a ``COMPLETED`` state means proceed to the full ``generate_training_slurm`` +
+    ``submit_slurm_job`` run, and a failure can be inspected with
+    ``diagnose_job_failure``.
+
+    Args:
+        script_path: Path to the local candidate training ``.py``.
+        seed: Random seed (default: 1).
+        problem_id: EngiBench problem identifier (default: ``beams2d``).
+        host_alias: SSH host alias; defaults to ``HPC_HOST_ALIAS`` from the env.
+
+    Returns:
+        On success: ``{success: True, job_id, slurm_file, algorithm, remote_script,
+        host_alias, message}``. On failure: ``{success: False, error, ...}``.
+    """
+    result = _prepare_training_slurm(
+        script_path,
+        seed,
+        n_epochs=1,
+        problem_id=problem_id,
+        host_alias=host_alias,
+        slurm_prefix="dryrun",
+    )
+    if not result["success"]:
+        return result
+
+    # Submit the 1-epoch job. _prepare already uploaded the candidate; submit_job
+    # ships the .slurm and sbatch-es it.
+    try:
+        hpc = create_hpc_connection(result["host_alias"])
+        job_id = hpc.submit_job(result["slurm_file"])
     except Exception as e:
         return {
             "success": False,
-            "error": f"Failed to upload training script to {host_alias}: {e}",
+            "error": f"1-epoch dryrun built but submission failed: {e}",
+            "slurm_file": result["slurm_file"],
+            "host_alias": result["host_alias"],
+        }
+
+    result["job_id"] = job_id
+    result["message"] = (
+        f"1-epoch dryrun submitted as job {job_id}. Monitor with "
+        f"monitor_job_until_complete; a COMPLETED state means the full run should "
+        f"train -- proceed to generate_training_slurm + submit_slurm_job. On "
+        f"failure, run diagnose_job_failure(job_id='{job_id}')."
+    )
+    return result
+
+
+# SLURM job ids are integers, optionally with an array-task suffix (e.g. 123_4).
+# Validated before interpolation into sacct/tail shell commands.
+_JOB_ID_RE = re.compile(r"^\d+(_\d+)?$")
+
+# (category, pattern, suggestion) matched line-by-line against the job logs.
+_FAILURE_SIGNATURES: list[tuple[str, re.Pattern[str], str]] = [
+    (
+        "gpu_oom",
+        re.compile(r"CUDA out of memory|CUDA error: out of memory|OutOfMemoryError"),
+        "GPU ran out of memory: reduce batch_size, or request a larger GPU via SLURM_GPUS.",
+    ),
+    (
+        "missing_dependency",
+        re.compile(r"ModuleNotFoundError|ImportError"),
+        "A package is missing from the cluster venv -- re-run setup_engiopt_remote.sh "
+        "or add the dependency to the venv.",
+    ),
+    (
+        "shape_mismatch",
+        re.compile(
+            r"size mismatch|shape.*invalid|Kernel size can't be greater|"
+            r"mat1 and mat2 shapes|must match the size|Expected.*but got"
+        ),
+        "A tensor-shape bug in the model -- re-check generator/discriminator dims with "
+        "validate_training_script before resubmitting.",
+    ),
+    (
+        "wandb",
+        re.compile(
+            r"wandb: ERROR|wandb\.errors|api_key.*not.*config|Permission denied.*wandb"
+        ),
+        "wandb auth/logging problem -- verify WANDB_API_KEY (and entity/project) are set.",
+    ),
+    (
+        "missing_file",
+        re.compile(r"FileNotFoundError|No such file or directory"),
+        "A referenced file or dataset is missing on the cluster.",
+    ),
+]
+
+
+def _diagnose_logs(state: str | None, log_text: str) -> list[dict[str, str]]:
+    """Match a finished job's SLURM state + logs against known failure modes.
+
+    Pure (no SSH) so it is unit-testable. Returns an ordered list of
+    ``{category, evidence, suggestion}``; empty means no known signature matched.
+    """
+    lines = log_text.splitlines()
+    diagnoses: list[dict[str, str]] = []
+    state_u = (state or "").upper()
+
+    if "TIMEOUT" in state_u:
+        diagnoses.append(
+            {
+                "category": "walltime",
+                "evidence": f"SLURM state {state}",
+                "suggestion": "Job hit its time limit -- raise SLURM_TIME or reduce n_epochs.",
+            }
+        )
+    if "OUT_OF_MEMORY" in state_u or any("oom-kill" in ln.lower() for ln in lines):
+        diagnoses.append(
+            {
+                "category": "host_oom",
+                "evidence": (state or "")
+                if "OUT_OF_MEMORY" in state_u
+                else "oom-kill event in logs",
+                "suggestion": "Host RAM exceeded -- raise SLURM_MEM_PER_CPU or lower batch_size/n_cpu.",
+            }
+        )
+
+    for category, pattern, suggestion in _FAILURE_SIGNATURES:
+        for ln in lines:
+            if pattern.search(ln):
+                diagnoses.append(
+                    {
+                        "category": category,
+                        "evidence": ln.strip()[:300],
+                        "suggestion": suggestion,
+                    }
+                )
+                break
+
+    if not diagnoses and any("Traceback (most recent call last)" in ln for ln in lines):
+        tail = [ln.strip() for ln in lines if ln.strip()][-4:]
+        diagnoses.append(
+            {
+                "category": "python_exception",
+                "evidence": " | ".join(tail),
+                "suggestion": "Unrecognised Python exception -- inspect the traceback in log_excerpt.",
+            }
+        )
+    return diagnoses
+
+
+@tool
+def diagnose_job_failure(
+    job_id: str,
+    host_alias: str | None = None,
+    remote_dir: str = "~/slurm_jobs",
+) -> dict[str, Any]:
+    """Diagnose why a finished SLURM training job failed.
+
+    Pulls the job's final SLURM state + exit code (``sacct``) and the tail of its
+    ``.out``/``.err`` logs, then matches them against common failure signatures
+    (GPU OOM, missing dependency, tensor-shape bug, wandb/auth, walltime, host
+    OOM, missing file, or a generic Python traceback) and returns the likely
+    cause(s) with a suggested fix for each.
+
+    Args:
+        job_id: SLURM job id of the failed job (e.g. from ``submit_slurm_job`` or
+            ``dryrun_training_script``).
+        host_alias: SSH host alias; defaults to ``HPC_HOST_ALIAS`` from the env.
+        remote_dir: Directory holding the job's SLURM ``.out``/``.err`` files
+            (default: ``~/slurm_jobs``, where ``submit_slurm_job`` runs jobs).
+
+    Returns:
+        ``{success: True, job_id, state, exit_code, diagnoses, likely_cause,
+        log_excerpt, host_alias, message}``. ``success`` reports whether the
+        *diagnosis ran* (not whether the job passed); ``diagnoses`` is a list of
+        ``{category, evidence, suggestion}``. On an SSH error: ``{success:
+        False, error, ...}``.
+    """
+    if not _JOB_ID_RE.match(job_id):
+        return {
+            "success": False,
+            "error": f"Invalid job id '{job_id}': expected a number (optionally with an _array suffix).",
+        }
+
+    if host_alias is None:
+        host_alias = config.hpc_host_alias
+
+    try:
+        hpc = create_hpc_connection(host_alias)
+        sacct = hpc.run_command(
+            f"sacct -j {job_id} --format=State,ExitCode --noheader --parsable2 "
+            f"2>/dev/null | head -1 || true"
+        )
+        log_text = hpc.run_command(
+            f"{{ tail -n 400 {remote_dir}/engiopt_*_{job_id}.err 2>/dev/null; "
+            f"echo '----- STDOUT -----'; "
+            f"tail -n 100 {remote_dir}/engiopt_*_{job_id}.out 2>/dev/null; }} || true"
+        )
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"Failed to fetch job logs from {host_alias}: {e}",
+            "job_id": job_id,
             "host_alias": host_alias,
         }
 
-    # Persist the SLURM job locally, only after a successful upload.
-    output_dir = Path("outputs")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    slurm_file = output_dir / f"train_{algorithm}_{problem_id}_seed{seed}.slurm"
-    slurm_file.write_text(slurm_script, encoding="utf-8")
+    state: str | None = None
+    exit_code: str | None = None
+    if sacct:
+        state, _, exit_code = sacct.partition("|")
+        state = state.strip() or None
+        exit_code = exit_code.strip() or None
+
+    diagnoses = _diagnose_logs(state, log_text)
+    likely_cause = diagnoses[0]["category"] if diagnoses else None
+
+    if diagnoses:
+        message = (
+            f"Job {job_id} (state {state or 'unknown'}): likely cause "
+            f"'{likely_cause}'. {diagnoses[0]['suggestion']}"
+        )
+    else:
+        message = (
+            f"Job {job_id} (state {state or 'unknown'}): no known failure signature "
+            f"matched. It may still be running, or its logs weren't found under "
+            f"{remote_dir}. Inspect log_excerpt."
+        )
 
     return {
         "success": True,
-        "slurm_file": str(slurm_file),
-        "remote_script": remote_run,
-        "algorithm": algorithm,
-        "command": command,
+        "job_id": job_id,
+        "state": state,
+        "exit_code": exit_code,
+        "diagnoses": diagnoses,
+        "likely_cause": likely_cause,
+        "log_excerpt": log_text[-2000:],
         "host_alias": host_alias,
-        "message": (
-            f"Uploaded {remote_name} to {host_alias}:{_REMOTE_SCRIPT_DIR} and wrote "
-            f"SLURM job to {slurm_file}. Submit it with submit_slurm_job, then "
-            f"monitor and evaluate_model(algorithm='{algorithm}', seed={seed})."
-        ),
+        "message": message,
     }
