@@ -36,6 +36,7 @@ This module also provides the rest of the section-8 HPC workflow:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from pathlib import Path
@@ -330,6 +331,7 @@ def validate_slurm_script(
         host_alias = config.hpc_host_alias
 
     remote = f"{_REMOTE_VALIDATE_DIR}/{path.name}"
+    hpc = None
     try:
         hpc = create_hpc_connection(host_alias)
         hpc.run_command(f"mkdir -p {_REMOTE_VALIDATE_DIR}")
@@ -342,6 +344,13 @@ def validate_slurm_script(
     except Exception as e:
         test_ok = False
         test_detail = str(e)
+    finally:
+        # The staged copy was only needed for --test-only; remove it so the
+        # validate dir doesn't accumulate stale scripts. Best-effort: a cleanup
+        # failure must not change the validation verdict.
+        if hpc is not None:
+            with contextlib.suppress(Exception):
+                hpc.run_command(f"rm -f {remote}")
 
     checks = {
         "sanity": {"ok": True, "detail": "shebang + #SBATCH + python command present"},

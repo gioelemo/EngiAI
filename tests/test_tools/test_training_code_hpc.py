@@ -268,8 +268,9 @@ def test_validate_slurm_script_test_only_pass(tmp_path):
     conn = MagicMock()
     # mkdir -> "", then sbatch --test-only -> acceptance message.
     conn.run_command.side_effect = [
-        "",
-        "sbatch: Job 999 to start at 2026-05-29T12:00:00",
+        "",  # mkdir
+        "sbatch: Job 999 to start at 2026-05-29T12:00:00",  # sbatch --test-only
+        "",  # rm cleanup
     ]
 
     with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
@@ -281,6 +282,8 @@ def test_validate_slurm_script_test_only_pass(tmp_path):
     assert result["checks"]["sanity"]["ok"] is True
     assert result["checks"]["test_only"]["ok"] is True
     assert "Job 999" in result["checks"]["test_only"]["detail"]
+    # The staged copy is removed after validation.
+    assert any("rm -f" in c.args[0] for c in conn.run_command.call_args_list)
 
 
 @pytest.mark.unit
@@ -289,10 +292,12 @@ def test_validate_slurm_script_test_only_rejection(tmp_path):
     slurm.write_text(_VALID_SLURM)
 
     conn = MagicMock()
-    # mkdir ok; sbatch --test-only exits non-zero -> run_command raises.
+    # mkdir ok; sbatch --test-only exits non-zero -> run_command raises; then
+    # the finally-clause rm cleanup runs.
     conn.run_command.side_effect = [
-        "",
+        "",  # mkdir
         RuntimeError("SSH command failed\nError: sbatch: error: invalid partition"),
+        "",  # rm cleanup (in finally)
     ]
 
     with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
@@ -303,6 +308,8 @@ def test_validate_slurm_script_test_only_rejection(tmp_path):
     assert result["success"] is False
     assert result["checks"]["test_only"]["ok"] is False
     assert "sbatch: error" in result["checks"]["test_only"]["detail"]
+    # Cleanup still runs even when validation failed.
+    assert any("rm -f" in c.args[0] for c in conn.run_command.call_args_list)
 
 
 @pytest.mark.unit
