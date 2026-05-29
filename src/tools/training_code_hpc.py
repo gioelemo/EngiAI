@@ -27,6 +27,7 @@ The remaining Euler tools (``validate_slurm_script``, ``dryrun_training_script``
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,15 @@ logger = logging.getLogger(__name__)
 # algorithm. The venv (not cwd) provides engibench/engiopt, so the file runs
 # fine from here.
 _REMOTE_SCRIPT_DIR = "~/training_scripts"
+
+# `remote_name` and `problem_id` are interpolated into the bash command that
+# sbatch runs on the cluster (and the stem becomes the wandb artifact name), so
+# they must be plain identifiers -- no spaces or shell metacharacters that could
+# break or hijack the command. Reject anything else rather than try to escape
+# (the command intentionally relies on $HOME/$SCRATCH expansion). Mirrors the
+# validate_hostname/validate_username guards in hpc.py.
+_SAFE_SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.py$")
+_SAFE_PROBLEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _training_command(
@@ -134,8 +144,27 @@ def generate_training_slurm(
     if host_alias is None:
         host_alias = config.hpc_host_alias
 
-    algorithm = local_path.stem
     remote_name = local_path.name
+    if not _SAFE_SCRIPT_NAME_RE.match(remote_name):
+        return {
+            "success": False,
+            "error": (
+                f"Unsafe training script filename '{remote_name}': it is run in a shell "
+                "command on the cluster and its stem becomes the wandb artifact name, so "
+                "it must match [A-Za-z0-9._-]+.py (no spaces or shell metacharacters). "
+                "Rename it (e.g. via write_training_script's filename)."
+            ),
+        }
+    if not _SAFE_PROBLEM_ID_RE.match(problem_id):
+        return {
+            "success": False,
+            "error": (
+                f"Unsafe problem_id '{problem_id}': it is interpolated into the training "
+                "command, so it must match [A-Za-z0-9_-]+."
+            ),
+        }
+
+    algorithm = local_path.stem
     # put_file expands a leading ~ against the remote home; the SLURM body uses
     # $HOME (bash-expanded at run time) so the command is cwd-independent.
     remote_upload = f"{_REMOTE_SCRIPT_DIR}/{remote_name}"
