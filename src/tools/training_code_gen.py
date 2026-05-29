@@ -273,12 +273,16 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
             ``script_path`` returned by :func:`write_training_script`).
 
     Returns:
-        dict with:
+        Always the same shape:
         - success: bool (True iff every check passed)
         - script_path: str
-        - checks: dict mapping each check name (``syntax``, ``symbol``,
-          ``signature``, ``checkpoint``, ``artifact_name``, ``family``,
-          ``forward_pass``) to ``{"ok": bool, "detail": str, ...}``
+        - checks: dict mapping a check name to ``{"ok": bool, "detail": str, ...}``.
+          A full run reports all seven (``syntax``, ``symbol``, ``signature``,
+          ``checkpoint``, ``artifact_name``, ``family``, ``forward_pass``), but
+          validation short-circuits on a precondition: a missing file reports only
+          ``file_found``, and a syntax error reports only ``syntax`` (the later
+          checks would all fail with the same cause). Iterate ``checks`` /
+          ``failed`` rather than assuming a fixed key set.
         - failed: list[str] (names of the checks that did not pass)
         - message: str (an actionable summary)
     """
@@ -287,7 +291,14 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
         return {
             "success": False,
             "script_path": str(path),
-            "error": f"Training script not found: {script_path}",
+            "checks": {
+                "file_found": {
+                    "ok": False,
+                    "detail": f"training script not found: {script_path}",
+                }
+            },
+            "failed": ["file_found"],
+            "message": f"Training script not found: {script_path}",
         }
 
     src = path.read_text()

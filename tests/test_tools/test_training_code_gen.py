@@ -170,7 +170,11 @@ def test_write_training_script_normalizes_filename(tmp_path, monkeypatch):
 def test_validate_missing_file():
     result = validate_training_script.invoke({"script_path": "does_not_exist.py"})
     assert result["success"] is False
-    assert "not found" in result["error"]
+    # Same shape as every other return: a missing file is a failed precondition
+    # check, not a divergent error-only dict, so result["checks"] never KeyErrors.
+    assert result["failed"] == ["file_found"]
+    assert result["checks"]["file_found"]["ok"] is False
+    assert "not found" in result["message"]
 
 
 @pytest.mark.unit
