@@ -239,7 +239,8 @@ def write_training_script(
     Returns:
         dict with:
         - success: bool (whether the file was written)
-        - script_path: str (absolute-from-cwd path to the saved file)
+        - script_path: str (path to the saved file, relative to the current
+          working directory, e.g. ``outputs/training_scripts/<name>.py``)
         - num_lines: int
         - num_chars: int
         - syntax_ok: bool (advisory; True iff the code compiles)
