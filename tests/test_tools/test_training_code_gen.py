@@ -102,6 +102,28 @@ _WRONG_SHAPE_GENERATOR = textwrap.dedent(
     """
 )
 
+_MULTI_CHANNEL_GENERATOR = textwrap.dedent(
+    """
+    import torch as th
+    from torch import nn
+    from torch.nn import functional as F
+
+    class NetG(nn.Module):
+        def __init__(self, latent_dim, n_conds, design_shape):
+            super().__init__()
+            self.design_shape = design_shape
+            # out_channels = 3: right spatial dims, but 3x too many values
+            # per sample -> the eval's reshape(n_samples, *design_shape) crashes.
+            self.deconv = nn.ConvTranspose2d(latent_dim, 3, kernel_size=7)
+
+        def forward(self, z, c):
+            out = self.deconv(z)  # (B, 3, 7, 7)
+            return F.interpolate(out, size=self.design_shape)  # (B, 3, 50, 100)
+
+    Generator = NetG
+    """
+)
+
 
 def _write(tmp_path: Path, name: str, code: str) -> Path:
     path = tmp_path / name
@@ -234,7 +256,28 @@ def test_validate_wrong_output_shape_fails_forward(tmp_path):
     # Forward runs but the spatial dims are 7x7, not (50, 100).
     assert checks["forward_pass"]["ok"] is False
     assert checks["forward_pass"]["output_shape"][-2:] == [7, 7]
-    assert "does not match" in checks["forward_pass"]["detail"]
+    assert "not reshapeable" in checks["forward_pass"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_multi_channel_output_fails_forward(tmp_path):
+    """An out_channels != 1 generator has the right spatial dims but 3x the values.
+
+    Right family, right H/W, but the eval companion's
+    reshape(n_samples, *design_shape) needs exactly design_shape[0]*design_shape[1]
+    values per sample -- so this must fail the forward (reshapeability) check.
+    """
+    path = _write(tmp_path, "multi_channel_gen.py", _MULTI_CHANNEL_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    assert checks["family"]["ok"] is True
+    # Spatial dims are correct (50, 100) ...
+    assert checks["forward_pass"]["output_shape"][-2:] == [50, 100]
+    # ... but there are 3 channels, so per-sample value count is 3x too big.
+    assert checks["forward_pass"]["ok"] is False
+    assert "reshapeable" in checks["forward_pass"]["detail"]
+    assert "forward_pass" in result["failed"]
 
 
 @pytest.mark.unit

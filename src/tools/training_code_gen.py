@@ -61,9 +61,6 @@ _SCRIPT_DIR = Path("outputs") / "training_scripts"
 # batch dimension without the memory of a real batch.
 _FORWARD_BATCH = 2
 
-# A generator output is an image batch: (batch, channels, height, width).
-_IMAGE_NDIM = 4
-
 
 def _compile_check(src: str, path: Path) -> tuple[bool, str]:
     """Return ``(ok, detail)`` from compiling ``src`` (no execution)."""
@@ -154,26 +151,34 @@ def _check_family_and_forward(
         }
         return family, forward
 
-    expected = (_FORWARD_BATCH, design_shape[0], design_shape[1])
-    got_spatial = (
-        (out.shape[0], out.shape[-2], out.shape[-1])
-        if out.ndim == _IMAGE_NDIM
-        else None
-    )
-    if out.ndim == _IMAGE_NDIM and got_spatial == expected:
+    # The eval companion does `gen_designs.reshape(n_samples, *design_shape)`
+    # (evaluate_cgan_cnn_2d.py). That pins both the batch dim and the per-sample
+    # element count: every sample must hold exactly design_shape[0] *
+    # design_shape[1] values. Checking reshapeability (rather than just the
+    # trailing H/W) also catches an out_channels != 1 generator -- e.g. a
+    # (B, 3, 50, 100) output has the right spatial dims but 3x too many values
+    # per sample, so the eval's reshape would crash on the cluster.
+    values_per_sample = design_shape[0] * design_shape[1]
+    batch_ok = bool(out.shape) and out.shape[0] == _FORWARD_BATCH
+    if batch_ok and out.numel() == _FORWARD_BATCH * values_per_sample:
         forward = {
             "ok": True,
-            "detail": f"forward pass produced output shape {tuple(out.shape)}",
+            "detail": (
+                f"forward pass produced output shape {tuple(out.shape)}, "
+                f"reshapeable to (batch, {design_shape[0]}, {design_shape[1]})"
+            ),
             "output_shape": list(out.shape),
         }
     else:
         forward = {
             "ok": False,
             "detail": (
-                f"forward pass ran but output shape {tuple(out.shape)} does not match "
-                f"the expected (batch={_FORWARD_BATCH}, channels, "
-                f"{design_shape[0]}, {design_shape[1]}). The eval companion reshapes "
-                f"each sample to {design_shape}."
+                f"forward pass ran but output shape {tuple(out.shape)} is not "
+                f"reshapeable to (batch={_FORWARD_BATCH}, {design_shape[0]}, "
+                f"{design_shape[1]}): the eval companion does "
+                f"gen_designs.reshape(n_samples, *design_shape), which needs exactly "
+                f"{values_per_sample} values per sample (an out_channels != 1 "
+                f"generator fails this)."
             ),
             "output_shape": list(out.shape),
         }
