@@ -327,7 +327,7 @@ def test_dryrun_training_script_builds_one_epoch_and_submits(
 
     with patch(
         "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
-    ):
+    ) as factory:
         result = dryrun_training_script.invoke(
             {"script_path": str(candidate), "seed": 2, "host_alias": "euler"}
         )
@@ -341,6 +341,8 @@ def test_dryrun_training_script_builds_one_epoch_and_submits(
         == "dryrun_cgan_cnn_2d_candidate_beams2d_seed2.slurm"
     )
     mock_conn.submit_job.assert_called_once_with(result["slurm_file"])
+    # Upload and submit share one SSH connection (no second handshake).
+    factory.assert_called_once()
 
 
 @pytest.mark.unit

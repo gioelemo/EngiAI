@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langchain_core.tools import tool
 
@@ -50,6 +50,9 @@ from src.tools.engiopt import (
     _resolve_slurm_config,
 )
 from src.tools.hpc import create_hpc_connection
+
+if TYPE_CHECKING:
+    from src.tools.connection import HPCConnection
 
 logger = logging.getLogger(__name__)
 
@@ -105,22 +108,30 @@ def _prepare_training_slurm(  # noqa: PLR0913
     host_alias: str | None,
     *,
     slurm_prefix: str,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], HPCConnection | None]:
     """Validate, build, upload, and locally persist a training SLURM job.
 
     Shared by :func:`generate_training_slurm` (full run) and
     :func:`dryrun_training_script` (1-epoch smoke run); the only difference is
     ``n_epochs`` and the ``<slurm_prefix>_...`` local filename. On success the
     candidate is uploaded to the cluster and the SLURM file is written under
-    ``outputs/``. Returns the core result dict (no caller-facing ``message`` --
-    each tool adds its own); failure dicts carry ``error``.
+    ``outputs/``.
+
+    Returns ``(result, hpc)``. ``result`` is the core dict (no caller-facing
+    ``message`` -- each tool adds its own); failure dicts carry ``error``. ``hpc``
+    is the open connection on success (so ``dryrun_training_script`` can reuse it
+    for the submit instead of opening a second SSH session) and ``None`` on any
+    failure.
 
     Build is done before the upload so a generation failure can't strand an
     orphaned script on the cluster.
     """
     local_path = Path(script_path)
     if not local_path.exists():
-        return {"success": False, "error": f"Training script not found: {script_path}"}
+        return {
+            "success": False,
+            "error": f"Training script not found: {script_path}",
+        }, None
 
     if host_alias is None:
         host_alias = config.hpc_host_alias
@@ -135,7 +146,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
                 "it must match [A-Za-z0-9._-]+.py (no spaces or shell metacharacters). "
                 "Rename it (e.g. via write_training_script's filename)."
             ),
-        }
+        }, None
     if not _SAFE_PROBLEM_ID_RE.match(problem_id):
         return {
             "success": False,
@@ -143,7 +154,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
                 f"Unsafe problem_id '{problem_id}': it is interpolated into the training "
                 "command, so it must match [A-Za-z0-9_-]+."
             ),
-        }
+        }, None
 
     algorithm = local_path.stem
     # put_file expands a leading ~ against the remote home; the SLURM body uses
@@ -175,7 +186,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
             "success": False,
             "error": f"Failed to upload training script to {host_alias}: {e}",
             "host_alias": host_alias,
-        }
+        }, None
 
     # Persist the SLURM job locally, only after a successful upload.
     output_dir = Path("outputs")
@@ -192,7 +203,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
         "algorithm": algorithm,
         "command": command,
         "host_alias": host_alias,
-    }
+    }, hpc
 
 
 @tool
@@ -242,7 +253,7 @@ def generate_training_slurm(
         command, host_alias, message}``. On failure (missing file or SSH/upload
         error): ``{success: False, error, ...}``.
     """
-    result = _prepare_training_slurm(
+    result, _ = _prepare_training_slurm(
         script_path, seed, n_epochs, problem_id, host_alias, slurm_prefix="train"
     )
     if not result["success"]:
@@ -379,7 +390,7 @@ def dryrun_training_script(
         On success: ``{success: True, job_id, slurm_file, algorithm, remote_script,
         host_alias, message}``. On failure: ``{success: False, error, ...}``.
     """
-    result = _prepare_training_slurm(
+    result, hpc = _prepare_training_slurm(
         script_path,
         seed,
         n_epochs=1,
@@ -387,13 +398,12 @@ def dryrun_training_script(
         host_alias=host_alias,
         slurm_prefix="dryrun",
     )
-    if not result["success"]:
+    if not result["success"] or hpc is None:
         return result
 
-    # Submit the 1-epoch job. _prepare already uploaded the candidate; submit_job
-    # ships the .slurm and sbatch-es it.
+    # Submit the 1-epoch job on the same connection _prepare used for the upload
+    # (avoids a second SSH handshake). submit_job ships the .slurm and sbatch-es it.
     try:
-        hpc = create_hpc_connection(result["host_alias"])
         job_id = hpc.submit_job(result["slurm_file"])
     except Exception as e:
         return {
