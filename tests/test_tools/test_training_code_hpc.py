@@ -73,6 +73,11 @@ def test_generate_training_slurm_uploads_and_writes_slurm(
     assert "--seed 3" in body
     assert "--n-epochs 5" in body
     assert '--problem-id "beams2d"' in body
+    # The run executes from an isolated per-(algo, seed) dir, overriding the
+    # cd $HOME/EngiOpt the shared builder emits, so relative outputs don't
+    # pollute the clone or collide across seeds.
+    assert "engiai_training/cgan_cnn_2d_candidate_seed3" in body
+    assert "cd ${SCRATCH:-$HOME}/engiai_training/cgan_cnn_2d_candidate_seed3" in body
 
 
 @pytest.mark.unit

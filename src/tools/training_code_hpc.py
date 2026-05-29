@@ -50,9 +50,19 @@ _REMOTE_SCRIPT_DIR = "~/training_scripts"
 
 
 def _training_command(
-    remote_script: str, problem_id: str, seed: int, n_epochs: int
+    remote_script: str, run_dir: str, problem_id: str, seed: int, n_epochs: int
 ) -> str:
     """Build the ``python <remote_script> ...`` invocation for the SLURM body.
+
+    Prefixed with ``mkdir -p <run_dir> && cd <run_dir> &&`` so the training run
+    executes from an isolated per-``(algo, seed)`` directory. This overrides the
+    ``cd $HOME/EngiOpt`` that ``_build_slurm_script`` emits ahead of the command:
+    a candidate training file writes its checkpoints / ``images/`` to *relative*
+    paths (e.g. ``th.save(..., "generator.pth")``), so without this they would
+    land in -- and pollute -- the EngiOpt clone, and concurrent seeds would race
+    on the same ``generator.pth`` (one job could upload another's weights under
+    its own ``seed_{seed}`` alias). The venv (not cwd) provides engibench/engiopt,
+    so running from elsewhere is safe.
 
     ``--track`` + ``--save-model`` are mandatory: the eval companion resolves the
     trained model from the ``{problem_id}_{algo}_generator:seed_{seed}`` wandb
@@ -61,6 +71,7 @@ def _training_command(
     preamble (``_build_slurm_script``), so they don't need to be on the command.
     """
     return (
+        f"mkdir -p {run_dir} && cd {run_dir} && "
         f'python {remote_script} --problem-id "{problem_id}" '
         f"--track --save-model --n-epochs {n_epochs} --seed {seed}"
     )
@@ -83,7 +94,10 @@ def generate_training_slurm(
       1. uploads it to ``~/training_scripts/<name>.py`` on the cluster, and
       2. writes a SLURM wrapper locally that activates the EngiAI venv and runs
          ``python ~/training_scripts/<name>.py --problem-id ... --track
-         --save-model --n-epochs ... --seed ...``.
+         --save-model --n-epochs ... --seed ...`` from an isolated
+         ``$SCRATCH/engiai_training/<algo>_seed<seed>`` directory (so each run's
+         relative checkpoint/image outputs stay separate and never touch the
+         EngiOpt clone).
 
     Submit the returned ``slurm_file`` with ``submit_slurm_job`` -- the script is
     already uploaded, so submission only ships the ``.slurm`` and ``sbatch``-es
@@ -147,7 +161,11 @@ def generate_training_slurm(
         seed=seed,
     )
     slurm = _resolve_slurm_config(cfg)
-    command = _training_command(remote_run, problem_id, seed, n_epochs)
+    # Run from an isolated per-(algo, seed) dir under scratch (falling back to
+    # $HOME if $SCRATCH is unset) so relative checkpoint/image writes don't
+    # pollute the EngiOpt clone or collide with concurrent seeds.
+    run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{algorithm}_seed{seed}"
+    command = _training_command(remote_run, run_dir, problem_id, seed, n_epochs)
     slurm_script = _build_slurm_script(cfg, slurm, command)
 
     output_dir = Path("outputs")
