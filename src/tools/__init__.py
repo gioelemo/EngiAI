@@ -32,6 +32,16 @@ from src.tools.rag_tools import create_rag_tools
 from src.tools.search import create_search_tool
 from src.tools.stl_export import convert_design_to_stl
 
+# Intentionally NOT re-exported: src.tools.training_code_gen
+# (write_training_script, validate_training_script). Its module imports the
+# benchmark's contract_validator -- a deliberate src -> benchmarks dependency --
+# and this package __init__ is on the startup path of agents that have nothing
+# to do with training-code generation (rag_agent and arxiv_agent both do
+# `from src.tools import MMOREClient`). Re-exporting here would drag benchmark
+# code (and torch) into their import graph. The training-code agent imports the
+# names straight from the training_code_gen submodule instead -- the same
+# pattern engineering_agent already uses for the stl_export / engiopt tools.
+
 __all__ = [
     "MMOREClient",
     "convert_design_to_stl",

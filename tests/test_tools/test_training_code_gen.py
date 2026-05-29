@@ -1,0 +1,390 @@
+"""Tests for src/tools/training_code_gen.py.
+
+Two local-testable workflow tools:
+
+  * ``write_training_script`` -- persists code + a syntax flag. No torch/engibench
+    needed; tests redirect the output dir via ``monkeypatch.chdir``.
+  * ``validate_training_script`` -- syntax -> section-4 contracts -> family ->
+    forward pass. The synthetic candidates here import only ``torch`` (never
+    engibench) so they load identically on the GitHub Actions runner, where
+    engibench's ``list_problems()`` initializer raises ``AttributeError:
+    __file__`` (the same bug the contract_validator tests guard against). Each
+    candidate is crafted to isolate one check:
+
+      - a pure-MLP generator passes symbol/signature/forward but fails ``family``,
+      - a too-big-kernel generator passes ``family`` but crashes in ``forward``,
+      - an upsample-too-small generator passes ``family`` but returns the wrong
+        spatial shape.
+
+    The happy path validates the real (un-blanked) source-of-truth and is skipped
+    where engibench can't import.
+"""
+
+from __future__ import annotations
+
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from src.tools.training_code_gen import (
+    validate_training_script,
+    write_training_script,
+)
+
+_SOURCE_OF_TRUTH = (
+    Path(__file__).resolve().parents[1].parent
+    / "benchmarks"
+    / "problems"
+    / "training_code_beams2d"
+    / "templates"
+    / "cgan_cnn_2d"
+    / "cgan_cnn_2d.py"
+)
+
+# --- Synthetic candidates (torch-only; CI-safe) -----------------------------
+
+_MLP_GENERATOR = textwrap.dedent(
+    """
+    import torch as th
+    from torch import nn
+
+    class NetG(nn.Module):
+        def __init__(self, latent_dim, n_conds, design_shape):
+            super().__init__()
+            self.design_shape = design_shape
+            self.lin = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])
+
+        def forward(self, z, c):
+            b = z.shape[0]
+            x = th.cat([z.reshape(b, -1), c.reshape(b, -1)], dim=1)
+            return self.lin(x).reshape(b, 1, self.design_shape[0], self.design_shape[1])
+
+    Generator = NetG
+    """
+)
+
+_FORWARD_CRASH_GENERATOR = textwrap.dedent(
+    """
+    import torch as th
+    from torch import nn
+
+    class NetG(nn.Module):
+        def __init__(self, latent_dim, n_conds, design_shape):
+            super().__init__()
+            self.design_shape = design_shape
+            # Conv2d kernel 7 over a 1x1 input feature map -> raises at forward.
+            self.conv = nn.Conv2d(latent_dim, 1, kernel_size=7)
+
+        def forward(self, z, c):
+            return self.conv(z)
+
+    Generator = NetG
+    """
+)
+
+_WRONG_SHAPE_GENERATOR = textwrap.dedent(
+    """
+    import torch as th
+    from torch import nn
+
+    class NetG(nn.Module):
+        def __init__(self, latent_dim, n_conds, design_shape):
+            super().__init__()
+            self.design_shape = design_shape
+            # 1x1 -> 7x7: runs, but the wrong spatial size (not design_shape).
+            self.deconv = nn.ConvTranspose2d(latent_dim, 1, kernel_size=7)
+
+        def forward(self, z, c):
+            return self.deconv(z)
+
+    Generator = NetG
+    """
+)
+
+_MULTI_CHANNEL_GENERATOR = textwrap.dedent(
+    """
+    import torch as th
+    from torch import nn
+    from torch.nn import functional as F
+
+    class NetG(nn.Module):
+        def __init__(self, latent_dim, n_conds, design_shape):
+            super().__init__()
+            self.design_shape = design_shape
+            # out_channels = 3: right spatial dims, but 3x too many values
+            # per sample -> the eval's reshape(n_samples, *design_shape) crashes.
+            self.deconv = nn.ConvTranspose2d(latent_dim, 3, kernel_size=7)
+
+        def forward(self, z, c):
+            out = self.deconv(z)  # (B, 3, 7, 7)
+            return F.interpolate(out, size=self.design_shape)  # (B, 3, 50, 100)
+
+    Generator = NetG
+    """
+)
+
+
+_NON_MODULE_GENERATOR = textwrap.dedent(
+    """
+    # Generator constructs fine but is a plain object, not a torch.nn.Module.
+    class NetG:
+        def __init__(self, latent_dim, n_conds, design_shape):
+            self.design_shape = design_shape
+
+    Generator = NetG
+    """
+)
+
+
+_TUPLE_RETURN_GENERATOR = textwrap.dedent(
+    """
+    import torch as th
+    from torch import nn
+
+    class NetG(nn.Module):
+        def __init__(self, latent_dim, n_conds, design_shape):
+            super().__init__()
+            self.design_shape = design_shape
+            self.deconv = nn.ConvTranspose2d(latent_dim, 1, kernel_size=7)
+
+        def forward(self, z, c):
+            # A common PyTorch slip: returning a tuple instead of the tensor.
+            return self.deconv(z), c
+
+    Generator = NetG
+    """
+)
+
+
+def _write(tmp_path: Path, name: str, code: str) -> Path:
+    path = tmp_path / name
+    path.write_text(code)
+    return path
+
+
+# --- write_training_script --------------------------------------------------
+
+
+@pytest.mark.unit
+def test_write_training_script_persists_and_reports_syntax(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    code = "x = 1\ny = 2\n"
+    result = write_training_script.invoke({"code": code})
+
+    assert result["success"] is True
+    assert result["syntax_ok"] is True
+    assert result["syntax_error"] is None
+    assert result["num_lines"] == 3  # two assignments + trailing newline line
+    written = Path(result["script_path"])
+    assert written.exists()
+    assert written.read_text() == code
+    assert written.parent == Path("outputs") / "training_scripts"
+
+
+@pytest.mark.unit
+def test_write_training_script_flags_syntax_error_but_still_writes(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    result = write_training_script.invoke({"code": "def broken(:\n    pass\n"})
+
+    # The file is still persisted so the agent can inspect and fix it,
+    # but syntax_ok flags the problem.
+    assert result["success"] is True
+    assert result["syntax_ok"] is False
+    assert "SyntaxError" in result["syntax_error"]
+    assert Path(result["script_path"]).exists()
+
+
+@pytest.mark.unit
+def test_write_training_script_rejects_empty_code(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = write_training_script.invoke({"code": "   \n  "})
+    assert result["success"] is False
+    assert "empty" in result["error"].lower()
+
+
+@pytest.mark.unit
+def test_write_training_script_normalizes_filename(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # A directory part is dropped and a missing suffix is added.
+    result = write_training_script.invoke(
+        {"code": "x = 1\n", "filename": "/etc/evil/my_script"}
+    )
+    written = Path(result["script_path"])
+    assert written.name == "my_script.py"
+    assert written.parent == Path("outputs") / "training_scripts"
+
+
+# --- validate_training_script: syntax ---------------------------------------
+
+
+@pytest.mark.unit
+def test_validate_missing_file():
+    result = validate_training_script.invoke({"script_path": "does_not_exist.py"})
+    assert result["success"] is False
+    # Same shape as every other return: a missing file is a failed precondition
+    # check, not a divergent error-only dict, so result["checks"] never KeyErrors.
+    assert result["failed"] == ["file_found"]
+    assert result["checks"]["file_found"]["ok"] is False
+    assert "not found" in result["message"]
+
+
+@pytest.mark.unit
+def test_validate_syntax_error_short_circuits(tmp_path):
+    path = _write(tmp_path, "bad_syntax.py", "def broken(:\n    pass\n")
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    assert result["success"] is False
+    assert result["failed"] == ["syntax"]
+    # The other checks aren't even attempted -- one clear signal.
+    assert set(result["checks"]) == {"syntax"}
+    assert result["checks"]["syntax"]["ok"] is False
+
+
+# --- validate_training_script: family vs forward isolation ------------------
+
+
+@pytest.mark.unit
+def test_validate_mlp_generator_fails_family_not_forward(tmp_path):
+    path = _write(tmp_path, "mlp_gen.py", _MLP_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    # An MLP constructs and forwards to the right shape ...
+    assert checks["symbol"]["ok"] is True
+    assert checks["signature"]["ok"] is True
+    assert checks["forward_pass"]["ok"] is True
+    # ... but it's the wrong algorithm family.
+    assert checks["family"]["ok"] is False
+    assert checks["family"]["conv_layers"] == []
+    assert "family" in result["failed"]
+    assert result["success"] is False
+
+
+@pytest.mark.unit
+def test_validate_too_big_kernel_passes_family_crashes_forward(tmp_path):
+    path = _write(tmp_path, "crash_gen.py", _FORWARD_CRASH_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    # A conv layer is present, so the family check is satisfied ...
+    assert checks["family"]["ok"] is True
+    assert checks["family"]["conv_layers"] == ["Conv2d"]
+    # ... but the forward pass raises (kernel larger than the 1x1 input).
+    assert checks["forward_pass"]["ok"] is False
+    assert "forward pass raised" in checks["forward_pass"]["detail"]
+    assert "forward_pass" in result["failed"]
+
+
+@pytest.mark.unit
+def test_validate_wrong_output_shape_fails_forward(tmp_path):
+    path = _write(tmp_path, "wrong_shape_gen.py", _WRONG_SHAPE_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    assert checks["family"]["ok"] is True
+    # Forward runs but the spatial dims are 7x7, not (50, 100).
+    assert checks["forward_pass"]["ok"] is False
+    assert checks["forward_pass"]["output_shape"][-2:] == [7, 7]
+    assert "not reshapeable" in checks["forward_pass"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_multi_channel_output_fails_forward(tmp_path):
+    """An out_channels != 1 generator has the right spatial dims but 3x the values.
+
+    Right family, right H/W, but the eval companion's
+    reshape(n_samples, *design_shape) needs exactly design_shape[0]*design_shape[1]
+    values per sample -- so this must fail the forward (reshapeability) check.
+    """
+    path = _write(tmp_path, "multi_channel_gen.py", _MULTI_CHANNEL_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    assert checks["family"]["ok"] is True
+    # Spatial dims are correct (50, 100) ...
+    assert checks["forward_pass"]["output_shape"][-2:] == [50, 100]
+    # ... but there are 3 channels, so per-sample value count is 3x too big.
+    assert checks["forward_pass"]["ok"] is False
+    assert "reshapeable" in checks["forward_pass"]["detail"]
+    assert "forward_pass" in result["failed"]
+
+
+@pytest.mark.unit
+def test_validate_tuple_return_fails_forward_preserves_family(tmp_path):
+    """A generator returning a tuple fails forward cleanly, family stays correct.
+
+    The non-Tensor return is handled inside the forward check (not via the
+    caller's catch-all backstop), so the already-computed family result -- the
+    generator IS convolutional -- is preserved rather than blanked.
+    """
+    path = _write(tmp_path, "tuple_return_gen.py", _TUPLE_RETURN_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    assert checks["family"]["ok"] is True  # preserved, not collateral damage
+    assert checks["family"]["conv_layers"] == ["ConvTranspose2d"]
+    assert checks["forward_pass"]["ok"] is False
+    assert "returned tuple" in checks["forward_pass"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_non_module_generator_fails_cleanly(tmp_path):
+    """A Generator that constructs but isn't an nn.Module fails -- doesn't crash.
+
+    Calling gen.eval() / gen.modules() on a non-Module would raise
+    AttributeError; the validator must return a structured failing check
+    instead of propagating it.
+    """
+    path = _write(tmp_path, "non_module_gen.py", _NON_MODULE_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    assert checks["family"]["ok"] is False
+    assert checks["forward_pass"]["ok"] is False
+    assert "not a torch.nn.Module" in checks["family"]["detail"]
+    assert "family" in result["failed"]
+
+
+@pytest.mark.unit
+def test_validate_reports_all_seven_check_names(tmp_path):
+    path = _write(tmp_path, "mlp_named.py", _MLP_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+    assert set(result["checks"]) == {
+        "syntax",
+        "symbol",
+        "signature",
+        "checkpoint",
+        "artifact_name",
+        "family",
+        "forward_pass",
+    }
+
+
+# --- validate_training_script: happy path on the real source-of-truth -------
+
+
+@pytest.mark.unit
+def test_validate_unblanked_source_of_truth_passes_everything():
+    """The real (un-blanked) cGAN training file passes all seven checks.
+
+    Imports engibench (top-level ``from engibench.utils.all_problems import
+    BUILTIN_PROBLEMS``); on the Linux CI runner that raises ``AttributeError:
+    __file__``, so skip there -- same guard as the contract_validator tests.
+    """
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
+
+    result = validate_training_script.invoke({"script_path": str(_SOURCE_OF_TRUTH)})
+
+    assert result["success"] is True, result["message"]
+    assert result["failed"] == []
+    assert result["checks"]["family"]["ok"] is True
+    assert result["checks"]["forward_pass"]["ok"] is True
+    # The reference generator is convolutional (ConvTranspose2d upsampling).
+    assert "ConvTranspose2d" in result["checks"]["family"]["conv_layers"]
+    assert result["checks"]["forward_pass"]["output_shape"][-2:] == [50, 100]
