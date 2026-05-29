@@ -102,6 +102,22 @@ def _check_family_and_forward(
         }
         return dict(err), dict(err)
 
+    # The family + forward checks introspect (`gen.modules()`) and run
+    # (`gen.eval()`, `gen(...)`) the generator, all of which assume a
+    # torch.nn.Module. A candidate whose `Generator` constructs to something
+    # else (a plain object, a factory returning a dict) would otherwise raise
+    # AttributeError here and crash the validator instead of failing cleanly.
+    if not isinstance(gen, nn.Module):
+        err = {
+            "ok": False,
+            "detail": (
+                f"Generator(...) constructed but is not a torch.nn.Module "
+                f"(got {type(gen).__name__}); the eval companion trains and samples "
+                f"it as a Module."
+            ),
+        }
+        return dict(err), dict(err)
+
     gen.eval()
 
     # Family check: a cgan_cnn_2d generator is convolutional. A pure-MLP
@@ -357,12 +373,19 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
         checks["family"] = dict(blocked)
         checks["forward_pass"] = dict(blocked)
     else:
-        family, forward = _check_family_and_forward(
-            mod,
-            latent_dim=BEAMS2D_LATENT_DIM,
-            n_conds=BEAMS2D_N_CONDS,
-            design_shape=BEAMS2D_DESIGN_SHAPE,
-        )
+        try:
+            family, forward = _check_family_and_forward(
+                mod,
+                latent_dim=BEAMS2D_LATENT_DIM,
+                n_conds=BEAMS2D_N_CONDS,
+                design_shape=BEAMS2D_DESIGN_SHAPE,
+            )
+        except Exception as e:  # pragma: no cover - backstop: tool must return a dict
+            # _check_family_and_forward runs arbitrary candidate code; an
+            # unanticipated raise must still come back as a structured failing
+            # check, not crash the tool a scorer/agent is calling.
+            blocked = {"ok": False, "detail": f"{type(e).__name__}: {e}"}
+            family, forward = dict(blocked), dict(blocked)
         checks["family"] = family
         checks["forward_pass"] = forward
 

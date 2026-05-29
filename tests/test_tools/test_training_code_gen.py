@@ -125,6 +125,18 @@ _MULTI_CHANNEL_GENERATOR = textwrap.dedent(
 )
 
 
+_NON_MODULE_GENERATOR = textwrap.dedent(
+    """
+    # Generator constructs fine but is a plain object, not a torch.nn.Module.
+    class NetG:
+        def __init__(self, latent_dim, n_conds, design_shape):
+            self.design_shape = design_shape
+
+    Generator = NetG
+    """
+)
+
+
 def _write(tmp_path: Path, name: str, code: str) -> Path:
     path = tmp_path / name
     path.write_text(code)
@@ -278,6 +290,24 @@ def test_validate_multi_channel_output_fails_forward(tmp_path):
     assert checks["forward_pass"]["ok"] is False
     assert "reshapeable" in checks["forward_pass"]["detail"]
     assert "forward_pass" in result["failed"]
+
+
+@pytest.mark.unit
+def test_validate_non_module_generator_fails_cleanly(tmp_path):
+    """A Generator that constructs but isn't an nn.Module fails -- doesn't crash.
+
+    Calling gen.eval() / gen.modules() on a non-Module would raise
+    AttributeError; the validator must return a structured failing check
+    instead of propagating it.
+    """
+    path = _write(tmp_path, "non_module_gen.py", _NON_MODULE_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+
+    checks = result["checks"]
+    assert checks["family"]["ok"] is False
+    assert checks["forward_pass"]["ok"] is False
+    assert "not a torch.nn.Module" in checks["family"]["detail"]
+    assert "family" in result["failed"]
 
 
 @pytest.mark.unit
