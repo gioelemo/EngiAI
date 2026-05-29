@@ -296,9 +296,7 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
     # so report it alone -- a single, clear signal beats five identical ones.
     syntax_ok, syntax_detail = _compile_check(src, path)
     if not syntax_ok:
-        syntax_only: dict[str, Any] = {
-            "syntax": {"ok": False, "detail": syntax_detail}
-        }
+        syntax_only: dict[str, Any] = {"syntax": {"ok": False, "detail": syntax_detail}}
         return {
             "success": False,
             "script_path": str(path),
