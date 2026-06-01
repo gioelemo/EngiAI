@@ -215,6 +215,18 @@ def test_job_completion_requires_full_run_not_just_dryrun():
 
 
 @pytest.mark.unit
+def test_job_completion_no_false_positive_on_missing_slurm_file():
+    """A submit_slurm_job with no slurm_file arg must not credit job_completion."""
+    msgs = [
+        _tool_msg("monitor_job_until_complete", {"status": "completed", "job_id": "1"}),
+    ]
+    # Malformed: LLM forgot the slurm_file. The bare submit shouldn't count as
+    # a full-run submission just because it isn't a dryrun.
+    no_slurm_file = [{"name": "submit_slurm_job", "args": {}}]
+    assert not _score(msgs, no_slurm_file)["job_completed"]
+
+
+@pytest.mark.unit
 def test_job_completion_requires_monitor_completed():
     """A full-run submit without a completed monitor is not full completion."""
     msgs = [

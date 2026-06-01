@@ -170,7 +170,10 @@ def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> boo
         if tc.get("name") != "submit_slurm_job":
             continue
         slurm_file = tc.get("args", {}).get("slurm_file", "")
-        if "dryrun_" in slurm_file:
+        # An empty / missing slurm_file is a malformed submit, not evidence of a
+        # full run. Skip it before the dryrun check (which would otherwise let
+        # the empty string through and falsely credit job_completion).
+        if not slurm_file or "dryrun_" in slurm_file:
             continue
         full_run_submitted = True
         break
