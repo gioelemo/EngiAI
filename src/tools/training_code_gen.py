@@ -77,6 +77,45 @@ _TRAINING_SCRIPT_COUNTER = itertools.count()
 _SAFE_SUBDIR_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
+# Maximum attempts to allocate a unique versioned path before giving up. With
+# the per-call counter from _versioned_training_path advancing on every miss,
+# a free name is almost always the very next attempt; the cap guards against
+# a pathological race where many processes start in the same millisecond.
+_VERSIONED_WRITE_MAX_ATTEMPTS = 10
+
+
+def _write_versioned_atomic(code: str, stem: str, subdir: str | None) -> Path:
+    """Write ``code`` to a freshly-versioned path using exclusive-create.
+
+    ``itertools.count()`` is per-process, so two processes that happen to start
+    writing within the same millisecond can both produce
+    ``<stem>_<TS>_<MS>_0.py`` and race on the same path. ``Path.open("x")`` is
+    the POSIX atomic create-or-fail primitive; on ``FileExistsError`` we retry
+    with a fresh counter from ``_versioned_training_path``, which is unique
+    unless we are maximally unlucky.
+
+    Raises ``RuntimeError`` if a unique path can't be allocated within
+    ``_VERSIONED_WRITE_MAX_ATTEMPTS`` tries (a degenerate hot loop -- the
+    caller surfaces it as a structured failure).
+    """
+    last_error: FileExistsError | None = None
+    for _ in range(_VERSIONED_WRITE_MAX_ATTEMPTS):
+        path = _versioned_training_path(stem, subdir=subdir)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with path.open("x", encoding="utf-8") as f:
+                f.write(code)
+        except FileExistsError as exc:
+            last_error = exc
+            continue
+        else:
+            return path
+    raise RuntimeError(
+        f"Could not allocate a unique versioned path for stem={stem!r} "
+        f"after {_VERSIONED_WRITE_MAX_ATTEMPTS} attempts (last: {last_error})"
+    )
+
+
 def _versioned_training_path(stem: str, subdir: str | None = None) -> Path:
     """Build a unique versioned filename for a training script.
 
@@ -468,10 +507,13 @@ def write_training_script(
     # back to the canonical stem.
     if not stem or stem.startswith("."):
         stem = "cgan_cnn_2d_candidate"
-    path = _versioned_training_path(stem, subdir=subdir)
-    path.parent.mkdir(parents=True, exist_ok=True)
 
-    path.write_text(code)
+    try:
+        path = _write_versioned_atomic(code, stem, subdir)
+    except RuntimeError as exc:
+        # Exhausted retries -- surface a structured failure rather than crash
+        # the tool a scorer/agent is calling.
+        return {"success": False, "error": str(exc)}
 
     syntax_ok, syntax_detail = _compile_check(code, path)
     num_lines = code.count("\n") + 1

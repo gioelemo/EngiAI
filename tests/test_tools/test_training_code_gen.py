@@ -187,6 +187,45 @@ def test_write_training_script_persists_and_reports_syntax(tmp_path, monkeypatch
 
 
 @pytest.mark.unit
+def test_write_training_script_retries_on_path_collision(tmp_path, monkeypatch):
+    """An existing file at the chosen versioned path triggers a retry, not an overwrite.
+
+    Models the cross-process race where two processes' independent
+    ``itertools.count()`` counters both pick the same path in the same
+    millisecond. ``Path.open("x")`` raises ``FileExistsError``; we should
+    transparently get a fresh counter and try again, leaving the colliding
+    file untouched.
+    """
+    from src.tools import training_code_gen as tcg
+
+    monkeypatch.chdir(tmp_path)
+    output_dir = Path("outputs") / "training_scripts"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    collision_path = output_dir / "would_collide.py"
+    collision_path.write_text("PRE-EXISTING -- must not be overwritten")
+    fresh_path = output_dir / "fresh.py"
+
+    # Patch the path-builder to first return the colliding path (forces retry),
+    # then a fresh path (succeeds). The fake's signature has to accept the
+    # same kwargs (stem, subdir) as the real helper.
+    paths = iter([collision_path, fresh_path])
+
+    def _fake_versioned_path(stem: str, subdir: str | None = None) -> Path:  # noqa: ARG001
+        return next(paths)
+
+    monkeypatch.setattr(tcg, "_versioned_training_path", _fake_versioned_path)
+
+    result = write_training_script.invoke({"code": "new content\n"})
+
+    assert result["success"] is True
+    assert Path(result["script_path"]).name == "fresh.py"
+    assert fresh_path.read_text() == "new content\n"
+    # The colliding file is untouched.
+    assert collision_path.read_text() == "PRE-EXISTING -- must not be overwritten"
+
+
+@pytest.mark.unit
 def test_write_training_script_versions_every_call(tmp_path, monkeypatch):
     """Successive writes produce distinct paths -- no iteration is lost on disk."""
     monkeypatch.chdir(tmp_path)
