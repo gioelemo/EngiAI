@@ -35,8 +35,11 @@ looks like, and duplicating them here would let the two copies drift.
 
 from __future__ import annotations
 
+import datetime
+import itertools
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -60,6 +63,88 @@ logger = logging.getLogger(__name__)
 # top-level ``outputs/`` clutter (STL files, SLURM scripts) so a run's candidate
 # files are easy to find and transfer to Euler.
 _SCRIPT_DIR = Path("outputs") / "training_scripts"
+
+# Per-process monotonic counter for uniqueness within the same millisecond.
+# `itertools.count()` is thread-safe in CPython (each `next()` is atomic under
+# the GIL) and -- unlike a ContextVar -- persists across LangChain @tool
+# invocations, which run each call inside a copied context where ContextVar
+# mutations don't propagate back out.
+_TRAINING_SCRIPT_COUNTER = itertools.count()
+
+# `subdir` is part of a filesystem path, so reject anything that could path-
+# traverse (``..``, ``/``, ``\``) or hide spaces. Same plain-identifier pattern
+# the rest of the workflow uses (training_code_hpc._SAFE_PROBLEM_ID_RE).
+_SAFE_SUBDIR_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+# Maximum attempts to allocate a unique versioned path before giving up. With
+# the per-call counter from _versioned_training_path advancing on every miss,
+# a free name is almost always the very next attempt; the cap guards against
+# a pathological race where many processes start in the same millisecond.
+_VERSIONED_WRITE_MAX_ATTEMPTS = 10
+
+
+def _write_versioned_atomic(code: str, stem: str, subdir: str | None) -> Path:
+    """Write ``code`` to a freshly-versioned path using exclusive-create.
+
+    ``itertools.count()`` is per-process, so two processes that happen to start
+    writing within the same millisecond can both produce
+    ``<stem>_<TS>_<MS>_0.py`` and race on the same path. ``Path.open("x")`` is
+    the POSIX atomic create-or-fail primitive; on ``FileExistsError`` we retry
+    with a fresh counter from ``_versioned_training_path``, which is unique
+    unless we are maximally unlucky.
+
+    Raises ``RuntimeError`` if a unique path can't be allocated within
+    ``_VERSIONED_WRITE_MAX_ATTEMPTS`` tries (a degenerate hot loop -- the
+    caller surfaces it as a structured failure).
+    """
+    last_error: FileExistsError | None = None
+    for _ in range(_VERSIONED_WRITE_MAX_ATTEMPTS):
+        path = _versioned_training_path(stem, subdir=subdir)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with path.open("x", encoding="utf-8") as f:
+                f.write(code)
+        except FileExistsError as exc:
+            last_error = exc
+            continue
+        else:
+            return path
+    raise RuntimeError(
+        f"Could not allocate a unique versioned path for stem={stem!r} "
+        f"after {_VERSIONED_WRITE_MAX_ATTEMPTS} attempts (last: {last_error})"
+    )
+
+
+def _versioned_training_path(stem: str, subdir: str | None = None) -> Path:
+    """Build a unique versioned filename for a training script.
+
+    Returns ``outputs/training_scripts[/<subdir>]/<stem>_<YYYYMMDD_HHMMSS>_<ms:03d>_<counter>.py``.
+    Every call yields a distinct path -- no write_training_script invocation
+    overwrites a prior one, so each agent iteration is preserved on disk for
+    audit / debugging (matching what stl_export does for design outputs).
+
+    When ``subdir`` is given, the file lands in a per-group subdirectory --
+    useful for the ``training_code_*`` benchmarks where the agent can pass the
+    prompt's ``prompt_style`` (e.g. ``t2-terse`` / ``t3-verbose``) to group
+    iterations by tier x verbosity in the audit trail.
+
+    The full timestamped stem flows through to ``generate_training_slurm`` as
+    the algorithm name, and from there to the wandb artifact
+    (``{problem_id}_{algorithm}_generator``), making each write uniquely
+    identifiable end-to-end across the workflow.
+    """
+    # UTC, not local: monotonic across DST boundaries and consistent when a
+    # script is written on one machine (dev) and inspected from another
+    # (cluster login node). The mild readability cost vs local time is worth
+    # an unambiguous audit-trail sort.
+    now = datetime.datetime.now(datetime.UTC)
+    timestamp = now.strftime("%Y%m%d_%H%M%S")
+    ms = now.microsecond // 1000
+    counter = next(_TRAINING_SCRIPT_COUNTER)
+    directory = _SCRIPT_DIR / subdir if subdir else _SCRIPT_DIR
+    return directory / f"{stem}_{timestamp}_{ms:03d}_{counter}.py"
+
 
 # Batch size for the forward-pass smoke test. Two is enough to exercise the
 # batch dimension without the memory of a real batch.
@@ -351,30 +436,48 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
 
 @tool
 def write_training_script(
-    code: str, filename: str = "cgan_cnn_2d_candidate.py"
+    code: str,
+    filename: str = "cgan_cnn_2d_candidate.py",
+    subdir: str | None = None,
 ) -> dict[str, Any]:
     """Persist a filled-in GAN training script to disk for the HPC training workflow.
 
     Use this after you have completed the blanked regions of the training file.
-    It writes ``code`` verbatim to ``outputs/training_scripts/<filename>`` and
-    reports a quick syntax check. The saved path is what the SLURM-submission
-    tools (next workflow step) transfer to the cluster and run. Always call
-    :func:`validate_training_script` on the returned path before submitting --
-    this tool only persists and syntax-checks; it does not verify the section-4
-    cross-file contracts.
+    Every call writes to a **unique, timestamped path** under
+    ``outputs/training_scripts/`` -- no invocation overwrites a prior one, so
+    every iteration of the agent's authoring is preserved on disk for
+    audit / debugging (the same pattern stl_export uses for design outputs).
+    The exact path is returned in ``script_path`` and is what the
+    SLURM-submission tools (next workflow step) transfer to the cluster.
+    Always call :func:`validate_training_script` on the returned path before
+    submitting -- this tool only persists and syntax-checks.
+
+    Because each filename is unique, the full timestamped stem flows through
+    to ``generate_training_slurm`` as the algorithm name and into the wandb
+    artifact (``{problem_id}_{algorithm}_generator``), so concurrent or
+    successive iterations never collide on the cluster.
 
     Args:
         code: The complete training-script source (every blank filled in).
-        filename: Base name for the saved ``.py`` file (default:
-            ``cgan_cnn_2d_candidate.py``). Any directory part is ignored; the file
-            always lands in ``outputs/training_scripts/``. A missing ``.py``
-            suffix is added.
+        filename: Base name to prefix the timestamped file with (default:
+            ``cgan_cnn_2d_candidate.py``). Any directory part is ignored; the
+            file always lands in ``outputs/training_scripts/[<subdir>/]``. A
+            missing ``.py`` suffix is added. The actual saved name is
+            ``<stem>_<YYYYMMDD_HHMMSS>_<ms>_<counter>.py``.
+        subdir: Optional subdirectory under ``outputs/training_scripts/`` for
+            grouping iterations. For the ``training_code_*`` benchmarks the
+            agent should pass the prompt's ``prompt_style`` (e.g. ``t2-terse``,
+            ``t3-verbose``) so iterations are organised by tier x verbosity in
+            the audit trail. Must be a plain identifier (``[A-Za-z0-9_-]+``);
+            anything with ``/``, ``..``, spaces, or other shell metacharacters
+            is rejected.
 
     Returns:
         dict with:
         - success: bool (whether the file was written)
-        - script_path: str (path to the saved file, relative to the current
-          working directory, e.g. ``outputs/training_scripts/<name>.py``)
+        - script_path: str (path to the versioned file, relative to the
+          current working directory; pass this exact path to
+          ``validate_training_script`` and ``generate_training_slurm``)
         - num_lines: int
         - num_chars: int
         - syntax_ok: bool (advisory; True iff the code compiles)
@@ -387,13 +490,30 @@ def write_training_script(
             "error": "Refusing to write an empty training script.",
         }
 
-    _SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
-    name = Path(filename).name or "cgan_cnn_2d_candidate.py"
-    path = _SCRIPT_DIR / name
-    if path.suffix != ".py":
-        path = path.with_suffix(".py")
+    if subdir is not None and not _SAFE_SUBDIR_RE.match(subdir):
+        return {
+            "success": False,
+            "error": (
+                f"Unsafe subdir '{subdir}': must match [A-Za-z0-9_-]+ "
+                "(no path separators, no '..', no spaces or shell metacharacters)."
+            ),
+        }
 
-    path.write_text(code)
+    name = Path(filename).name or "cgan_cnn_2d_candidate.py"
+    stem = Path(name).stem  # strip a trailing .py if the caller included it
+    # Guard the dotfile case: Path(".py").stem == ".py" (Python treats it as a
+    # hidden file with no extension), which would produce a hidden output like
+    # `.py_<timestamp>.py`. Anything starting with `.` or that's empty falls
+    # back to the canonical stem.
+    if not stem or stem.startswith("."):
+        stem = "cgan_cnn_2d_candidate"
+
+    try:
+        path = _write_versioned_atomic(code, stem, subdir)
+    except RuntimeError as exc:
+        # Exhausted retries -- surface a structured failure rather than crash
+        # the tool a scorer/agent is calling.
+        return {"success": False, "error": str(exc)}
 
     syntax_ok, syntax_detail = _compile_check(code, path)
     num_lines = code.count("\n") + 1

@@ -116,6 +116,51 @@ def test_generate_training_slurm_algorithm_derived_from_filename(
 
 
 @pytest.mark.unit
+def test_versioned_write_stem_propagates_to_algorithm_and_slurm_file(
+    tmp_path, monkeypatch, mock_conn
+):
+    """write_training_script's versioned stem becomes generate_training_slurm's algorithm.
+
+    Locks in the handoff the PR description claims: the timestamped stem from
+    write_training_script flows through generate_training_slurm to the
+    algorithm name (which then drives the wandb artifact and the local SLURM
+    filename). If a future refactor changes either side's path handling, this
+    test catches the drift.
+    """
+    from src.tools.training_code_gen import write_training_script
+
+    monkeypatch.chdir(tmp_path)
+
+    write_result = write_training_script.invoke(
+        {"code": "print('x')\n", "filename": "my_candidate.py"}
+    )
+    script_path = write_result["script_path"]
+    expected_stem = Path(script_path).stem
+    # Sanity: write actually versioned the stem.
+    assert expected_stem.startswith("my_candidate_")
+    assert expected_stem != "my_candidate"
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ):
+        gen_result = generate_training_slurm.invoke(
+            {"script_path": script_path, "host_alias": "euler"}
+        )
+
+    assert gen_result["success"] is True
+    # The handoff: algorithm == versioned stem from write_training_script.
+    assert gen_result["algorithm"] == expected_stem
+    # Same stem flows into the local SLURM filename.
+    assert (
+        Path(gen_result["slurm_file"]).name
+        == f"train_{expected_stem}_beams2d_seed1.slurm"
+    )
+    # And into the remote run path (so the wandb artifact ID is unique per
+    # iteration -- no overwrite collision on the cluster).
+    assert gen_result["remote_script"] == f"$HOME/training_scripts/{expected_stem}.py"
+
+
+@pytest.mark.unit
 def test_generate_training_slurm_build_failure_does_not_upload(
     tmp_path, monkeypatch, mock_conn
 ):
