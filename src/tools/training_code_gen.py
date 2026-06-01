@@ -36,6 +36,10 @@ looks like, and duplicating them here would let the two copies drift.
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +64,13 @@ _SCRIPT_DIR = Path("outputs") / "training_scripts"
 # Batch size for the forward-pass smoke test. Two is enough to exercise the
 # batch dimension without the memory of a real batch.
 _FORWARD_BATCH = 2
+
+# Wall-clock limit for the local 1-epoch dryrun subprocess. A clean beams2d
+# cGAN candidate finishes one epoch on Linux CPU in ~30-60s; the limit is
+# generous (10 min) to absorb a cold HF dataset download, slow disks, or a Mac
+# dev machine where MPS bilinear-backward falls back to CPU (much slower than
+# native CPU due to per-step MPS<->CPU data movement).
+_LOCAL_DRYRUN_TIMEOUT_S = 600
 
 
 def _compile_check(src: str, path: Path) -> tuple[bool, str]:
@@ -215,6 +226,94 @@ def _check_family_and_forward(
     return family, forward
 
 
+def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
+    """Run the candidate as a 1-epoch subprocess against real engibench data.
+
+    The local analogue of ``dryrun_training_script`` -- same intent (catch the
+    class of failures that only surface when the agent's dataloader / sampler /
+    logging blocks actually touch the engibench dataset and run through one
+    forward+backward+checkpoint cycle), but no SSH, no SLURM queue wait. This is
+    what the static checks + the fixed-tensor forward pass above cannot reach:
+
+      * Dataloader-construction bugs: ``DatasetDict["optimal_design"]``
+        ``KeyError`` (forgot the ``["train"]`` split), missing
+        ``with_format("torch")``, missing ``TensorDataset`` wrapping, missing
+        ``flatten(1)`` on the design column, variable-length condition columns
+        that ``default_collate`` can't stack.
+      * ``draw_batch`` with the wrong signature (sampling the dataset instead
+        of the generator).
+      * Logging callbacks that reference symbols missing from the agent's
+        scope.
+
+    Runs with ``--n-epochs 1 --batch-size 4 --sample-interval 1`` (so the B7
+    image-grid path executes and exercises B6's ``draw_batch``), wandb offline
+    (no auth needed), and the script's outputs scoped to a tempdir so it can't
+    pollute the caller's cwd or leak wandb runs.
+    """
+    # Absolute path so the subprocess can find the script after we chdir into
+    # the tempdir below.
+    abs_script = str(script_path.resolve())
+    with tempfile.TemporaryDirectory(prefix="engiai_local_dryrun_") as cwd:
+        env = {
+            **os.environ,
+            "WANDB_MODE": "offline",
+            "WANDB_SILENT": "true",
+            # The reference NetG uses transforms.Resize (bilinear interpolation);
+            # its backward isn't implemented on Apple MPS. Fall back to CPU
+            # transparently so the dryrun runs on macOS dev machines too --
+            # no-op on Linux/CUDA where MPS isn't even probed.
+            "PYTORCH_ENABLE_MPS_FALLBACK": "1",
+        }
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    abs_script,
+                    "--track",  # required to exercise B7 logging (offline = no auth)
+                    "--n-epochs",
+                    "1",
+                    "--batch-size",
+                    "4",
+                    # fire the B7 image-grid (which calls draw_batch -> B6) on
+                    # the very first batch so the sampler is exercised even at
+                    # n_epochs=1 / tiny dataset
+                    "--sample-interval",
+                    "1",
+                ],
+                env=env,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=_LOCAL_DRYRUN_TIMEOUT_S,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {
+                "ok": False,
+                "detail": (
+                    f"Local dryrun timed out after {_LOCAL_DRYRUN_TIMEOUT_S}s. "
+                    "Either the script is stuck on dataset download / blocking I/O "
+                    "or training is too slow on CPU; consider a smaller batch_size."
+                ),
+            }
+
+        if result.returncode == 0:
+            return {
+                "ok": True,
+                "detail": "Local 1-epoch run completed cleanly against real engibench data.",
+            }
+
+        # Surface the tail of stderr (where the agent will see the error).
+        tail_lines = result.stderr.strip().splitlines()[-30:]
+        return {
+            "ok": False,
+            "detail": (
+                f"Local 1-epoch run failed (exit {result.returncode}). "
+                f"Last lines of stderr:\n" + "\n".join(tail_lines)
+            ),
+        }
+
+
 @tool
 def write_training_script(
     code: str, filename: str = "cgan_cnn_2d_candidate.py"
@@ -282,10 +381,12 @@ def write_training_script(
 
 
 @tool
-def validate_training_script(script_path: str) -> dict[str, Any]:
+def validate_training_script(
+    script_path: str, run_local_dryrun: bool = True
+) -> dict[str, Any]:
     """Validate a beams2d cGAN training script locally before submitting it to HPC.
 
-    The gate to run before spending cluster time on a training job. Runs four
+    The gate to run before spending cluster time on a training job. Runs five
     checks in order and reports each independently:
 
       1. syntax        -- the file compiles.
@@ -301,6 +402,15 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
                           tensor shapes and returns an output the eval companion can
                           reshape (catches a generator that constructs but crashes
                           or produces the wrong size at call time).
+      5. local_dryrun  -- runs the candidate as a subprocess (``--n-epochs 1
+                          --batch-size 4``, wandb offline) against the real
+                          engibench dataset. Catches the dataloader / sampler /
+                          logging-block failures that *only* surface against
+                          real data (``DatasetDict["optimal_design"]`` KeyError,
+                          missing ``["train"]`` split, default_collate variable-
+                          length errors, ``draw_batch`` wrong-signature, ...).
+                          ~30-60s on a clean candidate; opt-out via
+                          ``run_local_dryrun=False`` for fast iteration.
 
     All checks use the canonical beams2d constants (latent_dim=32, n_conds=4,
     design_shape=(50, 100)); you do not pass them.
@@ -308,18 +418,24 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
     Args:
         script_path: Path to a candidate training ``.py`` file (e.g. the
             ``script_path`` returned by :func:`write_training_script`).
+        run_local_dryrun: If True (default), run the local 1-epoch dryrun.
+            Skipped automatically when a cheaper check has already failed
+            (no point spending a subprocess to reproduce a syntax error). Set
+            False to skip it for fast iteration; production / pre-submit
+            validation should leave it on.
 
     Returns:
         Always the same shape:
         - success: bool (True iff every check passed)
         - script_path: str
         - checks: dict mapping a check name to ``{"ok": bool, "detail": str, ...}``.
-          A full run reports all seven (``syntax``, ``symbol``, ``signature``,
-          ``checkpoint``, ``artifact_name``, ``family``, ``forward_pass``), but
-          validation short-circuits on a precondition: a missing file reports only
-          ``file_found``, and a syntax error reports only ``syntax`` (the later
-          checks would all fail with the same cause). Iterate ``checks`` /
-          ``failed`` rather than assuming a fixed key set.
+          A full run reports all eight (``syntax``, ``symbol``, ``signature``,
+          ``checkpoint``, ``artifact_name``, ``family``, ``forward_pass``,
+          ``local_dryrun``), but validation short-circuits on a precondition: a
+          missing file reports only ``file_found``, and a syntax error reports
+          only ``syntax`` (the later checks would all fail with the same
+          cause). Iterate ``checks`` / ``failed`` rather than assuming a fixed
+          key set.
         - failed: list[str] (names of the checks that did not pass)
         - message: str (an actionable summary)
     """
@@ -403,6 +519,29 @@ def validate_training_script(script_path: str) -> dict[str, Any]:
             family, forward = dict(blocked), dict(blocked)
         checks["family"] = family
         checks["forward_pass"] = forward
+
+    # 5. Local 1-epoch dryrun. The most expensive check, gated:
+    #   * Skip on opt-out (caller wants fast iteration).
+    #   * Skip when an earlier check already failed -- the subprocess would
+    #     just reproduce the same error at much higher cost. Marked ok=True
+    #     in that case so it doesn't double-count the prior failure in the
+    #     `failed` list; the detail explains the skip.
+    failed_so_far = [name for name, result in checks.items() if not result["ok"]]
+    if not run_local_dryrun:
+        checks["local_dryrun"] = {
+            "ok": True,
+            "detail": "skipped: run_local_dryrun=False (opt-out for fast iteration).",
+        }
+    elif failed_so_far:
+        checks["local_dryrun"] = {
+            "ok": True,
+            "detail": (
+                f"skipped: an earlier check already failed ({', '.join(failed_so_far)}); "
+                "fix those before paying for a local dryrun subprocess."
+            ),
+        }
+    else:
+        checks["local_dryrun"] = _run_local_dryrun(path)
 
     failed = [name for name, result in checks.items() if not result["ok"]]
     success = not failed
