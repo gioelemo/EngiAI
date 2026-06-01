@@ -35,6 +35,8 @@ looks like, and duplicating them here would let the two copies drift.
 
 from __future__ import annotations
 
+import datetime
+import itertools
 import logging
 import os
 import subprocess
@@ -60,6 +62,34 @@ logger = logging.getLogger(__name__)
 # top-level ``outputs/`` clutter (STL files, SLURM scripts) so a run's candidate
 # files are easy to find and transfer to Euler.
 _SCRIPT_DIR = Path("outputs") / "training_scripts"
+
+# Per-process monotonic counter for uniqueness within the same millisecond.
+# `itertools.count()` is thread-safe in CPython (each `next()` is atomic under
+# the GIL) and -- unlike a ContextVar -- persists across LangChain @tool
+# invocations, which run each call inside a copied context where ContextVar
+# mutations don't propagate back out.
+_TRAINING_SCRIPT_COUNTER = itertools.count()
+
+
+def _versioned_training_path(stem: str) -> Path:
+    """Build a unique versioned filename for a training script.
+
+    Returns ``outputs/training_scripts/<stem>_<YYYYMMDD_HHMMSS>_<ms:03d>_<counter>.py``.
+    Every call yields a distinct path -- no write_training_script invocation
+    overwrites a prior one, so each agent iteration is preserved on disk for
+    audit / debugging (matching what stl_export does for design outputs).
+
+    The full timestamped stem flows through to ``generate_training_slurm`` as
+    the algorithm name, and from there to the wandb artifact
+    (``{problem_id}_{algorithm}_generator``), making each write uniquely
+    identifiable end-to-end across the workflow.
+    """
+    now = datetime.datetime.now()
+    timestamp = now.strftime("%Y%m%d_%H%M%S")
+    ms = now.microsecond // 1000
+    counter = next(_TRAINING_SCRIPT_COUNTER)
+    return _SCRIPT_DIR / f"{stem}_{timestamp}_{ms:03d}_{counter}.py"
+
 
 # Batch size for the forward-pass smoke test. Two is enough to exercise the
 # batch dimension without the memory of a real batch.
@@ -356,25 +386,34 @@ def write_training_script(
     """Persist a filled-in GAN training script to disk for the HPC training workflow.
 
     Use this after you have completed the blanked regions of the training file.
-    It writes ``code`` verbatim to ``outputs/training_scripts/<filename>`` and
-    reports a quick syntax check. The saved path is what the SLURM-submission
-    tools (next workflow step) transfer to the cluster and run. Always call
-    :func:`validate_training_script` on the returned path before submitting --
-    this tool only persists and syntax-checks; it does not verify the section-4
-    cross-file contracts.
+    Every call writes to a **unique, timestamped path** under
+    ``outputs/training_scripts/`` -- no invocation overwrites a prior one, so
+    every iteration of the agent's authoring is preserved on disk for
+    audit / debugging (the same pattern stl_export uses for design outputs).
+    The exact path is returned in ``script_path`` and is what the
+    SLURM-submission tools (next workflow step) transfer to the cluster.
+    Always call :func:`validate_training_script` on the returned path before
+    submitting -- this tool only persists and syntax-checks.
+
+    Because each filename is unique, the full timestamped stem flows through
+    to ``generate_training_slurm`` as the algorithm name and into the wandb
+    artifact (``{problem_id}_{algorithm}_generator``), so concurrent or
+    successive iterations never collide on the cluster.
 
     Args:
         code: The complete training-script source (every blank filled in).
-        filename: Base name for the saved ``.py`` file (default:
-            ``cgan_cnn_2d_candidate.py``). Any directory part is ignored; the file
-            always lands in ``outputs/training_scripts/``. A missing ``.py``
-            suffix is added.
+        filename: Base name to prefix the timestamped file with (default:
+            ``cgan_cnn_2d_candidate.py``). Any directory part is ignored; the
+            file always lands in ``outputs/training_scripts/``. A missing
+            ``.py`` suffix is added. The actual saved name is
+            ``<stem>_<YYYYMMDD_HHMMSS>_<ms>_<counter>.py``.
 
     Returns:
         dict with:
         - success: bool (whether the file was written)
-        - script_path: str (path to the saved file, relative to the current
-          working directory, e.g. ``outputs/training_scripts/<name>.py``)
+        - script_path: str (path to the versioned file, relative to the
+          current working directory; pass this exact path to
+          ``validate_training_script`` and ``generate_training_slurm``)
         - num_lines: int
         - num_chars: int
         - syntax_ok: bool (advisory; True iff the code compiles)
@@ -389,9 +428,8 @@ def write_training_script(
 
     _SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
     name = Path(filename).name or "cgan_cnn_2d_candidate.py"
-    path = _SCRIPT_DIR / name
-    if path.suffix != ".py":
-        path = path.with_suffix(".py")
+    stem = Path(name).stem  # strip a trailing .py if the caller included it
+    path = _versioned_training_path(stem)
 
     path.write_text(code)
 

@@ -180,6 +180,21 @@ def test_write_training_script_persists_and_reports_syntax(tmp_path, monkeypatch
     assert written.exists()
     assert written.read_text() == code
     assert written.parent == Path("outputs") / "training_scripts"
+    # Versioned filename: <stem>_<YYYYMMDD_HHMMSS>_<ms>_<counter>.py
+    # Default stem is cgan_cnn_2d_candidate.
+    assert written.name.startswith("cgan_cnn_2d_candidate_")
+    assert written.suffix == ".py"
+
+
+@pytest.mark.unit
+def test_write_training_script_versions_every_call(tmp_path, monkeypatch):
+    """Successive writes produce distinct paths -- no iteration is lost on disk."""
+    monkeypatch.chdir(tmp_path)
+    paths = {
+        write_training_script.invoke({"code": f"x = {i}\n"})["script_path"]
+        for i in range(3)
+    }
+    assert len(paths) == 3, f"expected 3 distinct files, got {paths}"
 
 
 @pytest.mark.unit
@@ -208,12 +223,14 @@ def test_write_training_script_rejects_empty_code(tmp_path, monkeypatch):
 @pytest.mark.unit
 def test_write_training_script_normalizes_filename(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    # A directory part is dropped and a missing suffix is added.
+    # A directory part is dropped, a missing suffix is added, and the
+    # caller-provided stem prefixes the timestamped versioned name.
     result = write_training_script.invoke(
         {"code": "x = 1\n", "filename": "/etc/evil/my_script"}
     )
     written = Path(result["script_path"])
-    assert written.name == "my_script.py"
+    assert written.name.startswith("my_script_")
+    assert written.suffix == ".py"
     assert written.parent == Path("outputs") / "training_scripts"
 
 
