@@ -397,6 +397,41 @@ def test_validate_local_dryrun_opt_out(tmp_path):
     assert "opt-out" in result["checks"]["local_dryrun"]["detail"]
 
 
+@pytest.mark.unit
+def test_validate_local_dryrun_failure_propagates(monkeypatch):
+    """A failing dryrun lands in ``failed``, flips ``success``, and surfaces in ``message``.
+
+    The synthetic candidates all fail an earlier static check (which skips the
+    dryrun), so to exercise the *failed-dryrun* aggregation path we need a
+    candidate that passes the seven static checks. The source-of-truth does --
+    monkeypatch ``_run_local_dryrun`` to inject a failure, isolating this test
+    to the aggregator (no subprocess spawn, runs in milliseconds). Guards the
+    engibench import for CI parity.
+    """
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
+
+    from src.tools import training_code_gen as tcg
+
+    monkeypatch.setattr(
+        tcg,
+        "_run_local_dryrun",
+        lambda _path: {"ok": False, "detail": "injected dryrun failure"},
+    )
+
+    result = validate_training_script.invoke(
+        {"script_path": str(_SOURCE_OF_TRUTH), "run_local_dryrun": True}
+    )
+
+    # The static checks pass; only the (injected) dryrun fails.
+    assert result["failed"] == ["local_dryrun"]
+    assert result["success"] is False
+    assert result["checks"]["local_dryrun"]["ok"] is False
+    assert "injected dryrun failure" in result["message"]
+
+
 # --- validate_training_script: happy path on the real source-of-truth -------
 
 
