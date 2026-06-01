@@ -202,7 +202,7 @@ AGENT_CAPABILITIES = """## Available Agents
   - Access to HuggingFace datasets of optimal designs
 - **EngiOpt (ML-based):** Generative models for instant design generation
   - Pre-trained models (GANs, Diffusion) that generate designs without optimization
-  - Model training script generation for HPC
+  - Model training script generation for **built-in engiopt algorithms** (`generate_training_command`). For *custom* GAN training scripts authored on the fly (the `training_code_*` benchmarks), route to **hpc_agent** instead.
 - **Post-processing:** STL export, visualization, rendering
 
 **Use for:** design optimization, topology optimization, generating designs from ML models, physics simulations, STL conversion, training script generation. Does NOT have document search — use rag_agent first to look up parameters, then route to engineering_agent for the design task.
@@ -397,7 +397,7 @@ Use this set when the task is to *author* a training script and train it on HPC 
 - **validate_slurm_script**(slurm_file, host_alias=None): Local sanity + `sbatch --test-only` on the cluster
 - **dryrun_training_script**(script_path, seed=1, problem_id="beams2d", host_alias=None): Submit a 1-epoch smoke job; a clean COMPLETED state is the green light for the full run
 - **diagnose_job_failure**(job_id, host_alias=None, remote_dir="~/slurm_jobs"): Pulls sacct + .err/.out and matches against known failure signatures (GPU OOM, missing dep, shape bug, wandb, walltime, host OOM, missing file, generic traceback)
-- **evaluate_model**(problem_id="beams2d", algorithm, seed, ...): Download the trained `..._generator` artifact for `(algorithm, seed)` and compute metrics. Pass the `algorithm` returned by `generate_training_slurm`.
+- **evaluate_model**(problem_id="beams2d", algorithm="cgan_cnn_2d", seed=1, n_samples=50, ...): Download the trained `..._generator` artifact for `(algorithm, seed)` and compute metrics. Pass the `algorithm` returned by `generate_training_slurm` (the candidate's filename stem).
 
 ## Guidelines
 - For short jobs: submit → monitor_job_until_complete → report results.
