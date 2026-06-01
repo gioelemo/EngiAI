@@ -221,6 +221,36 @@ def test_write_training_script_rejects_empty_code(tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
+def test_write_training_script_groups_iterations_by_subdir(tmp_path, monkeypatch):
+    """``subdir`` lands the file under outputs/training_scripts/<subdir>/."""
+    monkeypatch.chdir(tmp_path)
+    result = write_training_script.invoke({"code": "x = 1\n", "subdir": "t2-terse"})
+    written = Path(result["script_path"])
+    assert written.parent == Path("outputs") / "training_scripts" / "t2-terse"
+    assert written.exists()
+    assert written.name.startswith("cgan_cnn_2d_candidate_")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "bad_subdir",
+    ["../escape", "a/b", "with space", "$(whoami)", "back\\slash", ""],
+)
+def test_write_training_script_rejects_unsafe_subdir(tmp_path, monkeypatch, bad_subdir):
+    """Unsafe ``subdir`` (traversal, separators, metacharacters) is rejected."""
+    monkeypatch.chdir(tmp_path)
+    result = write_training_script.invoke(
+        {"code": "x = 1\n", "subdir": bad_subdir}
+    )
+    assert result["success"] is False
+    assert "Unsafe subdir" in result["error"]
+    # Nothing written: the validator rejected before touching disk.
+    assert not (Path("outputs") / "training_scripts").exists() or not list(
+        (Path("outputs") / "training_scripts").rglob("*.py")
+    )
+
+
+@pytest.mark.unit
 def test_write_training_script_normalizes_filename(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # A directory part is dropped, a missing suffix is added, and the

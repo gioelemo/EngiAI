@@ -39,6 +39,7 @@ import datetime
 import itertools
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -70,14 +71,24 @@ _SCRIPT_DIR = Path("outputs") / "training_scripts"
 # mutations don't propagate back out.
 _TRAINING_SCRIPT_COUNTER = itertools.count()
 
+# `subdir` is part of a filesystem path, so reject anything that could path-
+# traverse (``..``, ``/``, ``\``) or hide spaces. Same plain-identifier pattern
+# the rest of the workflow uses (training_code_hpc._SAFE_PROBLEM_ID_RE).
+_SAFE_SUBDIR_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
-def _versioned_training_path(stem: str) -> Path:
+
+def _versioned_training_path(stem: str, subdir: str | None = None) -> Path:
     """Build a unique versioned filename for a training script.
 
-    Returns ``outputs/training_scripts/<stem>_<YYYYMMDD_HHMMSS>_<ms:03d>_<counter>.py``.
+    Returns ``outputs/training_scripts[/<subdir>]/<stem>_<YYYYMMDD_HHMMSS>_<ms:03d>_<counter>.py``.
     Every call yields a distinct path -- no write_training_script invocation
     overwrites a prior one, so each agent iteration is preserved on disk for
     audit / debugging (matching what stl_export does for design outputs).
+
+    When ``subdir`` is given, the file lands in a per-group subdirectory --
+    useful for the ``training_code_*`` benchmarks where the agent can pass the
+    prompt's ``prompt_style`` (e.g. ``t2-terse`` / ``t3-verbose``) to group
+    iterations by tier x verbosity in the audit trail.
 
     The full timestamped stem flows through to ``generate_training_slurm`` as
     the algorithm name, and from there to the wandb artifact
@@ -88,7 +99,8 @@ def _versioned_training_path(stem: str) -> Path:
     timestamp = now.strftime("%Y%m%d_%H%M%S")
     ms = now.microsecond // 1000
     counter = next(_TRAINING_SCRIPT_COUNTER)
-    return _SCRIPT_DIR / f"{stem}_{timestamp}_{ms:03d}_{counter}.py"
+    directory = _SCRIPT_DIR / subdir if subdir else _SCRIPT_DIR
+    return directory / f"{stem}_{timestamp}_{ms:03d}_{counter}.py"
 
 
 # Batch size for the forward-pass smoke test. Two is enough to exercise the
@@ -381,7 +393,9 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
 
 @tool
 def write_training_script(
-    code: str, filename: str = "cgan_cnn_2d_candidate.py"
+    code: str,
+    filename: str = "cgan_cnn_2d_candidate.py",
+    subdir: str | None = None,
 ) -> dict[str, Any]:
     """Persist a filled-in GAN training script to disk for the HPC training workflow.
 
@@ -404,9 +418,16 @@ def write_training_script(
         code: The complete training-script source (every blank filled in).
         filename: Base name to prefix the timestamped file with (default:
             ``cgan_cnn_2d_candidate.py``). Any directory part is ignored; the
-            file always lands in ``outputs/training_scripts/``. A missing
-            ``.py`` suffix is added. The actual saved name is
+            file always lands in ``outputs/training_scripts/[<subdir>/]``. A
+            missing ``.py`` suffix is added. The actual saved name is
             ``<stem>_<YYYYMMDD_HHMMSS>_<ms>_<counter>.py``.
+        subdir: Optional subdirectory under ``outputs/training_scripts/`` for
+            grouping iterations. For the ``training_code_*`` benchmarks the
+            agent should pass the prompt's ``prompt_style`` (e.g. ``t2-terse``,
+            ``t3-verbose``) so iterations are organised by tier x verbosity in
+            the audit trail. Must be a plain identifier (``[A-Za-z0-9_-]+``);
+            anything with ``/``, ``..``, spaces, or other shell metacharacters
+            is rejected.
 
     Returns:
         dict with:
@@ -426,10 +447,19 @@ def write_training_script(
             "error": "Refusing to write an empty training script.",
         }
 
-    _SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
+    if subdir is not None and not _SAFE_SUBDIR_RE.match(subdir):
+        return {
+            "success": False,
+            "error": (
+                f"Unsafe subdir '{subdir}': must match [A-Za-z0-9_-]+ "
+                "(no path separators, no '..', no spaces or shell metacharacters)."
+            ),
+        }
+
     name = Path(filename).name or "cgan_cnn_2d_candidate.py"
     stem = Path(name).stem  # strip a trailing .py if the caller included it
-    path = _versioned_training_path(stem)
+    path = _versioned_training_path(stem, subdir=subdir)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     path.write_text(code)
 
