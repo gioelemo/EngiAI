@@ -76,8 +76,9 @@ class HPCAgent(BaseAgent):
             get_active_jobs_summary,
             # Training-code workflow (write -> validate -> generate SLURM ->
             # validate SLURM -> dryrun -> submit -> monitor -> diagnose -> eval).
-            # All eight tools live on this agent so the efficiency scorer sees the
-            # full sequence on one agent rather than a fragmented multi-agent trace.
+            # Every step lives on this agent (submit / monitor reuse the generic
+            # block above), so the efficiency scorer sees the full sequence on one
+            # agent rather than a fragmented multi-agent trace.
             write_training_script,
             validate_training_script,
             generate_training_slurm,
