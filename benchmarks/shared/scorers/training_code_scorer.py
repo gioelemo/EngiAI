@@ -1,0 +1,355 @@
+"""Training-code-generation scorer for the ``training_code_beams2d`` benchmark.
+
+Six binary outcome dimensions, weighted per the
+``problem_registry.PROBLEMS["training_code_beams2d"].score_categories`` entry:
+
+  * **model_quality**  (0.55) -- ``evaluate_model`` returned success with
+                                non-empty metrics.
+  * **code_quality**   (0.15) -- ``validate_training_script`` overall success
+                                (all 4 section-4 contracts + family +
+                                forward_pass passed).
+  * **job_completion** (0.10) -- the *full* training run (``submit_slurm_job``
+                                with a ``train_...`` SLURM file -- distinct
+                                from a ``dryrun_...`` submit) reached a
+                                ``monitor_job_until_complete`` result with
+                                ``status == "completed"``.
+  * **dryrun**         (0.10) -- ``dryrun_training_script`` returned success
+                                (the 1-epoch smoke job was submitted).
+  * **syntax**         (0.05) -- ``write_training_script`` or
+                                ``validate_training_script`` saw a syntax-clean
+                                file.
+  * **slurm_accepted** (0.05) -- ``validate_slurm_script``'s ``sbatch
+                                --test-only`` accepted the SLURM file.
+
+The composite ``training_code_score`` is the weighted sum (0.0 -- 1.0).
+
+This scorer is **pure**: it parses tool-call results from the message log and
+returns a dict. No SSH, no I/O. Complements:
+
+  * ``tool_use_scorer.score_tool_use`` -- sequence / efficiency vs the
+    ``_CORE_WORKFLOW``.
+  * ``task_completion_scorer.score_task_completion`` -- "was X called" presence.
+
+Refinement opportunities documented inline (calibration of ``model_quality`` to
+a ``baseline_metrics.json``; stricter dryrun-completion correlation by
+``job_id``).
+"""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from langchain_core.messages import ToolMessage
+
+logger = logging.getLogger(__name__)
+
+# Weights mirror problem_registry's score_categories for training_code_beams2d.
+# Keep in sync if those change.
+_WEIGHTS: dict[str, float] = {
+    "model_quality": 0.55,
+    "code_quality": 0.15,
+    "job_completion": 0.10,
+    "dryrun": 0.10,
+    "syntax": 0.05,
+    "slurm_accepted": 0.05,
+}
+
+# Metric keys produced by engiopt's eval companions; same set the hpc_workflow
+# scorer extracts so the two surfaces report comparable numbers.
+_EVAL_METRIC_KEYS: tuple[str, ...] = ("IOG", "COG", "FOG", "MMD", "DPP", "viol")
+
+
+def _parse_dict(content: Any) -> dict | None:
+    """Best-effort parse of a tool's serialized result into a dict.
+
+    LangChain typically stringifies a tool's dict return as ``str(dict)`` (single
+    quotes, ``True``/``False``/``None``). Some frameworks JSON-dump instead. Try
+    Python literal first, then JSON; give up only if both fail.
+    """
+    if isinstance(content, dict):
+        return content
+    if not isinstance(content, str):
+        content = str(content)
+    with contextlib.suppress(SyntaxError, ValueError):
+        result = ast.literal_eval(content)
+        if isinstance(result, dict):
+            return result
+    with contextlib.suppress(json.JSONDecodeError, ValueError):
+        result = json.loads(content)
+        if isinstance(result, dict):
+            return result
+    return None
+
+
+def _last_tool_result(messages: list, tool_name: str) -> dict:
+    """Return the parsed dict from the last ToolMessage for ``tool_name``.
+
+    Empty dict if no such message is found or its content is unparsable -- so
+    callers can chain ``.get(...)`` safely.
+    """
+    for msg in reversed(messages):
+        if getattr(msg, "name", None) != tool_name:
+            continue
+        parsed = _parse_dict(getattr(msg, "content", ""))
+        if parsed is not None:
+            return parsed
+    return {}
+
+
+def _iter_tool_results(messages: list, tool_name: str):
+    """Yield parsed dicts for every ToolMessage of ``tool_name``, in order."""
+    for msg in messages:
+        if getattr(msg, "name", None) != tool_name:
+            continue
+        parsed = _parse_dict(getattr(msg, "content", ""))
+        if parsed is not None:
+            yield parsed
+
+
+def _truthy(value: Any) -> bool:
+    """``True`` / ``"true"`` / ``"True"`` are True; everything else is False.
+
+    Defensive coercion: tool results sometimes serialize booleans as strings
+    (e.g. ``"True"`` from a Python repr inside a JSON envelope).
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.lower() == "true"
+    return False
+
+
+def _syntax_valid(messages: list) -> bool:
+    """True iff ``write_training_script`` or ``validate_training_script`` saw a syntax-clean file.
+
+    When ``validate_training_script`` ran the syntax check, its verdict is
+    authoritative (validate's parse is stricter than write's quick compile, and
+    if they disagree on the same file -- e.g. write logged ok but validate
+    later flagged it -- we should believe validate). Only fall back to
+    ``write_training_script.syntax_ok`` when validate is absent or didn't
+    include a ``syntax`` sub-check.
+    """
+    validate = _last_tool_result(messages, "validate_training_script")
+    checks = validate.get("checks")
+    if isinstance(checks, dict):
+        syntax_check = checks.get("syntax")
+        if isinstance(syntax_check, dict):
+            return _truthy(syntax_check.get("ok"))
+    write = _last_tool_result(messages, "write_training_script")
+    return _truthy(write.get("syntax_ok"))
+
+
+def _code_quality_passed(messages: list) -> bool:
+    """True iff ``validate_training_script``'s overall ``success`` is True.
+
+    The tool's ``success`` is True iff every check passed (the 4 section-4
+    contracts + ``family`` + ``forward_pass``) -- the right binary signal for
+    code quality.
+    """
+    return _truthy(
+        _last_tool_result(messages, "validate_training_script").get("success")
+    )
+
+
+def _slurm_accepted(messages: list) -> bool:
+    """True iff ``validate_slurm_script``'s ``sbatch --test-only`` accepted."""
+    return _truthy(_last_tool_result(messages, "validate_slurm_script").get("success"))
+
+
+def _dryrun_passed(messages: list) -> bool:
+    """True iff ``dryrun_training_script`` submitted the 1-epoch job.
+
+    A stricter "the dryrun job actually COMPLETED" check would correlate the
+    returned ``job_id`` with a monitor result; left to a follow-up.
+    """
+    return _truthy(_last_tool_result(messages, "dryrun_training_script").get("success"))
+
+
+def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> bool:
+    """True iff the *full* training run was submitted and a monitor saw COMPLETED.
+
+    The dryrun is distinguished from the full run by the SLURM filename prefix:
+    ``generate_training_slurm`` writes ``train_<algo>_..._seed{seed}.slurm``;
+    ``dryrun_training_script`` writes ``dryrun_...``. So a ``submit_slurm_job``
+    call whose ``slurm_file`` is NOT a ``dryrun_`` file is the full run.
+    """
+    full_run_submitted = False
+    for tc in tool_calls_info:
+        if tc.get("name") != "submit_slurm_job":
+            continue
+        slurm_file = tc.get("args", {}).get("slurm_file", "")
+        # An empty / missing slurm_file is a malformed submit, not evidence of a
+        # full run. Skip it before the dryrun check (which would otherwise let
+        # the empty string through and falsely credit job_completion).
+        # Anchor the dryrun match to the file's basename so an algorithm name
+        # that happens to contain "dryrun_" (e.g. train_my_dryrun_algo_*) is
+        # NOT excluded -- only files whose basename actually starts with
+        # `dryrun_` are the dryrun's SLURM file.
+        if not slurm_file or Path(slurm_file).name.startswith("dryrun_"):
+            continue
+        full_run_submitted = True
+        break
+    if not full_run_submitted:
+        return False
+
+    # Correlate the completed monitor to the *full run*'s job_id when we can
+    # recover it. A real training_code trace has a dryrun monitor (for the
+    # dryrun job) AND a full-run monitor (for the train_ submit's job); if the
+    # full run fails, a permissive "any monitor completed" would credit
+    # completion off the dryrun's success. The full-run submit_slurm_job tool
+    # result carries the canonical job_id -- in practice the only
+    # submit_slurm_job @tool call in the trace, since dryrun_training_script
+    # bypasses the @tool via the HPCConnection. Fall back to the permissive
+    # check only when the job_id can't be recovered (tool result unparsable,
+    # absent, or no job_id field).
+    submit_result = _last_tool_result(messages, "submit_slurm_job")
+    full_job_id = submit_result.get("job_id")
+    if full_job_id:
+        target = str(full_job_id)
+        return any(
+            result.get("status") == "completed" and str(result.get("job_id")) == target
+            for result in _iter_tool_results(messages, "monitor_job_until_complete")
+        )
+    return any(
+        result.get("status") == "completed"
+        for result in _iter_tool_results(messages, "monitor_job_until_complete")
+    )
+
+
+def _evaluate_model_metrics(messages: list) -> dict[str, float]:
+    """Pull metric values out of ``evaluate_model``'s result dict.
+
+    Falls back to scanning all messages for ``KEY: value`` / ``KEY=value``
+    patterns (mirrors ``hpc_workflow_scorer``'s fallback) when the result
+    dict's ``metrics`` block isn't found or is empty.
+    """
+    result = _last_tool_result(messages, "evaluate_model")
+    metrics_dict = result.get("metrics") or {}
+    out: dict[str, float] = {}
+    if isinstance(metrics_dict, dict):
+        for k in _EVAL_METRIC_KEYS:
+            if k in metrics_dict:
+                with contextlib.suppress(TypeError, ValueError):
+                    out[k] = float(metrics_dict[k])
+    if out:
+        return out
+
+    num_pat = r"-?[0-9]+\.?[0-9]*(?:[eE][+-]?[0-9]+)?"
+    for msg in messages:
+        # Restrict the fallback scan to tool results. A prompt that mentioned a
+        # metric value as an example (HumanMessage) or an agent monologue
+        # quoting one (AIMessage) shouldn't take precedence over real eval
+        # output. Tool-result content is still permissive enough -- e.g.
+        # download_job_outputs echoing the eval CSV -- to be a useful fallback.
+        if not isinstance(msg, ToolMessage):
+            continue
+        content = getattr(msg, "content", "")
+        if not isinstance(content, str):
+            continue
+        for k in _EVAL_METRIC_KEYS:
+            if k in out:
+                continue
+            for pat in (
+                rf"{k}\s*[:=]\s*({num_pat})",
+                rf"'{k}'\s*:\s*({num_pat})",
+                rf'"{k}"\s*:\s*({num_pat})',
+            ):
+                m = re.search(pat, content)
+                if m:
+                    with contextlib.suppress(TypeError, ValueError):
+                        out[k] = float(m.group(1))
+                    break
+    return out
+
+
+def _model_quality_passed(messages: list, eval_metrics: dict[str, float]) -> bool:
+    """True iff ``evaluate_model`` reported success AND >=1 metric was extracted.
+
+    The v1 binary distinguishes "model is loadable + scoreable" from "model
+    didn't train, or the eval companion couldn't load it." Calibration of the
+    metric *values* against a ``baseline_metrics.json`` is a follow-up.
+    """
+    result = _last_tool_result(messages, "evaluate_model")
+    return _truthy(result.get("success")) and bool(eval_metrics)
+
+
+def score_training_code(
+    output: dict[str, Any],
+    target: dict[str, Any],  # noqa: ARG001
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    """Score the training-code workflow's per-step *outcomes*.
+
+    Args:
+        output: Agent output with ``tool_calls_info``, ``messages``, ``response``.
+        target: Ignored (no ground-truth for this problem).
+        metadata: Problem metadata (``example_id``, ``expected_workflow_steps``,
+            ...).
+
+    Returns:
+        Dict with the composite ``training_code_score`` plus per-dimension
+        flags / scores and the extracted ``eval_metrics``.
+    """
+    tool_calls_info = output.get("tool_calls_info", [])
+    messages = output.get("messages", [])
+    example_id = metadata.get("example_id", -1)
+
+    syntax_valid = _syntax_valid(messages)
+    code_quality_passed = _code_quality_passed(messages)
+    slurm_accepted = _slurm_accepted(messages)
+    dryrun_passed = _dryrun_passed(messages)
+    job_completed = _job_completed(tool_calls_info, messages)
+    eval_metrics = _evaluate_model_metrics(messages)
+    model_quality_passed = _model_quality_passed(messages, eval_metrics)
+
+    composite = (
+        _WEIGHTS["model_quality"] * float(model_quality_passed)
+        + _WEIGHTS["code_quality"] * float(code_quality_passed)
+        + _WEIGHTS["job_completion"] * float(job_completed)
+        + _WEIGHTS["dryrun"] * float(dryrun_passed)
+        + _WEIGHTS["syntax"] * float(syntax_valid)
+        + _WEIGHTS["slurm_accepted"] * float(slurm_accepted)
+    )
+
+    logger.info(
+        "Example %d: training_code_score=%.3f "
+        "(model=%s, code=%s, job=%s, dryrun=%s, syntax=%s, slurm=%s)",
+        example_id,
+        composite,
+        model_quality_passed,
+        code_quality_passed,
+        job_completed,
+        dryrun_passed,
+        syntax_valid,
+        slurm_accepted,
+    )
+
+    return {
+        "training_code_score": composite,
+        # Per-dimension scores (0.0 / 1.0)
+        "model_quality_score": float(model_quality_passed),
+        "code_quality_score": float(code_quality_passed),
+        "job_completion_score": float(job_completed),
+        "dryrun_score": float(dryrun_passed),
+        "syntax_score": float(syntax_valid),
+        "slurm_accepted_score": float(slurm_accepted),
+        # Per-dimension booleans (kept alongside the numeric scores for ease of
+        # filtering in result tables).
+        "model_quality_passed": model_quality_passed,
+        "code_quality_passed": code_quality_passed,
+        "job_completed": job_completed,
+        "dryrun_passed": dryrun_passed,
+        "syntax_valid": syntax_valid,
+        "slurm_accepted": slurm_accepted,
+        # Extracted eval metrics (for downstream analysis / global aggregation).
+        "eval_metrics": eval_metrics,
+        "eval_metrics_count": len(eval_metrics),
+        **{f"eval_{k}": v for k, v in eval_metrics.items()},
+        "example_id": example_id,
+    }

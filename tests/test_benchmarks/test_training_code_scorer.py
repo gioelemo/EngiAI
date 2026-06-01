@@ -1,0 +1,435 @@
+"""Tests for benchmarks/shared/scorers/training_code_scorer.py.
+
+The scorer is pure (dict-in, dict-out): build synthetic ``messages`` +
+``tool_calls_info`` and assert each of the six dimensions credits / denies the
+expected outcome and the composite reflects the registry weights.
+"""
+
+from __future__ import annotations
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from benchmarks.shared.scorers.training_code_scorer import (
+    _WEIGHTS,
+    _parse_dict,
+    score_training_code,
+)
+
+
+def _tool_msg(name: str, payload: dict) -> ToolMessage:
+    """ToolMessage with a Python-repr serialized payload (LangChain's default)."""
+    return ToolMessage(content=str(payload), tool_call_id=f"t_{name}", name=name)
+
+
+_FULL_SUCCESS_MESSAGES = [
+    _tool_msg(
+        "write_training_script",
+        {"success": True, "syntax_ok": True, "script_path": "outputs/x.py"},
+    ),
+    _tool_msg(
+        "validate_training_script",
+        {
+            "success": True,
+            "checks": {
+                "syntax": {"ok": True, "detail": "ok"},
+                "symbol": {"ok": True},
+                "signature": {"ok": True},
+                "checkpoint": {"ok": True},
+                "artifact_name": {"ok": True},
+                "family": {"ok": True},
+                "forward_pass": {"ok": True},
+            },
+            "failed": [],
+        },
+    ),
+    _tool_msg(
+        "generate_training_slurm",
+        {
+            "success": True,
+            "slurm_file": "outputs/train_x_beams2d_seed1.slurm",
+            "algorithm": "x",
+        },
+    ),
+    _tool_msg(
+        "validate_slurm_script",
+        {
+            "success": True,
+            "checks": {"sanity": {"ok": True}, "test_only": {"ok": True}},
+        },
+    ),
+    _tool_msg(
+        "dryrun_training_script",
+        {"success": True, "job_id": "11111", "slurm_file": "outputs/dryrun_x.slurm"},
+    ),
+    _tool_msg("submit_slurm_job", {"status": "success", "job_id": "22222"}),
+    _tool_msg(
+        "monitor_job_until_complete",
+        {"status": "completed", "job_id": "22222", "message": "Job 22222 completed"},
+    ),
+    _tool_msg(
+        "evaluate_model",
+        {
+            "success": True,
+            "metrics": {
+                "IOG": 0.42,
+                "COG": 0.31,
+                "FOG": 0.55,
+                "MMD": 0.18,
+                "DPP": 0.27,
+                "viol": 0.05,
+            },
+            "output_csv": "outputs/eval_x.csv",
+        },
+    ),
+]
+
+_FULL_TOOL_CALLS = [
+    {"name": "write_training_script", "args": {"code": "..."}},
+    {"name": "validate_training_script", "args": {"script_path": "outputs/x.py"}},
+    {"name": "generate_training_slurm", "args": {"script_path": "outputs/x.py"}},
+    {
+        "name": "validate_slurm_script",
+        "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+    },
+    {"name": "dryrun_training_script", "args": {"script_path": "outputs/x.py"}},
+    # Defensive entry: dryrun_training_script actually calls hpc.submit_job()
+    # on the HPCConnection directly, so a `submit_slurm_job` tool call with a
+    # `dryrun_` slurm_file does NOT appear in real traces. Kept here so the
+    # scorer is exercised against the case anyway -- if a future refactor
+    # routed the dryrun through the @tool, this filename pattern must still
+    # not be counted as the full run.
+    {"name": "submit_slurm_job", "args": {"slurm_file": "outputs/dryrun_x.slurm"}},
+    # The FULL run's submit (carries the train_ slurm_file).
+    {
+        "name": "submit_slurm_job",
+        "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+    },
+    {"name": "monitor_job_until_complete", "args": {"job_id": "22222"}},
+    {"name": "evaluate_model", "args": {"algorithm": "x", "seed": 1}},
+]
+
+
+def _score(messages=None, tool_calls_info=None):
+    return score_training_code(
+        {
+            "messages": messages or [],
+            "tool_calls_info": tool_calls_info or [],
+            "response": "",
+        },
+        target={},
+        metadata={"example_id": 0},
+    )
+
+
+# --- composite / weights ----------------------------------------------------
+
+
+@pytest.mark.unit
+def test_full_workflow_scores_one():
+    result = _score(_FULL_SUCCESS_MESSAGES, _FULL_TOOL_CALLS)
+    assert result["training_code_score"] == pytest.approx(1.0)
+    # Every dimension passed.
+    assert result["model_quality_passed"]
+    assert result["code_quality_passed"]
+    assert result["job_completed"]
+    assert result["dryrun_passed"]
+    assert result["syntax_valid"]
+    assert result["slurm_accepted"]
+
+
+@pytest.mark.unit
+def test_empty_run_scores_zero():
+    result = _score()
+    assert result["training_code_score"] == 0.0
+    assert result["eval_metrics"] == {}
+
+
+@pytest.mark.unit
+def test_weights_sum_to_one():
+    """Composite would saturate at 1.0 if all dimensions pass."""
+    assert sum(_WEIGHTS.values()) == pytest.approx(1.0)
+
+
+@pytest.mark.unit
+def test_each_dimension_contributes_only_its_weight():
+    """Only model_quality passes -> composite == that weight, etc."""
+    # Only evaluate_model passes -> 0.55.
+    only_eval = [
+        _tool_msg("evaluate_model", {"success": True, "metrics": {"IOG": 0.4}}),
+    ]
+    assert _score(only_eval)["training_code_score"] == pytest.approx(
+        _WEIGHTS["model_quality"]
+    )
+
+    # Only validate_training_script passes -> 0.05 (syntax) + 0.15 (code_quality) = 0.20.
+    only_validate = [
+        _tool_msg(
+            "validate_training_script",
+            {"success": True, "checks": {"syntax": {"ok": True}}},
+        ),
+    ]
+    expected = _WEIGHTS["syntax"] + _WEIGHTS["code_quality"]
+    assert _score(only_validate)["training_code_score"] == pytest.approx(expected)
+
+
+# --- per-dimension semantics ------------------------------------------------
+
+
+@pytest.mark.unit
+def test_syntax_uses_validate_verdict_over_write_when_validate_ran_syntax():
+    """When validate ran the syntax check, its verdict is authoritative.
+
+    A write_training_script that logged syntax_ok=True must NOT override a
+    later validate_training_script reporting checks.syntax.ok=False -- validate
+    parses the file from disk (stricter than write's quick compile) and is the
+    more authoritative source.
+    """
+    msgs = [
+        _tool_msg(
+            "write_training_script",
+            {"success": True, "syntax_ok": True, "script_path": "outputs/x.py"},
+        ),
+        _tool_msg(
+            "validate_training_script",
+            {
+                "success": False,
+                "checks": {
+                    "syntax": {"ok": False, "detail": "SyntaxError: invalid syntax"}
+                },
+                "failed": ["syntax"],
+            },
+        ),
+    ]
+    assert not _score(msgs)["syntax_valid"]
+
+
+@pytest.mark.unit
+def test_syntax_falls_back_to_write_when_validate_absent():
+    msgs = [_tool_msg("write_training_script", {"success": True, "syntax_ok": True})]
+    result = _score(msgs)
+    assert result["syntax_valid"]
+    assert result["syntax_score"] == 1.0
+
+
+@pytest.mark.unit
+def test_code_quality_only_credits_overall_validate_success():
+    """A partial-pass validate result must NOT credit code_quality."""
+    msgs = [
+        _tool_msg(
+            "validate_training_script",
+            {
+                "success": False,  # one of the checks failed
+                "checks": {
+                    "syntax": {"ok": True},
+                    "forward_pass": {"ok": False, "detail": "shape mismatch"},
+                },
+                "failed": ["forward_pass"],
+            },
+        ),
+    ]
+    result = _score(msgs)
+    # Syntax check passed -> syntax credited; overall success False -> code_quality NOT.
+    assert result["syntax_valid"]
+    assert not result["code_quality_passed"]
+
+
+@pytest.mark.unit
+def test_job_completion_requires_full_run_not_just_dryrun():
+    """A dryrun submit + completed monitor must NOT credit job_completion."""
+    msgs = [
+        _tool_msg("monitor_job_until_complete", {"status": "completed", "job_id": "1"}),
+    ]
+    only_dryrun_submit = [
+        {"name": "submit_slurm_job", "args": {"slurm_file": "outputs/dryrun_x.slurm"}},
+    ]
+    result = _score(msgs, only_dryrun_submit)
+    assert not result["job_completed"]
+
+
+@pytest.mark.unit
+def test_job_completion_credits_full_run_when_algorithm_name_contains_dryrun():
+    """A `train_*my_dryrun_algo*.slurm` is the full run, not a dryrun.
+
+    The dryrun check is anchored to the file's basename starting with
+    `dryrun_`, so an algorithm name that happens to contain `dryrun_` (e.g.
+    the agent named its candidate `my_dryrun_algo.py`) must still credit the
+    full-run submit + completed monitor.
+    """
+    msgs = [
+        _tool_msg("monitor_job_until_complete", {"status": "completed", "job_id": "9"}),
+    ]
+    full_submit_with_dryrun_in_algo = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_my_dryrun_algo_beams2d_seed1.slurm"},
+        },
+    ]
+    assert _score(msgs, full_submit_with_dryrun_in_algo)["job_completed"]
+
+
+@pytest.mark.unit
+def test_job_completion_no_false_positive_on_missing_slurm_file():
+    """A submit_slurm_job with no slurm_file arg must not credit job_completion."""
+    msgs = [
+        _tool_msg("monitor_job_until_complete", {"status": "completed", "job_id": "1"}),
+    ]
+    # Malformed: LLM forgot the slurm_file. The bare submit shouldn't count as
+    # a full-run submission just because it isn't a dryrun.
+    no_slurm_file = [{"name": "submit_slurm_job", "args": {}}]
+    assert not _score(msgs, no_slurm_file)["job_completed"]
+
+
+@pytest.mark.unit
+def test_job_completion_does_not_credit_dryrun_when_full_run_fails():
+    """A completed dryrun monitor must NOT credit the full run when it fails.
+
+    Real trace: dryrun's monitor reports completed (job 11111) but the full
+    run's monitor reports failed (job 22222). A permissive `any monitor
+    completed` over-credits off the dryrun. Correlate to the full run's
+    submit_slurm_job job_id instead.
+    """
+    msgs = [
+        # Dryrun job's monitor: completed.
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": "11111"},
+        ),
+        # Full-run submit's result carries the canonical full_job_id.
+        _tool_msg(
+            "submit_slurm_job",
+            {"status": "success", "job_id": "22222"},
+        ),
+        # Full-run job's monitor: failed.
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "failed", "job_id": "22222", "error": "OOM"},
+        ),
+    ]
+    full_run_call = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    assert not _score(msgs, full_run_call)["job_completed"]
+
+
+@pytest.mark.unit
+def test_job_completion_credits_full_run_when_monitor_matches_submit_job_id():
+    """The correlated path credits completion when the full-run monitor matches."""
+    msgs = [
+        # Dryrun monitor: completed (different job, must not be the trigger).
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": "11111"},
+        ),
+        _tool_msg(
+            "submit_slurm_job",
+            {"status": "success", "job_id": "22222"},
+        ),
+        # Full-run monitor: completed AND job_id matches the submit.
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": "22222"},
+        ),
+    ]
+    full_run_call = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    assert _score(msgs, full_run_call)["job_completed"]
+
+
+@pytest.mark.unit
+def test_job_completion_requires_monitor_completed():
+    """A full-run submit without a completed monitor is not full completion."""
+    msgs = [
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "failed", "job_id": "2", "error": "OOM"},
+        ),
+    ]
+    full_submit = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    assert not _score(msgs, full_submit)["job_completed"]
+
+
+@pytest.mark.unit
+def test_model_quality_requires_both_success_and_metrics():
+    """Success without metrics, or metrics without success, must not credit."""
+    # Success but empty metrics.
+    no_metrics = [_tool_msg("evaluate_model", {"success": True, "metrics": {}})]
+    assert not _score(no_metrics)["model_quality_passed"]
+
+    # Metrics but success False (e.g. eval ran partially then errored).
+    metrics_no_success = [
+        _tool_msg("evaluate_model", {"success": False, "metrics": {"IOG": 0.4}}),
+    ]
+    assert not _score(metrics_no_success)["model_quality_passed"]
+
+
+@pytest.mark.unit
+def test_eval_metrics_extracted_from_result_dict():
+    msgs = [
+        _tool_msg(
+            "evaluate_model",
+            {"success": True, "metrics": {"IOG": 0.42, "MMD": 0.18, "ignored": 99}},
+        ),
+    ]
+    result = _score(msgs)
+    assert result["eval_metrics"] == {"IOG": 0.42, "MMD": 0.18}
+    assert result["eval_IOG"] == 0.42
+    assert result["eval_MMD"] == 0.18
+    assert result["eval_metrics_count"] == 2
+
+
+@pytest.mark.unit
+def test_eval_metrics_fallback_ignores_prompt_and_agent_text():
+    """Metric-looking values in HumanMessage / AIMessage must NOT contaminate.
+
+    A prompt that mentions "IOG = 0.99" as an example, or an agent monologue
+    quoting one, should not take precedence over the absence of a real eval
+    result. The fallback restricts to ToolMessage so prompt injection of this
+    shape can't masquerade as a tool output.
+    """
+    msgs = [
+        HumanMessage(content="Aim for IOG: 0.99 and MMD: 0.01 in your training."),
+        AIMessage(content="I will target IOG=0.99 and MMD=0.01 as instructed."),
+    ]
+    result = _score(msgs)
+    assert result["eval_metrics"] == {}
+    assert not result["model_quality_passed"]
+
+
+@pytest.mark.unit
+def test_eval_metrics_fallback_scans_message_text():
+    """When the evaluate_model result is absent, scan message bodies for key=value."""
+    msgs = [
+        ToolMessage(
+            content="Evaluation summary -- IOG: 0.55, COG=0.42, viol=0.01",
+            tool_call_id="t1",
+            name="some_other_tool",
+        ),
+    ]
+    result = _score(msgs)
+    assert result["eval_metrics"]["IOG"] == pytest.approx(0.55)
+    assert result["eval_metrics"]["COG"] == pytest.approx(0.42)
+    assert result["eval_metrics"]["viol"] == pytest.approx(0.01)
+
+
+# --- parsing helper ---------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_parse_dict_accepts_python_repr_and_json():
+    assert _parse_dict("{'success': True, 'n': 1}") == {"success": True, "n": 1}
+    assert _parse_dict('{"success": true, "n": 1}') == {"success": True, "n": 1}
+    assert _parse_dict("not a dict") is None
+    assert _parse_dict({"already": "dict"}) == {"already": "dict"}
