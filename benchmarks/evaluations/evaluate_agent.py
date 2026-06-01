@@ -394,6 +394,16 @@ def parse_arguments() -> argparse.Namespace:
             "hpc-train-diff",
             "hpc-train-natural-cgan",
             "hpc-train-natural-diff",
+            # training_code_beams2d: tier x verbosity (see
+            # benchmarks/problems/training_code_beams2d/generate_prompts.py).
+            "t2-terse",
+            "t2-verbose",
+            "t3-terse",
+            "t3-verbose",
+            "t4-terse",
+            "t4-verbose",
+            "t5-terse",
+            "t5-verbose",
         ],
         help="Prompt style to use (default: full). Determines optimal tool sequence expectations.",
     )
