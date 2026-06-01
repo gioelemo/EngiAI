@@ -44,6 +44,8 @@ import logging
 import re
 from typing import Any
 
+from langchain_core.messages import ToolMessage
+
 logger = logging.getLogger(__name__)
 
 # Weights mirror problem_registry's score_categories for training_code_beams2d.
@@ -207,6 +209,13 @@ def _evaluate_model_metrics(messages: list) -> dict[str, float]:
 
     num_pat = r"-?[0-9]+\.?[0-9]*(?:[eE][+-]?[0-9]+)?"
     for msg in messages:
+        # Restrict the fallback scan to tool results. A prompt that mentioned a
+        # metric value as an example (HumanMessage) or an agent monologue
+        # quoting one (AIMessage) shouldn't take precedence over real eval
+        # output. Tool-result content is still permissive enough -- e.g.
+        # download_job_outputs echoing the eval CSV -- to be a useful fallback.
+        if not isinstance(msg, ToolMessage):
+            continue
         content = getattr(msg, "content", "")
         if not isinstance(content, str):
             continue

@@ -8,7 +8,7 @@ expected outcome and the composite reflects the registry weights.
 from __future__ import annotations
 
 import pytest
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from benchmarks.shared.scorers.training_code_scorer import (
     _WEIGHTS,
@@ -271,6 +271,24 @@ def test_eval_metrics_extracted_from_result_dict():
     assert result["eval_IOG"] == 0.42
     assert result["eval_MMD"] == 0.18
     assert result["eval_metrics_count"] == 2
+
+
+@pytest.mark.unit
+def test_eval_metrics_fallback_ignores_prompt_and_agent_text():
+    """Metric-looking values in HumanMessage / AIMessage must NOT contaminate.
+
+    A prompt that mentions "IOG = 0.99" as an example, or an agent monologue
+    quoting one, should not take precedence over the absence of a real eval
+    result. The fallback restricts to ToolMessage so prompt injection of this
+    shape can't masquerade as a tool output.
+    """
+    msgs = [
+        HumanMessage(content="Aim for IOG: 0.99 and MMD: 0.01 in your training."),
+        AIMessage(content="I will target IOG=0.99 and MMD=0.01 as instructed."),
+    ]
+    result = _score(msgs)
+    assert result["eval_metrics"] == {}
+    assert not result["model_quality_passed"]
 
 
 @pytest.mark.unit
