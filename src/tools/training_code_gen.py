@@ -245,10 +245,18 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
       * Logging callbacks that reference symbols missing from the agent's
         scope.
 
-    Runs with ``--n-epochs 1 --batch-size 4 --sample-interval 1`` (so the B7
-    image-grid path executes and exercises B6's ``draw_batch``), wandb offline
-    (no auth needed), and the script's outputs scoped to a tempdir so it can't
-    pollute the caller's cwd or leak wandb runs.
+    Mirrors the SLURM wrapper's invocation (``training_code_hpc._training_command``)
+    -- ``--problem-id beams2d --track --save-model --seed 1`` -- so the same
+    code paths execute that will run on the cluster. ``--save-model`` is
+    especially important: it gates the B8 checkpoint + wandb artifact block,
+    so without it the dryrun would silently skip the section-4 contract paths
+    we otherwise only check statically. Adds fast-iteration overrides on top:
+    ``--n-epochs 1 --batch-size 4 --sample-interval 1`` (the last triggers
+    the B7 image-grid + B6's ``draw_batch`` on the very first batch).
+
+    wandb runs in offline mode (no auth needed; ``log_artifact`` still queues
+    to a local dir), and the script's outputs are scoped to a tempdir so the
+    dryrun can't pollute the caller's cwd or leak wandb runs.
     """
     # Absolute path so the subprocess can find the script after we chdir into
     # the tempdir below.
@@ -269,14 +277,27 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
                 [
                     sys.executable,
                     abs_script,
-                    "--track",  # required to exercise B7 logging (offline = no auth)
+                    # Mirror the SLURM wrapper's invocation (training_code_hpc.
+                    # _training_command) so the dryrun exercises the *same* code
+                    # paths the cluster run will. In particular --save-model
+                    # gates the B8 checkpoint + wandb artifact block; without it
+                    # the dryrun would silently skip the very block whose
+                    # section-4 contracts validate_training_script otherwise
+                    # only checks statically.
+                    "--problem-id",
+                    "beams2d",
+                    "--track",  # offline mode set via WANDB_MODE in env, no auth needed
+                    "--save-model",
+                    "--seed",
+                    "1",
+                    # Extra "fast" overrides on top of the SLURM-equivalent set:
                     "--n-epochs",
                     "1",
                     "--batch-size",
                     "4",
                     # fire the B7 image-grid (which calls draw_batch -> B6) on
                     # the very first batch so the sampler is exercised even at
-                    # n_epochs=1 / tiny dataset
+                    # n_epochs=1 / tiny dataset.
                     "--sample-interval",
                     "1",
                 ],
