@@ -349,9 +349,14 @@ def test_validate_non_module_generator_fails_cleanly(tmp_path):
 
 
 @pytest.mark.unit
-def test_validate_reports_all_seven_check_names(tmp_path):
+def test_validate_reports_all_eight_check_names(tmp_path):
+    """A full validation reports all eight checks (the 7 static ones + dryrun)."""
     path = _write(tmp_path, "mlp_named.py", _MLP_GENERATOR)
-    result = validate_training_script.invoke({"script_path": str(path)})
+    # opt-out keeps this test fast and CI-safe (the subprocess would need
+    # engibench-loadable data; we just want to inspect the check key set).
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": False}
+    )
     assert set(result["checks"]) == {
         "syntax",
         "symbol",
@@ -360,7 +365,71 @@ def test_validate_reports_all_seven_check_names(tmp_path):
         "artifact_name",
         "family",
         "forward_pass",
+        "local_dryrun",
     }
+
+
+@pytest.mark.unit
+def test_validate_local_dryrun_skipped_when_earlier_check_fails(tmp_path):
+    """A failing static check skips the expensive subprocess (and credits no penalty).
+
+    The synthetic MLP fails ``family`` (no Conv2d/ConvTranspose2d). The dryrun
+    must NOT run -- subprocess cost is wasted when a cheaper check already gave
+    a verdict -- and must not be in ``failed`` (the original failure already is).
+    """
+    path = _write(tmp_path, "mlp_skip.py", _MLP_GENERATOR)
+    result = validate_training_script.invoke({"script_path": str(path)})
+    assert result["checks"]["local_dryrun"]["ok"] is True
+    assert "skipped" in result["checks"]["local_dryrun"]["detail"]
+    assert "local_dryrun" not in result["failed"]
+    # The original failure (family) is still reported.
+    assert "family" in result["failed"]
+
+
+@pytest.mark.unit
+def test_validate_local_dryrun_opt_out(tmp_path):
+    """``run_local_dryrun=False`` skips the subprocess and is not a failure."""
+    path = _write(tmp_path, "mlp_optout.py", _MLP_GENERATOR)
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": False}
+    )
+    assert result["checks"]["local_dryrun"]["ok"] is True
+    assert "opt-out" in result["checks"]["local_dryrun"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_local_dryrun_failure_propagates(monkeypatch):
+    """A failing dryrun lands in ``failed``, flips ``success``, and surfaces in ``message``.
+
+    The synthetic candidates all fail an earlier static check (which skips the
+    dryrun), so to exercise the *failed-dryrun* aggregation path we need a
+    candidate that passes the seven static checks. The source-of-truth does --
+    monkeypatch ``_run_local_dryrun`` to inject a failure, isolating this test
+    to the aggregator (no subprocess spawn, runs in milliseconds). Guards the
+    engibench import for CI parity.
+    """
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
+
+    from src.tools import training_code_gen as tcg
+
+    monkeypatch.setattr(
+        tcg,
+        "_run_local_dryrun",
+        lambda _path: {"ok": False, "detail": "injected dryrun failure"},
+    )
+
+    result = validate_training_script.invoke(
+        {"script_path": str(_SOURCE_OF_TRUTH), "run_local_dryrun": True}
+    )
+
+    # The static checks pass; only the (injected) dryrun fails.
+    assert result["failed"] == ["local_dryrun"]
+    assert result["success"] is False
+    assert result["checks"]["local_dryrun"]["ok"] is False
+    assert "injected dryrun failure" in result["message"]
 
 
 # --- validate_training_script: happy path on the real source-of-truth -------
@@ -368,18 +437,24 @@ def test_validate_reports_all_seven_check_names(tmp_path):
 
 @pytest.mark.unit
 def test_validate_unblanked_source_of_truth_passes_everything():
-    """The real (un-blanked) cGAN training file passes all seven checks.
+    """The real (un-blanked) cGAN training file passes every static check.
 
     Imports engibench (top-level ``from engibench.utils.all_problems import
     BUILTIN_PROBLEMS``); on the Linux CI runner that raises ``AttributeError:
     __file__``, so skip there -- same guard as the contract_validator tests.
+
+    Opts out of ``local_dryrun`` to keep the test fast (~0.5s vs ~30-60s for a
+    full one-epoch subprocess run); the slow variant below exercises that
+    explicitly.
     """
     try:
         import engibench.utils.all_problems  # noqa: F401
     except Exception as e:  # pragma: no cover - environment-specific guard
         pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
 
-    result = validate_training_script.invoke({"script_path": str(_SOURCE_OF_TRUTH)})
+    result = validate_training_script.invoke(
+        {"script_path": str(_SOURCE_OF_TRUTH), "run_local_dryrun": False}
+    )
 
     assert result["success"] is True, result["message"]
     assert result["failed"] == []
@@ -388,3 +463,27 @@ def test_validate_unblanked_source_of_truth_passes_everything():
     # The reference generator is convolutional (ConvTranspose2d upsampling).
     assert "ConvTranspose2d" in result["checks"]["family"]["conv_layers"]
     assert result["checks"]["forward_pass"]["output_shape"][-2:] == [50, 100]
+
+
+@pytest.mark.slow
+def test_validate_local_dryrun_passes_source_of_truth():
+    """End-to-end: a 1-epoch local subprocess run of the canonical file completes.
+
+    Slowest test in the file (~30-60s on CPU + an HF dataset download on first
+    invocation). Marked slow so it only runs with `-m slow`. Validates that the
+    subprocess plumbing (env, cwd, args, timeout) actually works end-to-end
+    against real engibench data -- the equivalent of what bit the user on the
+    cluster before this check existed.
+    """
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
+
+    result = validate_training_script.invoke(
+        {"script_path": str(_SOURCE_OF_TRUTH), "run_local_dryrun": True}
+    )
+    assert result["checks"]["local_dryrun"]["ok"] is True, result["checks"][
+        "local_dryrun"
+    ]["detail"]
+    assert result["success"] is True, result["message"]
