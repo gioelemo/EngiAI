@@ -253,6 +253,69 @@ def test_job_completion_no_false_positive_on_missing_slurm_file():
 
 
 @pytest.mark.unit
+def test_job_completion_does_not_credit_dryrun_when_full_run_fails():
+    """A completed dryrun monitor must NOT credit the full run when it fails.
+
+    Real trace: dryrun's monitor reports completed (job 11111) but the full
+    run's monitor reports failed (job 22222). A permissive `any monitor
+    completed` over-credits off the dryrun. Correlate to the full run's
+    submit_slurm_job job_id instead.
+    """
+    msgs = [
+        # Dryrun job's monitor: completed.
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": "11111"},
+        ),
+        # Full-run submit's result carries the canonical full_job_id.
+        _tool_msg(
+            "submit_slurm_job",
+            {"status": "success", "job_id": "22222"},
+        ),
+        # Full-run job's monitor: failed.
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "failed", "job_id": "22222", "error": "OOM"},
+        ),
+    ]
+    full_run_call = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    assert not _score(msgs, full_run_call)["job_completed"]
+
+
+@pytest.mark.unit
+def test_job_completion_credits_full_run_when_monitor_matches_submit_job_id():
+    """The correlated path credits completion when the full-run monitor matches."""
+    msgs = [
+        # Dryrun monitor: completed (different job, must not be the trigger).
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": "11111"},
+        ),
+        _tool_msg(
+            "submit_slurm_job",
+            {"status": "success", "job_id": "22222"},
+        ),
+        # Full-run monitor: completed AND job_id matches the submit.
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": "22222"},
+        ),
+    ]
+    full_run_call = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    assert _score(msgs, full_run_call)["job_completed"]
+
+
+@pytest.mark.unit
 def test_job_completion_requires_monitor_completed():
     """A full-run submit without a completed monitor is not full completion."""
     msgs = [

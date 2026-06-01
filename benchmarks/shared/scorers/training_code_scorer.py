@@ -188,6 +188,24 @@ def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> boo
     if not full_run_submitted:
         return False
 
+    # Correlate the completed monitor to the *full run*'s job_id when we can
+    # recover it. A real training_code trace has a dryrun monitor (for the
+    # dryrun job) AND a full-run monitor (for the train_ submit's job); if the
+    # full run fails, a permissive "any monitor completed" would credit
+    # completion off the dryrun's success. The full-run submit_slurm_job tool
+    # result carries the canonical job_id -- in practice the only
+    # submit_slurm_job @tool call in the trace, since dryrun_training_script
+    # bypasses the @tool via the HPCConnection. Fall back to the permissive
+    # check only when the job_id can't be recovered (tool result unparsable,
+    # absent, or no job_id field).
+    submit_result = _last_tool_result(messages, "submit_slurm_job")
+    full_job_id = submit_result.get("job_id")
+    if full_job_id:
+        target = str(full_job_id)
+        return any(
+            result.get("status") == "completed" and str(result.get("job_id")) == target
+            for result in _iter_tool_results(messages, "monitor_job_until_complete")
+        )
     return any(
         result.get("status") == "completed"
         for result in _iter_tool_results(messages, "monitor_job_until_complete")
