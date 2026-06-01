@@ -95,7 +95,11 @@ def _versioned_training_path(stem: str, subdir: str | None = None) -> Path:
     (``{problem_id}_{algorithm}_generator``), making each write uniquely
     identifiable end-to-end across the workflow.
     """
-    now = datetime.datetime.now()
+    # UTC, not local: monotonic across DST boundaries and consistent when a
+    # script is written on one machine (dev) and inspected from another
+    # (cluster login node). The mild readability cost vs local time is worth
+    # an unambiguous audit-trail sort.
+    now = datetime.datetime.now(datetime.UTC)
     timestamp = now.strftime("%Y%m%d_%H%M%S")
     ms = now.microsecond // 1000
     counter = next(_TRAINING_SCRIPT_COUNTER)
