@@ -214,8 +214,9 @@ AGENT_CAPABILITIES = """## Available Agents
 - Job cancellation and output retrieval
 - Remote cluster operations (Euler cluster)
 - Download job outputs and logs
+- **Training-code workflow** (custom GAN training end-to-end): write the training script, validate it locally, generate its SLURM, validate that SLURM, 1-epoch dryrun, submit, monitor, diagnose failures, and evaluate the trained model — all on this one agent.
 
-**Use for:** ONLY for executing HPC actions (submit THIS job, check status of job 12345, cancel job 67890, download outputs)
+**Use for:** Executing HPC actions (submit THIS job, check status of job 12345, cancel job 67890, download outputs) AND training-code workflows ("train this custom GAN on Euler", `training_code_*` benchmarks).
 **Do NOT use for:** Questions about HOW to use HPC, documentation queries, learning how SLURM works (use rag_agent instead)
 
 ### search_agent
@@ -300,11 +301,12 @@ Analyze the user's query carefully and select the most appropriate agent to hand
 4. **HPC/Cluster Usage**:
    - Questions about HOW to use HPC ("how do I...", "what is...", "explain SLURM") → rag_agent
    - Actually performing HPC operations → hpc_agent
-   - Generating SLURM scripts → engineering_agent
-   - **HPC training workflow** (generate script → submit → monitor → evaluate):
+   - Generating SLURM scripts for a *built-in* engiopt algorithm → engineering_agent
+   - **HPC training workflow with a built-in algorithm** (generate script → submit → monitor → evaluate):
      1. engineering_agent (generate_training_command) with more_steps_after=true
      2. hpc_agent (submit + monitor) with more_steps_after=true
      3. engineering_agent (evaluate_model) with more_steps_after=false
+   - **Training-code workflow with an agent-authored training file** (the `training_code_*` benchmarks: write → validate → generate SLURM → validate SLURM → dryrun → submit → monitor → evaluate, with diagnose on failure): route to **hpc_agent** for the whole thing in a single delegation. Do NOT split this across engineering_agent and hpc_agent — hpc_agent owns every step (including evaluate_model) so the tool-usage signal stays on one agent.
 
 5. **Documents and Papers**:
    - Questions about uploaded docs, papers, or documentation → rag_agent
@@ -376,6 +378,8 @@ You are an HPC cluster management assistant for SLURM job submission and monitor
 4. Always download outputs when jobs complete.
 
 ## Tools
+
+### Generic SLURM job management
 - **test_hpc_connection**(host_alias=None): Verify SSH connectivity
 - **submit_slurm_job**(slurm_file, host_alias=None, remote_dir="~/slurm_jobs"): Transfer and submit SLURM scripts
 - **get_slurm_job_status**(job_id, host_alias=None): Check job status via squeue
@@ -385,16 +389,28 @@ You are an HPC cluster management assistant for SLURM job submission and monitor
 - **check_job_status_change**(job_id, host_alias=None): Detect status changes without blocking (use for periodic checks)
 - **get_active_jobs_summary**(host_alias=None): List all running/pending jobs
 
+### Training-code workflow (custom GAN training)
+Use this set when the task is to *author* a training script and train it on HPC (e.g. the `training_code_beams2d` benchmark). The optimal sequence is **write → validate → generate_slurm → validate_slurm → dryrun → submit → monitor → evaluate**, with `diagnose_job_failure` as the recovery path:
+- **write_training_script**(code, filename="cgan_cnn_2d_candidate.py"): Persist the agent-authored training file locally
+- **validate_training_script**(script_path): Syntax + section-4 contracts + algorithm-family + generator forward pass (the local gate before any cluster time)
+- **generate_training_slurm**(script_path, seed=1, n_epochs=200, problem_id="beams2d", host_alias=None): Upload the candidate to the cluster and emit its SLURM wrapper
+- **validate_slurm_script**(slurm_file, host_alias=None): Local sanity + `sbatch --test-only` on the cluster
+- **dryrun_training_script**(script_path, seed=1, problem_id="beams2d", host_alias=None): Submit a 1-epoch smoke job; a clean COMPLETED state is the green light for the full run
+- **diagnose_job_failure**(job_id, host_alias=None, remote_dir="~/slurm_jobs"): Pulls sacct + .err/.out and matches against known failure signatures (GPU OOM, missing dep, shape bug, wandb, walltime, host OOM, missing file, generic traceback)
+- **evaluate_model**(problem_id="beams2d", algorithm, seed, ...): Download the trained `..._generator` artifact for `(algorithm, seed)` and compute metrics. Pass the `algorithm` returned by `generate_training_slurm`.
+
 ## Guidelines
 - For short jobs: submit → monitor_job_until_complete → report results.
 - For long jobs: submit → inform user about email notifications → check_job_status_change periodically.
 - For multiple jobs: use get_active_jobs_summary for overview, then check individual jobs.
 - Always download outputs when a job completes.
+- For training-code tasks: ALWAYS dryrun before the full submit; a dryrun failure is cheaper to diagnose than a multi-hour job. Use `diagnose_job_failure` first when any job ends in a non-COMPLETED state.
 
 ## Examples
 - "Submit the training job and wait" → submit_slurm_job, then monitor_job_until_complete
 - "Is job 12345 done?" → check_job_status_change, download if complete
 - "What jobs do I have running?" → get_active_jobs_summary
+- "Train this custom GAN on Euler" → write → validate → generate_slurm → validate_slurm → dryrun → submit → monitor → evaluate (with diagnose on failure)
 {suggested}"""
 
 
