@@ -262,16 +262,22 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
     # the tempdir below.
     abs_script = str(script_path.resolve())
     with tempfile.TemporaryDirectory(prefix="engiai_local_dryrun_") as cwd:
+        # WANDB_MODE / WANDB_SILENT are forced -- they're dryrun semantics: the
+        # subprocess must not require wandb auth or pollute the user's wandb
+        # account, even if the user has those vars set differently for their
+        # own work.
         env = {
             **os.environ,
             "WANDB_MODE": "offline",
             "WANDB_SILENT": "true",
-            # The reference NetG uses transforms.Resize (bilinear interpolation);
-            # its backward isn't implemented on Apple MPS. Fall back to CPU
-            # transparently so the dryrun runs on macOS dev machines too --
-            # no-op on Linux/CUDA where MPS isn't even probed.
-            "PYTORCH_ENABLE_MPS_FALLBACK": "1",
         }
+        # The reference NetG uses transforms.Resize (bilinear interpolation);
+        # its backward isn't implemented on Apple MPS, so we want the CPU
+        # fallback by default on macOS dev machines. setdefault preserves any
+        # pre-existing user value (e.g. someone debugging torch with the flag
+        # explicitly set to "0" to force the failure). No-op on Linux/CUDA
+        # where MPS isn't probed.
+        env.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
         try:
             result = subprocess.run(
                 [
