@@ -4,7 +4,10 @@ This module provides various scorers for evaluating agent performance:
 - tool_use: Measures tool call efficiency and sequence correctness
 - task_completion: Checks if required tools were called successfully
 - output_quality: Evaluates design quality metrics
-- hpc_workflow: Scores HPC training workflow completion
+- hpc_workflow: Scores HPC training workflow completion (built-in engiopt algos)
+- training_code: Scores the training-code-generation benchmark
+  (`training_code_beams2d`): syntax / contracts / slurm-accepted / dryrun /
+  job-completion / model-quality outcomes for the agent-authored training file.
 
 Note: Global metrics (MMD, DPP, IOG/COG/FOG, RVC) are now computed offline
 by compute_global_metrics.py using the extracted design data.
@@ -25,6 +28,9 @@ from benchmarks.shared.scorers.task_completion_scorer import (
 from benchmarks.shared.scorers.tool_use_scorer import (
     score_tool_use,
 )
+from benchmarks.shared.scorers.training_code_scorer import (
+    score_training_code,
+)
 
 __all__ = [
     "score_hpc_workflow",
@@ -32,4 +38,5 @@ __all__ = [
     "score_rag_evaluation",
     "score_task_completion",
     "score_tool_use",
+    "score_training_code",
 ]

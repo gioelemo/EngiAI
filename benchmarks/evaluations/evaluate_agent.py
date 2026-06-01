@@ -72,6 +72,7 @@ from benchmarks.shared.scorers import (  # noqa: E402
     score_rag_evaluation,
     score_task_completion,
     score_tool_use,
+    score_training_code,
 )
 from config import config  # noqa: E402
 from src.agents.supervisor_agent import SupervisorAgent  # noqa: E402
@@ -650,6 +651,7 @@ async def main() -> None:  # noqa: PLR0915, PLR0912
         "output_quality": score_output_quality,
         "rag_evaluation": score_rag_evaluation,
         "hpc_workflow": score_hpc_workflow,
+        "training_code": score_training_code,
     }
     problem_reg = PROBLEMS[args.problem]
     primary_scorer_type = problem_reg.primary_scorer
