@@ -42,6 +42,7 @@ import contextlib
 import json
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import ToolMessage
@@ -176,7 +177,11 @@ def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> boo
         # An empty / missing slurm_file is a malformed submit, not evidence of a
         # full run. Skip it before the dryrun check (which would otherwise let
         # the empty string through and falsely credit job_completion).
-        if not slurm_file or "dryrun_" in slurm_file:
+        # Anchor the dryrun match to the file's basename so an algorithm name
+        # that happens to contain "dryrun_" (e.g. train_my_dryrun_algo_*) is
+        # NOT excluded -- only files whose basename actually starts with
+        # `dryrun_` are the dryrun's SLURM file.
+        if not slurm_file or Path(slurm_file).name.startswith("dryrun_"):
             continue
         full_run_submitted = True
         break

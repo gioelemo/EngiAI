@@ -220,6 +220,27 @@ def test_job_completion_requires_full_run_not_just_dryrun():
 
 
 @pytest.mark.unit
+def test_job_completion_credits_full_run_when_algorithm_name_contains_dryrun():
+    """A `train_*my_dryrun_algo*.slurm` is the full run, not a dryrun.
+
+    The dryrun check is anchored to the file's basename starting with
+    `dryrun_`, so an algorithm name that happens to contain `dryrun_` (e.g.
+    the agent named its candidate `my_dryrun_algo.py`) must still credit the
+    full-run submit + completed monitor.
+    """
+    msgs = [
+        _tool_msg("monitor_job_until_complete", {"status": "completed", "job_id": "9"}),
+    ]
+    full_submit_with_dryrun_in_algo = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_my_dryrun_algo_beams2d_seed1.slurm"},
+        },
+    ]
+    assert _score(msgs, full_submit_with_dryrun_in_algo)["job_completed"]
+
+
+@pytest.mark.unit
 def test_job_completion_no_false_positive_on_missing_slurm_file():
     """A submit_slurm_job with no slurm_file arg must not credit job_completion."""
     msgs = [
