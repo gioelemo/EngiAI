@@ -93,7 +93,12 @@ _FULL_TOOL_CALLS = [
         "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
     },
     {"name": "dryrun_training_script", "args": {"script_path": "outputs/x.py"}},
-    # The dryrun job's submit (carries the dryrun_ slurm_file).
+    # Defensive entry: dryrun_training_script actually calls hpc.submit_job()
+    # on the HPCConnection directly, so a `submit_slurm_job` tool call with a
+    # `dryrun_` slurm_file does NOT appear in real traces. Kept here so the
+    # scorer is exercised against the case anyway -- if a future refactor
+    # routed the dryrun through the @tool, this filename pattern must still
+    # not be counted as the full run.
     {"name": "submit_slurm_job", "args": {"slurm_file": "outputs/dryrun_x.slurm"}},
     # The FULL run's submit (carries the train_ slurm_file).
     {
