@@ -330,13 +330,21 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
                 "detail": "Local 1-epoch run completed cleanly against real engibench data.",
             }
 
-        # Surface the tail of stderr (where the agent will see the error).
-        tail_lines = result.stderr.strip().splitlines()[-30:]
+        # Surface the tail of stderr (where Python's default excepthook writes
+        # tracebacks). Fall back to stdout if stderr is empty -- some scripts
+        # or libs route errors to stdout (e.g. a caught exception that gets
+        # `print`-reported and `sys.exit(1)`-ed). Without the fallback the
+        # agent would see an empty tail and have to re-generate blind.
+        stderr_text = result.stderr.strip()
+        stdout_text = result.stdout.strip()
+        tail_source = stderr_text or stdout_text
+        tail_lines = tail_source.splitlines()[-30:]
+        stream_label = "stderr" if stderr_text else "stdout (stderr was empty)"
         return {
             "ok": False,
             "detail": (
                 f"Local 1-epoch run failed (exit {result.returncode}). "
-                f"Last lines of stderr:\n" + "\n".join(tail_lines)
+                f"Last lines of {stream_label}:\n" + "\n".join(tail_lines)
             ),
         }
 
