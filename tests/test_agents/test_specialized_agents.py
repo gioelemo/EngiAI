@@ -122,6 +122,40 @@ def test_agent_creation_with_invalid_model():
             HPCAgent()
 
 
+@pytest.mark.unit
+def test_hpc_agent_binds_training_code_workflow_tools():
+    """HPCAgent owns the full training_code_* benchmark workflow on a single agent.
+
+    The efficiency scorer compares the agent's tool calls against
+    `_CORE_WORKFLOW` (write -> validate -> generate_slurm -> validate_slurm ->
+    dryrun -> submit -> monitor -> evaluate, with diagnose on failure). Every
+    name in that sequence must be bound to HPCAgent -- otherwise the agent
+    can't even call the tool and scores 0 on that step.
+    """
+    with patch("src.agents.base_agent.init_chat_model") as mock_init:
+        mock_llm = Mock()
+        mock_llm.bind_tools = Mock(return_value=mock_llm)
+        mock_init.return_value = mock_llm
+        agent = HPCAgent()
+
+    tool_names = {t.name for t in agent.tools}
+    expected = {
+        # Generic SLURM ops (pre-existing).
+        "submit_slurm_job",
+        "monitor_job_until_complete",
+        # Training-code workflow (added by this wiring).
+        "write_training_script",
+        "validate_training_script",
+        "generate_training_slurm",
+        "validate_slurm_script",
+        "dryrun_training_script",
+        "diagnose_job_failure",
+        "evaluate_model",
+    }
+    missing = expected - tool_names
+    assert not missing, f"HPCAgent is missing required workflow tools: {missing}"
+
+
 # ============================================================================
 # _after_tools ROUTING TESTS
 # ============================================================================
