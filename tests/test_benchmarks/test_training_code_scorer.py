@@ -177,6 +177,34 @@ def test_each_dimension_contributes_only_its_weight():
 
 
 @pytest.mark.unit
+def test_syntax_uses_validate_verdict_over_write_when_validate_ran_syntax():
+    """When validate ran the syntax check, its verdict is authoritative.
+
+    A write_training_script that logged syntax_ok=True must NOT override a
+    later validate_training_script reporting checks.syntax.ok=False -- validate
+    parses the file from disk (stricter than write's quick compile) and is the
+    more authoritative source.
+    """
+    msgs = [
+        _tool_msg(
+            "write_training_script",
+            {"success": True, "syntax_ok": True, "script_path": "outputs/x.py"},
+        ),
+        _tool_msg(
+            "validate_training_script",
+            {
+                "success": False,
+                "checks": {
+                    "syntax": {"ok": False, "detail": "SyntaxError: invalid syntax"}
+                },
+                "failed": ["syntax"],
+            },
+        ),
+    ]
+    assert not _score(msgs)["syntax_valid"]
+
+
+@pytest.mark.unit
 def test_syntax_falls_back_to_write_when_validate_absent():
     msgs = [_tool_msg("write_training_script", {"success": True, "syntax_ok": True})]
     result = _score(msgs)

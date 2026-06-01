@@ -126,11 +126,21 @@ def _truthy(value: Any) -> bool:
 
 
 def _syntax_valid(messages: list) -> bool:
-    """True iff ``write_training_script`` or ``validate_training_script`` saw a syntax-clean file."""
+    """True iff ``write_training_script`` or ``validate_training_script`` saw a syntax-clean file.
+
+    When ``validate_training_script`` ran the syntax check, its verdict is
+    authoritative (validate's parse is stricter than write's quick compile, and
+    if they disagree on the same file -- e.g. write logged ok but validate
+    later flagged it -- we should believe validate). Only fall back to
+    ``write_training_script.syntax_ok`` when validate is absent or didn't
+    include a ``syntax`` sub-check.
+    """
     validate = _last_tool_result(messages, "validate_training_script")
-    syntax_check = validate.get("checks", {}).get("syntax", {})
-    if _truthy(syntax_check.get("ok")):
-        return True
+    checks = validate.get("checks")
+    if isinstance(checks, dict):
+        syntax_check = checks.get("syntax")
+        if isinstance(syntax_check, dict):
+            return _truthy(syntax_check.get("ok"))
     write = _last_tool_result(messages, "write_training_script")
     return _truthy(write.get("syntax_ok"))
 
