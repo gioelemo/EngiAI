@@ -249,6 +249,26 @@ def test_write_training_script_rejects_unsafe_subdir(tmp_path, monkeypatch, bad_
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("bad_filename", [".py", "..py", "...", "."])
+def test_write_training_script_dotfile_filename_falls_back_to_canonical_stem(
+    tmp_path, monkeypatch, bad_filename
+):
+    """Pathological dotfile-style filenames don't produce hidden output files.
+
+    ``Path(".py").stem == ".py"`` (Python's dotfile convention), so without
+    guarding it the output would be ``.py_<timestamp>.py`` -- a hidden file
+    the agent can't easily inspect. Fall back to the canonical stem instead.
+    """
+    monkeypatch.chdir(tmp_path)
+    result = write_training_script.invoke({"code": "x = 1\n", "filename": bad_filename})
+    written = Path(result["script_path"])
+    assert written.exists()
+    assert written.name.startswith("cgan_cnn_2d_candidate_"), written.name
+    # Not a hidden file.
+    assert not written.name.startswith(".")
+
+
+@pytest.mark.unit
 def test_write_training_script_normalizes_filename(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # A directory part is dropped, a missing suffix is added, and the

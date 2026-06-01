@@ -462,6 +462,12 @@ def write_training_script(
 
     name = Path(filename).name or "cgan_cnn_2d_candidate.py"
     stem = Path(name).stem  # strip a trailing .py if the caller included it
+    # Guard the dotfile case: Path(".py").stem == ".py" (Python treats it as a
+    # hidden file with no extension), which would produce a hidden output like
+    # `.py_<timestamp>.py`. Anything starting with `.` or that's empty falls
+    # back to the canonical stem.
+    if not stem or stem.startswith("."):
+        stem = "cgan_cnn_2d_candidate"
     path = _versioned_training_path(stem, subdir=subdir)
     path.parent.mkdir(parents=True, exist_ok=True)
 
