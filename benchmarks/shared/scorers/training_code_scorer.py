@@ -15,8 +15,9 @@ Six binary outcome dimensions, weighted per the
                                 ``status == "completed"``.
   * **dryrun**         (0.10) -- ``dryrun_training_script`` returned success
                                 (the 1-epoch smoke job was submitted).
-  * **syntax**         (0.05) -- ``write`` / ``validate_training_script`` saw
-                                a syntax-clean file.
+  * **syntax**         (0.05) -- ``write_training_script`` or
+                                ``validate_training_script`` saw a syntax-clean
+                                file.
   * **slurm_accepted** (0.05) -- ``validate_slurm_script``'s ``sbatch
                                 --test-only`` accepted the SLURM file.
 
@@ -122,7 +123,7 @@ def _truthy(value: Any) -> bool:
 
 
 def _syntax_valid(messages: list) -> bool:
-    """True iff ``write`` or ``validate_training_script`` saw a syntax-clean file."""
+    """True iff ``write_training_script`` or ``validate_training_script`` saw a syntax-clean file."""
     validate = _last_tool_result(messages, "validate_training_script")
     syntax_check = validate.get("checks", {}).get("syntax", {})
     if _truthy(syntax_check.get("ok")):
