@@ -239,9 +239,7 @@ def test_write_training_script_groups_iterations_by_subdir(tmp_path, monkeypatch
 def test_write_training_script_rejects_unsafe_subdir(tmp_path, monkeypatch, bad_subdir):
     """Unsafe ``subdir`` (traversal, separators, metacharacters) is rejected."""
     monkeypatch.chdir(tmp_path)
-    result = write_training_script.invoke(
-        {"code": "x = 1\n", "subdir": bad_subdir}
-    )
+    result = write_training_script.invoke({"code": "x = 1\n", "subdir": bad_subdir})
     assert result["success"] is False
     assert "Unsafe subdir" in result["error"]
     # Nothing written: the validator rejected before touching disk.
