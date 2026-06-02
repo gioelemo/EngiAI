@@ -213,8 +213,8 @@ def _is_model_artifact_call(
     """True iff ``node`` is a ``<wandb>.Artifact(<name>, ...)`` call whose
     first positional argument's source matches ``artifact_name_re``
     (i.e. a name ending in ``_<model_type>``) AND whose receiver is a
-    Name in ``wandb_names`` (so ``foo.Artifact("x_generator")`` on some
-    unrelated namespace does not count).
+    Name in ``wandb_names`` (so ``foo.Artifact("x_<model_type>")`` on
+    some unrelated namespace does not count).
     """
     if not isinstance(node, ast.Call):
         return False
