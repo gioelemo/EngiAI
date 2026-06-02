@@ -23,11 +23,13 @@ from benchmarks.problems.training_code_beams2d.contract_validator import (
     BEAMS2D_DESIGN_SHAPE,
     BEAMS2D_LATENT_DIM,
     BEAMS2D_N_CONDS,
+    BEAMS2D_PROBLEM,
     check_artifact_name,
     validate,
     validate_with_module,
 )
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
+from benchmarks.shared.problem_contracts import ProblemContract
 
 
 @pytest.fixture(scope="module")
@@ -747,3 +749,105 @@ def test_validate_with_module_threads_contract(tmp_path: Path) -> None:
     assert mod is not None
     assert hasattr(mod, "NetG")
     assert report.ok
+
+
+# ---------------------------------------------------------------------------
+# Problem-driven path (PR 3): ``problem=`` overrides the default
+# (n_conds, design_shape) source. Until PR 4+ ports gan_2d / diffusion
+# to non-beams2d problems, these tests construct a synthetic problem to
+# show the parameter actually threads through into the
+# constructor-kwargs of check_signature / check_checkpoint.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_default_problem_is_beams2d() -> None:
+    """Sanity: the module-level default IS the beams2d problem."""
+    assert BEAMS2D_PROBLEM.problem_id == "beams2d"
+    assert BEAMS2D_PROBLEM.design_shape == (50, 100)
+    assert BEAMS2D_PROBLEM.n_conds == 4
+    # And the backward-compat aliases derive from it.
+    assert BEAMS2D_PROBLEM.design_shape == BEAMS2D_DESIGN_SHAPE
+    assert BEAMS2D_PROBLEM.n_conds == BEAMS2D_N_CONDS
+
+
+@pytest.mark.unit
+def test_validate_uses_problem_shape_facts_by_default(tmp_path: Path) -> None:
+    """When ``problem=`` is passed without explicit n_conds/design_shape,
+    the contract's values are used as defaults. A candidate whose
+    Generator only accepts the photonics2d shape (120x120, 3 conds) is
+    validated against photonics2d and fails against beams2d.
+    """
+    photonics2d = ProblemContract(
+        problem_id="photonics2d",
+        design_shape=(120, 120),
+        n_conds=3,
+    )
+    # Generator hard-codes the photonics2d shape -- so it rejects
+    # cgan_cnn_2d's (50, 100, n_conds=4) at construction time.
+    dst = tmp_path / "photonics_gen.py"
+    dst.write_text(
+        "import torch as th\n"
+        "import torch.nn as nn\n"
+        "import wandb  # noqa: F401\n"
+        "\n"
+        "class Generator(nn.Module):\n"
+        "    def __init__(self, latent_dim, n_conds, design_shape):\n"
+        "        super().__init__()\n"
+        "        # Strict: only constructs for photonics2d's shape.\n"
+        "        assert design_shape == (120, 120), f'expected (120, 120), got {design_shape}'\n"
+        "        assert n_conds == 3, f'expected 3 conds, got {n_conds}'\n"
+        "        self.lin = nn.Linear(latent_dim + n_conds, 120 * 120)\n"
+        "    def forward(self, z, c):\n"
+        "        return self.lin(th.cat([z, c], dim=1))\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    th.save({'generator': Generator(32, 3, (120, 120)).state_dict()}, '/tmp/g.pth')\n"
+        "    art = wandb.Artifact(f'{problem_id}_{algo}_generator', type='model')\n"
+        "    wandb.log_artifact(art, aliases=[f'seed_{seed}'])\n"
+    )
+
+    # Under photonics2d, construction passes.
+    photonics_report = validate(dst, problem=photonics2d)
+    assert photonics_report.signature.ok, photonics_report.signature.detail
+    assert photonics_report.checkpoint.ok, photonics_report.checkpoint.detail
+
+    # Under the default (beams2d -> 4 conds, (50, 100)), construction fails.
+    default_report = validate(dst)
+    assert not default_report.signature.ok
+    assert (
+        "AssertionError" in default_report.signature.detail
+        or "shape" in default_report.signature.detail.lower()
+    )
+
+
+@pytest.mark.unit
+def test_explicit_kwargs_override_problem_defaults(tmp_path: Path) -> None:
+    """Explicit ``n_conds=`` / ``design_shape=`` win over the problem's
+    defaults. Lets the CLI's ``--n-conds`` / ``--design-shape`` flags
+    keep their override semantics regardless of ``--problem``.
+    """
+    dst = tmp_path / "fixed.py"
+    dst.write_text(
+        "import torch as th\n"
+        "import torch.nn as nn\n"
+        "import wandb  # noqa: F401\n"
+        "\n"
+        "class Generator(nn.Module):\n"
+        "    def __init__(self, latent_dim, n_conds, design_shape):\n"
+        "        super().__init__()\n"
+        "        assert design_shape == (10, 10), f'got {design_shape}'\n"
+        "        self.lin = nn.Linear(latent_dim + n_conds, 100)\n"
+        "    def forward(self, z, c):\n"
+        "        return self.lin(th.cat([z, c], dim=1))\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    th.save({'generator': Generator(32, 1, (10, 10)).state_dict()}, '/tmp/g.pth')\n"
+        "    art = wandb.Artifact(f'{problem_id}_{algo}_generator', type='model')\n"
+        "    wandb.log_artifact(art, aliases=[f'seed_{seed}'])\n"
+    )
+
+    # design_shape=(10, 10) explicitly wins even though ``problem`` is
+    # the default beams2d (would say (50, 100)).
+    report = validate(dst, n_conds=1, design_shape=(10, 10))
+    assert report.signature.ok, report.signature.detail
