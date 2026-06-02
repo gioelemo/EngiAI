@@ -52,10 +52,12 @@ from torch import nn
 
 from benchmarks.problems.training_code_beams2d import contract_validator
 from benchmarks.problems.training_code_beams2d.contract_validator import (
+    BEAMS2D_CONTRACT,
     BEAMS2D_DESIGN_SHAPE,
     BEAMS2D_LATENT_DIM,
     BEAMS2D_N_CONDS,
 )
+from benchmarks.shared.algorithm_contracts import AlgorithmContract
 
 logger = logging.getLogger(__name__)
 
@@ -173,41 +175,59 @@ def _check_family_and_forward(
     latent_dim: int,
     n_conds: int,
     design_shape: tuple[int, int],
+    contract: AlgorithmContract = BEAMS2D_CONTRACT,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Run the family check and the generator forward pass on an imported module.
+    """Run the family check and the primary-model forward pass on an imported module.
 
     Returns ``(family_result, forward_result)``, each a serialisable dict with at
-    least ``{"ok": bool, "detail": str}``. The generator is constructed once and
-    shared by both checks. Construction failure surfaces in *both* results (the
-    family check can't introspect a generator that won't build, and the forward
+    least ``{"ok": bool, "detail": str}``. The primary model is constructed once
+    and shared by both checks. Construction failure surfaces in *both* results
+    (the family check can't introspect a model that won't build, and the forward
     pass can't run it).
+
+    ``contract`` names the class to look up on ``mod``
+    (``contract.class_names[contract.primary_model_type]``). Currently only
+    ``cgan`` / ``gan`` families are supported by this checker -- the
+    convolutional family check + the
+    ``Generator(z, c) -> (B, 1, H, W)`` forward shape are cgan/gan-shaped
+    assertions. Other families raise ``NotImplementedError`` so they fail
+    loudly rather than silently passing the wrong check; subsequent PRs add
+    per-family handlers (diffusion, VQGAN, ...).
     """
-    generator_cls = getattr(mod, "Generator", None)
-    if generator_cls is None:
-        skip = {"ok": False, "detail": "skipped: no Generator symbol"}
+    if contract.family not in {"cgan", "gan"}:
+        raise NotImplementedError(
+            f"_check_family_and_forward currently supports the cgan/gan families "
+            f"(convolutional Generator with z/c inputs); contract {contract.algo!r} "
+            f"has family {contract.family!r}. A per-family handler is needed."
+        )
+
+    class_name = contract.class_names[contract.primary_model_type]
+    model_cls = getattr(mod, class_name, None)
+    if model_cls is None:
+        skip = {"ok": False, "detail": f"skipped: no {class_name} symbol"}
         return dict(skip), dict(skip)
 
     try:
-        gen = generator_cls(
+        gen = model_cls(
             latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
         )
     except Exception as e:
         err = {
             "ok": False,
-            "detail": f"generator construction failed: {type(e).__name__}: {e}",
+            "detail": f"{class_name} construction failed: {type(e).__name__}: {e}",
         }
         return dict(err), dict(err)
 
     # The family + forward checks introspect (`gen.modules()`) and run
-    # (`gen.eval()`, `gen(...)`) the generator, all of which assume a
-    # torch.nn.Module. A candidate whose `Generator` constructs to something
+    # (`gen.eval()`, `gen(...)`) the model, all of which assume a
+    # torch.nn.Module. A candidate whose primary class constructs to something
     # else (a plain object, a factory returning a dict) would otherwise raise
     # AttributeError here and crash the validator instead of failing cleanly.
     if not isinstance(gen, nn.Module):
         err = {
             "ok": False,
             "detail": (
-                f"Generator(...) constructed but is not a torch.nn.Module "
+                f"{class_name}(...) constructed but is not a torch.nn.Module "
                 f"(got {type(gen).__name__}); the eval companion trains and samples "
                 f"it as a Module."
             ),
@@ -216,7 +236,7 @@ def _check_family_and_forward(
 
     gen.eval()
 
-    # Family check: a cgan_cnn_2d generator is convolutional. A pure-MLP
+    # Family check: a cgan/gan generator is convolutional. A pure-MLP
     # generator (only nn.Linear) is the wrong family -- the failure mode smaller
     # models showed in the DCGAN feasibility spike. We require at least one
     # Conv2d / ConvTranspose2d and deliberately do NOT forbid nn.Linear: a small
@@ -236,9 +256,9 @@ def _check_family_and_forward(
         family = {
             "ok": False,
             "detail": (
-                "generator has no Conv2d/ConvTranspose2d layers -- looks like an MLP, "
-                "not the convolutional cgan_cnn_2d family. The eval companion and the "
-                "discriminator expect a spatial (image) generator."
+                f"generator has no Conv2d/ConvTranspose2d layers -- looks like an MLP, "
+                f"not the convolutional {contract.algo} family. The eval companion and the "
+                f"discriminator expect a spatial (image) generator."
             ),
             "conv_layers": [],
         }
