@@ -53,11 +53,11 @@ from torch import nn
 from benchmarks.problems.training_code_beams2d import contract_validator
 from benchmarks.problems.training_code_beams2d.contract_validator import (
     BEAMS2D_CONTRACT,
-    BEAMS2D_DESIGN_SHAPE,
-    BEAMS2D_LATENT_DIM,
-    BEAMS2D_N_CONDS,
+    BEAMS2D_PROBLEM,
+    PROBE_LATENT_DIM,
 )
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
+from benchmarks.shared.problem_contracts import ProblemContract
 
 logger = logging.getLogger(__name__)
 
@@ -169,13 +169,14 @@ def _compile_check(src: str, path: Path) -> tuple[bool, str]:
     return True, "compiles without syntax errors"
 
 
-def _check_family_and_forward(
+def _check_family_and_forward(  # noqa: PLR0912, PLR0913
     mod: Any,
     *,
-    latent_dim: int,
-    n_conds: int,
-    design_shape: tuple[int, int],
+    latent_dim: int = PROBE_LATENT_DIM,
+    n_conds: int | None = None,
+    design_shape: tuple[int, ...] | None = None,
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
+    problem: ProblemContract = BEAMS2D_PROBLEM,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the family check and the primary-model forward pass on an imported module.
 
@@ -186,14 +187,19 @@ def _check_family_and_forward(
     pass can't run it).
 
     ``contract`` names the class to look up on ``mod``
-    (``contract.class_names[contract.primary_model_type]``). Currently only
-    ``cgan`` / ``gan`` families are supported by this checker -- the
-    convolutional family check + the
+    (``contract.class_names[contract.primary_model_type]``). ``problem`` supplies
+    the default ``n_conds`` and ``design_shape``; pass explicit ``n_conds=`` /
+    ``design_shape=`` to override. Currently only ``cgan`` / ``gan`` families
+    are supported by this checker -- the convolutional family check + the
     ``Generator(z, c) -> (B, 1, H, W)`` forward shape are cgan/gan-shaped
     assertions. Other families raise ``NotImplementedError`` so they fail
     loudly rather than silently passing the wrong check; subsequent PRs add
     per-family handlers (diffusion, VQGAN, ...).
     """
+    if n_conds is None:
+        n_conds = problem.n_conds
+    if design_shape is None:
+        design_shape = problem.design_shape
     if contract.family not in {"cgan", "gan"}:
         raise NotImplementedError(
             f"_check_family_and_forward currently supports the cgan/gan families "
@@ -299,19 +305,24 @@ def _check_family_and_forward(
 
     # The eval companion does `gen_designs.reshape(n_samples, *design_shape)`
     # (evaluate_cgan_cnn_2d.py). That pins both the batch dim and the per-sample
-    # element count: every sample must hold exactly design_shape[0] *
-    # design_shape[1] values. Checking reshapeability (rather than just the
-    # trailing H/W) also catches an out_channels != 1 generator -- e.g. a
-    # (B, 3, 50, 100) output has the right spatial dims but 3x too many values
-    # per sample, so the eval's reshape would crash on the cluster.
-    values_per_sample = design_shape[0] * design_shape[1]
+    # element count: every sample must hold exactly `prod(design_shape)` values.
+    # Computing the product (rather than special-casing 2D as H*W) keeps the
+    # check correct for 3D (e.g. heatconduction3d's (51, 51, 51)) and 1D (e.g.
+    # power_electronics's (20,)) problems. Reshapeability (vs. just-spatial
+    # checks) also catches an out_channels != 1 generator -- a (B, 3, 50, 100)
+    # output has the right spatial dims but 3x too many values per sample, so
+    # the eval's reshape would crash on the cluster.
+    values_per_sample = 1
+    for d in design_shape:
+        values_per_sample *= d
+    shape_str = ", ".join(str(d) for d in design_shape)
     batch_ok = bool(out.shape) and out.shape[0] == _FORWARD_BATCH
     if batch_ok and out.numel() == _FORWARD_BATCH * values_per_sample:
         forward = {
             "ok": True,
             "detail": (
                 f"forward pass produced output shape {tuple(out.shape)}, "
-                f"reshapeable to (batch, {design_shape[0]}, {design_shape[1]})"
+                f"reshapeable to (batch, {shape_str})"
             ),
             "output_shape": list(out.shape),
         }
@@ -320,11 +331,10 @@ def _check_family_and_forward(
             "ok": False,
             "detail": (
                 f"forward pass ran but output shape {tuple(out.shape)} is not "
-                f"reshapeable to (batch={_FORWARD_BATCH}, {design_shape[0]}, "
-                f"{design_shape[1]}): the eval companion does "
-                f"gen_designs.reshape(n_samples, *design_shape), which needs exactly "
-                f"{values_per_sample} values per sample (an out_channels != 1 "
-                f"generator fails this)."
+                f"reshapeable to (batch={_FORWARD_BATCH}, {shape_str}): the "
+                "eval companion does gen_designs.reshape(n_samples, "
+                f"*design_shape), which needs exactly {values_per_sample} "
+                "values per sample (an out_channels != 1 generator fails this)."
             ),
             "output_shape": list(out.shape),
         }
@@ -649,12 +659,7 @@ def validate_training_script(
     # below reuse it instead of re-importing (and re-executing) the file. An
     # import failure is reported via the per-contract details + import_error,
     # and the returned module is None.
-    report, mod = contract_validator.validate_with_module(
-        path,
-        latent_dim=BEAMS2D_LATENT_DIM,
-        n_conds=BEAMS2D_N_CONDS,
-        design_shape=BEAMS2D_DESIGN_SHAPE,
-    )
+    report, mod = contract_validator.validate_with_module(path)
     import_error = report.extras.get("import_error")
 
     checks: dict[str, Any] = {
@@ -680,12 +685,7 @@ def validate_training_script(
         checks["forward_pass"] = dict(blocked)
     else:
         try:
-            family, forward = _check_family_and_forward(
-                mod,
-                latent_dim=BEAMS2D_LATENT_DIM,
-                n_conds=BEAMS2D_N_CONDS,
-                design_shape=BEAMS2D_DESIGN_SHAPE,
-            )
+            family, forward = _check_family_and_forward(mod)
         except Exception as e:  # pragma: no cover - backstop: tool must return a dict
             # _check_family_and_forward runs arbitrary candidate code; an
             # unanticipated raise must still come back as a structured failing

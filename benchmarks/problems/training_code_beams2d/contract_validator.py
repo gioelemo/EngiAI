@@ -55,18 +55,49 @@ from pathlib import Path
 import torch as th
 
 from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
+from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 
-# Canonical contract values for Beams2D's cGAN family. Matches the
-# defaults in engiopt's `cgan_cnn_2d/cgan_cnn_2d.py` Args dataclass --
-# critically, latent_dim is 32 there (not the DCGAN-paper default 100),
-# and the eval companion instantiates `Generator(latent_dim=run.config[
-# "latent_dim"], ...)`. Validating with the wrong default could falsely
-# reject a candidate that specialised its generator for the
-# eval-companion's 32-dim latent space. Override per problem if other
-# cGAN-family problems join the grid later.
-BEAMS2D_LATENT_DIM = 32
-BEAMS2D_N_CONDS = 4
-BEAMS2D_DESIGN_SHAPE: tuple[int, int] = (50, 100)
+# The default :class:`ProblemContract` every check is parameterised
+# against. Auto-introspected from engibench (see
+# ``benchmarks/shared/problem_contracts.py``); for ``beams2d`` this
+# resolves to ``design_shape=(50, 100)`` and ``n_conds=4`` -- the same
+# values that used to live as hand-maintained constants below. Now they
+# track engibench upstream automatically, so renaming a condition field
+# or shipping ``beams2d_v2`` with a different design_space updates the
+# validator with no code change here.
+#
+# Subsequent PRs (gan_2d on photonics2d, diffusion_2d_cond on
+# heatconduction2d, ...) pass a different problem contract to validate
+# candidates against other engibench problems without re-hardcoding the
+# shapes.
+#
+# ``PROBLEM_MANIFEST`` is empty when engibench is unavailable -- same
+# defensive pattern as ``BEAMS2D_CONTRACT`` below.
+try:
+    BEAMS2D_PROBLEM: ProblemContract = PROBLEM_MANIFEST["beams2d"]
+except KeyError as _missing_problem_exc:  # pragma: no cover - misconfig guard
+    msg = (
+        "PROBLEM_MANIFEST has no 'beams2d' entry. The training-code "
+        "benchmark requires engibench installed (it's a hard dependency "
+        "in pyproject.toml). If engibench IS installed and beams2d was "
+        "still skipped, introspect_engibench_problem logged the reason "
+        "at import time -- check stderr."
+    )
+    raise RuntimeError(msg) from _missing_problem_exc
+
+# Probe value the validator passes to the candidate's constructor to
+# check it builds. NOT a problem fact and NOT really beams2d-specific
+# either: every cgan/gan-family eval companion reads
+# ``run.config["latent_dim"]`` from wandb at sample time, so the
+# trained model carries its own value. We match engiopt's
+# ``cgan_cnn_2d/cgan_cnn_2d.py`` ``Args.latent_dim`` default
+# (critically 32, not the DCGAN-paper 100) so the validator doesn't
+# falsely reject a candidate that specialised its generator for the
+# eval companion's 32-dim latent space. PR 4+ will likely promote this
+# to ``AlgorithmContract.default_latent_dim`` so each engiopt
+# algorithm carries its own canonical probe value; until then, 32 is
+# the right default for every algorithm we validate today.
+PROBE_LATENT_DIM = 32
 
 # The default :class:`AlgorithmContract` every check is parameterised
 # against. Identifies WHICH wandb model_type to look for (``"generator"``)
@@ -515,7 +546,7 @@ def check_signature(
     *,
     latent_dim: int,
     n_conds: int,
-    design_shape: tuple[int, int],
+    design_shape: tuple[int, ...],
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
 ) -> ContractResult:
     """Contract 2: the primary model class's constructor takes the canonical kwargs.
@@ -558,7 +589,7 @@ def check_checkpoint(  # noqa: PLR0913
     *,
     latent_dim: int,
     n_conds: int,
-    design_shape: tuple[int, int],
+    design_shape: tuple[int, ...],
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
 ) -> ContractResult:
     """Contract 3: ``ckpt[<primary_model_type>]`` round-trips AND the source saves under that key.
@@ -668,13 +699,14 @@ def check_artifact_name(
     )
 
 
-def validate_with_module(
+def validate_with_module(  # noqa: PLR0913
     path: Path,
     *,
-    latent_dim: int = BEAMS2D_LATENT_DIM,
-    n_conds: int = BEAMS2D_N_CONDS,
-    design_shape: tuple[int, int] = BEAMS2D_DESIGN_SHAPE,
+    latent_dim: int = PROBE_LATENT_DIM,
+    n_conds: int | None = None,
+    design_shape: tuple[int, ...] | None = None,
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
+    problem: ProblemContract = BEAMS2D_PROBLEM,
 ) -> tuple[ValidationReport, types.ModuleType | None]:
     """Run all four contract checks AND return the imported candidate module.
 
@@ -685,8 +717,18 @@ def validate_with_module(
     in which case the report carries the import error exactly as
     :func:`validate` describes.
 
+    ``problem`` supplies the default ``n_conds`` and ``design_shape``;
+    pass an explicit ``n_conds=`` / ``design_shape=`` to override the
+    contract-derived value (the CLI uses this to honour ``--n-conds`` /
+    ``--design-shape`` flags). Pass a different ``problem=`` to validate
+    against a different engibench problem entirely.
+
     Returns a ``(report, module)`` tuple.
     """
+    if n_conds is None:
+        n_conds = problem.n_conds
+    if design_shape is None:
+        design_shape = problem.design_shape
     path = Path(path)
     src = path.read_text() if path.exists() else ""
 
@@ -742,13 +784,14 @@ def validate_with_module(
     return report, mod
 
 
-def validate(
+def validate(  # noqa: PLR0913
     path: Path,
     *,
-    latent_dim: int = BEAMS2D_LATENT_DIM,
-    n_conds: int = BEAMS2D_N_CONDS,
-    design_shape: tuple[int, int] = BEAMS2D_DESIGN_SHAPE,
+    latent_dim: int = PROBE_LATENT_DIM,
+    n_conds: int | None = None,
+    design_shape: tuple[int, ...] | None = None,
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
+    problem: ProblemContract = BEAMS2D_PROBLEM,
 ) -> ValidationReport:
     """Run all four contract checks on a candidate training file.
 
@@ -760,6 +803,11 @@ def validate(
     not module exec). The import traceback is stored under
     ``extras["import_error"]``.
 
+    ``problem`` supplies the default shape facts (``n_conds`` /
+    ``design_shape``); pass an explicit ``problem=`` to validate against
+    a different engibench problem, or override the individual kwargs to
+    keep ``problem`` but force a specific value (the CLI uses this).
+
     Thin wrapper over :func:`validate_with_module` that discards the
     module -- use that function directly when you also need the imported
     module (and want to avoid re-importing the candidate).
@@ -770,6 +818,7 @@ def validate(
         n_conds=n_conds,
         design_shape=design_shape,
         contract=contract,
+        problem=problem,
     )
     return report
 
@@ -786,22 +835,34 @@ def main() -> int:
         description="Validate the section-4 cross-file contracts on a candidate training file."
     )
     ap.add_argument("path", help="Path to a candidate training file (a single .py).")
-    ap.add_argument("--latent-dim", type=int, default=BEAMS2D_LATENT_DIM)
-    ap.add_argument("--n-conds", type=int, default=BEAMS2D_N_CONDS)
+    ap.add_argument("--latent-dim", type=int, default=PROBE_LATENT_DIM)
+    # ``--problem`` selects which engibench problem's shape facts to use
+    # as defaults. ``--n-conds`` / ``--design-shape`` override the
+    # problem's values when given explicitly (useful for ad-hoc probes).
+    ap.add_argument(
+        "--problem",
+        default="beams2d",
+        choices=sorted(PROBLEM_MANIFEST),
+        help="engibench problem whose design_shape/n_conds the validator uses",
+    )
+    ap.add_argument("--n-conds", type=int, default=None)
     ap.add_argument(
         "--design-shape",
         type=int,
-        nargs=2,
-        default=list(BEAMS2D_DESIGN_SHAPE),
-        metavar=("H", "W"),
+        nargs="+",
+        default=None,
+        metavar="D",
+        help="design tensor shape, e.g. `--design-shape 50 100` (2D) or `--design-shape 51 51 51` (3D)",
     )
     args = ap.parse_args()
 
+    problem = PROBLEM_MANIFEST[args.problem]
     report = validate(
         Path(args.path),
         latent_dim=args.latent_dim,
-        n_conds=args.n_conds,
-        design_shape=tuple(args.design_shape),
+        n_conds=args.n_conds,  # None -> problem.n_conds
+        design_shape=tuple(args.design_shape) if args.design_shape else None,
+        problem=problem,
     )
     _print_report(report)
     return 0 if report.ok else 1
