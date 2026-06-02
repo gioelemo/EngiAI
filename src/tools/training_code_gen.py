@@ -50,15 +50,15 @@ import torch as th
 from langchain_core.tools import tool
 from torch import nn
 
-from benchmarks.problems.training_code_beams2d import contract_validator
-from benchmarks.problems.training_code_beams2d.contract_validator import (
-    BEAMS2D_CONTRACT,
-    BEAMS2D_PROBLEM,
+from benchmarks.shared import contract_validator
+from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
+from benchmarks.shared.contract_validator import (
+    DEFAULT_CONTRACT,
+    DEFAULT_PROBLEM,
     PROBE_LATENT_DIM,
 )
-from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.family_handlers import get_handler
-from benchmarks.shared.problem_contracts import ProblemContract
+from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 
 logger = logging.getLogger(__name__)
 
@@ -176,8 +176,8 @@ def _check_family_and_forward(  # noqa: PLR0913
     latent_dim: int = PROBE_LATENT_DIM,
     n_conds: int | None = None,
     design_shape: tuple[int, ...] | None = None,
-    contract: AlgorithmContract = BEAMS2D_CONTRACT,
-    problem: ProblemContract = BEAMS2D_PROBLEM,
+    contract: AlgorithmContract = DEFAULT_CONTRACT,
+    problem: ProblemContract = DEFAULT_PROBLEM,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the family check and the primary-model forward pass on an imported module.
 
@@ -198,7 +198,7 @@ def _check_family_and_forward(  # noqa: PLR0913
     ``problem`` supplies the default ``n_conds`` and ``design_shape``;
     pass explicit ``n_conds=`` / ``design_shape=`` to override
     (synthesised problem contracts honour those instead of mutating the
-    default ``BEAMS2D_PROBLEM`` -- the existing CLI uses this).
+    default ``DEFAULT_PROBLEM`` -- the existing CLI uses this).
     """
     # Build the effective problem on the fly when the caller overrode
     # n_conds / design_shape so the handler sees a self-consistent contract.
@@ -551,27 +551,32 @@ def write_training_script(
 
 
 @tool
-def validate_training_script(
-    script_path: str, run_local_dryrun: bool = True
+def validate_training_script(  # noqa: PLR0912
+    script_path: str,
+    run_local_dryrun: bool = True,
+    problem_id: str = "beams2d",
+    algorithm_id: str = "cgan_cnn_2d",
 ) -> dict[str, Any]:
-    """Validate a beams2d cGAN training script locally before submitting it to HPC.
+    """Validate an engiopt training script locally before submitting it to HPC.
 
     The gate to run before spending cluster time on a training job. Runs five
     checks in order and reports each independently:
 
       1. syntax        -- the file compiles.
       2. contracts     -- the four cross-file contracts the eval companion relies
-                          on: a top-level ``Generator`` symbol, a
-                          ``Generator(latent_dim, n_conds, design_shape)``
-                          constructor, a checkpoint saved under the ``"generator"``
-                          key, and a wandb artifact named ``..._generator`` aliased
-                          with ``seed_{seed}``.
-      3. family        -- the generator is convolutional (the ``cgan_cnn_2d``
-                          family), not a pure MLP.
-      4. forward_pass  -- the generator actually runs a forward pass on the beams2d
-                          tensor shapes and returns an output the eval companion can
-                          reshape (catches a generator that constructs but crashes
-                          or produces the wrong size at call time).
+                          on: the algorithm's primary class is importable, its
+                          constructor takes the family's canonical kwargs, the
+                          checkpoint is saved under the algorithm's primary
+                          model_type key, and the wandb artifact name + seed
+                          alias match the algorithm's convention.
+      3. family        -- the candidate's primary model matches the algorithm's
+                          architectural family (e.g. convolutional for
+                          ``cgan_cnn_2d``, MLP for ``gan_2d``). Dispatched via
+                          :func:`benchmarks.shared.family_handlers.get_handler`.
+      4. forward_pass  -- the primary model actually runs a forward pass on the
+                          problem's tensor shapes and returns an output the eval
+                          companion can reshape (catches a model that constructs
+                          but crashes or produces the wrong size at call time).
       5. local_dryrun  -- runs the candidate as a subprocess (``--n-epochs 1
                           --batch-size 4``, wandb offline) against the real
                           engibench dataset. Catches the dataloader / sampler /
@@ -582,8 +587,13 @@ def validate_training_script(
                           ~30-60s on a clean candidate; opt-out via
                           ``run_local_dryrun=False`` for fast iteration.
 
-    All checks use the canonical beams2d constants (latent_dim=32, n_conds=4,
-    design_shape=(50, 100)); you do not pass them.
+    The shape facts (``n_conds``, ``design_shape``) come from
+    :data:`PROBLEM_MANIFEST[problem_id]`; the class name + checkpoint key +
+    artifact convention come from :data:`ALGORITHM_MANIFEST[algorithm_id]`;
+    the construction + forward + family-check rules come from the
+    :class:`FamilyHandler` dispatched on the algorithm. Defaults
+    (``beams2d`` + ``cgan_cnn_2d``) preserve the historical behaviour;
+    pass a different pair to validate other (problem, algorithm) combos.
 
     Args:
         script_path: Path to a candidate training ``.py`` file (e.g. the
@@ -593,6 +603,10 @@ def validate_training_script(
             (no point spending a subprocess to reproduce a syntax error). Set
             False to skip it for fast iteration; production / pre-submit
             validation should leave it on.
+        problem_id: Key into :data:`PROBLEM_MANIFEST` -- supplies ``n_conds``
+            and ``design_shape``. Defaults to ``"beams2d"``.
+        algorithm_id: Key into :data:`ALGORITHM_MANIFEST` -- supplies the
+            class name, model_type, and family. Defaults to ``"cgan_cnn_2d"``.
 
     Returns:
         Always the same shape:
@@ -602,10 +616,10 @@ def validate_training_script(
           A full run reports all eight (``syntax``, ``symbol``, ``signature``,
           ``checkpoint``, ``artifact_name``, ``family``, ``forward_pass``,
           ``local_dryrun``), but validation short-circuits on a precondition: a
-          missing file reports only ``file_found``, and a syntax error reports
-          only ``syntax`` (the later checks would all fail with the same
-          cause). Iterate ``checks`` / ``failed`` rather than assuming a fixed
-          key set.
+          missing file reports only ``file_found``, a syntax error reports
+          only ``syntax``, and an unknown ``problem_id`` / ``algorithm_id``
+          reports only the matching lookup error. Iterate ``checks`` /
+          ``failed`` rather than assuming a fixed key set.
         - failed: list[str] (names of the checks that did not pass)
         - message: str (an actionable summary)
     """
@@ -623,6 +637,44 @@ def validate_training_script(
             "failed": ["file_found"],
             "message": f"Training script not found: {script_path}",
         }
+
+    # Resolve the (problem, algorithm) pair before doing any work. A bad id
+    # is reported as a single ``problem_lookup`` / ``algorithm_lookup`` check
+    # rather than a confusing cascade of downstream failures.
+    if problem_id not in PROBLEM_MANIFEST:
+        available = ", ".join(sorted(PROBLEM_MANIFEST))
+        return {
+            "success": False,
+            "script_path": str(path),
+            "checks": {
+                "problem_lookup": {
+                    "ok": False,
+                    "detail": (
+                        f"unknown problem_id {problem_id!r}; available: {available}."
+                    ),
+                }
+            },
+            "failed": ["problem_lookup"],
+            "message": f"Unknown problem_id {problem_id!r}.",
+        }
+    if algorithm_id not in ALGORITHM_MANIFEST:
+        available = ", ".join(sorted(ALGORITHM_MANIFEST))
+        return {
+            "success": False,
+            "script_path": str(path),
+            "checks": {
+                "algorithm_lookup": {
+                    "ok": False,
+                    "detail": (
+                        f"unknown algorithm_id {algorithm_id!r}; available: {available}."
+                    ),
+                }
+            },
+            "failed": ["algorithm_lookup"],
+            "message": f"Unknown algorithm_id {algorithm_id!r}.",
+        }
+    problem = PROBLEM_MANIFEST[problem_id]
+    contract = ALGORITHM_MANIFEST[algorithm_id]
 
     src = path.read_text()
 
@@ -644,7 +696,9 @@ def validate_training_script(
     # below reuse it instead of re-importing (and re-executing) the file. An
     # import failure is reported via the per-contract details + import_error,
     # and the returned module is None.
-    report, mod = contract_validator.validate_with_module(path)
+    report, mod = contract_validator.validate_with_module(
+        path, contract=contract, problem=problem
+    )
     import_error = report.extras.get("import_error")
 
     checks: dict[str, Any] = {
@@ -670,7 +724,9 @@ def validate_training_script(
         checks["forward_pass"] = dict(blocked)
     else:
         try:
-            family, forward = _check_family_and_forward(mod)
+            family, forward = _check_family_and_forward(
+                mod, contract=contract, problem=problem
+            )
         except Exception as e:  # pragma: no cover - backstop: tool must return a dict
             # _check_family_and_forward runs arbitrary candidate code; an
             # unanticipated raise must still come back as a structured failing

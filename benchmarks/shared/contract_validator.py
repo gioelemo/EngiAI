@@ -8,30 +8,41 @@ itself completed. This validator makes those violations visible at
 template-authoring time and provides the structured judgment used by the
 section-9 `eval_contract_violated` scorer dimension.
 
-The four contracts (canonical for the Beams2D cGAN family):
-  1. SYMBOL          -- `from <module> import Generator` succeeds.
-  2. SIGNATURE       -- `Generator(latent_dim, n_conds, design_shape)` constructs.
-  3. CHECKPOINT      -- (a) the Generator's `state_dict` round-trips via
-                          `torch.save({"generator": ...})` + `load_state_dict`,
-                          AND (b) the source file actually saves under the
-                          `"generator"` key.
-  4. ARTIFACT NAME   -- the source file logs a wandb artifact whose name
-                          ends in `_generator` and aliases the run with
-                          a `seed_{seed}` tag.
+The four contracts (instantiated below for the canonical
+``(beams2d, cgan_cnn_2d)`` pair via :data:`DEFAULT_PROBLEM` /
+:data:`DEFAULT_CONTRACT`; the same checks parameterise on any
+(problem, algorithm) the contracts data model can express):
 
-The class-level check on contract 3 catches a malformed `NetG`; the
+  1. SYMBOL          -- the algorithm's primary model class
+                          (``contract.class_names[contract.primary_model_type]``)
+                          is importable by name from the candidate.
+  2. SIGNATURE       -- the primary class's constructor takes the
+                          family's canonical kwargs (``(latent_dim,
+                          n_conds, design_shape)`` for cgan,
+                          ``(latent_dim, design_shape)`` for gan, ...).
+  3. CHECKPOINT      -- (a) the model's ``state_dict`` round-trips via
+                          ``torch.save({<model_type>: ...})`` +
+                          ``load_state_dict``, AND (b) the source file
+                          actually saves under the
+                          ``contract.primary_model_type`` key.
+  4. ARTIFACT NAME   -- the source file logs a wandb artifact whose name
+                          ends in ``_<primary_model_type>`` and aliases
+                          the run with a ``seed_{seed}`` tag.
+
+The class-level check on contract 3 catches a malformed class; the
 source-level check catches the case where the class is fine but the
 B8 checkpoint block was dropped or renamed (the failure mode found in
 the DCGAN feasibility spike, gpt-5.4 seed-2).
 
 Usage as a CLI:
 
-    python -m benchmarks.problems.training_code_beams2d.contract_validator \
-        path/to/agent_produced_training_file.py
+    python -m benchmarks.shared.contract_validator \
+        path/to/agent_produced_training_file.py \
+        [--problem beams2d --algorithm cgan_cnn_2d]
 
-Usage as a library (this is how the Week-4 scorer should integrate):
+Usage as a library:
 
-    from benchmarks.problems.training_code_beams2d.contract_validator import (
+    from benchmarks.shared.contract_validator import (
         validate, ValidationReport,
     )
 
@@ -58,74 +69,76 @@ from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmC
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 
 # The default :class:`ProblemContract` every check is parameterised
-# against. Auto-introspected from engibench (see
-# ``benchmarks/shared/problem_contracts.py``); for ``beams2d`` this
-# resolves to ``design_shape=(50, 100)`` and ``n_conds=4`` -- the same
-# values that used to live as hand-maintained constants below. Now they
-# track engibench upstream automatically, so renaming a condition field
-# or shipping ``beams2d_v2`` with a different design_space updates the
-# validator with no code change here.
-#
-# Subsequent PRs (gan_2d on photonics2d, diffusion_2d_cond on
-# heatconduction2d, ...) pass a different problem contract to validate
-# candidates against other engibench problems without re-hardcoding the
-# shapes.
+# against. Auto-introspected from engibench: for ``beams2d`` this
+# resolves to ``design_shape=(50, 100)`` and ``n_conds=4`` -- so the
+# values track engibench upstream automatically, including renaming a
+# condition field or shipping ``beams2d_v2``. ``beams2d`` is the
+# default because it's the first (and currently only) problem the
+# training-code benchmark targets end-to-end; pass ``problem=`` to
+# :func:`validate` to validate against any other entry in
+# :data:`PROBLEM_MANIFEST`.
 #
 # ``PROBLEM_MANIFEST`` is empty when engibench is unavailable -- same
-# defensive pattern as ``BEAMS2D_CONTRACT`` below.
+# defensive pattern as :data:`DEFAULT_CONTRACT` below.
+_DEFAULT_PROBLEM_ID = "beams2d"
 try:
-    BEAMS2D_PROBLEM: ProblemContract = PROBLEM_MANIFEST["beams2d"]
+    DEFAULT_PROBLEM: ProblemContract = PROBLEM_MANIFEST[_DEFAULT_PROBLEM_ID]
 except KeyError as _missing_problem_exc:  # pragma: no cover - misconfig guard
     msg = (
-        "PROBLEM_MANIFEST has no 'beams2d' entry. The training-code "
-        "benchmark requires engibench installed (it's a hard dependency "
-        "in pyproject.toml). If engibench IS installed and beams2d was "
-        "still skipped, introspect_engibench_problem logged the reason "
-        "at import time -- check stderr."
+        f"PROBLEM_MANIFEST has no {_DEFAULT_PROBLEM_ID!r} entry. The "
+        "training-code benchmark requires engibench installed (it's a "
+        "hard dependency in pyproject.toml). If engibench IS installed "
+        f"and {_DEFAULT_PROBLEM_ID} was still skipped, "
+        "introspect_engibench_problem logged the reason at import time "
+        "-- check stderr."
     )
     raise RuntimeError(msg) from _missing_problem_exc
 
 # Probe value the validator passes to the candidate's constructor to
-# check it builds. NOT a problem fact and NOT really beams2d-specific
+# check it builds. NOT a problem fact and NOT algorithm-specific
 # either: every cgan/gan-family eval companion reads
 # ``run.config["latent_dim"]`` from wandb at sample time, so the
 # trained model carries its own value. We match engiopt's
 # ``cgan_cnn_2d/cgan_cnn_2d.py`` ``Args.latent_dim`` default
 # (critically 32, not the DCGAN-paper 100) so the validator doesn't
 # falsely reject a candidate that specialised its generator for the
-# eval companion's 32-dim latent space. PR 4+ will likely promote this
+# eval companion's 32-dim latent space. A future PR can promote this
 # to ``AlgorithmContract.default_latent_dim`` so each engiopt
 # algorithm carries its own canonical probe value; until then, 32 is
 # the right default for every algorithm we validate today.
 PROBE_LATENT_DIM = 32
 
 # The default :class:`AlgorithmContract` every check is parameterised
-# against. Identifies WHICH wandb model_type to look for (``"generator"``)
-# and WHICH Python class to import (``"Generator"``); the cross-file
-# string conventions everywhere else in this file derive from these
-# two facts. Defaulting to ``cgan_cnn_2d`` keeps existing callers
-# (the training-code scorer, the CLI, every test) byte-equivalent to
-# the pre-contract behaviour. Subsequent PRs (gan_2d, diffusion_2d_cond,
-# vqgan, ...) pass a different contract to validate other algorithms.
+# against. Identifies WHICH wandb model_type to look for (``"generator"``
+# for cgan_cnn_2d) and WHICH Python class to import (``"Generator"``);
+# the cross-file string conventions everywhere else in this file derive
+# from those two facts. Defaulting to ``cgan_cnn_2d`` is the first
+# algorithm the training-code benchmark validates end-to-end; pass
+# ``contract=`` to :func:`validate` to target any other entry in
+# :data:`ALGORITHM_MANIFEST` (PR 4 wired gan_2d through
+# ``GanMlpHandler``; PR 5+ extends the dispatcher).
 #
-# ``ALGORITHM_MANIFEST`` is empty when engiopt is unavailable -- ``engiopt``
+# ``ALGORITHM_MANIFEST`` is empty when engiopt is unavailable -- engiopt
 # is a hard dependency in ``pyproject.toml`` so this only fires in a
 # misconfigured environment, but a bare ``KeyError`` would leave the
 # cause invisible. Raise a clear ``RuntimeError`` instead that names the
 # fix (install engiopt) and the diagnostic surface (the import-time
 # warning logged by ``introspect_engiopt_algorithm``). We deliberately do
 # *not* fall back to a hard-coded contract literal: that would create a
-# second source of truth that silently drifts when engiopt renames classes
-# or model_types upstream, defeating the point of PR 1's auto-introspection.
+# second source of truth that silently drifts when engiopt renames
+# classes or model_types upstream, defeating the point of PR 1's
+# auto-introspection.
+_DEFAULT_ALGORITHM_ID = "cgan_cnn_2d"
 try:
-    BEAMS2D_CONTRACT: AlgorithmContract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
+    DEFAULT_CONTRACT: AlgorithmContract = ALGORITHM_MANIFEST[_DEFAULT_ALGORITHM_ID]
 except KeyError as _missing_contract_exc:  # pragma: no cover - misconfig guard
     msg = (
-        "ALGORITHM_MANIFEST has no 'cgan_cnn_2d' entry. The training-code "
-        "benchmark requires engiopt installed (it's a hard dependency in "
-        "pyproject.toml). If engiopt IS installed and cgan_cnn_2d was still "
-        "skipped, introspect_engiopt_algorithm logged the reason at import "
-        "time -- check stderr or fix the OVERRIDE."
+        f"ALGORITHM_MANIFEST has no {_DEFAULT_ALGORITHM_ID!r} entry. "
+        "The training-code benchmark requires engiopt installed (it's "
+        "a hard dependency in pyproject.toml). If engiopt IS installed "
+        f"and {_DEFAULT_ALGORITHM_ID} was still skipped, "
+        "introspect_engiopt_algorithm logged the reason at import time "
+        "-- check stderr or fix the OVERRIDE."
     )
     raise RuntimeError(msg) from _missing_contract_exc
 
@@ -514,7 +527,7 @@ def _import_candidate(path: Path):
     return mod
 
 
-def check_symbol(mod, contract: AlgorithmContract = BEAMS2D_CONTRACT) -> ContractResult:
+def check_symbol(mod, contract: AlgorithmContract = DEFAULT_CONTRACT) -> ContractResult:
     """Contract 1: the contract's primary model class is importable by name and resolves to a class.
 
     ``contract.class_names[contract.primary_model_type]`` is the class
@@ -547,7 +560,7 @@ def check_signature(
     latent_dim: int,
     n_conds: int,
     design_shape: tuple[int, ...],
-    contract: AlgorithmContract = BEAMS2D_CONTRACT,
+    contract: AlgorithmContract = DEFAULT_CONTRACT,
 ) -> ContractResult:
     """Contract 2: the primary model class's constructor takes the canonical kwargs.
 
@@ -590,7 +603,7 @@ def check_checkpoint(  # noqa: PLR0913
     latent_dim: int,
     n_conds: int,
     design_shape: tuple[int, ...],
-    contract: AlgorithmContract = BEAMS2D_CONTRACT,
+    contract: AlgorithmContract = DEFAULT_CONTRACT,
 ) -> ContractResult:
     """Contract 3: ``ckpt[<primary_model_type>]`` round-trips AND the source saves under that key.
 
@@ -659,7 +672,7 @@ def check_checkpoint(  # noqa: PLR0913
 
 
 def check_artifact_name(
-    src: str, contract: AlgorithmContract = BEAMS2D_CONTRACT
+    src: str, contract: AlgorithmContract = DEFAULT_CONTRACT
 ) -> ContractResult:
     """Contract 4: source logs a ``_<primary_model_type>`` artifact with a ``seed_{seed}`` alias.
 
@@ -705,8 +718,8 @@ def validate_with_module(  # noqa: PLR0913
     latent_dim: int = PROBE_LATENT_DIM,
     n_conds: int | None = None,
     design_shape: tuple[int, ...] | None = None,
-    contract: AlgorithmContract = BEAMS2D_CONTRACT,
-    problem: ProblemContract = BEAMS2D_PROBLEM,
+    contract: AlgorithmContract = DEFAULT_CONTRACT,
+    problem: ProblemContract = DEFAULT_PROBLEM,
 ) -> tuple[ValidationReport, types.ModuleType | None]:
     """Run all four contract checks AND return the imported candidate module.
 
@@ -790,8 +803,8 @@ def validate(  # noqa: PLR0913
     latent_dim: int = PROBE_LATENT_DIM,
     n_conds: int | None = None,
     design_shape: tuple[int, ...] | None = None,
-    contract: AlgorithmContract = BEAMS2D_CONTRACT,
-    problem: ProblemContract = BEAMS2D_PROBLEM,
+    contract: AlgorithmContract = DEFAULT_CONTRACT,
+    problem: ProblemContract = DEFAULT_PROBLEM,
 ) -> ValidationReport:
     """Run all four contract checks on a candidate training file.
 

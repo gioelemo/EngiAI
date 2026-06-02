@@ -353,10 +353,10 @@ def test_cgan_cnn_2d_real_source_passes_under_cgan_cnn_handler(
     real engiopt cgan_cnn_2d Generator passes every CGanCnnHandler
     check under the beams2d problem contract.
     """
-    from benchmarks.problems.training_code_beams2d.contract_validator import (
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.contract_validator import (
         _import_candidate,
     )
-    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
 
     mod = _import_candidate(cgan_cnn_2d_path)
     contract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
@@ -385,10 +385,10 @@ def test_gan_2d_real_source_passes_under_gan_mlp_handler(
     flat z, single-arg forward) is validated correctly via
     GanMlpHandler with zero code changes outside the handler module.
     """
-    from benchmarks.problems.training_code_beams2d.contract_validator import (
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.contract_validator import (
         _import_candidate,
     )
-    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
 
     mod = _import_candidate(gan_2d_path)
     contract = ALGORITHM_MANIFEST["gan_2d"]
