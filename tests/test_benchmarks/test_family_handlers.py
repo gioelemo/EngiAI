@@ -288,11 +288,28 @@ class TestGetHandler:
         assert isinstance(h, GanMlpHandler)
 
     def test_diffusion_2d_cond_routes_to_diffusion_handler(self) -> None:
-        # PR 5: diffusion has only one architecture (UNet from
-        # ``diffusers``); the CNN/MLP axis doesn't apply -- one
-        # handler covers every diffusion_* algorithm.
+        # PR 5 ships DiffusionHandler for the diffusers UNet variant
+        # (``UNet2DConditionModel``). The dispatcher narrows by algo
+        # name (not just by family) because diffusion has two
+        # incompatible architectures behind the same family label --
+        # see :meth:`test_diffusion_1d_raises_until_diffusion_1d_handler`.
         h = get_handler(_contract("diffusion_2d_cond", "diffusion"))
         assert isinstance(h, DiffusionHandler)
+
+    def test_diffusion_1d_raises_until_diffusion_1d_handler(self) -> None:
+        """diffusion_1d uses Unet1D from ``denoising_diffusion_pytorch`` --
+        a different library with a different constructor signature than
+        the ``diffusers`` UNet that ``DiffusionHandler`` is built for.
+
+        The dispatcher must NOT route diffusion_1d to DiffusionHandler;
+        the resulting ``UNet2DConditionModel``-shaped kwargs would
+        produce a confusing ``TypeError`` on ``Unet1D(sample_size=...,
+        cross_attention_dim=64, ...)`` instead of the clean
+        ``NotImplementedError`` callers expect. Pins the narrowing so
+        a future refactor can't silently regress.
+        """
+        with pytest.raises(NotImplementedError, match="No FamilyHandler"):
+            get_handler(_contract("diffusion_1d", "diffusion"))
 
     @pytest.mark.parametrize(
         ("algo", "family"),
@@ -302,6 +319,8 @@ class TestGetHandler:
             ("vqgan", "vqgan"),  # VqganHandler -- PR 6
             ("pixel_cnn_pp_2d", "pixelcnn"),  # PixelCnnHandler -- PR 8
             ("cgan_vae", "vae"),  # VaeHandler -- PR 7+
+            # Diffusion1dHandler -- PR 8 (Unet1D, different from DiffusionHandler).
+            ("diffusion_1d", "diffusion"),
         ],
     )
     def test_unsupported_combos_raise_with_actionable_message(
@@ -468,6 +487,24 @@ class TestConstructModel:
         assert model.config.encoder_hid_dim == _BEAMS2D.n_conds
         # Sample-size matches the problem's design_shape (B, 1, H, W).
         assert tuple(model.config.sample_size) == _BEAMS2D.design_shape
+
+    def test_diffusion_family_rejects_non_unet2dconditionmodel_class(self) -> None:
+        """Calling ``construct_model(family="diffusion", model_cls=<other>)``
+        raises a clean ``NotImplementedError`` -- not a confusing TypeError.
+
+        Guards the ``diffusion_1d`` regression path. ``check_signature`` /
+        ``check_checkpoint`` call ``construct_model`` directly (bypassing
+        ``get_handler``), so the gate on ``model_cls.__name__`` is what
+        prevents an ``Unet1D`` candidate from being constructed with
+        diffusers' 10-kwarg signature.
+        """
+
+        class Unet1D:  # name matters; mirrors denoising_diffusion_pytorch
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+        with pytest.raises(NotImplementedError, match="UNet2DConditionModel"):
+            construct_model(Unet1D, latent_dim=32, problem=_BEAMS2D, family="diffusion")
 
     @pytest.mark.parametrize(
         "family",

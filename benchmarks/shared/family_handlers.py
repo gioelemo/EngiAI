@@ -115,13 +115,32 @@ def construct_model(
             design_shape=problem.design_shape,
         )
     if family == "diffusion":
-        # UNet2DConditionModel from the ``diffusers`` library, with the
-        # canonical engiopt-source-of-truth kwargs (see
-        # ``engiopt/diffusion_2d_cond/diffusion_2d_cond.py`` line ~269).
-        # The agent's training file MUST import the class from
-        # diffusers and instantiate it with these exact kwargs to
-        # honour the diffusion-family contract. ``latent_dim`` is
-        # unused here -- diffusion doesn't take a latent input.
+        # The diffusion family has multiple architectures with
+        # incompatible constructors:
+        #
+        # * ``diffusion_2d_cond`` uses ``UNet2DConditionModel`` from
+        #   the ``diffusers`` library (the 10 kwargs below).
+        # * ``diffusion_1d`` uses ``Unet1D`` from
+        #   ``denoising_diffusion_pytorch`` (a different API).
+        #
+        # PR 5 supports only the diffusers variant. Gate by the
+        # class name so an unsupported variant raises the same clean
+        # NotImplementedError the unknown-family branch raises,
+        # instead of calling diffusers kwargs on the wrong class and
+        # producing a misleading TypeError. ``latent_dim`` is unused
+        # in either branch -- diffusion doesn't take a latent input.
+        if model_cls.__name__ != "UNet2DConditionModel":
+            msg = (
+                f"construct_model: family='diffusion' currently only "
+                f"supports ``UNet2DConditionModel`` from the diffusers "
+                f"library; got {model_cls.__name__!r}. The other "
+                "diffusion variant (``Unet1D`` from "
+                "``denoising_diffusion_pytorch``, used by "
+                "``diffusion_1d``) has a different constructor "
+                "signature and needs its own family branch (planned "
+                "for PR 8)."
+            )
+            raise NotImplementedError(msg)
         return model_cls(
             sample_size=problem.design_shape,
             in_channels=1,
@@ -491,10 +510,14 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
         return CGanCnnHandler()
     if (not is_conditional) and (not is_cnn) and contract.family == "gan":
         return GanMlpHandler()
-    # Diffusion has only one architecture (UNet from diffusers); the
-    # CNN/MLP axis doesn't apply -- one handler covers every diffusion_*
-    # algorithm.
-    if contract.family == "diffusion":
+    # Diffusion has multiple architectures behind the same family
+    # label: ``diffusion_2d_cond`` uses UNet from ``diffusers``;
+    # ``diffusion_1d`` uses Unet1D from ``denoising_diffusion_pytorch``
+    # with a different constructor + forward path. DiffusionHandler
+    # only knows the diffusers variant, so we narrow by algorithm
+    # name -- the Unet1D variant falls through to NotImplementedError
+    # with a message naming the missing handler.
+    if contract.algo == "diffusion_2d_cond":
         return DiffusionHandler()
 
     msg = (
@@ -504,7 +527,9 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
         "(family, cnn/mlp) combos: CGanMlpHandler (cgan_2d / "
         "cgan_1d / cgan_bezier), GanCnnHandler (gan_cnn_2d), "
         "VqganHandler (vqgan), PixelCnnHandler (pixel_cnn_pp_2d), "
-        "VaeHandler (cgan_vae)."
+        "VaeHandler (cgan_vae), Diffusion1dHandler (diffusion_1d -- "
+        "uses Unet1D from denoising_diffusion_pytorch, distinct from "
+        "DiffusionHandler's diffusers UNet)."
     )
     raise NotImplementedError(msg)
 
