@@ -57,6 +57,7 @@ from benchmarks.problems.training_code_beams2d.contract_validator import (
     PROBE_LATENT_DIM,
 )
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
+from benchmarks.shared.family_handlers import get_handler
 from benchmarks.shared.problem_contracts import ProblemContract
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ def _compile_check(src: str, path: Path) -> tuple[bool, str]:
     return True, "compiles without syntax errors"
 
 
-def _check_family_and_forward(  # noqa: PLR0912, PLR0913
+def _check_family_and_forward(  # noqa: PLR0913
     mod: Any,
     *,
     latent_dim: int = PROBE_LATENT_DIM,
@@ -186,26 +187,31 @@ def _check_family_and_forward(  # noqa: PLR0912, PLR0913
     (the family check can't introspect a model that won't build, and the forward
     pass can't run it).
 
-    ``contract`` names the class to look up on ``mod``
-    (``contract.class_names[contract.primary_model_type]``). ``problem`` supplies
-    the default ``n_conds`` and ``design_shape``; pass explicit ``n_conds=`` /
-    ``design_shape=`` to override. Currently only ``cgan`` / ``gan`` families
-    are supported by this checker -- the convolutional family check + the
-    ``Generator(z, c) -> (B, 1, H, W)`` forward shape are cgan/gan-shaped
-    assertions. Other families raise ``NotImplementedError`` so they fail
-    loudly rather than silently passing the wrong check; subsequent PRs add
-    per-family handlers (diffusion, VQGAN, ...).
+    The construction + forward + architecture-sanity rules are
+    family-specific. :func:`benchmarks.shared.family_handlers.get_handler`
+    picks the right :class:`FamilyHandler` for ``contract``; this function
+    orchestrates the handler calls and the family-agnostic output-shape
+    check (reshape into ``problem.design_shape``). Families without a
+    handler raise ``NotImplementedError`` -- subsequent PRs add
+    handlers (diffusion, VQGAN, ...).
+
+    ``problem`` supplies the default ``n_conds`` and ``design_shape``;
+    pass explicit ``n_conds=`` / ``design_shape=`` to override
+    (synthesised problem contracts honour those instead of mutating the
+    default ``BEAMS2D_PROBLEM`` -- the existing CLI uses this).
     """
-    if n_conds is None:
-        n_conds = problem.n_conds
-    if design_shape is None:
-        design_shape = problem.design_shape
-    if contract.family not in {"cgan", "gan"}:
-        raise NotImplementedError(
-            f"_check_family_and_forward currently supports the cgan/gan families "
-            f"(convolutional Generator with z/c inputs); contract {contract.algo!r} "
-            f"has family {contract.family!r}. A per-family handler is needed."
+    # Build the effective problem on the fly when the caller overrode
+    # n_conds / design_shape so the handler sees a self-consistent contract.
+    if n_conds is not None or design_shape is not None:
+        problem = ProblemContract(
+            problem_id=problem.problem_id,
+            design_shape=design_shape
+            if design_shape is not None
+            else problem.design_shape,
+            n_conds=n_conds if n_conds is not None else problem.n_conds,
         )
+
+    handler = get_handler(contract)
 
     class_name = contract.class_names[contract.primary_model_type]
     model_cls = getattr(mod, class_name, None)
@@ -214,9 +220,7 @@ def _check_family_and_forward(  # noqa: PLR0912, PLR0913
         return dict(skip), dict(skip)
 
     try:
-        gen = model_cls(
-            latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
-        )
+        gen = handler.construct(model_cls, latent_dim=latent_dim, problem=problem)
     except Exception as e:
         err = {
             "ok": False,
@@ -242,49 +246,25 @@ def _check_family_and_forward(  # noqa: PLR0912, PLR0913
 
     gen.eval()
 
-    # Family check: a cgan/gan generator is convolutional. A pure-MLP
-    # generator (only nn.Linear) is the wrong family -- the failure mode smaller
-    # models showed in the DCGAN feasibility spike. We require at least one
-    # Conv2d / ConvTranspose2d and deliberately do NOT forbid nn.Linear: a small
-    # linear projection of the latent vector is a legitimate design choice.
-    conv_layers = [
-        type(m).__name__
-        for m in gen.modules()
-        if isinstance(m, (nn.Conv2d, nn.ConvTranspose2d))
-    ]
-    if conv_layers:
-        family = {
-            "ok": True,
-            "detail": f"convolutional generator ({len(conv_layers)} conv layer(s))",
-            "conv_layers": conv_layers,
-        }
-    else:
-        family = {
-            "ok": False,
-            "detail": (
-                f"generator has no Conv2d/ConvTranspose2d layers -- looks like an MLP, "
-                f"not the convolutional {contract.algo} family. The eval companion and the "
-                f"discriminator expect a spatial (image) generator."
-            ),
-            "conv_layers": [],
-        }
+    # Architecture sanity is family-specific -- delegate to the handler.
+    family_ok, family_detail, family_extras = handler.family_check(gen)
+    family = {"ok": family_ok, "detail": family_detail, **family_extras}
 
     # Forward pass: construction succeeding does not mean forward runs. Catches
     # the kernel-larger-than-feature-map class of bug that only raises at call
-    # time. Inputs mirror the source-of-truth contract: z (B, latent_dim, 1, 1),
-    # c (B, n_conds, 1, 1); output spatial dims must equal design_shape.
-    z = th.randn(_FORWARD_BATCH, latent_dim, 1, 1)
-    c = th.randn(_FORWARD_BATCH, n_conds, 1, 1)
+    # time. The handler knows the right (z[, c]) shapes for its family.
     try:
-        with th.no_grad():
-            out = gen(z, c)
+        out = handler.forward(
+            gen, batch_size=_FORWARD_BATCH, latent_dim=latent_dim, problem=problem
+        )
     except Exception as e:
         forward = {
             "ok": False,
             "detail": (
                 f"generator forward pass raised {type(e).__name__}: {e}. "
                 "Construction succeeded but the layers don't compose -- commonly a "
-                "transposed-conv kernel larger than its input feature map."
+                "transposed-conv kernel larger than its input feature map, or a "
+                "mismatched latent rank (spatial-z model fed a flat z, or vice versa)."
             ),
         }
         return family, forward
@@ -298,10 +278,15 @@ def _check_family_and_forward(  # noqa: PLR0912, PLR0913
             "ok": False,
             "detail": (
                 f"generator forward pass returned {type(out).__name__}, "
-                "expected a single torch.Tensor of shape (batch, channels, H, W)."
+                "expected a single torch.Tensor reshapeable to (batch, *design_shape)."
             ),
         }
         return family, forward
+
+    # design_shape may have been overridden via the kwarg path; pull the
+    # canonical value off the (possibly-rebuilt) problem contract so the
+    # shape-check messages match what the handler ran.
+    design_shape = problem.design_shape
 
     # The eval companion does `gen_designs.reshape(n_samples, *design_shape)`
     # (evaluate_cgan_cnn_2d.py). That pins both the batch dim and the per-sample
