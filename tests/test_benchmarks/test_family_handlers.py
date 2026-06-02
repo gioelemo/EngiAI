@@ -315,33 +315,11 @@ class TestFamilyHandlerProtocol:
 
 # ---------------------------------------------------------------------------
 # Layer 3: live engiopt integration
+#
+# The ``cgan_cnn_2d_path`` and ``gan_2d_path`` fixtures live in
+# ``tests/test_benchmarks/conftest.py`` -- pytest auto-discovers them
+# from any test under this directory.
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def cgan_cnn_2d_path() -> Path:
-    engiopt = pytest.importorskip("engiopt")
-    try:
-        import engibench.utils.all_problems  # noqa: F401
-    except Exception as e:  # pragma: no cover - environment-specific guard
-        pytest.skip(f"engibench is not importable: {e}")
-    candidate = Path(engiopt.__file__).parent / "cgan_cnn_2d" / "cgan_cnn_2d.py"
-    if not candidate.exists():
-        pytest.skip(f"engiopt cgan_cnn_2d.py not found at {candidate}")
-    return candidate
-
-
-@pytest.fixture(scope="module")
-def gan_2d_path() -> Path:
-    engiopt = pytest.importorskip("engiopt")
-    try:
-        import engibench.utils.all_problems  # noqa: F401
-    except Exception as e:  # pragma: no cover - environment-specific guard
-        pytest.skip(f"engibench is not importable: {e}")
-    candidate = Path(engiopt.__file__).parent / "gan_2d" / "gan_2d.py"
-    if not candidate.exists():
-        pytest.skip(f"engiopt gan_2d.py not found at {candidate}")
-    return candidate
 
 
 @pytest.mark.unit

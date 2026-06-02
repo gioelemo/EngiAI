@@ -41,6 +41,26 @@ from benchmarks.shared.problem_contracts import ProblemContract
 # ---------------------------------------------------------------------------
 
 
+# Families whose constructor takes an ``n_conds`` kwarg (i.e. conditional
+# models). Single source of truth for "does this family receive
+# n_conds?" -- consumed by :func:`construct_model` for dispatch AND by
+# :func:`benchmarks.shared.contract_validator.check_signature`'s
+# success-message conditional. Subsequent PRs that add a new
+# conditional family (e.g. ``diffusion_cond``, ``cgan_vae``) update
+# only this set; the dispatch + reporting tracks automatically.
+CONDITIONAL_FAMILIES: frozenset[str] = frozenset({"cgan"})
+
+
+def family_uses_n_conds(family: str) -> bool:
+    """True iff the family's canonical constructor takes ``n_conds``.
+
+    Membership test against :data:`CONDITIONAL_FAMILIES`. Exposed as a
+    function so callers don't have to import the frozenset directly --
+    keeps the conditional-family knowledge encapsulated.
+    """
+    return family in CONDITIONAL_FAMILIES
+
+
 def construct_model(
     model_cls: type,
     *,
@@ -59,6 +79,14 @@ def construct_model(
       * ``gan`` family (gan_2d, gan_1d, gan_bezier, gan_cnn_2d):
         ``(latent_dim, design_shape)`` -- no ``n_conds``.
 
+    Note: listing ``gan_cnn_2d`` here covers *constructor* dispatch
+    only. End-to-end validation also needs a per-architecture
+    :class:`FamilyHandler` -- for ``gan_cnn_2d`` that's
+    ``GanCnnHandler``, scheduled for a later PR. Today
+    ``construct_model`` would build a ``gan_cnn_2d`` candidate
+    correctly, but ``get_handler`` raises ``NotImplementedError`` for
+    it (no forward / family_check yet).
+
     Used by :func:`check_signature` / :func:`check_checkpoint` (which only
     need the constructor signature, not the full forward shape) AND by
     each :class:`FamilyHandler`'s own ``construct`` (so there's one
@@ -71,7 +99,7 @@ def construct_model(
     instead of silently picking up the cgan kwargs and producing a
     misleading TypeError.
     """
-    if family == "cgan":
+    if family_uses_n_conds(family):
         return model_cls(
             latent_dim=latent_dim,
             n_conds=problem.n_conds,
@@ -337,9 +365,11 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
 
 
 __all__ = [
+    "CONDITIONAL_FAMILIES",
     "CGanCnnHandler",
     "FamilyHandler",
     "GanMlpHandler",
     "construct_model",
+    "family_uses_n_conds",
     "get_handler",
 ]

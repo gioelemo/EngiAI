@@ -66,7 +66,7 @@ from pathlib import Path
 import torch as th
 
 from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
-from benchmarks.shared.family_handlers import construct_model
+from benchmarks.shared.family_handlers import construct_model, family_uses_n_conds
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 
 # The default :class:`ProblemContract` every check is parameterised
@@ -589,7 +589,11 @@ def check_signature(
             f"constructed via the {contract.family!r}-family kwargs for "
             f"{contract.algo!r} on problem {problem.problem_id!r} "
             f"(latent_dim={latent_dim}, design_shape={problem.design_shape}"
-            + (f", n_conds={problem.n_conds}" if contract.family == "cgan" else "")
+            + (
+                f", n_conds={problem.n_conds}"
+                if family_uses_n_conds(contract.family)
+                else ""
+            )
             + ")",
         )
     except TypeError as e:
