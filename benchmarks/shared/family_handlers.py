@@ -37,6 +37,61 @@ from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.problem_contracts import ProblemContract
 
 # ---------------------------------------------------------------------------
+# Family-aware construction
+# ---------------------------------------------------------------------------
+
+
+def construct_model(
+    model_cls: type,
+    *,
+    latent_dim: int,
+    problem: ProblemContract,
+    family: str,
+) -> nn.Module:
+    """Instantiate ``model_cls`` with the family's canonical constructor kwargs.
+
+    Dispatches on ``family`` ALONE -- not on the CNN/MLP axis the full
+    :class:`FamilyHandler` cares about. The constructor signature is
+    fixed per family across both architectural variants:
+
+      * ``cgan`` family (cgan_cnn_2d, cgan_cnn_3d, cgan_2d, cgan_1d,
+        cgan_bezier, cgan_vae): ``(latent_dim, n_conds, design_shape)``.
+      * ``gan`` family (gan_2d, gan_1d, gan_bezier, gan_cnn_2d):
+        ``(latent_dim, design_shape)`` -- no ``n_conds``.
+
+    Used by :func:`check_signature` / :func:`check_checkpoint` (which only
+    need the constructor signature, not the full forward shape) AND by
+    each :class:`FamilyHandler`'s own ``construct`` (so there's one
+    source of truth -- a future tightening of the cgan-family kwargs
+    updates here and the handlers track automatically).
+
+    Other families (diffusion, VQGAN, pixelcnn, vae) need their own
+    constructor shapes; subsequent PRs extend this dispatch as they
+    join the grid. Today they raise ``NotImplementedError`` here
+    instead of silently picking up the cgan kwargs and producing a
+    misleading TypeError.
+    """
+    if family == "cgan":
+        return model_cls(
+            latent_dim=latent_dim,
+            n_conds=problem.n_conds,
+            design_shape=problem.design_shape,
+        )
+    if family == "gan":
+        return model_cls(
+            latent_dim=latent_dim,
+            design_shape=problem.design_shape,
+        )
+    msg = (
+        f"construct_model: family {family!r} is not yet supported. "
+        "Currently the validator routes cgan + gan families through "
+        "the family-aware constructor; diffusion / vqgan / pixelcnn / "
+        "vae each need their own constructor signature added here."
+    )
+    raise NotImplementedError(msg)
+
+
+# ---------------------------------------------------------------------------
 # Abstract base
 # ---------------------------------------------------------------------------
 
@@ -126,10 +181,8 @@ class CGanCnnHandler(FamilyHandler):
         latent_dim: int,
         problem: ProblemContract,
     ) -> nn.Module:
-        return model_cls(
-            latent_dim=latent_dim,
-            n_conds=problem.n_conds,
-            design_shape=problem.design_shape,
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="cgan"
         )
 
     def forward(
@@ -194,9 +247,8 @@ class GanMlpHandler(FamilyHandler):
         latent_dim: int,
         problem: ProblemContract,
     ) -> nn.Module:
-        return model_cls(
-            latent_dim=latent_dim,
-            design_shape=problem.design_shape,
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="gan"
         )
 
     def forward(
@@ -288,5 +340,6 @@ __all__ = [
     "CGanCnnHandler",
     "FamilyHandler",
     "GanMlpHandler",
+    "construct_model",
     "get_handler",
 ]

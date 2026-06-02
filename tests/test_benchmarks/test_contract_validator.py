@@ -76,6 +76,46 @@ def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
     assert report.ok
 
 
+@pytest.fixture(scope="module")
+def gan_2d_path() -> Path:
+    """Resolve the installed engiopt/gan_2d/gan_2d.py file."""
+    engiopt = pytest.importorskip("engiopt")
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
+    candidate = Path(engiopt.__file__).parent / "gan_2d" / "gan_2d.py"
+    if not candidate.exists():
+        pytest.skip(f"engiopt gan_2d.py not found at {candidate}")
+    return candidate
+
+
+@pytest.mark.unit
+def test_engiopt_gan_2d_passes_all_four_via_family_aware_construct(
+    gan_2d_path: Path,
+) -> None:
+    """Positive: gan_2d also honours all four contracts after PR 4.6.
+
+    Before PR 4.6, ``check_signature`` and ``check_checkpoint`` inlined
+    the cgan-shaped ``model_cls(latent_dim, n_conds, design_shape)``
+    call. For gan_2d's ``Generator(latent_dim, design_shape)`` that
+    raised ``TypeError: unexpected keyword argument 'n_conds'`` -- so
+    contracts 2 + 3 always failed even on the canonical engiopt source.
+
+    Now ``construct_model`` dispatches by ``contract.family`` ("gan"
+    here), and the same engiopt source passes every section-4 check.
+    This is the headline assertion PR 4.6 unlocks.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(gan_2d_path, contract=ALGORITHM_MANIFEST["gan_2d"])
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
 @pytest.mark.unit
 def test_validate_with_module_returns_imported_module(cgan_cnn_2d_path: Path) -> None:
     """The public helper returns the same passing report AND the module.

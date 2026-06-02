@@ -33,6 +33,7 @@ from benchmarks.shared.family_handlers import (
     FamilyHandler,
     GanMlpHandler,
     _is_cnn_algorithm,
+    construct_model,
     get_handler,
 )
 from benchmarks.shared.problem_contracts import ProblemContract
@@ -409,3 +410,80 @@ def test_gan_2d_real_source_passes_under_gan_mlp_handler(
     # check is numel-based, so either shape (flat or pre-reshaped) is accepted.
     assert out.shape == (2, 50, 100)
     assert out.numel() == 2 * 50 * 100
+
+
+# ---------------------------------------------------------------------------
+# Layer 4: family-aware construct_model (PR 4.6)
+# ---------------------------------------------------------------------------
+
+
+class _CGanProbe(nn.Module):
+    """cgan-shaped constructor: rejects the call unless n_conds is present."""
+
+    def __init__(self, latent_dim: int, n_conds: int, design_shape: tuple[int, ...]):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.n_conds = n_conds
+        self.design_shape = design_shape
+
+
+class _GanProbe(nn.Module):
+    """gan-shaped constructor: rejects the call if n_conds is passed."""
+
+    def __init__(self, latent_dim: int, design_shape: tuple[int, ...]):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.design_shape = design_shape
+
+
+@pytest.mark.unit
+class TestConstructModel:
+    """``construct_model`` dispatches on family alone (cgan vs gan)."""
+
+    def test_cgan_family_passes_n_conds(self) -> None:
+        m = construct_model(_CGanProbe, latent_dim=32, problem=_BEAMS2D, family="cgan")
+        assert m.latent_dim == 32
+        assert m.n_conds == _BEAMS2D.n_conds
+        assert m.design_shape == _BEAMS2D.design_shape
+
+    def test_gan_family_omits_n_conds(self) -> None:
+        # The headline assertion: gan constructors DON'T see n_conds.
+        m = construct_model(_GanProbe, latent_dim=32, problem=_BEAMS2D, family="gan")
+        assert m.latent_dim == 32
+        assert m.design_shape == _BEAMS2D.design_shape
+
+    def test_cgan_family_into_gan_constructor_raises_typeerror(self) -> None:
+        """Wrong family routing into the wrong constructor surfaces clearly.
+
+        Passing family="cgan" to a gan-shaped constructor tries
+        ``_GanProbe(..., n_conds=...)`` which raises TypeError --
+        exactly the pre-PR-4.6 failure mode the validator's
+        ``check_signature`` used to hit on every gan_2d candidate.
+        """
+        with pytest.raises(TypeError, match="n_conds"):
+            construct_model(_GanProbe, latent_dim=32, problem=_BEAMS2D, family="cgan")
+
+    @pytest.mark.parametrize(
+        "family",
+        ["diffusion", "vqgan", "pixelcnn", "vae", "surrogate"],
+    )
+    def test_unsupported_family_raises_with_actionable_message(
+        self, family: str
+    ) -> None:
+        with pytest.raises(NotImplementedError, match="not yet supported"):
+            construct_model(_CGanProbe, latent_dim=32, problem=_BEAMS2D, family=family)
+
+
+@pytest.mark.unit
+def test_handlers_construct_delegate_to_construct_model() -> None:
+    """``CGanCnnHandler.construct`` and ``GanMlpHandler.construct`` are
+    thin wrappers around :func:`construct_model` -- one source of truth
+    for the per-family constructor kwargs.
+    """
+    cgan = CGanCnnHandler().construct(_CGanProbe, latent_dim=8, problem=_BEAMS2D)
+    assert cgan.latent_dim == 8
+    assert cgan.n_conds == _BEAMS2D.n_conds
+
+    gan = GanMlpHandler().construct(_GanProbe, latent_dim=8, problem=_BEAMS2D)
+    assert gan.latent_dim == 8
+    assert not hasattr(gan, "n_conds")  # gan constructor never received n_conds
