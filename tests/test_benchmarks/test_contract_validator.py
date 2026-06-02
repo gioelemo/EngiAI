@@ -1,4 +1,4 @@
-"""Tests for benchmarks/problems/training_code_beams2d/contract_validator.py.
+"""Tests for benchmarks/shared/contract_validator.py.
 
 Positive case: engiopt's real `cgan_cnn_2d.py` -- the canonical contract
 honouring file. All four section-4 contracts must pass.

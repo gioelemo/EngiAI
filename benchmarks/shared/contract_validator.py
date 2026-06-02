@@ -564,12 +564,18 @@ def check_signature(
 ) -> ContractResult:
     """Contract 2: the primary model class's constructor takes the canonical kwargs.
 
-    Currently uses the cGAN constructor shape
-    ``(latent_dim, n_conds, design_shape)`` -- the kwargs every
-    ``evaluate_*.py`` companion for the cgan/gan family expects (see
-    ``evaluate_cgan_cnn_2d.py:89-91``). Per-family constructor shapes
-    join in subsequent PRs as other families (diffusion, VQGAN, ...)
-    come online.
+    Currently uses the cGAN-CNN constructor shape
+    ``(latent_dim, n_conds, design_shape)`` -- the kwargs ``cgan_cnn_2d``
+    and ``cgan_cnn_3d`` expect (see ``evaluate_cgan_cnn_2d.py:89-91``).
+    **Known gap**: gan-family algorithms (e.g. ``gan_2d``, ``gan_1d``)
+    take ``(latent_dim, design_shape)`` with no ``n_conds``, so passing
+    them here raises ``TypeError: unexpected keyword argument 'n_conds'``
+    and contract 2 fails -- even on a correct candidate. PR 4 already
+    routes the *family* + *forward_pass* checks through
+    :class:`FamilyHandler`; a follow-up PR will route this constructor
+    call through ``handler.construct(...)`` so each family uses the
+    right kwargs and gan / diffusion / VQGAN candidates get a true
+    contract-2 verdict.
     """
     class_name = contract.class_names[contract.primary_model_type]
     model_cls = getattr(mod, class_name, None)
@@ -615,6 +621,14 @@ def check_checkpoint(  # noqa: PLR0913
           the ``contract.primary_model_type`` key. Catches the spike's gpt-5.4
           seed-2 failure where the trained class was fine but the B8 block was
           dropped.
+
+    **Known gap**: part (a) uses the same cGAN-CNN-shaped constructor as
+    :func:`check_signature`, so gan-family candidates currently fail
+    contract 3 with the same ``TypeError: unexpected keyword argument
+    'n_conds'`` even when their checkpoint logic is correct. Part (b)
+    (the AST source walk) is family-agnostic and works for every
+    algorithm. The follow-up PR that routes the constructor call
+    through ``handler.construct(...)`` also fixes this.
     """
     class_name = contract.class_names[contract.primary_model_type]
     model_type = contract.primary_model_type
