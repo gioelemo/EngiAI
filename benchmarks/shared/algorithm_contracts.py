@@ -175,7 +175,7 @@ class AlgorithmContract:
 # ``generator_3d`` (cgan_cnn_3d uses the suffixed form), etc.
 _ARTIFACT_RE = re.compile(
     r"""wandb\.Artifact\(\s*
-        f["'`]\{args\.problem_id\}_\{args\.algo\}_(\w+)["'`]""",
+        f["']\{args\.problem_id\}_\{args\.algo\}_(\w+)["']""",
     re.VERBOSE,
 )
 
