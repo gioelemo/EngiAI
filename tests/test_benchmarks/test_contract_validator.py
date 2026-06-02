@@ -20,7 +20,6 @@ import pytest
 
 from benchmarks.problems.training_code_beams2d.contract_validator import (
     BEAMS2D_CONTRACT,
-    BEAMS2D_LATENT_DIM,
     BEAMS2D_PROBLEM,
     check_artifact_name,
     validate,
@@ -677,11 +676,7 @@ def test_validate_routes_contract_through_all_four_checks(tmp_path: Path) -> Non
     )
 
     # Under the custom contract, all four contracts pass.
-    custom_report = validate(
-        dst,
-        latent_dim=BEAMS2D_LATENT_DIM,
-        contract=contract,
-    )
+    custom_report = validate(dst, contract=contract)
     assert custom_report.symbol.ok, custom_report.symbol.detail
     assert custom_report.signature.ok, custom_report.signature.detail
     assert custom_report.checkpoint.ok, custom_report.checkpoint.detail
@@ -723,11 +718,7 @@ def test_validate_with_module_threads_contract(tmp_path: Path) -> None:
         "    wandb.log_artifact(art, aliases=[f'seed_{seed}'])\n"
     )
 
-    report, mod = validate_with_module(
-        dst,
-        latent_dim=BEAMS2D_LATENT_DIM,
-        contract=contract,
-    )
+    report, mod = validate_with_module(dst, contract=contract)
     assert mod is not None
     assert hasattr(mod, "NetG")
     assert report.ok

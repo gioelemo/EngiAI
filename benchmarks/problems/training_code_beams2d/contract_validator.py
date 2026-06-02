@@ -86,14 +86,18 @@ except KeyError as _missing_problem_exc:  # pragma: no cover - misconfig guard
     raise RuntimeError(msg) from _missing_problem_exc
 
 # Probe value the validator passes to the candidate's constructor to
-# check it builds. NOT a problem fact: every cgan/gan-family eval
-# companion reads ``run.config["latent_dim"]`` from wandb at sample
-# time, so the trained model carries its own value. We match engiopt's
+# check it builds. NOT a problem fact and NOT really beams2d-specific
+# either: every cgan/gan-family eval companion reads
+# ``run.config["latent_dim"]`` from wandb at sample time, so the
+# trained model carries its own value. We match engiopt's
 # ``cgan_cnn_2d/cgan_cnn_2d.py`` ``Args.latent_dim`` default
 # (critically 32, not the DCGAN-paper 100) so the validator doesn't
 # falsely reject a candidate that specialised its generator for the
-# eval companion's 32-dim latent space.
-BEAMS2D_LATENT_DIM = 32
+# eval companion's 32-dim latent space. PR 4+ will likely promote this
+# to ``AlgorithmContract.default_latent_dim`` so each engiopt
+# algorithm carries its own canonical probe value; until then, 32 is
+# the right default for every algorithm we validate today.
+PROBE_LATENT_DIM = 32
 
 # The default :class:`AlgorithmContract` every check is parameterised
 # against. Identifies WHICH wandb model_type to look for (``"generator"``)
@@ -698,7 +702,7 @@ def check_artifact_name(
 def validate_with_module(  # noqa: PLR0913
     path: Path,
     *,
-    latent_dim: int = BEAMS2D_LATENT_DIM,
+    latent_dim: int = PROBE_LATENT_DIM,
     n_conds: int | None = None,
     design_shape: tuple[int, ...] | None = None,
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
@@ -783,7 +787,7 @@ def validate_with_module(  # noqa: PLR0913
 def validate(  # noqa: PLR0913
     path: Path,
     *,
-    latent_dim: int = BEAMS2D_LATENT_DIM,
+    latent_dim: int = PROBE_LATENT_DIM,
     n_conds: int | None = None,
     design_shape: tuple[int, ...] | None = None,
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
@@ -831,7 +835,7 @@ def main() -> int:
         description="Validate the section-4 cross-file contracts on a candidate training file."
     )
     ap.add_argument("path", help="Path to a candidate training file (a single .py).")
-    ap.add_argument("--latent-dim", type=int, default=BEAMS2D_LATENT_DIM)
+    ap.add_argument("--latent-dim", type=int, default=PROBE_LATENT_DIM)
     # ``--problem`` selects which engibench problem's shape facts to use
     # as defaults. ``--n-conds`` / ``--design-shape`` override the
     # problem's values when given explicitly (useful for ad-hoc probes).

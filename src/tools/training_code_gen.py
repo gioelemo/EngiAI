@@ -53,8 +53,8 @@ from torch import nn
 from benchmarks.problems.training_code_beams2d import contract_validator
 from benchmarks.problems.training_code_beams2d.contract_validator import (
     BEAMS2D_CONTRACT,
-    BEAMS2D_LATENT_DIM,
     BEAMS2D_PROBLEM,
+    PROBE_LATENT_DIM,
 )
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.problem_contracts import ProblemContract
@@ -172,7 +172,7 @@ def _compile_check(src: str, path: Path) -> tuple[bool, str]:
 def _check_family_and_forward(  # noqa: PLR0912, PLR0913
     mod: Any,
     *,
-    latent_dim: int,
+    latent_dim: int = PROBE_LATENT_DIM,
     n_conds: int | None = None,
     design_shape: tuple[int, ...] | None = None,
     contract: AlgorithmContract = BEAMS2D_CONTRACT,
@@ -659,10 +659,7 @@ def validate_training_script(
     # below reuse it instead of re-importing (and re-executing) the file. An
     # import failure is reported via the per-contract details + import_error,
     # and the returned module is None.
-    report, mod = contract_validator.validate_with_module(
-        path,
-        latent_dim=BEAMS2D_LATENT_DIM,
-    )
+    report, mod = contract_validator.validate_with_module(path)
     import_error = report.extras.get("import_error")
 
     checks: dict[str, Any] = {
@@ -688,10 +685,7 @@ def validate_training_script(
         checks["forward_pass"] = dict(blocked)
     else:
         try:
-            family, forward = _check_family_and_forward(
-                mod,
-                latent_dim=BEAMS2D_LATENT_DIM,
-            )
+            family, forward = _check_family_and_forward(mod)
         except Exception as e:  # pragma: no cover - backstop: tool must return a dict
             # _check_family_and_forward runs arbitrary candidate code; an
             # unanticipated raise must still come back as a structured failing
