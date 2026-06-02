@@ -82,6 +82,16 @@ def construct_model(
         cgan_bezier, cgan_vae): ``(latent_dim, n_conds, design_shape)``.
       * ``gan`` family (gan_2d, gan_1d, gan_bezier, gan_cnn_2d):
         ``(latent_dim, design_shape)`` -- no ``n_conds``.
+      * ``diffusion`` family (diffusion_2d_cond -- only the diffusers
+        ``UNet2DConditionModel`` variant): the 10 canonical engiopt
+        kwargs (``sample_size``, ``in_channels=1``, ``out_channels=1``,
+        ``cross_attention_dim=64``, ``block_out_channels``,
+        ``down_block_types``, ``up_block_types``, ``layers_per_block=2``,
+        ``transformer_layers_per_block=1``,
+        ``encoder_hid_dim=problem.n_conds``, ``only_cross_attention``).
+        Gated by ``model_cls.__name__`` so ``diffusion_1d`` (which uses
+        ``Unet1D`` from ``denoising_diffusion_pytorch`` with a different
+        API) doesn't accidentally pick up these kwargs.
 
     Note: listing ``gan_cnn_2d`` here covers *constructor* dispatch
     only. End-to-end validation also needs a per-architecture
@@ -97,9 +107,9 @@ def construct_model(
     source of truth -- a future tightening of the cgan-family kwargs
     updates here and the handlers track automatically).
 
-    Other families (diffusion, VQGAN, pixelcnn, vae) need their own
-    constructor shapes; subsequent PRs extend this dispatch as they
-    join the grid. Today they raise ``NotImplementedError`` here
+    Other families (VQGAN, pixelcnn, vae) need their own constructor
+    shapes; subsequent PRs extend this dispatch as they join the
+    grid. Today they raise ``NotImplementedError`` here
     instead of silently picking up the cgan kwargs and producing a
     misleading TypeError.
     """
@@ -406,12 +416,19 @@ class DiffusionHandler(FamilyHandler):
     # condition vector).
     _ENCODER_SEQ_LEN = 1
 
-    # Names that mark an attention / transformer submodule in the
-    # diffusers UNet -- enough to distinguish from a pure Conv stack.
+    # Names that mark a diffusers-UNet-specific submodule. Tightened
+    # from bare ``"Attention"`` (which would match any
+    # ``MultiheadAttention`` / ``SelfAttentionLayer`` -- false-positive
+    # for a hypothetical future ViT-based GAN) to two diffusers-UNet
+    # signatures: ``CrossAttnDownBlock2D`` / ``CrossAttnUpBlock2D`` /
+    # ``UNetMidBlock2DCrossAttn`` (the cross-attention blocks the
+    # canonical engiopt source instantiates) and the wrapped
+    # ``Transformer2DModel`` instances inside them. 23 matches on the
+    # real ``UNet2DConditionModel``, zero matches on a plain Conv
+    # generator -- enough to distinguish without over-broad hits.
     _ATTENTION_NAME_HINTS: tuple[str, ...] = (
-        "Attention",
-        "Transformer2DModel",
         "CrossAttn",
+        "Transformer2DModel",
     )
 
     def construct(
@@ -441,10 +458,14 @@ class DiffusionHandler(FamilyHandler):
         )
         with th.no_grad():
             out = model(sample, timestep, encoder_hidden_states=encoder_hidden_states)
-        # diffusers UNet returns a UNet2DConditionOutput dataclass; we
-        # unwrap ``.sample`` so the downstream output-shape assertion
-        # works on a plain Tensor like the other handlers.
-        return out.sample if hasattr(out, "sample") else out
+        # diffusers UNet always returns a ``UNet2DConditionOutput``
+        # dataclass with ``.sample``; we unwrap it so the downstream
+        # output-shape assertion works on a plain Tensor like the
+        # other handlers. No defensive fallback -- if diffusers ever
+        # changes the return type, the AttributeError here is louder
+        # (and points at the right line) than a cryptic ``.shape``
+        # failure two checks downstream.
+        return out.sample
 
     def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
         attention_modules = [
