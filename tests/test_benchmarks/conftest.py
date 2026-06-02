@@ -47,3 +47,9 @@ def cgan_cnn_2d_path() -> Path:
 def gan_2d_path() -> Path:
     """Resolve the installed engiopt/gan_2d/gan_2d.py file."""
     return _engiopt_algorithm_source("gan_2d", "gan_2d.py")
+
+
+@pytest.fixture(scope="module")
+def diffusion_2d_cond_path() -> Path:
+    """Resolve the installed engiopt/diffusion_2d_cond/diffusion_2d_cond.py file."""
+    return _engiopt_algorithm_source("diffusion_2d_cond", "diffusion_2d_cond.py")

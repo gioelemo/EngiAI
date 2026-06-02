@@ -55,6 +55,32 @@ def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_engiopt_diffusion_2d_cond_passes_all_four(
+    diffusion_2d_cond_path: Path,
+) -> None:
+    """Positive: diffusion_2d_cond honours all four contracts via the
+    family-aware path PR 5 introduced.
+
+    The canonical engiopt source imports ``UNet2DConditionModel`` from
+    the ``diffusers`` library; PR 5 fixed PR 1's OVERRIDES to point at
+    that class (not ``DiffusionSampler``, which is a noise-schedule
+    utility), and ``construct_model`` for the ``diffusion`` family
+    calls UNet2DConditionModel with engiopt's canonical kwargs. The
+    integration: every section-4 check passes against the real file.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(
+        diffusion_2d_cond_path, contract=ALGORITHM_MANIFEST["diffusion_2d_cond"]
+    )
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
 def test_engiopt_gan_2d_passes_all_four_via_family_aware_construct(
     gan_2d_path: Path,
 ) -> None:
@@ -834,10 +860,17 @@ def test_explicit_kwargs_override_problem_defaults(tmp_path: Path) -> None:
 
 
 def _unsupported_family_contract() -> AlgorithmContract:
-    """A diffusion-family contract that no handler implements yet."""
+    """A vqgan-family contract that no handler implements yet.
+
+    PR 5 made the diffusion family work end-to-end, so this fixture
+    switched to vqgan -- still unsupported by ``construct_model`` and
+    by ``get_handler``. PR 6 will add the VqganHandler and these
+    integration tests will need to retarget to the next still-
+    unsupported family (pixelcnn / vae).
+    """
     return AlgorithmContract(
-        algo="fake_diffusion",
-        family="diffusion",
+        algo="fake_vqgan",
+        family="vqgan",
         model_types=("model",),
         class_names={"model": "Sampler"},
         primary_model_type="model",

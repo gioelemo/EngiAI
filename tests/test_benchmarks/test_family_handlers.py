@@ -30,6 +30,7 @@ from torch import nn
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.family_handlers import (
     CGanCnnHandler,
+    DiffusionHandler,
     FamilyHandler,
     GanMlpHandler,
     _is_cnn_algorithm,
@@ -286,12 +287,18 @@ class TestGetHandler:
         h = get_handler(_contract("gan_1d", "gan"))
         assert isinstance(h, GanMlpHandler)
 
+    def test_diffusion_2d_cond_routes_to_diffusion_handler(self) -> None:
+        # PR 5: diffusion has only one architecture (UNet from
+        # ``diffusers``); the CNN/MLP axis doesn't apply -- one
+        # handler covers every diffusion_* algorithm.
+        h = get_handler(_contract("diffusion_2d_cond", "diffusion"))
+        assert isinstance(h, DiffusionHandler)
+
     @pytest.mark.parametrize(
         ("algo", "family"),
         [
             ("cgan_2d", "cgan"),  # CGanMlpHandler -- PR 7
             ("gan_cnn_2d", "gan"),  # GanCnnHandler -- PR 7
-            ("diffusion_2d_cond", "diffusion"),  # DiffusionHandler -- PR 5
             ("vqgan", "vqgan"),  # VqganHandler -- PR 6
             ("pixel_cnn_pp_2d", "pixelcnn"),  # PixelCnnHandler -- PR 8
             ("cgan_vae", "vae"),  # VaeHandler -- PR 7+
@@ -441,9 +448,30 @@ class TestConstructModel:
         with pytest.raises(TypeError, match="n_conds"):
             construct_model(_GanProbe, latent_dim=32, problem=_BEAMS2D, family="cgan")
 
+    def test_diffusion_family_uses_unet_kwargs(self) -> None:
+        # PR 5: diffusion routes to UNet2DConditionModel from
+        # ``diffusers``. ``construct_model`` calls it with the canonical
+        # engiopt-source-of-truth kwargs; verifying the call site works
+        # end-to-end against the real diffusers class proves the
+        # constructor signature matches.
+        from diffusers import UNet2DConditionModel
+
+        model = construct_model(
+            UNet2DConditionModel,
+            latent_dim=32,  # unused for diffusion
+            problem=_BEAMS2D,
+            family="diffusion",
+        )
+        # The model should be a real diffusers UNet -- not a stub.
+        assert isinstance(model, UNet2DConditionModel)
+        # encoder_hid_dim is wired to problem.n_conds (engiopt convention).
+        assert model.config.encoder_hid_dim == _BEAMS2D.n_conds
+        # Sample-size matches the problem's design_shape (B, 1, H, W).
+        assert tuple(model.config.sample_size) == _BEAMS2D.design_shape
+
     @pytest.mark.parametrize(
         "family",
-        ["diffusion", "vqgan", "pixelcnn", "vae", "surrogate"],
+        ["vqgan", "pixelcnn", "vae", "surrogate"],
     )
     def test_unsupported_family_raises_with_actionable_message(
         self, family: str
@@ -454,9 +482,9 @@ class TestConstructModel:
 
 @pytest.mark.unit
 def test_handlers_construct_delegate_to_construct_model() -> None:
-    """``CGanCnnHandler.construct`` and ``GanMlpHandler.construct`` are
-    thin wrappers around :func:`construct_model` -- one source of truth
-    for the per-family constructor kwargs.
+    """``*Handler.construct`` methods are thin wrappers around
+    :func:`construct_model` -- one source of truth for the per-family
+    constructor kwargs.
     """
     cgan = CGanCnnHandler().construct(_CGanProbe, latent_dim=8, problem=_BEAMS2D)
     assert cgan.latent_dim == 8
@@ -465,3 +493,82 @@ def test_handlers_construct_delegate_to_construct_model() -> None:
     gan = GanMlpHandler().construct(_GanProbe, latent_dim=8, problem=_BEAMS2D)
     assert gan.latent_dim == 8
     assert not hasattr(gan, "n_conds")  # gan constructor never received n_conds
+
+    # Diffusion handler delegates to construct_model("diffusion") -- the
+    # same path :class:`TestConstructModel.test_diffusion_family_uses_unet_kwargs`
+    # exercises end-to-end against the real diffusers UNet.
+    from diffusers import UNet2DConditionModel
+
+    diffusion_model = DiffusionHandler().construct(
+        UNet2DConditionModel, latent_dim=8, problem=_BEAMS2D
+    )
+    assert isinstance(diffusion_model, UNet2DConditionModel)
+
+
+# ---------------------------------------------------------------------------
+# Layer 1c: DiffusionHandler
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestDiffusionHandler:
+    """Construct + forward + family_check against the real diffusers UNet.
+
+    Unlike the cgan / gan handler tests (which exercise toy
+    nn.Module candidates), diffusion's constructor signature has ten
+    specific kwargs and the only realistic ``model_cls`` is
+    ``UNet2DConditionModel`` itself. Using the real class makes these
+    tests load-bearing: a future construct_model refactor that
+    breaks the kwarg list shows up here, not only in the live engiopt
+    integration test.
+    """
+
+    def test_construct_returns_diffusers_unet(self) -> None:
+        from diffusers import UNet2DConditionModel
+
+        model = DiffusionHandler().construct(
+            UNet2DConditionModel, latent_dim=32, problem=_BEAMS2D
+        )
+        assert isinstance(model, UNet2DConditionModel)
+        assert model.config.encoder_hid_dim == _BEAMS2D.n_conds
+
+    def test_forward_returns_noise_prediction_matching_input_shape(self) -> None:
+        from diffusers import UNet2DConditionModel
+
+        handler = DiffusionHandler()
+        model = handler.construct(UNet2DConditionModel, latent_dim=32, problem=_BEAMS2D)
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
+        # Noise prediction shape matches the noisy input: (B, 1, H, W).
+        assert out.shape == (2, 1, *_BEAMS2D.design_shape)
+
+    def test_family_check_passes_on_unet_with_cross_attention(self) -> None:
+        from diffusers import UNet2DConditionModel
+
+        handler = DiffusionHandler()
+        model = handler.construct(UNet2DConditionModel, latent_dim=32, problem=_BEAMS2D)
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert extras["attention_modules"], (
+            "diffusers UNet must expose attention/transformer submodules"
+        )
+        assert "attention" in detail.lower() or "transformer" in detail.lower()
+
+    def test_family_check_fails_on_pure_conv_generator(self) -> None:
+        """A naive ConvNet (no attention) is NOT the diffusion family.
+
+        Mirrors the cgan/gan family-check tests: if an agent submits a
+        pure-Conv generator under ``diffusion_2d_cond``, the family
+        invariant rejects it.
+        """
+
+        class _PlainCnn(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.deconv = nn.ConvTranspose2d(1, 1, kernel_size=3, padding=1)
+
+            def forward(self, x: th.Tensor) -> th.Tensor:
+                return self.deconv(x)
+
+        ok, _detail, extras = DiffusionHandler().family_check(_PlainCnn())
+        assert ok is False
+        assert extras["attention_modules"] == []
