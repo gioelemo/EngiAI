@@ -603,7 +603,10 @@ def test_validate_local_dryrun_failure_propagates(monkeypatch):
     monkeypatch.setattr(
         tcg,
         "_run_local_dryrun",
-        lambda _path: {"ok": False, "detail": "injected dryrun failure"},
+        lambda _path, problem_id: {  # noqa: ARG005
+            "ok": False,
+            "detail": "injected dryrun failure",
+        },
     )
 
     result = validate_training_script.invoke(
@@ -615,6 +618,40 @@ def test_validate_local_dryrun_failure_propagates(monkeypatch):
     assert result["success"] is False
     assert result["checks"]["local_dryrun"]["ok"] is False
     assert "injected dryrun failure" in result["message"]
+
+
+@pytest.mark.unit
+def test_validate_dryrun_threads_problem_id_to_subprocess(monkeypatch):
+    """``problem_id`` flows through validate_training_script -> _run_local_dryrun.
+
+    Captures the value the dryrun sees rather than the subprocess ``--problem-id``
+    flag itself (we'd need a real engibench install + subprocess to exercise
+    the flag). Guards a regression where a future refactor drops the kwarg.
+    """
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
+
+    from src.tools import training_code_gen as tcg
+
+    captured: dict[str, str] = {}
+
+    def _capture(_path, problem_id):
+        captured["problem_id"] = problem_id
+        return {"ok": True, "detail": "captured"}
+
+    monkeypatch.setattr(tcg, "_run_local_dryrun", _capture)
+
+    validate_training_script.invoke(
+        {
+            "script_path": str(_SOURCE_OF_TRUTH),
+            "run_local_dryrun": True,
+            "problem_id": "photonics2d",
+        }
+    )
+
+    assert captured["problem_id"] == "photonics2d"
 
 
 # --- validate_training_script: happy path on the real source-of-truth -------

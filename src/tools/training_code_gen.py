@@ -326,8 +326,13 @@ def _check_family_and_forward(  # noqa: PLR0913
     return family, forward
 
 
-def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
+def _run_local_dryrun(script_path: Path, problem_id: str) -> dict[str, Any]:
     """Run the candidate as a 1-epoch subprocess against real engibench data.
+
+    ``problem_id`` is passed through to the script as ``--problem-id``
+    so the dryrun loads the actual problem the caller is validating
+    against (instead of always beams2d, which would silently mismatch
+    a heatconduction3d candidate's dataloader assumptions).
 
     The local analogue of ``dryrun_training_script`` -- same intent (catch the
     class of failures that only surface when the agent's dataloader / sampler /
@@ -346,7 +351,7 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
         scope.
 
     Mirrors the SLURM wrapper's invocation (``training_code_hpc._training_command``)
-    -- ``--problem-id beams2d --track --save-model --seed 1`` -- so the same
+    -- ``--problem-id <problem_id> --track --save-model --seed 1`` -- so the same
     code paths execute that will run on the cluster. ``--save-model`` is
     especially important: it gates the B8 checkpoint + wandb artifact block,
     so without it the dryrun would silently skip the section-4 contract paths
@@ -391,7 +396,7 @@ def _run_local_dryrun(script_path: Path) -> dict[str, Any]:
                     # section-4 contracts validate_training_script otherwise
                     # only checks statically.
                     "--problem-id",
-                    "beams2d",
+                    problem_id,
                     "--track",  # offline mode set via WANDB_MODE in env, no auth needed
                     "--save-model",
                     "--seed",
@@ -757,7 +762,7 @@ def validate_training_script(  # noqa: PLR0912
             ),
         }
     else:
-        checks["local_dryrun"] = _run_local_dryrun(path)
+        checks["local_dryrun"] = _run_local_dryrun(path, problem_id=problem_id)
 
     failed = [name for name, result in checks.items() if not result["ok"]]
     success = not failed
