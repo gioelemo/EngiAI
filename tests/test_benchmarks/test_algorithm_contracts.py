@@ -175,7 +175,9 @@ class TestNamingMethods:
 class TestMatchClassHeuristic:
     """``_match_class_for_model_type`` picks the right class or returns None."""
 
-    def test_exact_title_case_match(self) -> None:
+    def test_exact_capitalize_match(self) -> None:
+        # `str.capitalize` -> first letter upper, rest lower. Matches when
+        # the candidate has the same shape (``generator`` -> ``Generator``).
         assert (
             _match_class_for_model_type("generator", ["Generator", "Other"])
             == "Generator"
@@ -360,7 +362,7 @@ def engiopt_root() -> Path:
 
 @pytest.mark.unit
 def test_introspect_cgan_cnn_2d(engiopt_root: Path) -> None:
-    """The canonical cGAN: title-case + eval imports + family inference."""
+    """The canonical cGAN: capitalize match + eval imports + family inference."""
     contract = introspect_engiopt_algorithm(engiopt_root / "cgan_cnn_2d")
     assert contract.algo == "cgan_cnn_2d"
     assert contract.family == "cgan"

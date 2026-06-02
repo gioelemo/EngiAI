@@ -87,9 +87,10 @@ class AlgorithmContract:
             "transformer")``. Order matters: it is preserved when iterating.
         class_names: Mapping from each ``model_type`` to the Python class name
             in the algorithm's training file. For most algorithms this is the
-            title-case of the ``model_type`` (``generator`` -> ``Generator``),
-            but some (e.g. diffusion's ``model`` -> ``DiffusionSampler``) need
-            an explicit mapping via :data:`OVERRIDES`.
+            ``model_type`` with its first letter capitalised (``generator`` ->
+            ``Generator``), but some (e.g. diffusion's ``model`` ->
+            ``DiffusionSampler``) need an explicit mapping via
+            :data:`OVERRIDES`.
         primary_model_type: The ``model_type`` whose wandb artifact is fetched
             by ``evaluate_model`` to compute ``model_quality``. For GAN-family
             algos this is ``"generator"``; for diffusion ``"model"``; for
@@ -247,8 +248,8 @@ OVERRIDES: dict[str, ContractOverride] = {
         class_names={"model": "PixelCNNpp"},
         reason="class 'PixelCNNpp' doesn't substring-match model_type 'model'.",
     ),
-    # Model types suffixed with ``_3d``; title-case of ``generator_3d`` is
-    # ``Generator_3d`` (not ``Generator3D``), so the title-case heuristic
+    # Model types suffixed with ``_3d``; ``"generator_3d".capitalize()`` is
+    # ``"Generator_3d"`` (not ``"Generator3D"``), so the capitalize heuristic
     # misses. Make the mapping explicit.
     "cgan_cnn_3d": ContractOverride(
         family="cgan",
@@ -257,7 +258,7 @@ OVERRIDES: dict[str, ContractOverride] = {
             "discriminator_3d": "Discriminator3D",
         },
         primary_model_type="generator_3d",
-        reason="``_3d`` suffix breaks title-case matching to ``Generator3D``.",
+        reason="``_3d`` suffix breaks the capitalize-match to ``Generator3D``.",
     ),
     # ``cvqgan`` and ``vqgan`` both instantiate the ``VQGAN`` class (the
     # conditional version with a different config). ``discriminator`` is
@@ -328,7 +329,10 @@ def _discover_candidate_classes(training_source: str, eval_source: str) -> list[
 def _match_class_for_model_type(model_type: str, candidates: list[str]) -> str | None:
     """Map ``model_type`` to one of ``candidates`` via two heuristics.
 
-    1. **Exact title-case**: ``generator`` -> ``Generator``.
+    1. **Capitalised** (first letter upper, rest lower, via ``str.capitalize``):
+       ``generator`` -> ``Generator``. Note this is *not* ``str.title``, so
+       underscore-suffixed types like ``generator_3d`` produce
+       ``Generator_3d`` (not ``Generator_3D``) -- those need OVERRIDES.
     2. **Unique case-insensitive substring**: ``vqgan`` matches ``VQGAN`` and
        ``VQGANTransformer`` -- only accept if there's EXACTLY one such
        candidate (multi-match means we can't choose safely).
@@ -336,9 +340,9 @@ def _match_class_for_model_type(model_type: str, candidates: list[str]) -> str |
     Returns ``None`` if neither resolves -- the caller must fill in via
     :data:`OVERRIDES`.
     """
-    title = model_type.capitalize()
-    if title in candidates:
-        return title
+    capitalised = model_type.capitalize()
+    if capitalised in candidates:
+        return capitalised
     lower_mt = model_type.lower()
     matches = [c for c in candidates if lower_mt in c.lower()]
     if len(matches) == 1:
