@@ -27,7 +27,9 @@ from pathlib import Path
 
 import pytest
 
+from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from src.tools.training_code_gen import (
+    _check_family_and_forward,
     validate_training_script,
     write_training_script,
 )
@@ -591,3 +593,108 @@ def test_validate_local_dryrun_passes_source_of_truth():
         "local_dryrun"
     ]["detail"]
     assert result["success"] is True, result["message"]
+
+
+# ---------------------------------------------------------------------------
+# Contract-driven _check_family_and_forward (PR 2). The function now
+# consumes an AlgorithmContract for class-name lookup instead of the
+# hard-coded "Generator". These tests verify both the happy path and
+# the explicit NotImplementedError for non-cgan/gan families (the
+# explicit guard catches a non-cgan contract reaching cgan-shaped code
+# rather than silently passing the wrong check).
+# ---------------------------------------------------------------------------
+
+
+def _make_cgan_contract(class_name: str = "MyGen") -> AlgorithmContract:
+    return AlgorithmContract(
+        algo="fake_cgan",
+        family="cgan",
+        model_types=("mygen", "discriminator"),
+        class_names={"mygen": class_name, "discriminator": "Discriminator"},
+        primary_model_type="mygen",
+    )
+
+
+@pytest.mark.unit
+def test_check_family_and_forward_uses_contract_class_name(tmp_path: Path) -> None:
+    """``_check_family_and_forward`` looks up the contract's class name.
+
+    The candidate exposes ``MyGen`` (NOT ``Generator``); under a contract
+    whose ``class_names[primary_model_type]`` is ``"MyGen"``, the family
+    + forward checks resolve it. Under the default cgan_cnn_2d contract
+    (looking for ``"Generator"``), they skip with "no Generator symbol".
+    """
+    src = textwrap.dedent(
+        """
+        import torch as th
+        from torch import nn
+
+        class MyGen(nn.Module):
+            def __init__(self, latent_dim, n_conds, design_shape):
+                super().__init__()
+                self.design_shape = design_shape
+                self.deconv = nn.ConvTranspose2d(latent_dim, 1, kernel_size=(50, 100))
+
+            def forward(self, z, c):
+                return self.deconv(z)
+        """
+    )
+    path = _write(tmp_path, "mygen_candidate.py", src)
+    # Import via the same path the validator uses so we don't duplicate
+    # the engibench-priming dance here.
+    from benchmarks.problems.training_code_beams2d.contract_validator import (
+        _import_candidate,
+    )
+
+    mod = _import_candidate(path)
+
+    contract = _make_cgan_contract(class_name="MyGen")
+    family, forward = _check_family_and_forward(
+        mod,
+        latent_dim=32,
+        n_conds=4,
+        design_shape=(50, 100),
+        contract=contract,
+    )
+    assert family["ok"] is True
+    assert "ConvTranspose2d" in family["conv_layers"]
+    assert forward["ok"] is True
+    assert forward["output_shape"][-2:] == [50, 100]
+
+    # Under the default (cgan_cnn_2d, class_name="Generator") the same
+    # module is skipped cleanly -- no Generator symbol.
+    family_default, forward_default = _check_family_and_forward(
+        mod,
+        latent_dim=32,
+        n_conds=4,
+        design_shape=(50, 100),
+    )
+    assert family_default["ok"] is False
+    assert "Generator" in family_default["detail"]
+    assert forward_default["ok"] is False
+
+
+@pytest.mark.unit
+def test_check_family_and_forward_rejects_unsupported_family() -> None:
+    """A non-cgan/gan contract raises ``NotImplementedError`` (loud, not silent).
+
+    Guards against a diffusion / VQGAN / VAE contract reaching this
+    function and accidentally being judged by the
+    ``(z, c) -> (B, 1, H, W)`` cGAN-family forward shape. Per-family
+    handlers join in subsequent PRs.
+    """
+    diffusion_contract = AlgorithmContract(
+        algo="fake_diffusion",
+        family="diffusion",
+        model_types=("model",),
+        class_names={"model": "Sampler"},
+        primary_model_type="model",
+    )
+    with pytest.raises(NotImplementedError, match="cgan/gan families"):
+        _check_family_and_forward(
+            object(),  # mod isn't reached -- the guard fires first.
+            latent_dim=32,
+            n_conds=4,
+            design_shape=(50, 100),
+            contract=diffusion_contract,
+        )

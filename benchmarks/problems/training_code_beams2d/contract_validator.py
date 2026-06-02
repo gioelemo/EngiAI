@@ -54,6 +54,8 @@ from pathlib import Path
 
 import torch as th
 
+from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
+
 # Canonical contract values for Beams2D's cGAN family. Matches the
 # defaults in engiopt's `cgan_cnn_2d/cgan_cnn_2d.py` Args dataclass --
 # critically, latent_dim is 32 there (not the DCGAN-paper default 100),
@@ -66,14 +68,56 @@ BEAMS2D_LATENT_DIM = 32
 BEAMS2D_N_CONDS = 4
 BEAMS2D_DESIGN_SHAPE: tuple[int, int] = (50, 100)
 
-# Source-level patterns. The artifact pattern needs to distinguish
-# `..._generator"` (canonical wandb-artifact name) from substrings
-# like `optimizer_generator` or `"optimizer_generator":` that share
-# the suffix. The negative lookbehind rejects matches preceded by an
-# identifier character, leaving f-string interpolations like
-# `f"{...}_generator"` as the only matches.
-_ARTIFACT_NAME_RE = re.compile(r"""(?<![A-Za-z0-9_])_generator["':]""")
+# The default :class:`AlgorithmContract` every check is parameterised
+# against. Identifies WHICH wandb model_type to look for (``"generator"``)
+# and WHICH Python class to import (``"Generator"``); the cross-file
+# string conventions everywhere else in this file derive from these
+# two facts. Defaulting to ``cgan_cnn_2d`` keeps existing callers
+# (the training-code scorer, the CLI, every test) byte-equivalent to
+# the pre-contract behaviour. Subsequent PRs (gan_2d, diffusion_2d_cond,
+# vqgan, ...) pass a different contract to validate other algorithms.
+#
+# ``ALGORITHM_MANIFEST`` is empty when engiopt is unavailable -- ``engiopt``
+# is a hard dependency in ``pyproject.toml`` so this only fires in a
+# misconfigured environment, but a bare ``KeyError`` would leave the
+# cause invisible. Raise a clear ``RuntimeError`` instead that names the
+# fix (install engiopt) and the diagnostic surface (the import-time
+# warning logged by ``introspect_engiopt_algorithm``). We deliberately do
+# *not* fall back to a hard-coded contract literal: that would create a
+# second source of truth that silently drifts when engiopt renames classes
+# or model_types upstream, defeating the point of PR 1's auto-introspection.
+try:
+    BEAMS2D_CONTRACT: AlgorithmContract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
+except KeyError as _missing_contract_exc:  # pragma: no cover - misconfig guard
+    msg = (
+        "ALGORITHM_MANIFEST has no 'cgan_cnn_2d' entry. The training-code "
+        "benchmark requires engiopt installed (it's a hard dependency in "
+        "pyproject.toml). If engiopt IS installed and cgan_cnn_2d was still "
+        "skipped, introspect_engiopt_algorithm logged the reason at import "
+        "time -- check stderr or fix the OVERRIDE."
+    )
+    raise RuntimeError(msg) from _missing_contract_exc
+
+# Source-level pattern: matches the ``seed_<int>`` or ``seed_{...}``
+# alias engiopt's training scripts attach to the wandb artifact. Not
+# contract-derived -- the seed-alias convention is the same for every
+# algorithm.
 _SEED_ALIAS_RE = re.compile(r"seed_(?:\d+|\{)")
+
+
+def _build_artifact_name_re(model_type: str) -> re.Pattern[str]:
+    """Build the per-contract artifact-name pattern.
+
+    Matches the canonical wandb-artifact suffix
+    (``..._<model_type>"`` / ``..._<model_type>'`` / ``..._<model_type>:``)
+    while rejecting substring noise like ``optimizer_<model_type>`` or
+    ``"optimizer_<model_type>":``. The negative lookbehind requires the
+    ``_<model_type>`` to start at a non-identifier boundary, so the only
+    matches are f-string interpolations like
+    ``f"{...}_<model_type>"`` -- the exact shape engiopt's training
+    scripts use.
+    """
+    return re.compile(rf"""(?<![A-Za-z0-9_])_{re.escape(model_type)}["':]""")
 
 
 def _dict_has_string_key(node: ast.Dict, key: str) -> bool:
@@ -81,15 +125,20 @@ def _dict_has_string_key(node: ast.Dict, key: str) -> bool:
     return any(isinstance(k, ast.Constant) and k.value == key for k in node.keys)
 
 
-def _file_saves_dict_with_generator_key(src: str) -> bool:
-    """Return True iff some ``torch.save`` / ``th.save`` call saves a dict with key ``"generator"``.
+def _file_saves_dict_with_key(src: str, model_type: str) -> bool:
+    """Return True iff some ``torch.save`` / ``th.save`` call saves a dict with key ``model_type``.
+
+    ``model_type`` is the per-algorithm dict key the eval companion
+    looks up (``"generator"`` for cGAN/GAN, ``"model"`` for diffusion,
+    ``"vqgan"`` / ``"transformer"`` / etc. for VQ-GAN). Comes from
+    ``AlgorithmContract.primary_model_type``.
 
     Two accepted shapes (the only ones engiopt's B8 convention actually uses):
 
-      * **Inline**:  ``torch.save({"generator": ..., ...}, ckpt_path)``
+      * **Inline**:  ``torch.save({"<model_type>": ..., ...}, ckpt_path)``
       * **Variable-bound**:
-            ``ckpt_gen = {"generator": ..., ...}``
-            ``torch.save(ckpt_gen, ckpt_path)``
+            ``ckpt = {"<model_type>": ..., ...}``
+            ``torch.save(ckpt, ckpt_path)``
 
     For the variable-bound case we do a single-assignment scan: any
     top-level ``ast.Assign`` whose target is a bare ``Name`` and whose
@@ -97,8 +146,8 @@ def _file_saves_dict_with_generator_key(src: str) -> bool:
     ``bindings`` table; a later ``torch.save(<name>, ...)`` call is
     matched against that table.
 
-    Stricter than the earlier "any dict literal with a ``"generator"``
-    key anywhere in the file" check (the issue Copilot's PR review
+    Stricter than the earlier "any dict literal with a matching key
+    anywhere in the file" check (the issue Copilot's PR review
     flagged): an unrelated ``_doc = {"generator": "DCGAN reference"}``
     no longer satisfies the contract on its own -- the dict must
     actually flow into a ``torch.save`` call.
@@ -106,7 +155,7 @@ def _file_saves_dict_with_generator_key(src: str) -> bool:
     Known false-negatives (acceptable for engiopt's B8 convention,
     documented so a future tightening pass knows where to look):
 
-      * Dict built incrementally (``ckpt = {}; ckpt["generator"] = ...``).
+      * Dict built incrementally (``ckpt = {}; ckpt[<model_type>] = ...``).
       * Dict reassigned through more than one variable
         (``a = {...}; b = a; torch.save(b, ...)``).
       * Conditional / branched assignments.
@@ -144,9 +193,9 @@ def _file_saves_dict_with_generator_key(src: str) -> bool:
         if not node.args:
             continue
         first = node.args[0]
-        if isinstance(first, ast.Dict) and _dict_has_string_key(first, "generator"):
+        if isinstance(first, ast.Dict) and _dict_has_string_key(first, model_type):
             return True
-        if isinstance(first, ast.Name) and "generator" in bindings.get(first.id, set()):
+        if isinstance(first, ast.Name) and model_type in bindings.get(first.id, set()):
             return True
     return False
 
@@ -178,12 +227,14 @@ def _collect_wandb_aliases(tree: ast.AST) -> set[str]:
     return aliases
 
 
-def _is_generator_artifact_call(node: ast.AST, wandb_names: set[str]) -> bool:
+def _is_model_artifact_call(
+    node: ast.AST, wandb_names: set[str], artifact_name_re: re.Pattern[str]
+) -> bool:
     """True iff ``node`` is a ``<wandb>.Artifact(<name>, ...)`` call whose
-    first positional argument's source matches ``_ARTIFACT_NAME_RE``
-    (i.e. a name ending in ``_generator``) AND whose receiver is a Name
-    in ``wandb_names`` (so ``foo.Artifact("x_generator")`` on some
-    unrelated namespace does not count).
+    first positional argument's source matches ``artifact_name_re``
+    (i.e. a name ending in ``_<model_type>``) AND whose receiver is a
+    Name in ``wandb_names`` (so ``foo.Artifact("x_<model_type>")`` on
+    some unrelated namespace does not count).
     """
     if not isinstance(node, ast.Call):
         return False
@@ -194,11 +245,11 @@ def _is_generator_artifact_call(node: ast.AST, wandb_names: set[str]) -> bool:
         return False
     if not node.args:
         return False
-    return bool(_ARTIFACT_NAME_RE.search(ast.unparse(node.args[0])))
+    return bool(artifact_name_re.search(ast.unparse(node.args[0])))
 
 
-def _file_logs_generator_artifact(src: str) -> tuple[bool, bool]:
-    """Detect canonical engiopt artifact-logging in the source AST.
+def _file_logs_model_artifact(src: str, model_type: str) -> tuple[bool, bool]:
+    """Detect canonical engiopt artifact-logging for the given ``model_type``.
 
     Returns ``(has_artifact_call, has_seed_alias)``. Both must be True
     for contract 4 to pass. Anchoring the check to AST structure means
@@ -209,21 +260,21 @@ def _file_logs_generator_artifact(src: str) -> tuple[bool, bool]:
 
       * ``has_artifact_call`` is True iff there exists a
         ``wandb.Artifact(<name>, ...)`` call whose first positional
-        argument's source matches ``_ARTIFACT_NAME_RE`` -- typically
-        an f-string ending in ``_generator``.
+        argument's source matches the contract's artifact-name pattern
+        -- typically an f-string ending in ``_<model_type>``.
       * ``has_seed_alias`` is True iff there exists a
         ``wandb.log_artifact(<artifact>, ..., aliases=[<seed-pattern>])``
         call where ``<artifact>`` either:
-          1. inlines a generator ``wandb.Artifact(...)`` call, OR
+          1. inlines a matching ``wandb.Artifact(...)`` call, OR
           2. is an ``ast.Name`` whose single-assignment binding (scanned
-             over the module) points at a generator ``wandb.Artifact(...)``
+             over the module) points at a matching ``wandb.Artifact(...)``
              call.
         The aliases value's source must match ``_SEED_ALIAS_RE``
         (``seed_{...}`` or ``seed_<int>``).
 
-    Tying the seed alias to the specific generator artifact closes the
-    gap Copilot's PR review flagged: a candidate that logs the
-    generator artifact without a seed alias and tags an unrelated
+    Tying the seed alias to the specific primary-model artifact closes
+    the gap Copilot's PR review flagged: a candidate that logs the
+    primary artifact without a seed alias and tags an unrelated
     artifact (e.g. the discriminator) with ``seed_{seed}`` no longer
     passes.
 
@@ -233,7 +284,7 @@ def _file_logs_generator_artifact(src: str) -> tuple[bool, bool]:
       * Artifact bound via a multi-hop chain (``a = wandb.Artifact(...);
         b = a; wandb.log_artifact(b, ...)``).
       * Artifact name held in a string variable and passed in
-        (``name = f"..._generator"; wandb.Artifact(name, ...)``).
+        (``name = f"..._<model_type>"; wandb.Artifact(name, ...)``).
     """
     try:
         tree = ast.parse(src)
@@ -247,16 +298,23 @@ def _file_logs_generator_artifact(src: str) -> tuple[bool, bool]:
         # would short-circuit on every node anyway.
         return False, False
 
-    generator_artifact_vars = _collect_generator_artifact_vars(tree, wandb_names)
-    has_artifact = bool(generator_artifact_vars) or _has_generator_artifact_call(
-        tree, wandb_names
+    artifact_name_re = _build_artifact_name_re(model_type)
+    model_artifact_vars = _collect_model_artifact_vars(
+        tree, wandb_names, artifact_name_re
     )
-    has_seed_alias = _has_linked_seed_alias(tree, generator_artifact_vars, wandb_names)
+    has_artifact = bool(model_artifact_vars) or _has_model_artifact_call(
+        tree, wandb_names, artifact_name_re
+    )
+    has_seed_alias = _has_linked_seed_alias(
+        tree, model_artifact_vars, wandb_names, artifact_name_re
+    )
     return has_artifact, has_seed_alias
 
 
-def _collect_generator_artifact_vars(tree: ast.AST, wandb_names: set[str]) -> set[str]:
-    """Names bound by ``<name> = wandb.Artifact(<g-name>, ...)``.
+def _collect_model_artifact_vars(
+    tree: ast.AST, wandb_names: set[str], artifact_name_re: re.Pattern[str]
+) -> set[str]:
+    """Names bound by ``<name> = wandb.Artifact(<matching-name>, ...)``.
 
     The binding lets the seed-alias check connect a
     ``log_artifact(<name>, aliases=...)`` call back to the specific
@@ -268,33 +326,40 @@ def _collect_generator_artifact_vars(tree: ast.AST, wandb_names: set[str]) -> se
             continue
         if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
             continue
-        if _is_generator_artifact_call(node.value, wandb_names):
+        if _is_model_artifact_call(node.value, wandb_names, artifact_name_re):
             bound.add(node.targets[0].id)
     return bound
 
 
-def _has_generator_artifact_call(tree: ast.AST, wandb_names: set[str]) -> bool:
-    """True iff any ``wandb.Artifact(..._generator...)`` call exists (assigned or inline)."""
+def _has_model_artifact_call(
+    tree: ast.AST, wandb_names: set[str], artifact_name_re: re.Pattern[str]
+) -> bool:
+    """True iff any ``wandb.Artifact(..._<model_type>...)`` call exists (assigned or inline)."""
     return any(
-        _is_generator_artifact_call(node, wandb_names) for node in ast.walk(tree)
+        _is_model_artifact_call(node, wandb_names, artifact_name_re)
+        for node in ast.walk(tree)
     )
 
 
 def _has_linked_seed_alias(
-    tree: ast.AST, generator_vars: set[str], wandb_names: set[str]
+    tree: ast.AST,
+    model_artifact_vars: set[str],
+    wandb_names: set[str],
+    artifact_name_re: re.Pattern[str],
 ) -> bool:
-    """True iff some ``log_artifact(<g-artifact>, ..., aliases=[seed_...])`` exists.
+    """True iff some ``log_artifact(<model-artifact>, ..., aliases=[seed_...])`` exists.
 
-    ``<g-artifact>`` is either an ``ast.Name`` in ``generator_vars`` or an
-    inline ``wandb.Artifact(..._generator...)`` call. The seed regex is
-    applied to the source of the ``aliases=`` kwarg only.
+    ``<model-artifact>`` is either an ``ast.Name`` in
+    ``model_artifact_vars`` or an inline matching ``wandb.Artifact(...)``
+    call. The seed regex is applied to the source of the ``aliases=``
+    kwarg only.
     """
     for node in ast.walk(tree):
-        if not _is_log_artifact_call_referring_to_generator(
-            node, generator_vars, wandb_names
+        if not _is_log_artifact_call_referring_to_model(
+            node, model_artifact_vars, wandb_names, artifact_name_re
         ):
             continue
-        # `_is_log_artifact_call_referring_to_generator` already verified
+        # `_is_log_artifact_call_referring_to_model` already verified
         # node is an `ast.Call`; the isinstance below narrows the type for
         # mypy so the `_log_artifact_has_seed_alias(node)` call typechecks.
         assert isinstance(node, ast.Call)
@@ -303,10 +368,13 @@ def _has_linked_seed_alias(
     return False
 
 
-def _is_log_artifact_call_referring_to_generator(
-    node: ast.AST, generator_vars: set[str], wandb_names: set[str]
+def _is_log_artifact_call_referring_to_model(
+    node: ast.AST,
+    model_artifact_vars: set[str],
+    wandb_names: set[str],
+    artifact_name_re: re.Pattern[str],
 ) -> bool:
-    """True iff ``node`` is ``<wandb>.log_artifact(<g-artifact>, ...)``.
+    """True iff ``node`` is ``<wandb>.log_artifact(<model-artifact>, ...)``.
 
     Receiver must be a Name bound to the wandb module (so
     ``logger.log_artifact(...)`` on some unrelated namespace does not
@@ -323,8 +391,8 @@ def _is_log_artifact_call_referring_to_generator(
         return False
     first = node.args[0]
     if isinstance(first, ast.Name):
-        return first.id in generator_vars
-    return _is_generator_artifact_call(first, wandb_names)
+        return first.id in model_artifact_vars
+    return _is_model_artifact_call(first, wandb_names, artifact_name_re)
 
 
 def _log_artifact_has_seed_alias(node: ast.Call) -> bool:
@@ -415,39 +483,56 @@ def _import_candidate(path: Path):
     return mod
 
 
-def check_symbol(mod) -> ContractResult:
-    """Contract 1: `Generator` is importable by name and resolves to a class."""
-    if not hasattr(mod, "Generator"):
+def check_symbol(mod, contract: AlgorithmContract = BEAMS2D_CONTRACT) -> ContractResult:
+    """Contract 1: the contract's primary model class is importable by name and resolves to a class.
+
+    ``contract.class_names[contract.primary_model_type]`` is the class
+    the candidate's ``evaluate_*.py`` companion imports (``"Generator"``
+    for cgan_cnn_2d / cgan/GAN, ``"DiffusionSampler"`` for
+    diffusion_2d_cond, etc.).
+    """
+    class_name = contract.class_names[contract.primary_model_type]
+    if not hasattr(mod, class_name):
         return ContractResult(
             "symbol",
             False,
-            "Module does not expose a `Generator` symbol at top level. "
-            "If you used the section-6 rename map, add `Generator = NetG` "
+            f"Module does not expose a `{class_name}` symbol at top level. "
+            f"If you used the section-6 rename map, add `{class_name} = <internal-name>` "
             "at the module bottom.",
         )
-    if not isinstance(mod.Generator, type):
+    cls = getattr(mod, class_name)
+    if not isinstance(cls, type):
         return ContractResult(
             "symbol",
             False,
-            f"`Generator` exists but is not a class (got {type(mod.Generator).__name__}).",
+            f"`{class_name}` exists but is not a class (got {type(cls).__name__}).",
         )
-    return ContractResult("symbol", True, f"resolved to {mod.Generator.__qualname__}")
+    return ContractResult("symbol", True, f"resolved to {cls.__qualname__}")
 
 
 def check_signature(
-    mod, *, latent_dim: int, n_conds: int, design_shape: tuple[int, int]
+    mod,
+    *,
+    latent_dim: int,
+    n_conds: int,
+    design_shape: tuple[int, int],
+    contract: AlgorithmContract = BEAMS2D_CONTRACT,
 ) -> ContractResult:
-    """Contract 2: `Generator(latent_dim, n_conds, design_shape)` constructs.
+    """Contract 2: the primary model class's constructor takes the canonical kwargs.
 
-    The engiopt eval companions instantiate the generator via these exact
-    kwargs (see `evaluate_cgan_cnn_2d.py:89-91`). A renamed or reordered
-    constructor breaks the eval harness even if training succeeded.
+    Currently uses the cGAN constructor shape
+    ``(latent_dim, n_conds, design_shape)`` -- the kwargs every
+    ``evaluate_*.py`` companion for the cgan/gan family expects (see
+    ``evaluate_cgan_cnn_2d.py:89-91``). Per-family constructor shapes
+    join in subsequent PRs as other families (diffusion, VQGAN, ...)
+    come online.
     """
-    generator_cls = getattr(mod, "Generator", None)
-    if generator_cls is None:
-        return ContractResult("signature", False, "skipped: no Generator symbol")
+    class_name = contract.class_names[contract.primary_model_type]
+    model_cls = getattr(mod, class_name, None)
+    if model_cls is None:
+        return ContractResult("signature", False, f"skipped: no {class_name} symbol")
     try:
-        generator_cls(latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape)
+        model_cls(latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape)
         return ContractResult(
             "signature",
             True,
@@ -457,7 +542,7 @@ def check_signature(
         return ContractResult(
             "signature",
             False,
-            f"TypeError: {e}. Expected `Generator(latent_dim, n_conds, design_shape)` constructor.",
+            f"TypeError: {e}. Expected `{class_name}(latent_dim, n_conds, design_shape)` constructor.",
         )
     except Exception as e:
         return ContractResult(
@@ -467,47 +552,49 @@ def check_signature(
         )
 
 
-def check_checkpoint(
+def check_checkpoint(  # noqa: PLR0913
     mod,
     src: str,
     *,
     latent_dim: int,
     n_conds: int,
     design_shape: tuple[int, int],
+    contract: AlgorithmContract = BEAMS2D_CONTRACT,
 ) -> ContractResult:
-    """Contract 3: ckpt["generator"] round-trips AND the source saves under that key.
+    """Contract 3: ``ckpt[<primary_model_type>]`` round-trips AND the source saves under that key.
 
     Two-part check:
-      (a) Class compatibility: build the Generator, save a state_dict under
-          the "generator" key, reload it into a fresh instance via
-          `load_state_dict`. Catches a malformed `NetG.state_dict()`.
+      (a) Class compatibility: build the primary model class, save a state_dict
+          under the ``contract.primary_model_type`` key, reload it into a fresh
+          instance via ``load_state_dict``. Catches a malformed state_dict.
       (b) Source compatibility: the candidate file must literally save under
-          the "generator" key. Catches the spike's gpt-5.4 seed-2 failure
-          where the trained class was fine but the B8 block was dropped.
+          the ``contract.primary_model_type`` key. Catches the spike's gpt-5.4
+          seed-2 failure where the trained class was fine but the B8 block was
+          dropped.
     """
-    generator_cls = getattr(mod, "Generator", None)
-    if generator_cls is None:
-        return ContractResult("checkpoint", False, "skipped: no Generator symbol")
+    class_name = contract.class_names[contract.primary_model_type]
+    model_type = contract.primary_model_type
+    model_cls = getattr(mod, class_name, None)
+    if model_cls is None:
+        return ContractResult("checkpoint", False, f"skipped: no {class_name} symbol")
 
     # (a) Class-level round-trip.
     try:
-        g = generator_cls(
-            latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
-        )
+        m = model_cls(latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape)
         with tempfile.NamedTemporaryFile(suffix=".pth", delete=False) as f:
             ckpt_path = Path(f.name)
         try:
-            th.save({"generator": g.state_dict()}, ckpt_path)
+            th.save({model_type: m.state_dict()}, ckpt_path)
             ckpt = th.load(ckpt_path, weights_only=True)
-            if "generator" not in ckpt:
+            if model_type not in ckpt:
                 return ContractResult(
                     "checkpoint",
                     False,
-                    "round-trip lost the 'generator' key (torch.save / torch.load mismatch).",
+                    f"round-trip lost the '{model_type}' key (torch.save / torch.load mismatch).",
                 )
-            generator_cls(
+            model_cls(
                 latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
-            ).load_state_dict(ckpt["generator"])
+            ).load_state_dict(ckpt[model_type])
         finally:
             ckpt_path.unlink(missing_ok=True)
     except Exception as e:
@@ -518,16 +605,17 @@ def check_checkpoint(
         )
 
     # (b) Source-level AST walk -- the file's torch.save / th.save call
-    # must actually save a dict that has "generator" as a key. Anchored
-    # to the save call (not just any dict literal anywhere in the file)
-    # so a stray unrelated dict like `_meta = {"generator": "DCGAN"}`
-    # doesn't satisfy the contract on its own.
-    if not _file_saves_dict_with_generator_key(src):
+    # must actually save a dict that has ``model_type`` as a key.
+    # Anchored to the save call (not just any dict literal anywhere in
+    # the file) so a stray unrelated dict like
+    # ``_meta = {"generator": "DCGAN"}`` doesn't satisfy the contract on
+    # its own.
+    if not _file_saves_dict_with_key(src, model_type):
         return ContractResult(
             "checkpoint",
             False,
             "class-level round-trip passes, but no torch.save call in the source "
-            'persists a dict with a "generator" key (inline or via a single-assignment '
+            f'persists a dict with a "{model_type}" key (inline or via a single-assignment '
             "variable binding). Likely the B8 checkpoint block was dropped, renamed, "
             "or saves under a different key.",
         )
@@ -535,16 +623,18 @@ def check_checkpoint(
     return ContractResult(
         "checkpoint",
         True,
-        'class-level round-trip + torch.save call persists a dict with the "generator" key',
+        f'class-level round-trip + torch.save call persists a dict with the "{model_type}" key',
     )
 
 
-def check_artifact_name(src: str) -> ContractResult:
-    """Contract 4: source logs a ``_generator`` artifact with a ``seed_{seed}`` alias.
+def check_artifact_name(
+    src: str, contract: AlgorithmContract = BEAMS2D_CONTRACT
+) -> ContractResult:
+    """Contract 4: source logs a ``_<primary_model_type>`` artifact with a ``seed_{seed}`` alias.
 
-    The exact pattern in `evaluate_cgan_cnn_2d.py:71-73` is
-    ``{problem_id}_{algo}_generator:seed_{seed}``. We don't call wandb;
-    we walk the AST for ``wandb.Artifact(...)`` and
+    The exact pattern in ``evaluate_cgan_cnn_2d.py:71-73`` is
+    ``{problem_id}_{algo}_<primary_model_type>:seed_{seed}``. We don't
+    call wandb; we walk the AST for ``wandb.Artifact(...)`` and
     ``wandb.log_artifact(..., aliases=[...])`` call sites and match the
     two halves of the canonical pattern against those argument
     expressions only. Anchoring the check to real call sites means a
@@ -552,28 +642,29 @@ def check_artifact_name(src: str) -> ContractResult:
     contract on its own (the failure mode Copilot's PR review flagged
     when the patterns were grepped from anywhere in the source).
     """
-    has_artifact, has_seed_alias = _file_logs_generator_artifact(src)
+    model_type = contract.primary_model_type
+    has_artifact, has_seed_alias = _file_logs_model_artifact(src, model_type)
     if not has_artifact:
         return ContractResult(
             "artifact_name",
             False,
-            "no `wandb.Artifact(...)` call with a `_generator`-suffixed name found in source. "
+            f"no `wandb.Artifact(...)` call with a `_{model_type}`-suffixed name found in source. "
             "Eval companions resolve the wandb artifact by this exact suffix.",
         )
     if not has_seed_alias:
         return ContractResult(
             "artifact_name",
             False,
-            "`_generator` artifact call found, but no `wandb.log_artifact(<generator_artifact>, "
+            f"`_{model_type}` artifact call found, but no `wandb.log_artifact(<{model_type}_artifact>, "
             "..., aliases=[...])` call ties a `seed_{seed}` alias to that specific artifact. "
-            "Eval companions look up the generator artifact by `seed_{seed}` alias -- an alias "
-            "attached to a different artifact (e.g. the discriminator) doesn't satisfy contract 4.",
+            f"Eval companions look up the {model_type} artifact by `seed_{{seed}}` alias -- an alias "
+            "attached to a different artifact doesn't satisfy contract 4.",
         )
     return ContractResult(
         "artifact_name",
         True,
-        "found `wandb.Artifact(..._generator...)` call and a matching "
-        "`log_artifact(<generator>, ..., aliases=[seed_...])`",
+        f"found `wandb.Artifact(..._{model_type}...)` call and a matching "
+        f"`log_artifact(<{model_type}>, ..., aliases=[seed_...])`",
     )
 
 
@@ -583,6 +674,7 @@ def validate_with_module(
     latent_dim: int = BEAMS2D_LATENT_DIM,
     n_conds: int = BEAMS2D_N_CONDS,
     design_shape: tuple[int, int] = BEAMS2D_DESIGN_SHAPE,
+    contract: AlgorithmContract = BEAMS2D_CONTRACT,
 ) -> tuple[ValidationReport, types.ModuleType | None]:
     """Run all four contract checks AND return the imported candidate module.
 
@@ -616,19 +708,28 @@ def validate_with_module(
             checkpoint=ContractResult("checkpoint", False, detail),
             # Static AST walk; informative even when the dynamic checks
             # are blocked by an import failure.
-            artifact_name=check_artifact_name(src),
+            artifact_name=check_artifact_name(src, contract),
             extras={"import_error": traceback.format_exc(limit=4)},
         )
         return report, None
 
-    symbol = check_symbol(mod)
+    symbol = check_symbol(mod, contract)
     signature = check_signature(
-        mod, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+        mod,
+        latent_dim=latent_dim,
+        n_conds=n_conds,
+        design_shape=design_shape,
+        contract=contract,
     )
     checkpoint = check_checkpoint(
-        mod, src, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+        mod,
+        src,
+        latent_dim=latent_dim,
+        n_conds=n_conds,
+        design_shape=design_shape,
+        contract=contract,
     )
-    artifact = check_artifact_name(src)
+    artifact = check_artifact_name(src, contract)
 
     report = ValidationReport(
         path=str(path),
@@ -647,6 +748,7 @@ def validate(
     latent_dim: int = BEAMS2D_LATENT_DIM,
     n_conds: int = BEAMS2D_N_CONDS,
     design_shape: tuple[int, int] = BEAMS2D_DESIGN_SHAPE,
+    contract: AlgorithmContract = BEAMS2D_CONTRACT,
 ) -> ValidationReport:
     """Run all four contract checks on a candidate training file.
 
@@ -663,7 +765,11 @@ def validate(
     module (and want to avoid re-importing the candidate).
     """
     report, _ = validate_with_module(
-        path, latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+        path,
+        latent_dim=latent_dim,
+        n_conds=n_conds,
+        design_shape=design_shape,
+        contract=contract,
     )
     return report
 

@@ -19,12 +19,15 @@ from pathlib import Path
 import pytest
 
 from benchmarks.problems.training_code_beams2d.contract_validator import (
+    BEAMS2D_CONTRACT,
     BEAMS2D_DESIGN_SHAPE,
     BEAMS2D_LATENT_DIM,
     BEAMS2D_N_CONDS,
+    check_artifact_name,
     validate,
     validate_with_module,
 )
+from benchmarks.shared.algorithm_contracts import AlgorithmContract
 
 
 @pytest.fixture(scope="module")
@@ -589,3 +592,158 @@ def test_unimportable_file_fails_all(tmp_path: Path) -> None:
     assert report.signature.name == "signature"
     assert report.checkpoint.name == "checkpoint"
     assert report.artifact_name.name == "artifact_name"
+
+
+# ---------------------------------------------------------------------------
+# Contract-driven path (PR 2): the same checks parameterised on a
+# synthetic, non-default AlgorithmContract that picks a different class
+# name and a different wandb model_type. Until other engiopt families
+# wire in, the cgan_cnn_2d contract is exercised everywhere by default;
+# these tests prove the new contract argument actually flows through and
+# the hard-coded "Generator" / "generator" strings have been removed.
+# ---------------------------------------------------------------------------
+
+
+def _synthetic_cgan_contract(
+    algo: str = "fake_cgan", class_name: str = "MyGen", model_type: str = "mygen"
+) -> AlgorithmContract:
+    """A self-contained cGAN-family contract pointing at a custom class
+    and model_type. Lets us assert against tailored error messages
+    without depending on engiopt source.
+    """
+    return AlgorithmContract(
+        algo=algo,
+        family="cgan",
+        model_types=(model_type, "discriminator"),
+        class_names={model_type: class_name, "discriminator": "Discriminator"},
+        primary_model_type=model_type,
+    )
+
+
+@pytest.mark.unit
+def test_default_contract_is_cgan_cnn_2d() -> None:
+    """Sanity: the module-level default IS the cgan_cnn_2d contract.
+
+    Guards against an upgrade that swaps the manifest entry's identity
+    and breaks every caller that depends on the implicit default.
+    """
+    assert BEAMS2D_CONTRACT.algo == "cgan_cnn_2d"
+    assert BEAMS2D_CONTRACT.family == "cgan"
+    assert BEAMS2D_CONTRACT.primary_model_type == "generator"
+    assert BEAMS2D_CONTRACT.class_names["generator"] == "Generator"
+
+
+@pytest.mark.unit
+def test_artifact_check_uses_contract_primary_model_type() -> None:
+    """``check_artifact_name`` looks for the contract's primary_model_type suffix.
+
+    A candidate that logs ``..._mygen`` instead of ``..._generator``
+    satisfies a contract whose primary_model_type is ``"mygen"`` -- and,
+    crucially, the same source FAILS the default cgan_cnn_2d contract
+    (which is looking for ``_generator``). This is the load-bearing
+    proof that the contract parameter actually drives the regex.
+    """
+    contract = _synthetic_cgan_contract(model_type="mygen", class_name="MyGen")
+    src = (
+        "import wandb  # noqa: F401\n"
+        'art = wandb.Artifact(f"{problem_id}_{algo}_mygen", type="model")\n'
+        'wandb.log_artifact(art, aliases=[f"seed_{seed}"])\n'
+    )
+
+    matches_custom = check_artifact_name(src, contract)
+    assert matches_custom.ok, matches_custom.detail
+
+    matches_default = check_artifact_name(src)  # cgan_cnn_2d, looks for _generator
+    assert not matches_default.ok
+    assert "_generator" in matches_default.detail
+
+
+@pytest.mark.unit
+def test_validate_routes_contract_through_all_four_checks(tmp_path: Path) -> None:
+    """End-to-end: a candidate that uses the custom class+key passes the
+    custom contract and fails the default. Verifies that ``contract=``
+    threads through ``symbol``, ``signature``, ``checkpoint``, and
+    ``artifact_name`` -- not just one of them.
+    """
+    contract = _synthetic_cgan_contract(model_type="mygen", class_name="MyGen")
+
+    # A minimal candidate file that honours the *custom* contract: class
+    # named MyGen, checkpoint key "mygen", artifact suffix _mygen.
+    dst = tmp_path / "custom.py"
+    dst.write_text(
+        "import torch as th\n"
+        "import torch.nn as nn\n"
+        "import wandb  # noqa: F401\n"
+        "\n"
+        "class MyGen(nn.Module):\n"
+        "    def __init__(self, latent_dim, n_conds, design_shape):\n"
+        "        super().__init__()\n"
+        "        self.lin = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])\n"
+        "    def forward(self, z, c):\n"
+        "        return self.lin(th.cat([z, c], dim=1))\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    th.save({'mygen': MyGen(32, 4, (50, 100)).state_dict()}, '/tmp/m.pth')\n"
+        "    art = wandb.Artifact(f'{problem_id}_{algo}_mygen', type='model')\n"
+        "    wandb.log_artifact(art, aliases=[f'seed_{seed}'])\n"
+    )
+
+    # Under the custom contract, all four contracts pass.
+    custom_report = validate(
+        dst,
+        latent_dim=BEAMS2D_LATENT_DIM,
+        n_conds=BEAMS2D_N_CONDS,
+        design_shape=BEAMS2D_DESIGN_SHAPE,
+        contract=contract,
+    )
+    assert custom_report.symbol.ok, custom_report.symbol.detail
+    assert custom_report.signature.ok, custom_report.signature.detail
+    assert custom_report.checkpoint.ok, custom_report.checkpoint.detail
+    assert custom_report.artifact_name.ok, custom_report.artifact_name.detail
+    assert custom_report.ok
+
+    # Under the default cgan_cnn_2d contract (looking for "Generator" /
+    # "generator" / "_generator"), the same file fails symbol/checkpoint/
+    # artifact -- one failure per swapped name. Signature is skipped
+    # (no Generator symbol).
+    default_report = validate(dst)
+    assert not default_report.symbol.ok
+    assert "Generator" in default_report.symbol.detail
+    assert not default_report.checkpoint.ok
+    assert not default_report.artifact_name.ok
+    assert not default_report.ok
+
+
+@pytest.mark.unit
+def test_validate_with_module_threads_contract(tmp_path: Path) -> None:
+    """``validate_with_module`` accepts ``contract=`` the same way ``validate`` does."""
+    contract = _synthetic_cgan_contract(model_type="netg", class_name="NetG")
+    dst = tmp_path / "netg.py"
+    dst.write_text(
+        "import torch as th\n"
+        "import torch.nn as nn\n"
+        "import wandb  # noqa: F401\n"
+        "\n"
+        "class NetG(nn.Module):\n"
+        "    def __init__(self, latent_dim, n_conds, design_shape):\n"
+        "        super().__init__()\n"
+        "        self.lin = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])\n"
+        "    def forward(self, z, c):\n"
+        "        return self.lin(th.cat([z, c], dim=1))\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    th.save({'netg': NetG(32, 4, (50, 100)).state_dict()}, '/tmp/n.pth')\n"
+        "    art = wandb.Artifact(f'{problem_id}_{algo}_netg', type='model')\n"
+        "    wandb.log_artifact(art, aliases=[f'seed_{seed}'])\n"
+    )
+
+    report, mod = validate_with_module(
+        dst,
+        latent_dim=BEAMS2D_LATENT_DIM,
+        n_conds=BEAMS2D_N_CONDS,
+        design_shape=BEAMS2D_DESIGN_SHAPE,
+        contract=contract,
+    )
+    assert mod is not None
+    assert hasattr(mod, "NetG")
+    assert report.ok
