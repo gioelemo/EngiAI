@@ -34,8 +34,10 @@ from benchmarks.shared.algorithm_contracts import (
     OVERRIDES,
     AlgorithmContract,
     ContractOverride,
+    _discover_model_types,
     _infer_family,
     _match_class_for_model_type,
+    _pick_primary,
     introspect_engiopt_algorithm,
 )
 
@@ -227,6 +229,77 @@ class TestInferFamilyHeuristic:
 
     def test_unrecognised_returns_none(self) -> None:
         assert _infer_family(("model",), "novel_algo") is None
+
+
+@pytest.mark.unit
+class TestPickPrimary:
+    """``_pick_primary`` chooses which model_type's wandb artifact is the
+    one ``evaluate_model`` downloads. Several branches here are pure
+    defensive code -- no engiopt algorithm currently flows through them at
+    introspection time (the OVERRIDES set ``primary_model_type`` explicitly
+    for the edge cases), so direct unit tests are the only verification.
+    """
+
+    def test_prefers_generator_when_present(self) -> None:
+        # GAN / cGAN: ``generator`` wins the preferred list.
+        assert _pick_primary(("generator", "discriminator")) == "generator"
+
+    def test_prefers_model_when_no_generator(self) -> None:
+        # Diffusion / PixelCNN: ``model`` is the only entry.
+        assert _pick_primary(("model",)) == "model"
+
+    def test_prefers_vqgan_when_no_generator_or_model(self) -> None:
+        # VQGAN-style: neither ``generator`` nor ``model`` present, ``vqgan``
+        # wins. (NOT exercised at runtime today -- vqgan OVERRIDE sets
+        # primary_model_type explicitly -- but kept as defensive logic.)
+        assert (
+            _pick_primary(("cvqgan", "vqgan", "discriminator", "transformer"))
+            == "vqgan"
+        )
+
+    def test_generator_prefix_fallback(self) -> None:
+        # cgan_cnn_3d-style ``_3d`` suffix: no exact ``generator`` but a
+        # ``generator_*`` entry exists. The prefix-startswith loop picks the
+        # first such match. (Also defensive: cgan_cnn_3d's OVERRIDE sets
+        # primary_model_type explicitly -- only future suffixed algos
+        # without overrides would hit this path.)
+        assert _pick_primary(("generator_3d", "discriminator_3d")) == "generator_3d"
+
+    def test_final_fallback_returns_first_listed(self) -> None:
+        # Nothing matches any preference -- falls through to model_types[0].
+        assert _pick_primary(("foo", "bar")) == "foo"
+
+
+@pytest.mark.unit
+class TestDiscoverModelTypes:
+    """``_discover_model_types`` parses ``wandb.Artifact(...)`` calls."""
+
+    def test_single_artifact(self) -> None:
+        src = 'wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")'
+        assert _discover_model_types(src) == ("generator",)
+
+    def test_preserves_first_seen_order(self) -> None:
+        # Deterministic order matters: it ends up in AlgorithmContract.model_types,
+        # which downstream code iterates for things like checkpoint paths.
+        src = (
+            'wandb.Artifact(f"{args.problem_id}_{args.algo}_a", type="model")\n'
+            'wandb.Artifact(f"{args.problem_id}_{args.algo}_b", type="model")\n'
+            'wandb.Artifact(f"{args.problem_id}_{args.algo}_c", type="model")\n'
+        )
+        assert _discover_model_types(src) == ("a", "b", "c")
+
+    def test_dedupes_repeat_calls(self) -> None:
+        # Some training files emit the same artifact more than once (periodic
+        # save inside the loop). Dedup keeps the first occurrence.
+        src = (
+            'wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")\n'
+            'wandb.Artifact(f"{args.problem_id}_{args.algo}_discriminator", type="model")\n'
+            'wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")\n'
+        )
+        assert _discover_model_types(src) == ("generator", "discriminator")
+
+    def test_no_artifact_calls_returns_empty(self) -> None:
+        assert _discover_model_types("# no wandb.Artifact calls in here\n") == ()
 
 
 # ---------------------------------------------------------------------------
