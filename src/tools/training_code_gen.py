@@ -53,9 +53,7 @@ from torch import nn
 from benchmarks.problems.training_code_beams2d import contract_validator
 from benchmarks.problems.training_code_beams2d.contract_validator import (
     BEAMS2D_CONTRACT,
-    BEAMS2D_DESIGN_SHAPE,
     BEAMS2D_LATENT_DIM,
-    BEAMS2D_N_CONDS,
     BEAMS2D_PROBLEM,
 )
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
@@ -664,8 +662,6 @@ def validate_training_script(
     report, mod = contract_validator.validate_with_module(
         path,
         latent_dim=BEAMS2D_LATENT_DIM,
-        n_conds=BEAMS2D_N_CONDS,
-        design_shape=BEAMS2D_DESIGN_SHAPE,
     )
     import_error = report.extras.get("import_error")
 
@@ -695,8 +691,6 @@ def validate_training_script(
             family, forward = _check_family_and_forward(
                 mod,
                 latent_dim=BEAMS2D_LATENT_DIM,
-                n_conds=BEAMS2D_N_CONDS,
-                design_shape=BEAMS2D_DESIGN_SHAPE,
             )
         except Exception as e:  # pragma: no cover - backstop: tool must return a dict
             # _check_family_and_forward runs arbitrary candidate code; an

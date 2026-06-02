@@ -85,19 +85,15 @@ except KeyError as _missing_problem_exc:  # pragma: no cover - misconfig guard
     )
     raise RuntimeError(msg) from _missing_problem_exc
 
-# Backward-compatible aliases. These constants used to be hand-maintained
-# beams2d facts; now they derive from ``BEAMS2D_PROBLEM`` so callers that
-# import them keep working but pick up upstream engibench updates
-# automatically. ``BEAMS2D_LATENT_DIM`` is NOT a problem fact (it's a
-# probe value the validator uses to call the model's constructor) so it
-# stays a plain constant. Matches the default in engiopt's
-# ``cgan_cnn_2d/cgan_cnn_2d.py`` Args dataclass -- critically 32, not
-# the DCGAN-paper default 100, so the validator doesn't falsely reject a
-# candidate that specialised its generator for the eval companion's
-# 32-dim latent space.
+# Probe value the validator passes to the candidate's constructor to
+# check it builds. NOT a problem fact: every cgan/gan-family eval
+# companion reads ``run.config["latent_dim"]`` from wandb at sample
+# time, so the trained model carries its own value. We match engiopt's
+# ``cgan_cnn_2d/cgan_cnn_2d.py`` ``Args.latent_dim`` default
+# (critically 32, not the DCGAN-paper 100) so the validator doesn't
+# falsely reject a candidate that specialised its generator for the
+# eval companion's 32-dim latent space.
 BEAMS2D_LATENT_DIM = 32
-BEAMS2D_N_CONDS: int = BEAMS2D_PROBLEM.n_conds
-BEAMS2D_DESIGN_SHAPE: tuple[int, ...] = BEAMS2D_PROBLEM.design_shape
 
 # The default :class:`AlgorithmContract` every check is parameterised
 # against. Identifies WHICH wandb model_type to look for (``"generator"``)

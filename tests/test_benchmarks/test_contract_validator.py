@@ -20,9 +20,7 @@ import pytest
 
 from benchmarks.problems.training_code_beams2d.contract_validator import (
     BEAMS2D_CONTRACT,
-    BEAMS2D_DESIGN_SHAPE,
     BEAMS2D_LATENT_DIM,
-    BEAMS2D_N_CONDS,
     BEAMS2D_PROBLEM,
     check_artifact_name,
     validate,
@@ -105,18 +103,6 @@ def test_validate_with_module_returns_none_module_on_import_failure(
     assert mod is None
     assert not report.ok
     assert "import_error" in report.extras
-
-
-@pytest.mark.unit
-def test_validate_honors_custom_constructor_kwargs(cgan_cnn_2d_path: Path) -> None:
-    """Sanity: per-problem overrides flow through to the signature check."""
-    report = validate(
-        cgan_cnn_2d_path,
-        latent_dim=BEAMS2D_LATENT_DIM,
-        n_conds=BEAMS2D_N_CONDS,
-        design_shape=BEAMS2D_DESIGN_SHAPE,
-    )
-    assert report.ok
 
 
 @pytest.mark.unit
@@ -694,8 +680,6 @@ def test_validate_routes_contract_through_all_four_checks(tmp_path: Path) -> Non
     custom_report = validate(
         dst,
         latent_dim=BEAMS2D_LATENT_DIM,
-        n_conds=BEAMS2D_N_CONDS,
-        design_shape=BEAMS2D_DESIGN_SHAPE,
         contract=contract,
     )
     assert custom_report.symbol.ok, custom_report.symbol.detail
@@ -742,8 +726,6 @@ def test_validate_with_module_threads_contract(tmp_path: Path) -> None:
     report, mod = validate_with_module(
         dst,
         latent_dim=BEAMS2D_LATENT_DIM,
-        n_conds=BEAMS2D_N_CONDS,
-        design_shape=BEAMS2D_DESIGN_SHAPE,
         contract=contract,
     )
     assert mod is not None
@@ -766,9 +748,6 @@ def test_default_problem_is_beams2d() -> None:
     assert BEAMS2D_PROBLEM.problem_id == "beams2d"
     assert BEAMS2D_PROBLEM.design_shape == (50, 100)
     assert BEAMS2D_PROBLEM.n_conds == 4
-    # And the backward-compat aliases derive from it.
-    assert BEAMS2D_PROBLEM.design_shape == BEAMS2D_DESIGN_SHAPE
-    assert BEAMS2D_PROBLEM.n_conds == BEAMS2D_N_CONDS
 
 
 @pytest.mark.unit
