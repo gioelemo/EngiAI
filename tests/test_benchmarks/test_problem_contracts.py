@@ -125,7 +125,8 @@ class TestDesignShapeFromSpace:
             shape = (50, 100)  # Python ints suffice for the test
 
         result = _design_shape_from_space(NumpyLikeBox())
-        assert result is not None  # pyright: narrow Optional before iterating
+        # Narrow Optional before iterating so pyright doesn't flag the loop.
+        assert result is not None
         assert result == (50, 100)
         assert all(isinstance(d, int) for d in result)
 
