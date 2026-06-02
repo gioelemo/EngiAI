@@ -606,8 +606,11 @@ def test_validate_local_dryrun_passes_source_of_truth():
 
 
 def _make_cgan_contract(class_name: str = "MyGen") -> AlgorithmContract:
+    # Algo name carries the ``_cnn_`` substring so the dispatcher routes
+    # this contract to CGanCnnHandler (the candidate below is a Conv
+    # generator with the spatial-z, conditional cgan_cnn shape).
     return AlgorithmContract(
-        algo="fake_cgan",
+        algo="fake_cgan_cnn_2d",
         family="cgan",
         model_types=("mygen", "discriminator"),
         class_names={"mygen": class_name, "discriminator": "Discriminator"},
@@ -676,12 +679,13 @@ def test_check_family_and_forward_uses_contract_class_name(tmp_path: Path) -> No
 
 @pytest.mark.unit
 def test_check_family_and_forward_rejects_unsupported_family() -> None:
-    """A non-cgan/gan contract raises ``NotImplementedError`` (loud, not silent).
+    """A contract without a registered :class:`FamilyHandler` raises ``NotImplementedError``.
 
     Guards against a diffusion / VQGAN / VAE contract reaching this
-    function and accidentally being judged by the
-    ``(z, c) -> (B, 1, H, W)`` cGAN-family forward shape. Per-family
-    handlers join in subsequent PRs.
+    function and accidentally being judged by the cGAN-CNN family's
+    spatial-z assertions. Per-family handlers join in subsequent PRs;
+    until then the dispatcher fails loudly with a message naming the
+    missing handler.
     """
     diffusion_contract = AlgorithmContract(
         algo="fake_diffusion",
@@ -690,7 +694,7 @@ def test_check_family_and_forward_rejects_unsupported_family() -> None:
         class_names={"model": "Sampler"},
         primary_model_type="model",
     )
-    with pytest.raises(NotImplementedError, match="cgan/gan families"):
+    with pytest.raises(NotImplementedError, match="No FamilyHandler"):
         _check_family_and_forward(
             object(),  # mod isn't reached -- the guard fires first.
             latent_dim=32,
