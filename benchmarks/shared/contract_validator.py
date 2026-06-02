@@ -854,9 +854,19 @@ def main() -> int:
     # problem's values when given explicitly (useful for ad-hoc probes).
     ap.add_argument(
         "--problem",
-        default="beams2d",
+        default=_DEFAULT_PROBLEM_ID,
         choices=sorted(PROBLEM_MANIFEST),
         help="engibench problem whose design_shape/n_conds the validator uses",
+    )
+    # ``--algorithm`` selects which engiopt algorithm contract drives
+    # the symbol / signature / checkpoint / artifact-name conventions
+    # (class name, primary_model_type, family). PR 4's family-handler
+    # dispatcher routes the construction + forward to the right shape.
+    ap.add_argument(
+        "--algorithm",
+        default=_DEFAULT_ALGORITHM_ID,
+        choices=sorted(ALGORITHM_MANIFEST),
+        help="engiopt algorithm whose AlgorithmContract drives the four section-4 checks",
     )
     ap.add_argument("--n-conds", type=int, default=None)
     ap.add_argument(
@@ -870,11 +880,13 @@ def main() -> int:
     args = ap.parse_args()
 
     problem = PROBLEM_MANIFEST[args.problem]
+    contract = ALGORITHM_MANIFEST[args.algorithm]
     report = validate(
         Path(args.path),
         latent_dim=args.latent_dim,
         n_conds=args.n_conds,  # None -> problem.n_conds
         design_shape=tuple(args.design_shape) if args.design_shape else None,
+        contract=contract,
         problem=problem,
     )
     _print_report(report)
