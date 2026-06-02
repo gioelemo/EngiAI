@@ -218,10 +218,20 @@ class ContractOverride:
 # introspection produces incomplete or wrong contracts. Keep this dict short.
 OVERRIDES: dict[str, ContractOverride] = {
     # Class is `DiffusionSampler` (no string overlap with model_type `model`).
+    # The trained model is ``UNet2DConditionModel`` imported from the
+    # ``diffusers`` library, not engiopt's own ``DiffusionSampler``
+    # (which is a noise-schedule utility, not an ``nn.Module``).
+    # Introspection finds ``DiffusionSampler`` as a top-level class but
+    # that's the wrong target -- the wandb artifact + state_dict
+    # belong to UNet2DConditionModel. Override accordingly.
     "diffusion_2d_cond": ContractOverride(
         family="diffusion",
-        class_names={"model": "DiffusionSampler"},
-        reason="model_type 'model' has no string overlap with class 'DiffusionSampler'.",
+        class_names={"model": "UNet2DConditionModel"},
+        reason=(
+            "trained model is UNet2DConditionModel imported from "
+            "diffusers; DiffusionSampler is a noise-schedule utility, "
+            "not the model that's checkpointed."
+        ),
     ),
     # Model is `Unet1D` imported from the external denoising_diffusion_pytorch
     # library, not a class defined in engiopt's own file. The contract

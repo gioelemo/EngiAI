@@ -390,11 +390,12 @@ class TestIntrospectionOnSyntheticAlgo:
         eval_src = "# nothing imported\n"
         algo_dir = _write_fake_algo(tmp_path, "diffusion_2d_cond", training, eval_src)
         # diffusion_2d_cond is in OVERRIDES -- the override supplies the
-        # ``DiffusionSampler`` class name and forces the ``diffusion``
-        # family that the heuristic also picks up.
+        # ``UNet2DConditionModel`` class name and forces the
+        # ``diffusion`` family. The class is imported from the external
+        # ``diffusers`` library, so introspection alone can't find it.
         contract = introspect_engiopt_algorithm(algo_dir)
         assert contract.family == "diffusion"
-        assert contract.class_names["model"] == "DiffusionSampler"
+        assert contract.class_names["model"] == "UNet2DConditionModel"
         assert contract.model_types == ("model",)
         assert contract.primary_model_type == "model"
 
@@ -404,7 +405,8 @@ class TestIntrospectionOnSyntheticAlgo:
         Use ``diffusion_2d_cond`` where the training file *does* define a
         plain ``class Model(nn.Module):`` -- introspection alone would
         resolve ``model -> Model``, but the override forces
-        ``DiffusionSampler``.
+        ``UNet2DConditionModel`` (the actual trained model, imported
+        from the ``diffusers`` library).
         """
         training = (
             "import wandb\n"
@@ -417,7 +419,7 @@ class TestIntrospectionOnSyntheticAlgo:
         eval_src = "from engiopt.diffusion_2d_cond.diffusion_2d_cond import Model\n"
         algo_dir = _write_fake_algo(tmp_path, "diffusion_2d_cond", training, eval_src)
         contract = introspect_engiopt_algorithm(algo_dir)
-        assert contract.class_names["model"] == "DiffusionSampler"
+        assert contract.class_names["model"] == "UNet2DConditionModel"
 
 
 # ---------------------------------------------------------------------------
@@ -467,11 +469,17 @@ def test_introspect_gan_2d(engiopt_root: Path) -> None:
 
 @pytest.mark.unit
 def test_introspect_diffusion_2d_cond(engiopt_root: Path) -> None:
-    """Diffusion needs OVERRIDES (class ``DiffusionSampler`` doesn't match ``model``)."""
+    """Diffusion needs OVERRIDES: the trained model is ``UNet2DConditionModel``
+    imported from the ``diffusers`` library, not engiopt's own
+    ``DiffusionSampler`` (which is a noise-schedule utility, not an
+    ``nn.Module``). Introspection would land on DiffusionSampler --
+    the wrong target, since the wandb artifact + state_dict belong to
+    the UNet -- so the OVERRIDE pins ``"UNet2DConditionModel"``.
+    """
     contract = introspect_engiopt_algorithm(engiopt_root / "diffusion_2d_cond")
     assert contract.family == "diffusion"
     assert contract.model_types == ("model",)
-    assert contract.class_names["model"] == "DiffusionSampler"
+    assert contract.class_names["model"] == "UNet2DConditionModel"
     assert contract.primary_model_type == "model"
 
 

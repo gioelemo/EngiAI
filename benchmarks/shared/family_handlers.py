@@ -17,12 +17,16 @@ forward to the handler returned by :func:`get_handler`; the
 output-shape check (reshape into ``problem.design_shape``) stays in the
 validator because it's the same for every family.
 
-PR 4 ships two handlers (``CGanCnnHandler`` for cgan_cnn_2d /
-cgan_cnn_3d, ``GanMlpHandler`` for gan_2d / gan_1d / gan_bezier).
+Handlers shipped so far:
+
+* :class:`CGanCnnHandler` -- cgan_cnn_2d, cgan_cnn_3d (PR 4).
+* :class:`GanMlpHandler` -- gan_2d, gan_1d, gan_bezier (PR 4).
+* :class:`DiffusionHandler` -- diffusion_2d_cond (PR 5). UNet
+  denoiser from the ``diffusers`` library.
+
 Subsequent PRs add ``CGanMlpHandler``, ``GanCnnHandler``,
-``DiffusionHandler``, ``VqganHandler``, ``PixelCnnHandler``, and
-``VaeHandler`` one at a time as new (problem, algorithm) pairs join
-the grid.
+``VqganHandler``, ``PixelCnnHandler``, and ``VaeHandler`` one at a
+time as new (problem, algorithm) pairs join the grid.
 """
 
 from __future__ import annotations
@@ -78,6 +82,16 @@ def construct_model(
         cgan_bezier, cgan_vae): ``(latent_dim, n_conds, design_shape)``.
       * ``gan`` family (gan_2d, gan_1d, gan_bezier, gan_cnn_2d):
         ``(latent_dim, design_shape)`` -- no ``n_conds``.
+      * ``diffusion`` family (diffusion_2d_cond -- only the diffusers
+        ``UNet2DConditionModel`` variant): the 10 canonical engiopt
+        kwargs (``sample_size``, ``in_channels=1``, ``out_channels=1``,
+        ``cross_attention_dim=64``, ``block_out_channels``,
+        ``down_block_types``, ``up_block_types``, ``layers_per_block=2``,
+        ``transformer_layers_per_block=1``,
+        ``encoder_hid_dim=problem.n_conds``, ``only_cross_attention``).
+        Gated by ``model_cls.__name__`` so ``diffusion_1d`` (which uses
+        ``Unet1D`` from ``denoising_diffusion_pytorch`` with a different
+        API) doesn't accidentally pick up these kwargs.
 
     Note: listing ``gan_cnn_2d`` here covers *constructor* dispatch
     only. End-to-end validation also needs a per-architecture
@@ -93,9 +107,9 @@ def construct_model(
     source of truth -- a future tightening of the cgan-family kwargs
     updates here and the handlers track automatically).
 
-    Other families (diffusion, VQGAN, pixelcnn, vae) need their own
-    constructor shapes; subsequent PRs extend this dispatch as they
-    join the grid. Today they raise ``NotImplementedError`` here
+    Other families (VQGAN, pixelcnn, vae) need their own constructor
+    shapes; subsequent PRs extend this dispatch as they join the
+    grid. Today they raise ``NotImplementedError`` here
     instead of silently picking up the cgan kwargs and producing a
     misleading TypeError.
     """
@@ -110,11 +124,62 @@ def construct_model(
             latent_dim=latent_dim,
             design_shape=problem.design_shape,
         )
+    if family == "diffusion":
+        # The diffusion family has multiple architectures with
+        # incompatible constructors:
+        #
+        # * ``diffusion_2d_cond`` uses ``UNet2DConditionModel`` from
+        #   the ``diffusers`` library (the 10 kwargs below).
+        # * ``diffusion_1d`` uses ``Unet1D`` from
+        #   ``denoising_diffusion_pytorch`` (a different API).
+        #
+        # PR 5 supports only the diffusers variant. Gate by the
+        # class name so an unsupported variant raises the same clean
+        # NotImplementedError the unknown-family branch raises,
+        # instead of calling diffusers kwargs on the wrong class and
+        # producing a misleading TypeError. ``latent_dim`` is unused
+        # in either branch -- diffusion doesn't take a latent input.
+        if model_cls.__name__ != "UNet2DConditionModel":
+            msg = (
+                f"construct_model: family='diffusion' currently only "
+                f"supports ``UNet2DConditionModel`` from the diffusers "
+                f"library; got {model_cls.__name__!r}. The other "
+                "diffusion variant (``Unet1D`` from "
+                "``denoising_diffusion_pytorch``, used by "
+                "``diffusion_1d``) has a different constructor "
+                "signature and needs its own family branch (planned "
+                "for PR 8)."
+            )
+            raise NotImplementedError(msg)
+        return model_cls(
+            sample_size=problem.design_shape,
+            in_channels=1,
+            out_channels=1,
+            cross_attention_dim=64,
+            block_out_channels=(32, 64, 128, 256),
+            down_block_types=(
+                "CrossAttnDownBlock2D",
+                "CrossAttnDownBlock2D",
+                "CrossAttnDownBlock2D",
+                "DownBlock2D",
+            ),
+            up_block_types=(
+                "UpBlock2D",
+                "CrossAttnUpBlock2D",
+                "CrossAttnUpBlock2D",
+                "CrossAttnUpBlock2D",
+            ),
+            layers_per_block=2,
+            transformer_layers_per_block=1,
+            encoder_hid_dim=problem.n_conds,
+            only_cross_attention=True,
+        )
     msg = (
         f"construct_model: family {family!r} is not yet supported. "
-        "Currently the validator routes cgan + gan families through "
-        "the family-aware constructor; diffusion / vqgan / pixelcnn / "
-        "vae each need their own constructor signature added here."
+        "Currently the validator routes cgan, gan, and diffusion "
+        "families through the family-aware constructor; vqgan / "
+        "pixelcnn / vae each need their own constructor signature "
+        "added here."
     )
     raise NotImplementedError(msg)
 
@@ -311,6 +376,121 @@ class GanMlpHandler(FamilyHandler):
 
 
 # ---------------------------------------------------------------------------
+# Diffusion (diffusion_2d_cond, diffusion_1d) -- UNet from ``diffusers``
+# ---------------------------------------------------------------------------
+
+
+class DiffusionHandler(FamilyHandler):
+    """Conditional diffusion model with a UNet denoiser from ``diffusers``.
+
+    Constructor: ``UNet2DConditionModel(sample_size, in_channels=1,
+    out_channels=1, cross_attention_dim=64, block_out_channels=...,
+    down_block_types=..., up_block_types=..., layers_per_block=2,
+    transformer_layers_per_block=1, encoder_hid_dim=problem.n_conds,
+    only_cross_attention=True)``. Delegates to
+    :func:`construct_model` so the exact kwargs live in one place.
+
+    Forward call: ``model(sample, timestep, encoder_hidden_states).sample``
+    -- one denoising step. The diffusers UNet returns a dataclass
+    whose ``.sample`` attribute is the noise prediction (same shape
+    as the input ``sample``).
+
+      * ``sample``: ``(B, 1, H, W)`` noisy image at timestep ``t``.
+      * ``timestep``: a single int tensor (``th.zeros(B, dtype=long)``
+        is enough -- we just need a step from the schedule, not the
+        full reverse process).
+      * ``encoder_hidden_states``: ``(B, 1, n_conds)`` conditioning
+        embedding -- matches engiopt's training file at
+        ``diffusion_2d_cond.py`` line ~268
+        (``encoder_hid_dim = len(problem.conditions_keys)``).
+
+    Family invariant: at least one attention / transformer module
+    (diffusers UNet has cross-attention blocks; a pure-Conv generator
+    would not be the diffusion family). A few module-class-name
+    substrings are sufficient -- we don't want to import every
+    diffusers internal just for type-isinstance checks.
+    """
+
+    # diffusion encoder_hidden_states expects a (B, seq_len, encoder_hid_dim)
+    # tensor. The engiopt training file uses seq_len=1 (one "token" per
+    # condition vector).
+    _ENCODER_SEQ_LEN = 1
+
+    # Names that mark a diffusers-UNet-specific submodule. Tightened
+    # from bare ``"Attention"`` (which would match any
+    # ``MultiheadAttention`` / ``SelfAttentionLayer`` -- false-positive
+    # for a hypothetical future ViT-based GAN) to two diffusers-UNet
+    # signatures: ``CrossAttnDownBlock2D`` / ``CrossAttnUpBlock2D`` /
+    # ``UNetMidBlock2DCrossAttn`` (the cross-attention blocks the
+    # canonical engiopt source instantiates) and the wrapped
+    # ``Transformer2DModel`` instances inside them. 23 matches on the
+    # real ``UNet2DConditionModel``, zero matches on a plain Conv
+    # generator -- enough to distinguish without over-broad hits.
+    _ATTENTION_NAME_HINTS: tuple[str, ...] = (
+        "CrossAttn",
+        "Transformer2DModel",
+    )
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="diffusion"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,  # noqa: ARG002 -- diffusion has no latent input
+        problem: ProblemContract,
+    ) -> th.Tensor:
+        sample_shape = (batch_size, 1, *problem.design_shape)
+        sample = th.randn(sample_shape)
+        timestep = th.zeros((batch_size,), dtype=th.long)
+        encoder_hidden_states = th.randn(
+            (batch_size, self._ENCODER_SEQ_LEN, problem.n_conds)
+        )
+        with th.no_grad():
+            out = model(sample, timestep, encoder_hidden_states=encoder_hidden_states)
+        # diffusers UNet always returns a ``UNet2DConditionOutput``
+        # dataclass with ``.sample``; we unwrap it so the downstream
+        # output-shape assertion works on a plain Tensor like the
+        # other handlers. No defensive fallback -- if diffusers ever
+        # changes the return type, the AttributeError here is louder
+        # (and points at the right line) than a cryptic ``.shape``
+        # failure two checks downstream.
+        return out.sample
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        attention_modules = [
+            type(m).__name__
+            for m in model.modules()
+            if any(hint in type(m).__name__ for hint in self._ATTENTION_NAME_HINTS)
+        ]
+        if attention_modules:
+            return (
+                True,
+                f"diffusion UNet with attention ({len(attention_modules)} "
+                f"attention/transformer module(s))",
+                {"attention_modules": attention_modules},
+            )
+        return (
+            False,
+            "model has no attention/transformer modules -- looks like a "
+            "pure-Conv generator, not the diffusion family. The eval "
+            "companion's denoising loop expects cross-attention on "
+            "the conditioning embeddings.",
+            {"attention_modules": []},
+        )
+
+
+# ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------
 
@@ -351,6 +531,15 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
         return CGanCnnHandler()
     if (not is_conditional) and (not is_cnn) and contract.family == "gan":
         return GanMlpHandler()
+    # Diffusion has multiple architectures behind the same family
+    # label: ``diffusion_2d_cond`` uses UNet from ``diffusers``;
+    # ``diffusion_1d`` uses Unet1D from ``denoising_diffusion_pytorch``
+    # with a different constructor + forward path. DiffusionHandler
+    # only knows the diffusers variant, so we narrow by algorithm
+    # name -- the Unet1D variant falls through to NotImplementedError
+    # with a message naming the missing handler.
+    if contract.algo == "diffusion_2d_cond":
+        return DiffusionHandler()
 
     msg = (
         f"No FamilyHandler for algorithm {contract.algo!r} "
@@ -358,8 +547,10 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
         "Subsequent PRs add handlers for the remaining "
         "(family, cnn/mlp) combos: CGanMlpHandler (cgan_2d / "
         "cgan_1d / cgan_bezier), GanCnnHandler (gan_cnn_2d), "
-        "DiffusionHandler (diffusion_*), VqganHandler (vqgan), "
-        "PixelCnnHandler (pixel_cnn_pp_2d), VaeHandler (cgan_vae)."
+        "VqganHandler (vqgan), PixelCnnHandler (pixel_cnn_pp_2d), "
+        "VaeHandler (cgan_vae), Diffusion1dHandler (diffusion_1d -- "
+        "uses Unet1D from denoising_diffusion_pytorch, distinct from "
+        "DiffusionHandler's diffusers UNet)."
     )
     raise NotImplementedError(msg)
 
@@ -367,6 +558,7 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
 __all__ = [
     "CONDITIONAL_FAMILIES",
     "CGanCnnHandler",
+    "DiffusionHandler",
     "FamilyHandler",
     "GanMlpHandler",
     "construct_model",
