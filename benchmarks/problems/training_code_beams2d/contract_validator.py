@@ -76,7 +76,27 @@ BEAMS2D_DESIGN_SHAPE: tuple[int, int] = (50, 100)
 # (the training-code scorer, the CLI, every test) byte-equivalent to
 # the pre-contract behaviour. Subsequent PRs (gan_2d, diffusion_2d_cond,
 # vqgan, ...) pass a different contract to validate other algorithms.
-BEAMS2D_CONTRACT: AlgorithmContract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
+#
+# ``ALGORITHM_MANIFEST`` is empty when engiopt is unavailable -- ``engiopt``
+# is a hard dependency in ``pyproject.toml`` so this only fires in a
+# misconfigured environment, but a bare ``KeyError`` would leave the
+# cause invisible. Raise a clear ``RuntimeError`` instead that names the
+# fix (install engiopt) and the diagnostic surface (the import-time
+# warning logged by ``introspect_engiopt_algorithm``). We deliberately do
+# *not* fall back to a hard-coded contract literal: that would create a
+# second source of truth that silently drifts when engiopt renames classes
+# or model_types upstream, defeating the point of PR 1's auto-introspection.
+try:
+    BEAMS2D_CONTRACT: AlgorithmContract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
+except KeyError as _missing_contract_exc:  # pragma: no cover - misconfig guard
+    msg = (
+        "ALGORITHM_MANIFEST has no 'cgan_cnn_2d' entry. The training-code "
+        "benchmark requires engiopt installed (it's a hard dependency in "
+        "pyproject.toml). If engiopt IS installed and cgan_cnn_2d was still "
+        "skipped, introspect_engiopt_algorithm logged the reason at import "
+        "time -- check stderr or fix the OVERRIDE."
+    )
+    raise RuntimeError(msg) from _missing_contract_exc
 
 # Source-level pattern: matches the ``seed_<int>`` or ``seed_{...}``
 # alias engiopt's training scripts attach to the wandb artifact. Not
