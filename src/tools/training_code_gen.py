@@ -211,10 +211,7 @@ def _check_family_and_forward(  # noqa: PLR0913
             n_conds=n_conds if n_conds is not None else problem.n_conds,
         )
 
-    try:
-        handler = get_handler(contract)
-    except NotImplementedError as e:
-        raise NotImplementedError(str(e)) from e
+    handler = get_handler(contract)
 
     class_name = contract.class_names[contract.primary_model_type]
     model_cls = getattr(mod, class_name, None)
