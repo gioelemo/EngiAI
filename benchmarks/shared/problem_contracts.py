@@ -196,9 +196,7 @@ def introspect_engibench_problem(problem_id: str) -> ProblemContract:
     if override is not None and override.design_shape is not None:
         design_shape = override.design_shape
     else:
-        introspected = _design_shape_from_space(
-            getattr(problem, "design_space", None)
-        )
+        introspected = _design_shape_from_space(getattr(problem, "design_space", None))
         if introspected is None:
             msg = (
                 f"introspect_engibench_problem({problem_id!r}): "
