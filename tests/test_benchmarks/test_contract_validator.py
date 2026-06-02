@@ -1,4 +1,4 @@
-"""Tests for benchmarks/problems/training_code_beams2d/contract_validator.py.
+"""Tests for benchmarks/shared/contract_validator.py.
 
 Positive case: engiopt's real `cgan_cnn_2d.py` -- the canonical contract
 honouring file. All four section-4 contracts must pass.
@@ -18,14 +18,14 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.problems.training_code_beams2d.contract_validator import (
-    BEAMS2D_CONTRACT,
-    BEAMS2D_PROBLEM,
+from benchmarks.shared.algorithm_contracts import AlgorithmContract
+from benchmarks.shared.contract_validator import (
+    DEFAULT_CONTRACT,
+    DEFAULT_PROBLEM,
     check_artifact_name,
     validate,
     validate_with_module,
 )
-from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.problem_contracts import ProblemContract
 
 
@@ -614,10 +614,10 @@ def test_default_contract_is_cgan_cnn_2d() -> None:
     Guards against an upgrade that swaps the manifest entry's identity
     and breaks every caller that depends on the implicit default.
     """
-    assert BEAMS2D_CONTRACT.algo == "cgan_cnn_2d"
-    assert BEAMS2D_CONTRACT.family == "cgan"
-    assert BEAMS2D_CONTRACT.primary_model_type == "generator"
-    assert BEAMS2D_CONTRACT.class_names["generator"] == "Generator"
+    assert DEFAULT_CONTRACT.algo == "cgan_cnn_2d"
+    assert DEFAULT_CONTRACT.family == "cgan"
+    assert DEFAULT_CONTRACT.primary_model_type == "generator"
+    assert DEFAULT_CONTRACT.class_names["generator"] == "Generator"
 
 
 @pytest.mark.unit
@@ -736,9 +736,9 @@ def test_validate_with_module_threads_contract(tmp_path: Path) -> None:
 @pytest.mark.unit
 def test_default_problem_is_beams2d() -> None:
     """Sanity: the module-level default IS the beams2d problem."""
-    assert BEAMS2D_PROBLEM.problem_id == "beams2d"
-    assert BEAMS2D_PROBLEM.design_shape == (50, 100)
-    assert BEAMS2D_PROBLEM.n_conds == 4
+    assert DEFAULT_PROBLEM.problem_id == "beams2d"
+    assert DEFAULT_PROBLEM.design_shape == (50, 100)
+    assert DEFAULT_PROBLEM.n_conds == 4
 
 
 @pytest.mark.unit

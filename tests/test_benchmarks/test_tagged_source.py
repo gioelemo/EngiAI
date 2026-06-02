@@ -23,7 +23,7 @@ from benchmarks.problems.training_code_beams2d.blanker import (
     blank,
     parse_regions,
 )
-from benchmarks.problems.training_code_beams2d.contract_validator import validate
+from benchmarks.shared.contract_validator import validate
 
 _SOURCE_PATH = (
     Path(__file__).resolve().parents[2]

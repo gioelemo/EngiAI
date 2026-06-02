@@ -349,6 +349,85 @@ def test_validate_syntax_error_short_circuits(tmp_path):
     assert result["checks"]["syntax"]["ok"] is False
 
 
+# --- validate_training_script: problem_id / algorithm_id ---------------------
+
+
+@pytest.mark.unit
+def test_validate_unknown_problem_id_short_circuits(tmp_path):
+    """An unknown problem_id is reported as a single ``problem_lookup`` check.
+
+    Guards against a confusing cascade where the downstream contracts all
+    fail with vague errors because the validator can't pick a problem
+    contract. The lookup error names the bad id and lists the available
+    ones so the caller can correct it immediately.
+    """
+    path = _write(tmp_path, "any.py", "x = 1\n")
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "problem_id": "not_a_real_problem"}
+    )
+    assert result["success"] is False
+    assert result["failed"] == ["problem_lookup"]
+    assert set(result["checks"]) == {"problem_lookup"}
+    assert "not_a_real_problem" in result["checks"]["problem_lookup"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_unknown_algorithm_id_short_circuits(tmp_path):
+    """An unknown algorithm_id is reported as a single ``algorithm_lookup`` check."""
+    path = _write(tmp_path, "any.py", "x = 1\n")
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "algorithm_id": "not_a_real_algo"}
+    )
+    assert result["success"] is False
+    assert result["failed"] == ["algorithm_lookup"]
+    assert set(result["checks"]) == {"algorithm_lookup"}
+    assert "not_a_real_algo" in result["checks"]["algorithm_lookup"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_with_gan_2d_uses_gan_mlp_handler(tmp_path):
+    """A pure-MLP candidate validated under ``algorithm_id="gan_2d"`` passes
+    the family check (gan_2d's GanMlpHandler accepts MLPs); the same
+    candidate fails the family check under the default cgan_cnn_2d
+    (CGanCnnHandler requires Conv*). Proves the dispatcher routes via the
+    new algorithm_id kwarg.
+    """
+    # Minimal MLP candidate matching gan_2d's (latent_dim, design_shape)
+    # constructor + (z,) forward signature.
+    src = textwrap.dedent(
+        """
+        import numpy as np
+        import torch as th
+        from torch import nn
+
+        class Generator(nn.Module):
+            def __init__(self, latent_dim, design_shape):
+                super().__init__()
+                self.design_shape = design_shape
+                self.lin = nn.Linear(latent_dim, int(np.prod(design_shape)))
+
+            def forward(self, z):
+                return self.lin(z).view(z.size(0), *self.design_shape)
+        """
+    )
+    path = _write(tmp_path, "gan2d_like.py", src)
+
+    # Under gan_2d, the family check passes (GanMlpHandler -- MLP is fine).
+    result_gan = validate_training_script.invoke(
+        {"script_path": str(path), "algorithm_id": "gan_2d", "run_local_dryrun": False}
+    )
+    assert result_gan["checks"]["family"]["ok"] is True, result_gan["checks"]["family"]
+    assert "linear_layers" in result_gan["checks"]["family"]
+
+    # Under the default cgan_cnn_2d, the family check fails (CGanCnnHandler --
+    # the candidate doesn't take an n_conds kwarg, so construction fails).
+    result_cgan_cnn = validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": False}
+    )
+    # Either construction (no n_conds) or family check (no Conv) fails.
+    assert result_cgan_cnn["success"] is False
+
+
 # --- validate_training_script: family vs forward isolation ------------------
 
 
@@ -524,7 +603,10 @@ def test_validate_local_dryrun_failure_propagates(monkeypatch):
     monkeypatch.setattr(
         tcg,
         "_run_local_dryrun",
-        lambda _path: {"ok": False, "detail": "injected dryrun failure"},
+        lambda _path, problem_id: {  # noqa: ARG005
+            "ok": False,
+            "detail": "injected dryrun failure",
+        },
     )
 
     result = validate_training_script.invoke(
@@ -536,6 +618,40 @@ def test_validate_local_dryrun_failure_propagates(monkeypatch):
     assert result["success"] is False
     assert result["checks"]["local_dryrun"]["ok"] is False
     assert "injected dryrun failure" in result["message"]
+
+
+@pytest.mark.unit
+def test_validate_dryrun_threads_problem_id_to_subprocess(monkeypatch):
+    """``problem_id`` flows through validate_training_script -> _run_local_dryrun.
+
+    Captures the value the dryrun sees rather than the subprocess ``--problem-id``
+    flag itself (we'd need a real engibench install + subprocess to exercise
+    the flag). Guards a regression where a future refactor drops the kwarg.
+    """
+    try:
+        import engibench.utils.all_problems  # noqa: F401
+    except Exception as e:  # pragma: no cover - environment-specific guard
+        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
+
+    from src.tools import training_code_gen as tcg
+
+    captured: dict[str, str] = {}
+
+    def _capture(_path, problem_id):
+        captured["problem_id"] = problem_id
+        return {"ok": True, "detail": "captured"}
+
+    monkeypatch.setattr(tcg, "_run_local_dryrun", _capture)
+
+    validate_training_script.invoke(
+        {
+            "script_path": str(_SOURCE_OF_TRUTH),
+            "run_local_dryrun": True,
+            "problem_id": "photonics2d",
+        }
+    )
+
+    assert captured["problem_id"] == "photonics2d"
 
 
 # --- validate_training_script: happy path on the real source-of-truth -------
@@ -645,7 +761,7 @@ def test_check_family_and_forward_uses_contract_class_name(tmp_path: Path) -> No
     path = _write(tmp_path, "mygen_candidate.py", src)
     # Import via the same path the validator uses so we don't duplicate
     # the engibench-priming dance here.
-    from benchmarks.problems.training_code_beams2d.contract_validator import (
+    from benchmarks.shared.contract_validator import (
         _import_candidate,
     )
 
