@@ -23,34 +23,12 @@ from benchmarks.shared.contract_validator import (
     DEFAULT_CONTRACT,
     DEFAULT_PROBLEM,
     check_artifact_name,
+    check_checkpoint,
+    check_signature,
     validate,
     validate_with_module,
 )
 from benchmarks.shared.problem_contracts import ProblemContract
-
-
-@pytest.fixture(scope="module")
-def cgan_cnn_2d_path() -> Path:
-    """Resolve the installed engiopt/cgan_cnn_2d/cgan_cnn_2d.py file.
-
-    Also force-loads ``engibench.utils.all_problems`` so its top-level
-    ``BUILTIN_PROBLEMS = list_problems()`` initializer runs once in the
-    test's own context. Without this, the first transitive import of
-    that module from inside the validator's ``compile`` + ``exec`` chain
-    raises ``AttributeError: __file__`` on Linux + Python 3.13.13 (the
-    GitHub Actions hosted-runner combo). If even the direct import fails
-    here, skip rather than fail -- the tests would surface confusing
-    exec-time errors otherwise.
-    """
-    engiopt = pytest.importorskip("engiopt")
-    try:
-        import engibench.utils.all_problems  # noqa: F401
-    except Exception as e:  # pragma: no cover - environment-specific guard
-        pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
-    candidate = Path(engiopt.__file__).parent / "cgan_cnn_2d" / "cgan_cnn_2d.py"
-    if not candidate.exists():
-        pytest.skip(f"engiopt cgan_cnn_2d.py not found at {candidate}")
-    return candidate
 
 
 def _copy_with_substitution(src: Path, dst: Path, old: str, new: str) -> Path:
@@ -69,6 +47,32 @@ def _copy_with_substitution(src: Path, dst: Path, old: str, new: str) -> Path:
 def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
     """Positive: the canonical engiopt file honours all four contracts."""
     report = validate(cgan_cnn_2d_path)
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
+def test_engiopt_gan_2d_passes_all_four_via_family_aware_construct(
+    gan_2d_path: Path,
+) -> None:
+    """Positive: gan_2d also honours all four contracts after PR 4.6.
+
+    Before PR 4.6, ``check_signature`` and ``check_checkpoint`` inlined
+    the cgan-shaped ``model_cls(latent_dim, n_conds, design_shape)``
+    call. For gan_2d's ``Generator(latent_dim, design_shape)`` that
+    raised ``TypeError: unexpected keyword argument 'n_conds'`` -- so
+    contracts 2 + 3 always failed even on the canonical engiopt source.
+
+    Now ``construct_model`` dispatches by ``contract.family`` ("gan"
+    here), and the same engiopt source passes every section-4 check.
+    This is the headline assertion PR 4.6 unlocks.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(gan_2d_path, contract=ALGORITHM_MANIFEST["gan_2d"])
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
@@ -821,3 +825,57 @@ def test_explicit_kwargs_override_problem_defaults(tmp_path: Path) -> None:
     # the default beams2d (would say (50, 100)).
     report = validate(dst, n_conds=1, design_shape=(10, 10))
     assert report.signature.ok, report.signature.detail
+
+
+# ---------------------------------------------------------------------------
+# check_signature / check_checkpoint surface unsupported-family errors
+# cleanly (the integration between contract_validator and construct_model)
+# ---------------------------------------------------------------------------
+
+
+def _unsupported_family_contract() -> AlgorithmContract:
+    """A diffusion-family contract that no handler implements yet."""
+    return AlgorithmContract(
+        algo="fake_diffusion",
+        family="diffusion",
+        model_types=("model",),
+        class_names={"model": "Sampler"},
+        primary_model_type="model",
+    )
+
+
+class _DummyMod:
+    """Stand-in for an imported module exposing the named class."""
+
+    class Sampler:
+        def __init__(self, **_: object) -> None:
+            pass
+
+
+@pytest.mark.unit
+def test_check_signature_unsupported_family_returns_failed_result() -> None:
+    """``construct_model`` raises ``NotImplementedError`` for diffusion;
+    ``check_signature`` catches it and returns a failed ContractResult
+    instead of bubbling the exception. Pins the integration so a future
+    refactor can't silently swallow the error.
+    """
+    contract = _unsupported_family_contract()
+    result = check_signature(
+        _DummyMod, latent_dim=32, problem=DEFAULT_PROBLEM, contract=contract
+    )
+    assert not result.ok
+    assert "NotImplementedError" in result.detail
+
+
+@pytest.mark.unit
+def test_check_checkpoint_unsupported_family_returns_failed_result() -> None:
+    """Same as :func:`test_check_signature_unsupported_family_returns_failed_result`
+    for :func:`check_checkpoint` (part-a construction also goes through
+    ``construct_model``).
+    """
+    contract = _unsupported_family_contract()
+    result = check_checkpoint(
+        _DummyMod, src="", latent_dim=32, problem=DEFAULT_PROBLEM, contract=contract
+    )
+    assert not result.ok
+    assert "NotImplementedError" in result.detail

@@ -37,6 +37,89 @@ from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.problem_contracts import ProblemContract
 
 # ---------------------------------------------------------------------------
+# Family-aware construction
+# ---------------------------------------------------------------------------
+
+
+# Families whose constructor takes an ``n_conds`` kwarg (i.e. conditional
+# models). Single source of truth for "does this family receive
+# n_conds?" -- consumed by :func:`construct_model` for dispatch AND by
+# :func:`benchmarks.shared.contract_validator.check_signature`'s
+# success-message conditional. Subsequent PRs that add a new
+# conditional family (e.g. ``diffusion_cond``, ``cgan_vae``) update
+# only this set; the dispatch + reporting tracks automatically.
+CONDITIONAL_FAMILIES: frozenset[str] = frozenset({"cgan"})
+
+
+def family_uses_n_conds(family: str) -> bool:
+    """True iff the family's canonical constructor takes ``n_conds``.
+
+    Membership test against :data:`CONDITIONAL_FAMILIES`. Exposed as a
+    function so callers don't have to import the frozenset directly --
+    keeps the conditional-family knowledge encapsulated.
+    """
+    return family in CONDITIONAL_FAMILIES
+
+
+def construct_model(
+    model_cls: type,
+    *,
+    latent_dim: int,
+    problem: ProblemContract,
+    family: str,
+) -> nn.Module:
+    """Instantiate ``model_cls`` with the family's canonical constructor kwargs.
+
+    Dispatches on ``family`` ALONE -- not on the CNN/MLP axis the full
+    :class:`FamilyHandler` cares about. The constructor signature is
+    fixed per family across both architectural variants:
+
+      * ``cgan`` family (cgan_cnn_2d, cgan_cnn_3d, cgan_2d, cgan_1d,
+        cgan_bezier, cgan_vae): ``(latent_dim, n_conds, design_shape)``.
+      * ``gan`` family (gan_2d, gan_1d, gan_bezier, gan_cnn_2d):
+        ``(latent_dim, design_shape)`` -- no ``n_conds``.
+
+    Note: listing ``gan_cnn_2d`` here covers *constructor* dispatch
+    only. End-to-end validation also needs a per-architecture
+    :class:`FamilyHandler` -- for ``gan_cnn_2d`` that's
+    ``GanCnnHandler``, scheduled for a later PR. Today
+    ``construct_model`` would build a ``gan_cnn_2d`` candidate
+    correctly, but ``get_handler`` raises ``NotImplementedError`` for
+    it (no forward / family_check yet).
+
+    Used by :func:`check_signature` / :func:`check_checkpoint` (which only
+    need the constructor signature, not the full forward shape) AND by
+    each :class:`FamilyHandler`'s own ``construct`` (so there's one
+    source of truth -- a future tightening of the cgan-family kwargs
+    updates here and the handlers track automatically).
+
+    Other families (diffusion, VQGAN, pixelcnn, vae) need their own
+    constructor shapes; subsequent PRs extend this dispatch as they
+    join the grid. Today they raise ``NotImplementedError`` here
+    instead of silently picking up the cgan kwargs and producing a
+    misleading TypeError.
+    """
+    if family_uses_n_conds(family):
+        return model_cls(
+            latent_dim=latent_dim,
+            n_conds=problem.n_conds,
+            design_shape=problem.design_shape,
+        )
+    if family == "gan":
+        return model_cls(
+            latent_dim=latent_dim,
+            design_shape=problem.design_shape,
+        )
+    msg = (
+        f"construct_model: family {family!r} is not yet supported. "
+        "Currently the validator routes cgan + gan families through "
+        "the family-aware constructor; diffusion / vqgan / pixelcnn / "
+        "vae each need their own constructor signature added here."
+    )
+    raise NotImplementedError(msg)
+
+
+# ---------------------------------------------------------------------------
 # Abstract base
 # ---------------------------------------------------------------------------
 
@@ -126,10 +209,8 @@ class CGanCnnHandler(FamilyHandler):
         latent_dim: int,
         problem: ProblemContract,
     ) -> nn.Module:
-        return model_cls(
-            latent_dim=latent_dim,
-            n_conds=problem.n_conds,
-            design_shape=problem.design_shape,
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="cgan"
         )
 
     def forward(
@@ -194,9 +275,8 @@ class GanMlpHandler(FamilyHandler):
         latent_dim: int,
         problem: ProblemContract,
     ) -> nn.Module:
-        return model_cls(
-            latent_dim=latent_dim,
-            design_shape=problem.design_shape,
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="gan"
         )
 
     def forward(
@@ -285,8 +365,11 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
 
 
 __all__ = [
+    "CONDITIONAL_FAMILIES",
     "CGanCnnHandler",
     "FamilyHandler",
     "GanMlpHandler",
+    "construct_model",
+    "family_uses_n_conds",
     "get_handler",
 ]

@@ -66,6 +66,7 @@ from pathlib import Path
 import torch as th
 
 from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
+from benchmarks.shared.family_handlers import construct_model, family_uses_n_conds
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 
 # The default :class:`ProblemContract` every check is parameterised
@@ -558,41 +559,50 @@ def check_signature(
     mod,
     *,
     latent_dim: int,
-    n_conds: int,
-    design_shape: tuple[int, ...],
+    problem: ProblemContract,
     contract: AlgorithmContract = DEFAULT_CONTRACT,
 ) -> ContractResult:
     """Contract 2: the primary model class's constructor takes the canonical kwargs.
 
-    Currently uses the cGAN-CNN constructor shape
-    ``(latent_dim, n_conds, design_shape)`` -- the kwargs ``cgan_cnn_2d``
-    and ``cgan_cnn_3d`` expect (see ``evaluate_cgan_cnn_2d.py:89-91``).
-    **Known gap**: gan-family algorithms (e.g. ``gan_2d``, ``gan_1d``)
-    take ``(latent_dim, design_shape)`` with no ``n_conds``, so passing
-    them here raises ``TypeError: unexpected keyword argument 'n_conds'``
-    and contract 2 fails -- even on a correct candidate. PR 4 already
-    routes the *family* + *forward_pass* checks through
-    :class:`FamilyHandler`; a follow-up PR will route this constructor
-    call through ``handler.construct(...)`` so each family uses the
-    right kwargs and gan / diffusion / VQGAN candidates get a true
-    contract-2 verdict.
+    Dispatches the constructor call through
+    :func:`benchmarks.shared.family_handlers.construct_model`, which
+    knows each family's kwargs (``(latent_dim, n_conds, design_shape)``
+    for cgan; ``(latent_dim, design_shape)`` for gan; the remaining
+    families raise ``NotImplementedError`` here until subsequent PRs
+    add their construction rules). The check passes iff the construction
+    succeeds with the family-correct kwargs.
     """
     class_name = contract.class_names[contract.primary_model_type]
     model_cls = getattr(mod, class_name, None)
     if model_cls is None:
         return ContractResult("signature", False, f"skipped: no {class_name} symbol")
     try:
-        model_cls(latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape)
+        construct_model(
+            model_cls,
+            latent_dim=latent_dim,
+            problem=problem,
+            family=contract.family,
+        )
         return ContractResult(
             "signature",
             True,
-            f"constructed via kwargs latent_dim={latent_dim}, n_conds={n_conds}, design_shape={design_shape}",
+            f"constructed via the {contract.family!r}-family kwargs for "
+            f"{contract.algo!r} on problem {problem.problem_id!r} "
+            f"(latent_dim={latent_dim}, design_shape={problem.design_shape}"
+            + (
+                f", n_conds={problem.n_conds}"
+                if family_uses_n_conds(contract.family)
+                else ""
+            )
+            + ")",
         )
     except TypeError as e:
         return ContractResult(
             "signature",
             False,
-            f"TypeError: {e}. Expected `{class_name}(latent_dim, n_conds, design_shape)` constructor.",
+            f"TypeError: {e}. The {contract.family!r}-family constructor "
+            f"kwargs that construct_model passes don't match this "
+            f"candidate's `{class_name}.__init__` signature.",
         )
     except Exception as e:
         return ContractResult(
@@ -602,33 +612,26 @@ def check_signature(
         )
 
 
-def check_checkpoint(  # noqa: PLR0913
+def check_checkpoint(
     mod,
     src: str,
     *,
     latent_dim: int,
-    n_conds: int,
-    design_shape: tuple[int, ...],
+    problem: ProblemContract,
     contract: AlgorithmContract = DEFAULT_CONTRACT,
 ) -> ContractResult:
     """Contract 3: ``ckpt[<primary_model_type>]`` round-trips AND the source saves under that key.
 
     Two-part check:
-      (a) Class compatibility: build the primary model class, save a state_dict
-          under the ``contract.primary_model_type`` key, reload it into a fresh
-          instance via ``load_state_dict``. Catches a malformed state_dict.
-      (b) Source compatibility: the candidate file must literally save under
-          the ``contract.primary_model_type`` key. Catches the spike's gpt-5.4
-          seed-2 failure where the trained class was fine but the B8 block was
-          dropped.
-
-    **Known gap**: part (a) uses the same cGAN-CNN-shaped constructor as
-    :func:`check_signature`, so gan-family candidates currently fail
-    contract 3 with the same ``TypeError: unexpected keyword argument
-    'n_conds'`` even when their checkpoint logic is correct. Part (b)
-    (the AST source walk) is family-agnostic and works for every
-    algorithm. The follow-up PR that routes the constructor call
-    through ``handler.construct(...)`` also fixes this.
+      (a) Class compatibility: build the primary model class (via
+          :func:`construct_model`, family-aware), save a state_dict
+          under the ``contract.primary_model_type`` key, reload it into
+          a fresh instance via ``load_state_dict``. Catches a malformed
+          state_dict.
+      (b) Source compatibility: the candidate file must literally save
+          under the ``contract.primary_model_type`` key. Catches the
+          spike's gpt-5.4 seed-2 failure where the trained class was
+          fine but the B8 block was dropped.
     """
     class_name = contract.class_names[contract.primary_model_type]
     model_type = contract.primary_model_type
@@ -638,7 +641,12 @@ def check_checkpoint(  # noqa: PLR0913
 
     # (a) Class-level round-trip.
     try:
-        m = model_cls(latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape)
+        m = construct_model(
+            model_cls,
+            latent_dim=latent_dim,
+            problem=problem,
+            family=contract.family,
+        )
         with tempfile.NamedTemporaryFile(suffix=".pth", delete=False) as f:
             ckpt_path = Path(f.name)
         try:
@@ -650,8 +658,11 @@ def check_checkpoint(  # noqa: PLR0913
                     False,
                     f"round-trip lost the '{model_type}' key (torch.save / torch.load mismatch).",
                 )
-            model_cls(
-                latent_dim=latent_dim, n_conds=n_conds, design_shape=design_shape
+            construct_model(
+                model_cls,
+                latent_dim=latent_dim,
+                problem=problem,
+                family=contract.family,
             ).load_state_dict(ckpt[model_type])
         finally:
             ckpt_path.unlink(missing_ok=True)
@@ -752,10 +763,19 @@ def validate_with_module(  # noqa: PLR0913
 
     Returns a ``(report, module)`` tuple.
     """
-    if n_conds is None:
-        n_conds = problem.n_conds
-    if design_shape is None:
-        design_shape = problem.design_shape
+    # If the caller overrode any of the problem-derived shape facts via
+    # kwargs (the CLI path uses ``--n-conds`` / ``--design-shape``), build
+    # an effective ``ProblemContract`` so the downstream checks see a
+    # single self-consistent source of truth instead of mismatched
+    # parallel kwargs.
+    if n_conds is not None or design_shape is not None:
+        problem = ProblemContract(
+            problem_id=problem.problem_id,
+            design_shape=design_shape
+            if design_shape is not None
+            else problem.design_shape,
+            n_conds=n_conds if n_conds is not None else problem.n_conds,
+        )
     path = Path(path)
     src = path.read_text() if path.exists() else ""
 
@@ -784,19 +804,10 @@ def validate_with_module(  # noqa: PLR0913
 
     symbol = check_symbol(mod, contract)
     signature = check_signature(
-        mod,
-        latent_dim=latent_dim,
-        n_conds=n_conds,
-        design_shape=design_shape,
-        contract=contract,
+        mod, latent_dim=latent_dim, problem=problem, contract=contract
     )
     checkpoint = check_checkpoint(
-        mod,
-        src,
-        latent_dim=latent_dim,
-        n_conds=n_conds,
-        design_shape=design_shape,
-        contract=contract,
+        mod, src, latent_dim=latent_dim, problem=problem, contract=contract
     )
     artifact = check_artifact_name(src, contract)
 
