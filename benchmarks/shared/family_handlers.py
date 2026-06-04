@@ -107,12 +107,30 @@ def construct_model(
         Gated by ``model_cls.__name__`` so ``diffusion_1d`` (which uses
         ``Unet1D`` from ``denoising_diffusion_pytorch`` with a different
         API) doesn't accidentally pick up these kwargs.
+      * ``vqgan`` family (vqgan -- engiopt's own ``VQGAN`` class):
+        the 13 canonical engiopt kwargs (``device=cpu``, ``is_c=False``,
+        ``encoder_channels=(64, 64, 128, 128, 256)``,
+        ``encoder_start_resolution=128``, ``encoder_attn_resolutions=(16,)``,
+        ``encoder_num_res_blocks=2``, ``decoder_channels=(256, 128, 128, 64)``,
+        ``decoder_start_resolution=16``, ``decoder_attn_resolutions=(16,)``,
+        ``decoder_num_res_blocks=3``, ``image_channels=1``,
+        ``latent_dim=16``, ``num_codebook_vectors=256``).
 
-    Note: listing ``gan_cnn_2d`` here covers *constructor* dispatch
-    only. End-to-end validation also needs a per-architecture
-    :class:`FamilyHandler` -- for ``gan_cnn_2d`` that's
-    ``GanCnnHandler``, scheduled for a later PR. Today
-    ``construct_model`` would build a ``gan_cnn_2d`` candidate
+    Note on ``latent_dim``: ``cgan`` and ``gan`` families thread the
+    caller's ``latent_dim`` into the constructor; ``diffusion`` and
+    ``vqgan`` ignore it entirely. For ``diffusion``, the model
+    architecture has no latent input. For ``vqgan``, the VQGAN
+    class's ``latent_dim`` kwarg (codebook embedding dim) is fixed
+    at 16 to honour engiopt's canonical Args default -- a candidate
+    that uses a different value would deviate from the section-4
+    contract by construction. Callers that pass ``latent_dim=64``
+    expecting to override either silently get the canonical value;
+    this is intentional under the strict-engiopt contract.
+
+    Note on ``gan_cnn_2d``: listing it here covers *constructor*
+    dispatch only. End-to-end validation also needs a per-architecture
+    :class:`FamilyHandler` -- ``GanCnnHandler``, scheduled for a later
+    PR. Today ``construct_model`` would build a ``gan_cnn_2d`` candidate
     correctly, but ``get_handler`` raises ``NotImplementedError`` for
     it (no forward / family_check yet).
 
@@ -145,6 +163,13 @@ def construct_model(
         # unconditional Stage-1 VQGAN), built with
         # ``is_c=False`` -- the conditional ``CVQGAN`` would be a
         # second call with ``is_c=True``.
+        #
+        # The ``latent_dim`` parameter the caller passes is IGNORED
+        # for vqgan: engiopt's VQGAN exposes its own ``latent_dim``
+        # kwarg (the codebook embedding dim), and the strict-engiopt
+        # contract pins it at the Args default of 16. See the
+        # ``construct_model`` docstring's "Note on latent_dim" for
+        # the broader rationale.
         #
         # Engiopt-canonical kwargs from ``vqgan.py:793-806`` (Args
         # defaults). image_size=128 is engiopt's canonical upsampled
