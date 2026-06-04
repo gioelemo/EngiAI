@@ -614,6 +614,27 @@ class VqganHandler(FamilyHandler):
         latent_dim: int,  # noqa: ARG002 -- VQGAN's input shape is fixed
         problem: ProblemContract,
     ) -> th.Tensor:
+        # VQGAN is a 2D algorithm: encoder/decoder are Conv2d /
+        # ConvTranspose2d. The bilinear resize below also requires
+        # exactly 2 spatial dims. Pairing vqgan with a 1D or 3D
+        # problem is not a supported (problem, algorithm) combo;
+        # fail fast with a clear message instead of letting
+        # ``F.interpolate`` raise a cryptic shape error two lines
+        # later. (CGanCnnHandler / DiffusionHandler handle arbitrary
+        # spatial ranks via the trailing-ones pattern; VqganHandler
+        # doesn't, because engiopt's VQGAN architecture itself is
+        # 2D-only.)
+        if len(problem.design_shape) != 2:  # noqa: PLR2004 -- "2D" is literal
+            msg = (
+                f"VqganHandler.forward only supports 2D problems "
+                f"(design_shape with 2 dimensions); got "
+                f"{len(problem.design_shape)}D shape "
+                f"{problem.design_shape!r} for problem "
+                f"{problem.problem_id!r}. VQGAN is a 2D algorithm; "
+                "pairing it with a 1D or 3D problem is not a "
+                "supported (problem, algorithm) combo."
+            )
+            raise ValueError(msg)
         designs = th.randn(batch_size, 1, _VQGAN_IMAGE_SIZE, _VQGAN_IMAGE_SIZE)
         with th.no_grad():
             decoded, _indices, _q_loss = model(designs)

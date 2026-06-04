@@ -698,6 +698,38 @@ class TestVqganHandler:
         out = handler.forward(model, batch_size=2, latent_dim=32, problem=photonics)
         assert out.shape == (2, 1, 120, 120)
 
+    @pytest.mark.parametrize(
+        ("problem_id", "design_shape", "n_conds"),
+        [
+            ("power_electronics", (20,), 0),  # 1D
+            ("heatconduction3d", (8, 8, 8), 2),  # 3D
+        ],
+    )
+    def test_forward_rejects_non_2d_problems_with_clear_message(
+        self, problem_id: str, design_shape: tuple[int, ...], n_conds: int
+    ) -> None:
+        """VQGAN is a 2D algorithm; pairing it with a 1D or 3D problem
+        is unsupported. The guard fires with a clear ``ValueError``
+        BEFORE PyTorch's bilinear ``F.interpolate`` raises a cryptic
+        shape error (1D/3D shapes can't be bilinear-interpolated from
+        a 4D input). This is the unsupported (problem, algorithm)
+        combo path the SUPPORTED_PAIRS grid (PR 9) will exclude --
+        the guard pins the contract so an off-grid call is loud and
+        diagnostic.
+        """
+        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        bad_problem = ProblemContract(
+            problem_id=problem_id, design_shape=design_shape, n_conds=n_conds
+        )
+        # Construction is shape-agnostic -- engiopt's canonical kwargs
+        # don't depend on problem.design_shape, so building succeeds.
+        handler = VqganHandler()
+        model = handler.construct(
+            engiopt_vqgan.VQGAN, latent_dim=32, problem=bad_problem
+        )
+        with pytest.raises(ValueError, match="only supports 2D problems"):
+            handler.forward(model, batch_size=2, latent_dim=32, problem=bad_problem)
+
     def test_family_check_passes_on_engiopt_vqgan_with_codebook(self) -> None:
         engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
         handler = VqganHandler()
