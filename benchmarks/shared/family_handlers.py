@@ -137,9 +137,15 @@ def construct_model(
         # defaults). image_size=128 is engiopt's canonical upsampled
         # input size; the eval companion resizes the VQGAN's
         # ``(B, 1, 128, 128)`` output back to ``problem.design_shape``
-        # (see ``evaluate_vqgan.py:181-182``). decoder_start_resolution
-        # is derived from image_size and the encoder depth:
-        # ``image_size // 2 ** (len(encoder_channels) - 2) = 128 // 8 = 16``.
+        # (see ``evaluate_vqgan.py:181-182``). latent_size mirrors
+        # engiopt's own formula at ``vqgan.py:682``:
+        # ``image_size // 2 ** (len(encoder_channels) - 2)``. The
+        # ``len - 2`` is structural -- the encoder loops over
+        # ``len(channels) - 1`` stage transitions but skips the
+        # downsample on the last (bottom) stage (see
+        # ``vqgan.py:212``: ``if i != len(channels) - 2``), so the
+        # spatial halvings count is ``len(channels) - 2``. With the
+        # 5-entry default that's 3 halvings -> 128 // 8 = 16.
         encoder_channels: tuple[int, ...] = (64, 64, 128, 128, 256)
         image_size = 128
         latent_size = image_size // (2 ** (len(encoder_channels) - 2))
