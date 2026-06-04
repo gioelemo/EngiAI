@@ -651,6 +651,16 @@ class VqganHandler(FamilyHandler):
         )
 
     def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        # Substring match on ``"Codebook"`` -- same convention
+        # :class:`DiffusionHandler` uses for its
+        # ``_ATTENTION_NAME_HINTS``. Name-couples to engiopt's internal
+        # class (``engiopt.vqgan.vqgan.Codebook``). An import-guarded
+        # ``isinstance`` check would be stronger against an
+        # upstream rename, but the live integration test
+        # ``test_engiopt_vqgan_passes_all_four`` instantiates the real
+        # engiopt VQGAN -- a rename surfaces there immediately
+        # (family_check returns False -> contract fails -> test fails)
+        # before any silent regression ships.
         codebook_modules = [
             type(m).__name__ for m in model.modules() if "Codebook" in type(m).__name__
         ]
