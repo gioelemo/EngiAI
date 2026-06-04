@@ -23,10 +23,12 @@ Handlers shipped so far:
 * :class:`GanMlpHandler` -- gan_2d, gan_1d, gan_bezier (PR 4).
 * :class:`DiffusionHandler` -- diffusion_2d_cond (PR 5). UNet
   denoiser from the ``diffusers`` library.
+* :class:`VqganHandler` -- vqgan (PR 6). VQ-VAE-style codebook +
+  encoder/decoder from engiopt's own ``VQGAN`` class.
 
 Subsequent PRs add ``CGanMlpHandler``, ``GanCnnHandler``,
-``VqganHandler``, ``PixelCnnHandler``, and ``VaeHandler`` one at a
-time as new (problem, algorithm) pairs join the grid.
+``PixelCnnHandler``, ``VaeHandler``, and ``Diffusion1dHandler`` one
+at a time as new (problem, algorithm) pairs join the grid.
 """
 
 from __future__ import annotations
@@ -65,6 +67,19 @@ def family_uses_n_conds(family: str) -> bool:
     return family in CONDITIONAL_FAMILIES
 
 
+# Engiopt's canonical upsampled input size for the VQGAN Stage-1
+# autoencoder (see ``engiopt/vqgan/vqgan.py`` Args ``image_size``
+# default). Shared by :func:`construct_model`'s vqgan branch (which
+# uses it for ``encoder_start_resolution`` and to derive
+# ``decoder_start_resolution``) and :class:`VqganHandler.forward`
+# (which feeds ``(B, 1, image_size, image_size)`` noise into the
+# model). Centralising the value here means a future engiopt-side
+# bump (e.g. to 64 for a lower-res variant) is a one-line change;
+# previously the same literal lived in two places with only a
+# docstring warning to keep them in sync.
+_VQGAN_IMAGE_SIZE = 128
+
+
 def construct_model(
     model_cls: type,
     *,
@@ -92,12 +107,30 @@ def construct_model(
         Gated by ``model_cls.__name__`` so ``diffusion_1d`` (which uses
         ``Unet1D`` from ``denoising_diffusion_pytorch`` with a different
         API) doesn't accidentally pick up these kwargs.
+      * ``vqgan`` family (vqgan -- engiopt's own ``VQGAN`` class):
+        the 13 canonical engiopt kwargs (``device=cpu``, ``is_c=False``,
+        ``encoder_channels=(64, 64, 128, 128, 256)``,
+        ``encoder_start_resolution=128``, ``encoder_attn_resolutions=(16,)``,
+        ``encoder_num_res_blocks=2``, ``decoder_channels=(256, 128, 128, 64)``,
+        ``decoder_start_resolution=16``, ``decoder_attn_resolutions=(16,)``,
+        ``decoder_num_res_blocks=3``, ``image_channels=1``,
+        ``latent_dim=16``, ``num_codebook_vectors=256``).
 
-    Note: listing ``gan_cnn_2d`` here covers *constructor* dispatch
-    only. End-to-end validation also needs a per-architecture
-    :class:`FamilyHandler` -- for ``gan_cnn_2d`` that's
-    ``GanCnnHandler``, scheduled for a later PR. Today
-    ``construct_model`` would build a ``gan_cnn_2d`` candidate
+    Note on ``latent_dim``: ``cgan`` and ``gan`` families thread the
+    caller's ``latent_dim`` into the constructor; ``diffusion`` and
+    ``vqgan`` ignore it entirely. For ``diffusion``, the model
+    architecture has no latent input. For ``vqgan``, the VQGAN
+    class's ``latent_dim`` kwarg (codebook embedding dim) is fixed
+    at 16 to honour engiopt's canonical Args default -- a candidate
+    that uses a different value would deviate from the section-4
+    contract by construction. Callers that pass ``latent_dim=64``
+    expecting to override either silently get the canonical value;
+    this is intentional under the strict-engiopt contract.
+
+    Note on ``gan_cnn_2d``: listing it here covers *constructor*
+    dispatch only. End-to-end validation also needs a per-architecture
+    :class:`FamilyHandler` -- ``GanCnnHandler``, scheduled for a later
+    PR. Today ``construct_model`` would build a ``gan_cnn_2d`` candidate
     correctly, but ``get_handler`` raises ``NotImplementedError`` for
     it (no forward / family_check yet).
 
@@ -123,6 +156,51 @@ def construct_model(
         return model_cls(
             latent_dim=latent_dim,
             design_shape=problem.design_shape,
+        )
+    if family == "vqgan":
+        # The VQGAN class from ``engiopt/vqgan/vqgan.py``. The
+        # primary model_type for this algorithm is ``"vqgan"`` (the
+        # unconditional Stage-1 VQGAN), built with
+        # ``is_c=False`` -- the conditional ``CVQGAN`` would be a
+        # second call with ``is_c=True``.
+        #
+        # The ``latent_dim`` parameter the caller passes is IGNORED
+        # for vqgan: engiopt's VQGAN exposes its own ``latent_dim``
+        # kwarg (the codebook embedding dim), and the strict-engiopt
+        # contract pins it at the Args default of 16. See the
+        # ``construct_model`` docstring's "Note on latent_dim" for
+        # the broader rationale.
+        #
+        # Engiopt-canonical kwargs from ``vqgan.py:793-806`` (Args
+        # defaults). image_size=128 is engiopt's canonical upsampled
+        # input size; the eval companion resizes the VQGAN's
+        # ``(B, 1, 128, 128)`` output back to ``problem.design_shape``
+        # (see ``evaluate_vqgan.py:181-182``). latent_size mirrors
+        # engiopt's own formula at ``vqgan.py:682``:
+        # ``image_size // 2 ** (len(encoder_channels) - 2)``. The
+        # ``len - 2`` is structural -- the encoder loops over
+        # ``len(channels) - 1`` stage transitions but skips the
+        # downsample on the last (bottom) stage (see
+        # ``vqgan.py:212``: ``if i != len(channels) - 2``), so the
+        # spatial halvings count is ``len(channels) - 2``. With the
+        # 5-entry default that's 3 halvings -> 128 // 8 = 16.
+        encoder_channels: tuple[int, ...] = (64, 64, 128, 128, 256)
+        image_size = _VQGAN_IMAGE_SIZE
+        latent_size = image_size // (2 ** (len(encoder_channels) - 2))
+        return model_cls(
+            device=th.device("cpu"),
+            is_c=False,
+            encoder_channels=encoder_channels,
+            encoder_start_resolution=image_size,
+            encoder_attn_resolutions=(16,),
+            encoder_num_res_blocks=2,
+            decoder_channels=(256, 128, 128, 64),
+            decoder_start_resolution=latent_size,
+            decoder_attn_resolutions=(16,),
+            decoder_num_res_blocks=3,
+            image_channels=1,
+            latent_dim=16,
+            num_codebook_vectors=256,
         )
     if family == "diffusion":
         # The diffusion family has multiple architectures with
@@ -176,8 +254,8 @@ def construct_model(
         )
     msg = (
         f"construct_model: family {family!r} is not yet supported. "
-        "Currently the validator routes cgan, gan, and diffusion "
-        "families through the family-aware constructor; vqgan / "
+        "Currently the validator routes cgan, gan, diffusion, and "
+        "vqgan families through the family-aware constructor; "
         "pixelcnn / vae each need their own constructor signature "
         "added here."
     )
@@ -491,6 +569,118 @@ class DiffusionHandler(FamilyHandler):
 
 
 # ---------------------------------------------------------------------------
+# VQGAN (vqgan) -- VQ-VAE-style codebook + encoder/decoder + transformer
+# ---------------------------------------------------------------------------
+
+
+class VqganHandler(FamilyHandler):
+    """VQGAN model (engiopt's own ``VQGAN`` class, NOT diffusers').
+
+    Constructor: 13 canonical engiopt kwargs (see :func:`construct_model`
+    for the full list). ``is_c=False`` selects the unconditional
+    Stage-1 VQGAN (the primary model_type); ``image_size=128`` is
+    engiopt's canonical upsampled input size.
+
+    Forward call: ``model(designs)`` where ``designs`` is
+    ``(B, 1, image_size, image_size)``. Returns a 3-tuple
+    ``(decoded, indices, q_loss)``; we unwrap ``decoded`` so the
+    downstream validator check sees a plain Tensor. The decoded
+    image is then bilinear-resized to ``problem.design_shape`` --
+    mirrors what ``evaluate_vqgan.py`` does at line 181-182 -- so the
+    validator's ``out.numel() == B * prod(design_shape)`` assertion
+    passes for any problem the VQGAN is paired with.
+
+    Family invariant: the model has a ``Codebook`` submodule (VQ-VAE's
+    discrete-latent quantizer). A pure-AE without a codebook would be
+    the wrong family for vqgan.
+    """
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="vqgan"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,  # noqa: ARG002 -- VQGAN's input shape is fixed
+        problem: ProblemContract,
+    ) -> th.Tensor:
+        # VQGAN is a 2D algorithm: encoder/decoder are Conv2d /
+        # ConvTranspose2d. The bilinear resize below also requires
+        # exactly 2 spatial dims. Pairing vqgan with a 1D or 3D
+        # problem is not a supported (problem, algorithm) combo;
+        # fail fast with a clear message instead of letting
+        # ``F.interpolate`` raise a cryptic shape error two lines
+        # later. (CGanCnnHandler / DiffusionHandler handle arbitrary
+        # spatial ranks via the trailing-ones pattern; VqganHandler
+        # doesn't, because engiopt's VQGAN architecture itself is
+        # 2D-only.)
+        if len(problem.design_shape) != 2:  # noqa: PLR2004 -- "2D" is literal
+            msg = (
+                f"VqganHandler.forward only supports 2D problems "
+                f"(design_shape with 2 dimensions); got "
+                f"{len(problem.design_shape)}D shape "
+                f"{problem.design_shape!r} for problem "
+                f"{problem.problem_id!r}. VQGAN is a 2D algorithm; "
+                "pairing it with a 1D or 3D problem is not a "
+                "supported (problem, algorithm) combo."
+            )
+            raise ValueError(msg)
+        designs = th.randn(batch_size, 1, _VQGAN_IMAGE_SIZE, _VQGAN_IMAGE_SIZE)
+        with th.no_grad():
+            decoded, _indices, _q_loss = model(designs)
+        # Resize back to the problem's native shape so the validator's
+        # numel-based output-shape check matches. Mirrors what the eval
+        # companion does at ``evaluate_vqgan.py:181-182``. Bilinear is
+        # safe enough for a forward-pass smoke test (the actual
+        # ``resize_to`` engiopt uses is a thin wrapper around it).
+        return th.nn.functional.interpolate(
+            decoded,
+            size=problem.design_shape,
+            mode="bilinear",
+            align_corners=False,
+        )
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        # Substring match on ``"Codebook"`` -- same convention
+        # :class:`DiffusionHandler` uses for its
+        # ``_ATTENTION_NAME_HINTS``. Name-couples to engiopt's internal
+        # class (``engiopt.vqgan.vqgan.Codebook``). An import-guarded
+        # ``isinstance`` check would be stronger against an
+        # upstream rename, but the live integration test
+        # ``test_engiopt_vqgan_passes_all_four`` instantiates the real
+        # engiopt VQGAN -- a rename surfaces there immediately
+        # (family_check returns False -> contract fails -> test fails)
+        # before any silent regression ships.
+        codebook_modules = [
+            type(m).__name__ for m in model.modules() if "Codebook" in type(m).__name__
+        ]
+        if codebook_modules:
+            return (
+                True,
+                f"VQGAN with VQ-VAE codebook ({len(codebook_modules)} "
+                f"Codebook module(s))",
+                {"codebook_modules": codebook_modules},
+            )
+        return (
+            False,
+            "model has no Codebook submodule -- looks like a plain "
+            "autoencoder, not the VQGAN family. The discrete latent "
+            "codebook is the distinctive VQ-VAE structure.",
+            {"codebook_modules": []},
+        )
+
+
+# ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------
 
@@ -540,6 +730,12 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
     # with a message naming the missing handler.
     if contract.algo == "diffusion_2d_cond":
         return DiffusionHandler()
+    # VQGAN family has one algorithm today (``vqgan``); the handler
+    # constructs engiopt's own VQGAN class with the canonical Stage-1
+    # (unconditional) kwargs and resizes the upsampled output back to
+    # the problem's design_shape.
+    if contract.family == "vqgan":
+        return VqganHandler()
 
     msg = (
         f"No FamilyHandler for algorithm {contract.algo!r} "
@@ -547,10 +743,10 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
         "Subsequent PRs add handlers for the remaining "
         "(family, cnn/mlp) combos: CGanMlpHandler (cgan_2d / "
         "cgan_1d / cgan_bezier), GanCnnHandler (gan_cnn_2d), "
-        "VqganHandler (vqgan), PixelCnnHandler (pixel_cnn_pp_2d), "
-        "VaeHandler (cgan_vae), Diffusion1dHandler (diffusion_1d -- "
-        "uses Unet1D from denoising_diffusion_pytorch, distinct from "
-        "DiffusionHandler's diffusers UNet)."
+        "PixelCnnHandler (pixel_cnn_pp_2d), VaeHandler (cgan_vae), "
+        "Diffusion1dHandler (diffusion_1d -- uses Unet1D from "
+        "denoising_diffusion_pytorch, distinct from DiffusionHandler's "
+        "diffusers UNet)."
     )
     raise NotImplementedError(msg)
 
@@ -561,6 +757,7 @@ __all__ = [
     "DiffusionHandler",
     "FamilyHandler",
     "GanMlpHandler",
+    "VqganHandler",
     "construct_model",
     "family_uses_n_conds",
     "get_handler",
