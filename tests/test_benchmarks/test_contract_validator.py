@@ -55,6 +55,28 @@ def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_engiopt_vqgan_passes_all_four(vqgan_path: Path) -> None:
+    """Positive: vqgan honours all four contracts via PR 6's family-aware path.
+
+    The primary model_type for vqgan is ``"vqgan"`` (the unconditional
+    Stage-1 VQGAN, ``is_c=False``). PR 6's ``construct_model``
+    instantiates engiopt's ``VQGAN`` class with the canonical 13 kwargs
+    from ``vqgan.py:793-806``; ``VqganHandler.forward`` runs the model
+    on ``(B, 1, 128, 128)`` noise, unwraps the 3-tuple, and resizes back
+    to ``problem.design_shape`` so the validator's numel-based output-
+    shape check passes for any paired problem.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(vqgan_path, contract=ALGORITHM_MANIFEST["vqgan"])
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
 def test_engiopt_diffusion_2d_cond_passes_all_four(
     diffusion_2d_cond_path: Path,
 ) -> None:
@@ -860,17 +882,17 @@ def test_explicit_kwargs_override_problem_defaults(tmp_path: Path) -> None:
 
 
 def _unsupported_family_contract() -> AlgorithmContract:
-    """A vqgan-family contract that no handler implements yet.
+    """A pixelcnn-family contract that no handler implements yet.
 
-    PR 5 made the diffusion family work end-to-end, so this fixture
-    switched to vqgan -- still unsupported by ``construct_model`` and
-    by ``get_handler``. PR 6 will add the VqganHandler and these
-    integration tests will need to retarget to the next still-
-    unsupported family (pixelcnn / vae).
+    PR 5 unblocked diffusion, PR 6 unblocked vqgan -- this fixture
+    has moved twice. ``pixelcnn`` is the next family on the
+    "subsequent PRs add a handler" list (target: PR 8). When PR 8
+    ships, retarget to ``vae`` (cgan_vae handler) or whatever the
+    last unsupported family is at that point.
     """
     return AlgorithmContract(
-        algo="fake_vqgan",
-        family="vqgan",
+        algo="fake_pixelcnn",
+        family="pixelcnn",
         model_types=("model",),
         class_names={"model": "Sampler"},
         primary_model_type="model",

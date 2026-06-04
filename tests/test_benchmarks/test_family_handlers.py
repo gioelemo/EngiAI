@@ -33,6 +33,7 @@ from benchmarks.shared.family_handlers import (
     DiffusionHandler,
     FamilyHandler,
     GanMlpHandler,
+    VqganHandler,
     _is_cnn_algorithm,
     construct_model,
     get_handler,
@@ -296,6 +297,12 @@ class TestGetHandler:
         h = get_handler(_contract("diffusion_2d_cond", "diffusion"))
         assert isinstance(h, DiffusionHandler)
 
+    def test_vqgan_routes_to_vqgan_handler(self) -> None:
+        # PR 6: VQGAN has one algorithm today (``vqgan``); the dispatcher
+        # routes by family alone (no CNN/MLP variant).
+        h = get_handler(_contract("vqgan", "vqgan"))
+        assert isinstance(h, VqganHandler)
+
     def test_diffusion_1d_raises_until_diffusion_1d_handler(self) -> None:
         """diffusion_1d uses Unet1D from ``denoising_diffusion_pytorch`` --
         a different library with a different constructor signature than
@@ -316,7 +323,6 @@ class TestGetHandler:
         [
             ("cgan_2d", "cgan"),  # CGanMlpHandler -- PR 7
             ("gan_cnn_2d", "gan"),  # GanCnnHandler -- PR 7
-            ("vqgan", "vqgan"),  # VqganHandler -- PR 6
             ("pixel_cnn_pp_2d", "pixelcnn"),  # PixelCnnHandler -- PR 8
             ("cgan_vae", "vae"),  # VaeHandler -- PR 7+
             # Diffusion1dHandler -- PR 8 (Unet1D, different from DiffusionHandler).
@@ -488,6 +494,33 @@ class TestConstructModel:
         # Sample-size matches the problem's design_shape (B, 1, H, W).
         assert tuple(model.config.sample_size) == _BEAMS2D.design_shape
 
+    def test_vqgan_family_uses_engiopt_canonical_kwargs(self) -> None:
+        # PR 6: vqgan routes to engiopt's own ``VQGAN`` class.
+        # ``construct_model`` calls it with the 13 canonical kwargs
+        # from ``engiopt/vqgan/vqgan.py:793-806``. We instantiate the
+        # real engiopt class to prove the full kwarg list still
+        # matches; a future engiopt-side rename would surface here
+        # before the live integration test catches it.
+        engiopt_vqgan = pytest.importorskip(
+            "engiopt.vqgan.vqgan", reason="engiopt required"
+        )
+        cls = engiopt_vqgan.VQGAN
+
+        model = construct_model(
+            cls,
+            latent_dim=32,  # engiopt VQGAN doesn't use this kwarg
+            problem=_BEAMS2D,
+            family="vqgan",
+        )
+        assert isinstance(model, cls)
+        # The instantiated model is the unconditional Stage-1 VQGAN
+        # (is_c=False), so it has Encoder + Decoder + Codebook
+        # submodules. The Codebook is the distinctive VQ-VAE marker.
+        codebook_modules = [
+            type(m).__name__ for m in model.modules() if "Codebook" in type(m).__name__
+        ]
+        assert codebook_modules, "engiopt VQGAN must expose a Codebook submodule"
+
     def test_diffusion_family_rejects_non_unet2dconditionmodel_class(self) -> None:
         """Calling ``construct_model(family="diffusion", model_cls=<other>)``
         raises a clean ``NotImplementedError`` -- not a confusing TypeError.
@@ -508,7 +541,7 @@ class TestConstructModel:
 
     @pytest.mark.parametrize(
         "family",
-        ["vqgan", "pixelcnn", "vae", "surrogate"],
+        ["pixelcnn", "vae", "surrogate"],
     )
     def test_unsupported_family_raises_with_actionable_message(
         self, family: str
@@ -609,3 +642,91 @@ class TestDiffusionHandler:
         ok, _detail, extras = DiffusionHandler().family_check(_PlainCnn())
         assert ok is False
         assert extras["attention_modules"] == []
+
+
+# ---------------------------------------------------------------------------
+# Layer 1d: VqganHandler (PR 6)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestVqganHandler:
+    """Construct + forward + family_check against the real engiopt VQGAN.
+
+    Unlike the cgan / gan handler tests (which use toy nn.Module
+    candidates), VQGAN's constructor takes 13 specific kwargs and the
+    only realistic ``model_cls`` is engiopt's ``VQGAN`` class.
+    Importing it directly proves the full kwarg list still matches
+    engiopt's API -- a future engiopt-side rename or signature change
+    surfaces here before the live integration test catches it.
+    """
+
+    def test_construct_returns_engiopt_vqgan(self) -> None:
+        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        model = VqganHandler().construct(
+            engiopt_vqgan.VQGAN, latent_dim=32, problem=_BEAMS2D
+        )
+        assert isinstance(model, engiopt_vqgan.VQGAN)
+
+    def test_forward_resizes_to_problem_design_shape(self) -> None:
+        """The eval companion resizes VQGAN's ``(B, 1, 128, 128)`` decoded
+        output back to ``problem.design_shape`` (see
+        ``evaluate_vqgan.py:181-182``). VqganHandler.forward mirrors
+        that so the validator's numel-based output-shape check passes
+        regardless of which (vqgan, problem) pair is being validated.
+        """
+        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        handler = VqganHandler()
+        model = handler.construct(engiopt_vqgan.VQGAN, latent_dim=32, problem=_BEAMS2D)
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
+        # Resized back to beams2d's (50, 100). numel matches the
+        # validator's downstream assertion.
+        assert out.shape == (2, 1, *_BEAMS2D.design_shape)
+        assert out.numel() == 2 * 50 * 100
+
+    def test_forward_handles_different_problem_shapes(self) -> None:
+        """The resize step adapts to whichever problem we pair vqgan
+        with -- different design_shape, same VQGAN output. Verifies the
+        handler isn't accidentally hard-coded to beams2d.
+        """
+        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        photonics = ProblemContract(
+            problem_id="photonics2d", design_shape=(120, 120), n_conds=3
+        )
+        handler = VqganHandler()
+        model = handler.construct(engiopt_vqgan.VQGAN, latent_dim=32, problem=photonics)
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=photonics)
+        assert out.shape == (2, 1, 120, 120)
+
+    def test_family_check_passes_on_engiopt_vqgan_with_codebook(self) -> None:
+        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        handler = VqganHandler()
+        model = handler.construct(engiopt_vqgan.VQGAN, latent_dim=32, problem=_BEAMS2D)
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert extras["codebook_modules"], (
+            "engiopt VQGAN must expose a Codebook submodule"
+        )
+        assert "codebook" in detail.lower() or "VQ-VAE" in detail
+
+    def test_family_check_fails_on_plain_autoencoder(self) -> None:
+        """A plain AE without a codebook is NOT the VQGAN family.
+
+        The discrete-latent codebook is the distinctive VQ-VAE
+        structure that separates VQGAN from a vanilla autoencoder; if
+        an agent submits a plain AE under ``vqgan``, family_check
+        rejects it.
+        """
+
+        class _PlainAe(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.enc = nn.Conv2d(1, 8, kernel_size=3, padding=1)
+                self.dec = nn.ConvTranspose2d(8, 1, kernel_size=3, padding=1)
+
+            def forward(self, x: th.Tensor) -> th.Tensor:
+                return self.dec(self.enc(x))
+
+        ok, _detail, extras = VqganHandler().family_check(_PlainAe())
+        assert ok is False
+        assert extras["codebook_modules"] == []

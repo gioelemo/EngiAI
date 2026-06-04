@@ -797,17 +797,17 @@ def test_check_family_and_forward_uses_contract_class_name(tmp_path: Path) -> No
 def test_check_family_and_forward_rejects_unsupported_family() -> None:
     """A contract without a registered :class:`FamilyHandler` raises ``NotImplementedError``.
 
-    Guards against a VQGAN / VAE / PixelCNN contract reaching this
-    function and accidentally being judged by the cGAN-CNN family's
-    spatial-z assertions. Per-family handlers join in subsequent PRs;
-    until then the dispatcher fails loudly with a message naming the
-    missing handler. (PR 5 made the ``diffusion`` family work
-    end-to-end, so this test retargeted to ``vqgan`` -- the next
-    still-unsupported family until PR 6 ships ``VqganHandler``.)
+    Guards against a VAE / PixelCNN contract reaching this function
+    and accidentally being judged by the cGAN-CNN family's spatial-z
+    assertions. Per-family handlers join in subsequent PRs; until
+    then the dispatcher fails loudly with a message naming the
+    missing handler. (PR 5 unblocked diffusion, PR 6 unblocked vqgan
+    -- this test retargeted to ``pixelcnn`` as the next still-
+    unsupported family until PR 8 ships ``PixelCnnHandler``.)
     """
-    vqgan_contract = AlgorithmContract(
-        algo="fake_vqgan",
-        family="vqgan",
+    pixelcnn_contract = AlgorithmContract(
+        algo="fake_pixelcnn",
+        family="pixelcnn",
         model_types=("model",),
         class_names={"model": "Sampler"},
         primary_model_type="model",
@@ -818,5 +818,5 @@ def test_check_family_and_forward_rejects_unsupported_family() -> None:
             latent_dim=32,
             n_conds=4,
             design_shape=(50, 100),
-            contract=vqgan_contract,
+            contract=pixelcnn_contract,
         )
