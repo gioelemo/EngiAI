@@ -67,6 +67,19 @@ def family_uses_n_conds(family: str) -> bool:
     return family in CONDITIONAL_FAMILIES
 
 
+# Engiopt's canonical upsampled input size for the VQGAN Stage-1
+# autoencoder (see ``engiopt/vqgan/vqgan.py`` Args ``image_size``
+# default). Shared by :func:`construct_model`'s vqgan branch (which
+# uses it for ``encoder_start_resolution`` and to derive
+# ``decoder_start_resolution``) and :class:`VqganHandler.forward`
+# (which feeds ``(B, 1, image_size, image_size)`` noise into the
+# model). Centralising the value here means a future engiopt-side
+# bump (e.g. to 64 for a lower-res variant) is a one-line change;
+# previously the same literal lived in two places with only a
+# docstring warning to keep them in sync.
+_VQGAN_IMAGE_SIZE = 128
+
+
 def construct_model(
     model_cls: type,
     *,
@@ -147,7 +160,7 @@ def construct_model(
         # spatial halvings count is ``len(channels) - 2``. With the
         # 5-entry default that's 3 halvings -> 128 // 8 = 16.
         encoder_channels: tuple[int, ...] = (64, 64, 128, 128, 256)
-        image_size = 128
+        image_size = _VQGAN_IMAGE_SIZE
         latent_size = image_size // (2 ** (len(encoder_channels) - 2))
         return model_cls(
             device=th.device("cpu"),
@@ -557,12 +570,6 @@ class VqganHandler(FamilyHandler):
     the wrong family for vqgan.
     """
 
-    # Engiopt's canonical upsampled image size for VQGAN input -- the
-    # eval companion resizes back to ``problem.design_shape``. Same
-    # value lives in :func:`construct_model`'s vqgan branch; kept here
-    # so the handler's forward shape matches the construction.
-    _IMAGE_SIZE = 128
-
     def construct(
         self,
         model_cls: type,
@@ -582,7 +589,7 @@ class VqganHandler(FamilyHandler):
         latent_dim: int,  # noqa: ARG002 -- VQGAN's input shape is fixed
         problem: ProblemContract,
     ) -> th.Tensor:
-        designs = th.randn(batch_size, 1, self._IMAGE_SIZE, self._IMAGE_SIZE)
+        designs = th.randn(batch_size, 1, _VQGAN_IMAGE_SIZE, _VQGAN_IMAGE_SIZE)
         with th.no_grad():
             decoded, _indices, _q_loss = model(designs)
         # Resize back to the problem's native shape so the validator's
