@@ -38,7 +38,10 @@ from benchmarks.shared.family_handlers import (
     VaeHandler,
     VqganHandler,
     _center_crop_to_design_shape,
+    _DummyNormalizer,
     _is_cnn_algorithm,
+    _make_dummy_normalizer,
+    _signature_takes,
     construct_model,
     get_handler,
 )
@@ -613,6 +616,40 @@ class _GanProbe(nn.Module):
         self.design_shape = design_shape
 
 
+class _Gan1dProbe(nn.Module):
+    """gan_1d-shaped: canonical gan kwargs + ``design_normalizer``."""
+
+    def __init__(
+        self,
+        latent_dim: int,
+        design_shape: tuple[int, ...],
+        design_normalizer: object,
+    ):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.design_shape = design_shape
+        self.design_normalizer = design_normalizer
+
+
+class _CGan1dProbe(nn.Module):
+    """cgan_1d-shaped: canonical cgan kwargs + TWO normalizers."""
+
+    def __init__(
+        self,
+        latent_dim: int,
+        n_conds: int,
+        design_shape: tuple[int, ...],
+        design_normalizer: object,
+        conds_normalizer: object,
+    ):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.n_conds = n_conds
+        self.design_shape = design_shape
+        self.design_normalizer = design_normalizer
+        self.conds_normalizer = conds_normalizer
+
+
 @pytest.mark.unit
 class TestConstructModel:
     """``construct_model`` dispatches on family alone (cgan vs gan)."""
@@ -734,6 +771,103 @@ class TestConstructModel:
         assert model.latent_dim == 8
         assert model.n_conds == _BEAMS2D.n_conds
         assert model.design_shape == _BEAMS2D.design_shape
+
+    def test_gan_family_auto_detects_design_normalizer(self) -> None:
+        """PR 7d: a Generator whose ``__init__`` declares
+        ``design_normalizer`` gets a :class:`_DummyNormalizer`
+        injected automatically -- the gan_1d shape. Pins the
+        auto-detect path so existing gan_2d candidates (no
+        normalizer kwarg) keep working unchanged.
+        """
+        model = construct_model(
+            _Gan1dProbe, latent_dim=8, problem=_BEAMS2D, family="gan"
+        )
+        assert model.latent_dim == 8
+        assert isinstance(model.design_normalizer, _DummyNormalizer)
+
+    def test_cgan_family_auto_detects_both_normalizers(self) -> None:
+        """PR 7d: cgan_1d's Generator declares TWO normalizer kwargs.
+        Both get auto-detected and injected -- the headline assertion
+        of this PR for the cgan branch.
+        """
+        model = construct_model(
+            _CGan1dProbe, latent_dim=8, problem=_BEAMS2D, family="cgan"
+        )
+        assert model.latent_dim == 8
+        assert model.n_conds == _BEAMS2D.n_conds
+        assert isinstance(model.design_normalizer, _DummyNormalizer)
+        assert isinstance(model.conds_normalizer, _DummyNormalizer)
+
+    def test_gan_family_without_normalizer_unchanged(self) -> None:
+        """Sanity guard: a gan-shaped constructor WITHOUT
+        ``design_normalizer`` (the gan_2d shape) gets no injection
+        and no extra TypeError. Pins zero-touch on existing handlers.
+        """
+        model = construct_model(_GanProbe, latent_dim=8, problem=_BEAMS2D, family="gan")
+        assert model.latent_dim == 8
+        assert not hasattr(model, "design_normalizer")
+
+
+@pytest.mark.unit
+class TestDummyNormalizer:
+    """``_DummyNormalizer`` mirrors engiopt's per-algo Normalizer API."""
+
+    def test_normalize_denormalize_round_trip(self) -> None:
+        # With min=zeros, max=ones, normalize(denormalize(x)) ~= x
+        # (up to numerical precision and the eps fudge factor).
+        norm = _make_dummy_normalizer((4,))
+        x = th.tensor([0.25, 0.5, 0.75, 1.0])
+        round_trip = norm.normalize(norm.denormalize(x))
+        assert th.allclose(round_trip, x, atol=1e-5)
+
+    def test_preserves_input_shape(self) -> None:
+        """The validator only cares about output shape, not values.
+        Per-element design normalization must preserve tensor shape.
+        """
+        norm = _make_dummy_normalizer((50, 100))
+        x = th.randn(8, 50, 100)
+        assert norm.normalize(x).shape == x.shape
+        assert norm.denormalize(x).shape == x.shape
+
+    def test_is_not_nn_module(self) -> None:
+        """Crucial: engiopt's Normalizer isn't an ``nn.Module``, so
+        the Generator stores it as a plain attribute. If
+        :class:`_DummyNormalizer` were an ``nn.Module``, its zero/one
+        buffers would silently leak into the model's ``state_dict``
+        and break the check_checkpoint round-trip.
+        """
+        norm = _make_dummy_normalizer((4,))
+        assert not isinstance(norm, nn.Module)
+
+
+@pytest.mark.unit
+class TestSignatureTakes:
+    """``_signature_takes`` introspects ``__init__`` params."""
+
+    def test_detects_declared_kwarg(self) -> None:
+        assert _signature_takes(_Gan1dProbe, "design_normalizer") is True
+        assert _signature_takes(_CGan1dProbe, "design_normalizer") is True
+        assert _signature_takes(_CGan1dProbe, "conds_normalizer") is True
+
+    def test_returns_false_when_kwarg_absent(self) -> None:
+        # gan_2d shape: only (latent_dim, design_shape).
+        assert _signature_takes(_GanProbe, "design_normalizer") is False
+        # cgan_2d shape: only (latent_dim, n_conds, design_shape).
+        assert _signature_takes(_CGanProbe, "design_normalizer") is False
+        assert _signature_takes(_CGanProbe, "conds_normalizer") is False
+
+    def test_returns_false_on_signature_introspection_failure(self) -> None:
+        """C-extension classes have no Python-level signature.
+        ``inspect.signature`` raises ``ValueError`` on them; the
+        helper must swallow it and return False rather than crash
+        construct_model on every validation run.
+        """
+        # ``object.__init__`` is a C-implemented slot; introspecting
+        # it raises ValueError on most Python versions. If a future
+        # Python actually exposes a signature here, the test still
+        # passes because the kwarg won't be found.
+        result = _signature_takes(object, "design_normalizer")
+        assert result is False
 
 
 @pytest.mark.unit

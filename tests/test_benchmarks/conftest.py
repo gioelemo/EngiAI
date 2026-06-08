@@ -83,3 +83,15 @@ def gan_cnn_2d_path() -> Path:
 def cgan_vae_path() -> Path:
     """Resolve the installed engiopt/cgan_vae/cgan_vae.py file."""
     return _engiopt_algorithm_source("cgan_vae", "cgan_vae.py")
+
+
+@pytest.fixture(scope="module")
+def gan_1d_path() -> Path:
+    """Resolve the installed engiopt/gan_1d/gan_1d.py file."""
+    return _engiopt_algorithm_source("gan_1d", "gan_1d.py")
+
+
+@pytest.fixture(scope="module")
+def cgan_1d_path() -> Path:
+    """Resolve the installed engiopt/cgan_1d/cgan_1d.py file."""
+    return _engiopt_algorithm_source("cgan_1d", "cgan_1d.py")

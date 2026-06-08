@@ -129,6 +129,46 @@ def test_engiopt_gan_cnn_2d_passes_all_four(gan_cnn_2d_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_engiopt_gan_1d_passes_all_four(gan_1d_path: Path) -> None:
+    """Positive: gan_1d honours all four contracts via PR 7d's
+    auto-detected ``design_normalizer`` injection. The 1D Generator's
+    constructor adds a ``design_normalizer: Normalizer`` kwarg on top
+    of the canonical ``(latent_dim, design_shape)`` gan signature;
+    :func:`construct_model` detects the extra kwarg via
+    :func:`_signature_takes` and injects a
+    :class:`_DummyNormalizer`. Zero handler-side changes -- the
+    existing :class:`GanMlpHandler` validates gan_1d unchanged.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(gan_1d_path, contract=ALGORITHM_MANIFEST["gan_1d"])
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
+def test_engiopt_cgan_1d_passes_all_four(cgan_1d_path: Path) -> None:
+    """Positive: cgan_1d honours all four contracts via PR 7d's
+    auto-detected normalizer injection. cgan_1d's Generator adds
+    TWO normalizer kwargs (``design_normalizer`` AND
+    ``conds_normalizer``) on top of the cgan canonical signature;
+    both get detected and injected as :class:`_DummyNormalizer`
+    instances. Zero handler-side changes.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(cgan_1d_path, contract=ALGORITHM_MANIFEST["cgan_1d"])
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
 def test_engiopt_cgan_vae_passes_all_four(cgan_vae_path: Path) -> None:
     """Positive: cgan_vae honours all four contracts via PR 7c's
     :class:`VaeHandler`. The primary class is ``Generator3D`` (the
