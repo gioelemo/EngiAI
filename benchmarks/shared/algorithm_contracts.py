@@ -161,7 +161,9 @@ class AlgorithmContract:
         algorithms (where the wandb suffix and dict key coincide)
         require no per-algorithm OVERRIDE.
         """
-        return self.primary_checkpoint_key or self.primary_model_type
+        if self.primary_checkpoint_key is not None:
+            return self.primary_checkpoint_key
+        return self.primary_model_type
 
     def artifact_name(self, problem_id: str, model_type: str) -> str:
         """Return the wandb artifact name for ``(problem_id, model_type)``.
