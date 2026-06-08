@@ -277,7 +277,14 @@ OVERRIDES: dict[str, ContractOverride] = {
         model_types=("models",),
         class_names={"models": "Generator3D"},  # primary model exposed via eval import
         primary_model_type="models",
-        reason="all 3 nets bundled into one 'models' wandb artifact.",
+        primary_checkpoint_key="generator",
+        reason=(
+            "all 3 nets bundled into one 'models' wandb artifact; "
+            "inside that bundle the primary model (Generator3D) is "
+            "saved under the state_dict key 'generator', so the "
+            "wandb-suffix and dict-key diverge -- same pattern as "
+            "cgan_cnn_3d."
+        ),
     ),
     # PixelCNN++ class doesn't share a substring with "model" by enough to
     # disambiguate. Set explicitly.

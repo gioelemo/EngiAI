@@ -35,6 +35,7 @@ from benchmarks.shared.family_handlers import (
     FamilyHandler,
     GanCnnHandler,
     GanMlpHandler,
+    VaeHandler,
     VqganHandler,
     _center_crop_to_design_shape,
     _is_cnn_algorithm,
@@ -479,11 +480,18 @@ class TestGetHandler:
         h = get_handler(_contract("gan_cnn_2d", "gan"))
         assert isinstance(h, GanCnnHandler)
 
+    def test_cgan_vae_routes_to_vae_handler(self) -> None:
+        # PR 7c: VAE family has one algorithm today (cgan_vae); the
+        # dispatcher routes by family alone. The handler delegates
+        # construct to construct_model("vae"), which shares the cgan
+        # branch because "vae" is a member of CONDITIONAL_FAMILIES.
+        h = get_handler(_contract("cgan_vae", "vae"))
+        assert isinstance(h, VaeHandler)
+
     @pytest.mark.parametrize(
         ("algo", "family"),
         [
             ("pixel_cnn_pp_2d", "pixelcnn"),  # PixelCnnHandler -- PR 8
-            ("cgan_vae", "vae"),  # VaeHandler -- PR 7c
             # Diffusion1dHandler -- PR 8 (Unet1D, different from DiffusionHandler).
             ("diffusion_1d", "diffusion"),
         ],
@@ -700,13 +708,30 @@ class TestConstructModel:
 
     @pytest.mark.parametrize(
         "family",
-        ["pixelcnn", "vae", "surrogate"],
+        # ``vae`` was here pre-PR-7c; now it's a member of
+        # CONDITIONAL_FAMILIES and shares the cgan branch in
+        # ``construct_model``. The remaining unsupported families are
+        # ``pixelcnn`` (PR 8) and a placeholder ``surrogate`` (no PR
+        # planned -- proxies "an arbitrary new family name").
+        ["pixelcnn", "surrogate"],
     )
     def test_unsupported_family_raises_with_actionable_message(
         self, family: str
     ) -> None:
         with pytest.raises(NotImplementedError, match="not yet supported"):
             construct_model(_CGanProbe, latent_dim=32, problem=_BEAMS2D, family=family)
+
+    def test_vae_family_uses_cgan_branch(self) -> None:
+        """``"vae"`` is a member of :data:`CONDITIONAL_FAMILIES` (PR 7c),
+        so ``construct_model("vae")`` goes through the same branch as
+        ``construct_model("cgan")`` -- ``(latent_dim, n_conds,
+        design_shape)`` signature. Pins this so a future split of the
+        vae vs cgan kwargs doesn't silently drop n_conds.
+        """
+        model = construct_model(_CGanProbe, latent_dim=8, problem=_BEAMS2D, family="vae")
+        assert model.latent_dim == 8
+        assert model.n_conds == _BEAMS2D.n_conds
+        assert model.design_shape == _BEAMS2D.design_shape
 
 
 @pytest.mark.unit
@@ -924,7 +949,152 @@ class TestVqganHandler:
 
 
 # ---------------------------------------------------------------------------
-# Layer 1e: _center_crop_to_design_shape (PR 7a)
+# Layer 1e: VaeHandler  (PR 7c)
+# ---------------------------------------------------------------------------
+
+
+class _ToyVaeGenerator3D(nn.Module):
+    """Minimal cgan_vae Generator3D-shaped class.
+
+    Takes ``(B, L)`` flat z + ``(B, N)`` flat c (Generator3D's actual
+    forward signature -- it reshapes internally). Output is always
+    ``(B, 1, 16, 16, 16)`` regardless of design_shape, mimicking the
+    hardcoded 64^3 emission of the real engiopt class -- but scaled
+    down so we can exercise the center-crop path with toy-sized
+    problems without burning RAM on a real 64^3 stack.
+    """
+
+    def __init__(self, latent_dim: int, n_conds: int, design_shape: tuple[int, ...]):
+        super().__init__()
+        self.design_shape = design_shape
+        # ConvTranspose3d(L+N, 1, kernel_size=16) over (B, L+N, 1, 1, 1)
+        # yields (B, 1, 16, 16, 16) -- our toy "hardcoded" volume.
+        self.deconv = nn.ConvTranspose3d(latent_dim + n_conds, 1, kernel_size=16)
+
+    def forward(self, z: th.Tensor, c: th.Tensor) -> th.Tensor:
+        # Reshape both to (B, *, 1, 1, 1) -- exactly what the real
+        # Generator3D does internally.
+        z = z.view(z.size(0), z.size(1), 1, 1, 1)
+        c = c.view(c.size(0), c.size(1), 1, 1, 1)
+        return self.deconv(th.cat([z, c], dim=1))
+
+
+@pytest.mark.unit
+class TestVaeHandler:
+    """Construct + forward + family_check for cgan_vae's Generator3D."""
+
+    def test_construct_passes_n_conds_via_vae_branch(self) -> None:
+        """``construct_model("vae")`` shares the cgan branch (``"vae"``
+        is in :data:`CONDITIONAL_FAMILIES`), so n_conds is threaded
+        through. Pins the configuration so a future split of the cgan
+        vs vae kwargs doesn't silently lose n_conds.
+        """
+        handler = VaeHandler()
+        problem = ProblemContract(problem_id="hc3d", design_shape=(8, 8, 8), n_conds=2)
+        model = handler.construct(_ToyVaeGenerator3D, latent_dim=16, problem=problem)
+        assert isinstance(model, _ToyVaeGenerator3D)
+
+    def test_forward_uses_flat_z_and_flat_c(self) -> None:
+        """Unlike :class:`CGanCnnHandler` (which pre-shapes z as
+        ``(B, L, 1, 1, 1)``), VaeHandler feeds flat ``(B, L)`` z +
+        ``(B, N)`` c -- because Generator3D reshapes internally. Pins
+        the differentiating shape convention between the two CNN-3D
+        handlers.
+        """
+        handler = VaeHandler()
+        problem = ProblemContract(problem_id="hc3d", design_shape=(8, 8, 8), n_conds=2)
+        model = handler.construct(_ToyVaeGenerator3D, latent_dim=16, problem=problem)
+        model.eval()
+        out = handler.forward(model, batch_size=2, latent_dim=16, problem=problem)
+        # Toy Generator3D emits (B, 1, 16, 16, 16); handler center-crops
+        # to design_shape=(8, 8, 8).
+        assert out.shape == (2, 1, 8, 8, 8)
+
+    def test_forward_skips_crop_when_output_is_smaller(self) -> None:
+        """The center-crop only fires when every output spatial dim is
+        ``>=`` the corresponding ``design_shape`` dim. A pairing with
+        a problem whose shape exceeds the generator's emission must
+        flow through to the validator's "not reshapeable" branch --
+        same gate :class:`CGanCnnHandler` uses for Generator3D.
+        """
+        handler = VaeHandler()
+        # Generator emits 16^3; problem asks for 20^3 -> crop skipped,
+        # validator downstream sees the mismatch.
+        problem = ProblemContract(
+            problem_id="hc3d_big", design_shape=(20, 20, 20), n_conds=2
+        )
+        model = handler.construct(_ToyVaeGenerator3D, latent_dim=16, problem=problem)
+        model.eval()
+        out = handler.forward(model, batch_size=2, latent_dim=16, problem=problem)
+        # Raw 16^3 output, no crop -- the mismatch surfaces downstream
+        # in the validator's shape-check path.
+        assert out.shape == (2, 1, 16, 16, 16)
+
+    def test_family_check_passes_on_conv3d_generator(self) -> None:
+        handler = VaeHandler()
+        model = _ToyVaeGenerator3D(16, 2, (8, 8, 8))
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert "ConvTranspose3d" in extras["conv_layers"]
+        assert "volumetric" in detail or "conv" in detail.lower()
+
+    def test_family_check_fails_on_pure_mlp(self) -> None:
+        """A pure-MLP generator (no Conv* layer) is the wrong family
+        for cgan_vae -- Generator3D's signature is volumetric
+        upsampling via Conv3d. Same negative test pattern as
+        :class:`CGanCnnHandler` / :class:`GanCnnHandler`.
+        """
+        handler = VaeHandler()
+        # Reuse the existing flat-MLP toy from layer 1b -- 2D shape
+        # is fine here; we're only checking family_check rejects
+        # non-Conv generators.
+        model = _ToyGanMlpGenerator(16, (50, 100))
+        ok, _detail, extras = handler.family_check(model)
+        assert ok is False
+        assert extras["conv_layers"] == []
+
+
+@pytest.mark.unit
+def test_cgan_vae_real_source_passes_under_vae_handler(
+    cgan_vae_path: Path,
+) -> None:
+    """The canonical cgan_vae source builds + runs + family-checks cleanly.
+
+    Validates PR 7c's headline: the real engiopt Generator3D (with its
+    5-stage 64^3 upsampling stack) passes every VaeHandler check on a
+    realistic 3D problem. Mirrors the live-engiopt integration
+    tests for cgan_cnn_2d / gan_2d / vqgan -- a regression in any of:
+    cgan_vae's constructor signature, Generator3D's forward, or the
+    OVERRIDE's ``primary_checkpoint_key`` (PR 7b) surfaces here.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.contract_validator import _import_candidate
+
+    mod = _import_candidate(cgan_vae_path)
+    contract = ALGORITHM_MANIFEST["cgan_vae"]
+    handler = get_handler(contract)
+    assert isinstance(handler, VaeHandler)
+
+    cls = getattr(mod, contract.class_names[contract.primary_model_type])
+    # heatconduction3d-shaped problem -- the realistic pairing for
+    # cgan_vae's volumetric generator (the SUPPORTED_PAIRS grid in
+    # PR 9 will likely pair them).
+    problem = ProblemContract(
+        problem_id="heatconduction3d", design_shape=(51, 51, 51), n_conds=2
+    )
+    model = handler.construct(cls, latent_dim=64, problem=problem)
+    model.eval()
+
+    family_ok, _, _ = handler.family_check(model)
+    assert family_ok
+
+    out = handler.forward(model, batch_size=2, latent_dim=64, problem=problem)
+    assert out.shape == (2, 1, 51, 51, 51)
+    assert out.numel() == 2 * 51 * 51 * 51
+
+
+# ---------------------------------------------------------------------------
+# Layer 1f: _center_crop_to_design_shape (PR 7a)
 # ---------------------------------------------------------------------------
 
 

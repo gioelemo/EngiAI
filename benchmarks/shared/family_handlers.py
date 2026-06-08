@@ -24,21 +24,26 @@ Handlers shipped so far:
   Generator3D's fixed 64^3 emission, plus a ``primary_checkpoint_key``
   override for the engiopt-side state_dict-key divergence).
 * :class:`GanMlpHandler` -- gan_2d (PR 4). gan_1d / gan_bezier need
-  normalizer threading -- PR 7c.
+  normalizer threading -- PR 7d / 7e.
 * :class:`DiffusionHandler` -- diffusion_2d_cond (PR 5). UNet
   denoiser from the ``diffusers`` library.
 * :class:`VqganHandler` -- vqgan (PR 6). VQ-VAE-style codebook +
   encoder/decoder from engiopt's own ``VQGAN`` class.
 * :class:`CGanMlpHandler` -- cgan_2d (PR 7b). Conditional MLP --
   same construct signature as CGanCnn but flat ``(B, L)`` + ``(B, N)``
-  inputs. cgan_1d / cgan_bezier need normalizer threading -- PR 7c.
+  inputs. cgan_1d / cgan_bezier need normalizer threading -- PR 7d / 7e.
 * :class:`GanCnnHandler` -- gan_cnn_2d (PR 7b). Unconditional CNN --
   same construct signature as GanMlp but spatial ``(B, L, 1, 1)`` z.
+* :class:`VaeHandler` -- cgan_vae (PR 7c). Generator3D from the
+  3-net VAE bundle; cgan-shaped constructor and a center-crop on
+  the hardcoded 64^3 output (same trick as CGanCnnHandler for
+  cgan_cnn_3d).
 
-Subsequent PRs add ``PixelCnnHandler``, ``VaeHandler``, and
-``Diffusion1dHandler``; ``CGanMlpHandler`` / ``GanMlpHandler`` get
-the normalizer-threaded variants for cgan_1d / cgan_bezier /
-gan_1d / gan_bezier -- all in PR 7c / PR 8.
+Subsequent PRs add ``PixelCnnHandler`` and ``Diffusion1dHandler``;
+``CGanMlpHandler`` / ``GanMlpHandler`` get the normalizer-threaded
+variants for cgan_1d / cgan_bezier / gan_1d / gan_bezier -- PR 7d
+(gan_1d / cgan_1d), PR 7e (bezier variants), PR 8 (pixelcnn +
+diffusion_1d).
 """
 
 from __future__ import annotations
@@ -61,10 +66,11 @@ from benchmarks.shared.problem_contracts import ProblemContract
 # models). Single source of truth for "does this family receive
 # n_conds?" -- consumed by :func:`construct_model` for dispatch AND by
 # :func:`benchmarks.shared.contract_validator.check_signature`'s
-# success-message conditional. Subsequent PRs that add a new
-# conditional family (e.g. ``diffusion_cond``, ``cgan_vae``) update
-# only this set; the dispatch + reporting tracks automatically.
-CONDITIONAL_FAMILIES: frozenset[str] = frozenset({"cgan"})
+# success-message conditional. Today: ``cgan`` (Generator takes
+# n_conds) and ``vae`` (cgan_vae's Generator3D takes n_conds with the
+# same ``(latent_dim, n_conds, design_shape)`` signature, so it shares
+# the cgan branch in :func:`construct_model`).
+CONDITIONAL_FAMILIES: frozenset[str] = frozenset({"cgan", "vae"})
 
 
 def family_uses_n_conds(family: str) -> bool:
@@ -104,9 +110,16 @@ def construct_model(
     fixed per family across both architectural variants:
 
       * ``cgan`` family (cgan_cnn_2d, cgan_cnn_3d, cgan_2d, cgan_1d,
-        cgan_bezier, cgan_vae): ``(latent_dim, n_conds, design_shape)``.
-      * ``gan`` family (gan_2d, gan_1d, gan_bezier, gan_cnn_2d):
-        ``(latent_dim, design_shape)`` -- no ``n_conds``.
+        cgan_bezier): ``(latent_dim, n_conds, design_shape)``.
+      * ``vae`` family (cgan_vae -- Generator3D class): same signature
+        as cgan, ``(latent_dim, n_conds, design_shape)``. Treated as a
+        conditional family (member of :data:`CONDITIONAL_FAMILIES`) so
+        the cgan branch handles it without a dedicated body.
+      * ``gan`` family (gan_2d, gan_cnn_2d): ``(latent_dim,
+        design_shape)`` -- no ``n_conds``. (gan_1d, gan_bezier,
+        cgan_1d, cgan_bezier additionally need ``design_normalizer`` /
+        ``conds_normalizer`` kwargs -- not threaded yet, those algos
+        join the dispatch in a subsequent PR.)
       * ``diffusion`` family (diffusion_2d_cond -- only the diffusers
         ``UNet2DConditionModel`` variant): the 10 canonical engiopt
         kwargs (``sample_size``, ``in_channels=1``, ``out_channels=1``,
@@ -143,11 +156,11 @@ def construct_model(
     source of truth -- a future tightening of the cgan-family kwargs
     updates here and the handlers track automatically).
 
-    Other families (VQGAN, pixelcnn, vae) need their own constructor
-    shapes; subsequent PRs extend this dispatch as they join the
-    grid. Today they raise ``NotImplementedError`` here
-    instead of silently picking up the cgan kwargs and producing a
-    misleading TypeError.
+    Other families (pixelcnn, and the gan/cgan-with-normalizer
+    variants noted above) need their own constructor shapes;
+    subsequent PRs extend this dispatch as they join the grid. Today
+    they raise ``NotImplementedError`` here instead of silently
+    picking up the cgan kwargs and producing a misleading TypeError.
     """
     if family_uses_n_conds(family):
         return model_cls(
@@ -894,6 +907,110 @@ class VqganHandler(FamilyHandler):
 
 
 # ---------------------------------------------------------------------------
+# VAE (cgan_vae) -- 3-network bundle (Encoder + Generator3D + Discriminator3D)
+# ---------------------------------------------------------------------------
+
+
+class VaeHandler(FamilyHandler):
+    """cgan_vae's Generator3D -- the primary model in the 3-net VAE bundle.
+
+    Constructor: ``(latent_dim, n_conds, design_shape)``. Same shape as
+    the cgan family, so this handler delegates to
+    ``construct_model(..., family="vae")`` and the cgan branch handles
+    it (``"vae"`` is a member of :data:`CONDITIONAL_FAMILIES`).
+
+    Forward call: ``model(z, c)`` with flat ``z = (B, latent_dim)`` and
+    flat ``c = (B, n_conds)``. Generator3D reshapes both to
+    ``(B, *, 1, 1, 1)`` internally before the upsampling stack, so the
+    handler does NOT pre-shape with trailing-ones (unlike
+    :class:`CGanCnnHandler`, which feeds spatial latents directly).
+
+    Output is always ``(B, 1, 64, 64, 64)`` regardless of
+    ``problem.design_shape`` -- engiopt's Generator3D hardcodes the
+    five upsampling stages reaching 64^3. We center-crop to
+    ``design_shape`` so problems with smaller native shapes
+    (e.g. heatconduction3d's (51, 51, 51)) still satisfy the
+    validator's ``out.numel() == B * prod(design_shape)`` check.
+    Same trick :class:`CGanCnnHandler` uses for cgan_cnn_3d's
+    Generator3D -- the two classes have identical output-shape
+    behaviour by coincidence of the engiopt design (both bake in a
+    64^3 stack).
+
+    Family invariant: the model contains at least one Conv3d /
+    ConvTranspose3d layer (the volumetric upsampling spine). A
+    pure-2D generator would be the wrong family for cgan_vae.
+
+    Bundle note: cgan_vae's wandb artifact is a single ``_models``
+    artifact carrying Encoder + Generator3D + Discriminator3D
+    state_dicts. The contract's ``primary_model_type="models"``
+    drives the artifact-name check; ``primary_checkpoint_key="generator"``
+    drives the checkpoint-key check (same divergence pattern as
+    cgan_cnn_3d, but for a different reason -- here the bundle holds
+    three nets, and Generator3D's slot is the dict key ``"generator"``).
+    """
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="vae"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> th.Tensor:
+        # Flat z and c -- Generator3D reshapes internally. (CGanCnnHandler
+        # feeds spatial trailing-ones because its target classes do NOT
+        # reshape; the convention differs between the two CNN-3D
+        # architectures.)
+        z = th.randn((batch_size, latent_dim))
+        c = th.randn((batch_size, problem.n_conds))
+        with th.no_grad():
+            out = model(z, c)
+        # Generator3D always emits (B, 1, 64, 64, 64) regardless of
+        # design_shape. Crop down when (and only when) it's safe to:
+        # output must be a Tensor AND every spatial dim must already
+        # be >= the target. Mirrors the gate in CGanCnnHandler.forward
+        # so the validator's "returned <type>" / "not reshapeable"
+        # diagnostic paths still flow through downstream.
+        if isinstance(out, th.Tensor):
+            spatial = tuple(out.shape[-len(problem.design_shape) :])
+            if all(s >= d for s, d in zip(spatial, problem.design_shape, strict=True)):
+                out = _center_crop_to_design_shape(out, problem.design_shape)
+        return out
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        # cgan_vae's Generator3D is a Conv3d / ConvTranspose3d stack.
+        # Reusing _CONV_TYPES catches all 6 conv variants; a future
+        # cgan_vae_2d (if engiopt ever ships one) would still match.
+        conv_layers = [
+            type(m).__name__ for m in model.modules() if isinstance(m, _CONV_TYPES)
+        ]
+        if conv_layers:
+            return (
+                True,
+                f"VAE volumetric generator ({len(conv_layers)} conv layer(s))",
+                {"conv_layers": conv_layers},
+            )
+        return (
+            False,
+            "generator has no Conv* layers -- looks like a pure-MLP "
+            "model, not the VAE family. cgan_vae's Generator3D builds "
+            "a volumetric design via Conv3d / ConvTranspose3d upsampling.",
+            {"conv_layers": []},
+        )
+
+
+# ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------
 
@@ -912,7 +1029,7 @@ def _is_cnn_algorithm(algo: str) -> bool:
     return "_cnn_" in algo or algo.endswith("_cnn")
 
 
-def get_handler(contract: AlgorithmContract) -> FamilyHandler:
+def get_handler(contract: AlgorithmContract) -> FamilyHandler:  # noqa: PLR0911 -- one return per family by design
     """Pick the :class:`FamilyHandler` that matches ``contract``.
 
     Dispatch axes:
@@ -960,12 +1077,19 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
     # the problem's design_shape.
     if contract.family == "vqgan":
         return VqganHandler()
+    # VAE family has one algorithm today (cgan_vae); the handler builds
+    # Generator3D (the primary class -- Encoder and Discriminator3D are
+    # also persisted in the same wandb bundle but not validated here)
+    # with the cgan-shaped signature and center-crops the hardcoded
+    # 64^3 output to design_shape.
+    if contract.family == "vae":
+        return VaeHandler()
 
     msg = (
         f"No FamilyHandler for algorithm {contract.algo!r} "
         f"(family={contract.family!r}, is_cnn={is_cnn}). "
         "Subsequent PRs add handlers for the remaining combos: "
-        "PixelCnnHandler (pixel_cnn_pp_2d), VaeHandler (cgan_vae), "
+        "PixelCnnHandler (pixel_cnn_pp_2d), "
         "Diffusion1dHandler (diffusion_1d -- uses Unet1D from "
         "denoising_diffusion_pytorch, distinct from DiffusionHandler's "
         "diffusers UNet)."
@@ -981,6 +1105,7 @@ __all__ = [
     "FamilyHandler",
     "GanCnnHandler",
     "GanMlpHandler",
+    "VaeHandler",
     "VqganHandler",
     "construct_model",
     "family_uses_n_conds",
