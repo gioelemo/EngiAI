@@ -19,7 +19,9 @@ validator because it's the same for every family.
 
 Handlers shipped so far:
 
-* :class:`CGanCnnHandler` -- cgan_cnn_2d, cgan_cnn_3d (PR 4).
+* :class:`CGanCnnHandler` -- cgan_cnn_2d (PR 4), cgan_cnn_3d (PR 7a;
+  output center-cropped to ``problem.design_shape`` to bridge
+  Generator3D's fixed 64^3 emission and engiopt's eval-side crop).
 * :class:`GanMlpHandler` -- gan_2d, gan_1d, gan_bezier (PR 4).
 * :class:`DiffusionHandler` -- diffusion_2d_cond (PR 5). UNet
   denoiser from the ``diffusers`` library.

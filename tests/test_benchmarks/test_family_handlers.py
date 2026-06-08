@@ -45,7 +45,12 @@ from benchmarks.shared.problem_contracts import ProblemContract
 # this file (don't pull from PROBLEM_MANIFEST so the unit tests stay
 # engibench-independent at this layer).
 _BEAMS2D = ProblemContract(problem_id="beams2d", design_shape=(50, 100), n_conds=4)
-_BEAMS2D_3D = ProblemContract(
+# A small heatconduction3d-flavoured contract used by the 3D Conv toy
+# generators below. The shape is intentionally tiny ((8, 8, 8) instead
+# of the real (51, 51, 51)) so the toy ``ConvTranspose3d`` kernel sizes
+# stay manageable -- the integration test against the real engiopt
+# source uses ``PROBLEM_MANIFEST["heatconduction3d"]``.
+_HEATCONDUCTION3D_SMALL = ProblemContract(
     problem_id="heatconduction3d", design_shape=(8, 8, 8), n_conds=2
 )
 
@@ -121,9 +126,9 @@ class TestCGanCnnHandler:
                 return self.deconv(th.cat([z, c], dim=1))
 
         handler = CGanCnnHandler()
-        model = handler.construct(_Toy3D, latent_dim=16, problem=_BEAMS2D_3D)
+        model = handler.construct(_Toy3D, latent_dim=16, problem=_HEATCONDUCTION3D_SMALL)
         model.eval()
-        out = handler.forward(model, batch_size=2, latent_dim=16, problem=_BEAMS2D_3D)
+        out = handler.forward(model, batch_size=2, latent_dim=16, problem=_HEATCONDUCTION3D_SMALL)
         assert out.shape == (2, 1, 8, 8, 8)
 
     def test_family_check_passes_on_conv_generator(self) -> None:
