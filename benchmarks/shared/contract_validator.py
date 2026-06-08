@@ -21,10 +21,14 @@ The four contracts (instantiated below for the canonical
                           n_conds, design_shape)`` for cgan,
                           ``(latent_dim, design_shape)`` for gan, ...).
   3. CHECKPOINT      -- (a) the model's ``state_dict`` round-trips via
-                          ``torch.save({<model_type>: ...})`` +
+                          ``torch.save({<checkpoint_key>: ...})`` +
                           ``load_state_dict``, AND (b) the source file
                           actually saves under the
-                          ``contract.primary_model_type`` key.
+                          ``contract.effective_primary_checkpoint_key``
+                          (defaults to ``primary_model_type``; can
+                          diverge -- e.g. ``cgan_cnn_3d`` saves under
+                          ``"generator"`` while its wandb artifact ends
+                          in ``_generator_3d``).
   4. ARTIFACT NAME   -- the source file logs a wandb artifact whose name
                           ends in ``_<primary_model_type>`` and aliases
                           the run with a ``seed_{seed}`` tag.
