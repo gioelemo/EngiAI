@@ -505,6 +505,26 @@ class TestGetHandler:
         h = get_handler(_contract("gan_bezier", "gan"))
         assert isinstance(h, GanBezierHandler)
 
+    def test_gan_bezier_under_wrong_family_falls_through(self) -> None:
+        """Pins the ``family == "gan"`` guard on the gan_bezier
+        dispatch (PR 7e review fix): an algorithm named ``gan_bezier``
+        misclassified under a family that ISN'T already claimed by
+        an earlier branch (cgan / gan / vqgan / vae / diffusion) must
+        NOT silently land in :class:`GanBezierHandler` -- it should
+        fall through to :class:`NotImplementedError`. We use
+        ``"surrogate"`` (a placeholder family for "anything we
+        haven't shipped a handler for yet"); the test fails if the
+        guard regresses to a bare ``contract.algo == "gan_bezier"``.
+
+        (``family="cgan"`` would NOT exercise the guard -- the cgan
+        branches at the top of the dispatcher consume the contract
+        before the gan_bezier line is even reached, landing in
+        :class:`CGanMlpHandler`. That's correct dispatcher behaviour
+        but tests a different invariant.)
+        """
+        with pytest.raises(NotImplementedError, match="No FamilyHandler"):
+            get_handler(_contract("gan_bezier", "surrogate"))
+
     @pytest.mark.parametrize(
         ("algo", "family"),
         [

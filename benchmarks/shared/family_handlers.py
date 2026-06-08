@@ -1304,8 +1304,12 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:  # noqa: PLR0911 
     # different shape (no design_shape, 6-tuple forward, takes
     # ``(c, z)`` not just ``z``). Narrow by algorithm name BEFORE the
     # GanMlpHandler fallback -- same pattern diffusion_2d_cond uses
-    # to claim its slot before the diffusion fall-through.
-    if contract.algo == "gan_bezier":
+    # to claim its slot before the diffusion fall-through. The
+    # ``family == "gan"`` guard matches the GanCnn / GanMlp branches
+    # above: a hypothetical algorithm named "gan_bezier" under a
+    # different family should fall through to NotImplementedError,
+    # not silently land here.
+    if contract.algo == "gan_bezier" and contract.family == "gan":
         return GanBezierHandler()
     if (not is_conditional) and (not is_cnn) and contract.family == "gan":
         return GanMlpHandler()
