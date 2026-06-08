@@ -34,6 +34,7 @@ from benchmarks.shared.family_handlers import (
     FamilyHandler,
     GanMlpHandler,
     VqganHandler,
+    _center_crop_to_design_shape,
     _is_cnn_algorithm,
     construct_model,
     get_handler,
@@ -762,3 +763,113 @@ class TestVqganHandler:
         ok, _detail, extras = VqganHandler().family_check(_PlainAe())
         assert ok is False
         assert extras["codebook_modules"] == []
+
+
+# ---------------------------------------------------------------------------
+# Layer 1e: _center_crop_to_design_shape (PR 7a)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestCenterCropToDesignShape:
+    """``_center_crop_to_design_shape`` mirrors what
+    ``evaluate_cgan_cnn_3d.py:104-109`` does to bridge architectures
+    that emit a fixed spatial volume larger than the problem's native
+    shape.
+    """
+
+    def test_noop_when_output_matches_design_shape(self) -> None:
+        # cgan_cnn_2d's architecture is purpose-built to output (50, 100)
+        # for beams2d. The crop should be a no-op (same tensor returned).
+        out = th.zeros(2, 1, 50, 100)
+        cropped = _center_crop_to_design_shape(out, (50, 100))
+        assert cropped.shape == out.shape
+        # No-op should return the same tensor object (or an equivalent view).
+        assert th.equal(cropped, out)
+
+    def test_crops_64_cubed_to_51_cubed_like_engiopt_eval(self) -> None:
+        # The canonical cgan_cnn_3d case: 64^3 -> 51^3 with the same
+        # crop_start = (64 - 51) // 2 = 6 that evaluate_cgan_cnn_3d.py
+        # uses. Use a sentinel marker at the expected center to verify
+        # the crop indices.
+        out = th.zeros(2, 1, 64, 64, 64)
+        # Plant a marker at (32, 32, 32) -- the center of the 64-volume,
+        # which after crop with start=6, end=57 should land at
+        # (32 - 6, 32 - 6, 32 - 6) = (26, 26, 26) in the 51-volume.
+        out[:, 0, 32, 32, 32] = 42.0
+        cropped = _center_crop_to_design_shape(out, (51, 51, 51))
+        assert cropped.shape == (2, 1, 51, 51, 51)
+        assert cropped[:, 0, 26, 26, 26].tolist() == [42.0, 42.0]
+
+    def test_2d_center_crop(self) -> None:
+        # 64x64 cropped to 50x50 -> crop_start = (64 - 50) // 2 = 7.
+        out = th.zeros(2, 1, 64, 64)
+        out[:, 0, 32, 32] = 1.0
+        cropped = _center_crop_to_design_shape(out, (50, 50))
+        assert cropped.shape == (2, 1, 50, 50)
+        # Marker at (32, 32) of the source lands at (32 - 7, 32 - 7) = (25, 25).
+        assert cropped[:, 0, 25, 25].tolist() == [1.0, 1.0]
+
+    def test_unequal_per_axis_crop(self) -> None:
+        # Real beams2d shape (50, 100): the helper should crop each
+        # axis independently.
+        out = th.zeros(1, 1, 64, 128)
+        cropped = _center_crop_to_design_shape(out, (50, 100))
+        assert cropped.shape == (1, 1, 50, 100)
+
+    def test_raises_when_output_smaller_than_target(self) -> None:
+        # The helper only crops -- upsampling is a separate concern.
+        # A model that emits a (32, 32) output paired with a problem
+        # whose design_shape is (50, 100) should fail loudly.
+        out = th.zeros(1, 1, 32, 32)
+        with pytest.raises(ValueError, match="smaller than the target"):
+            _center_crop_to_design_shape(out, (50, 100))
+
+
+@pytest.mark.unit
+class TestCGanCnnHandlerCenterCrop:
+    """``CGanCnnHandler.forward`` now applies the center-crop in-line.
+
+    Behaviour-preserving for cgan_cnn_2d (the toy generator's output
+    already matches problem.design_shape, so the crop is a no-op) and
+    enables cgan_cnn_3d's 64^3 output to land at the problem's
+    (51, 51, 51) shape.
+    """
+
+    def test_2d_path_unchanged_by_crop(self) -> None:
+        # The toy cgan_cnn-shaped Generator produces (B, 1, 50, 100)
+        # for the beams2d shape -- the crop is a no-op, exactly the
+        # same forward output as PR 4.
+        handler = CGanCnnHandler()
+        model = handler.construct(_ToyCGanCnnGenerator, latent_dim=32, problem=_BEAMS2D)
+        model.eval()
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
+        assert out.shape == (2, 1, 50, 100)
+
+
+@pytest.mark.unit
+def test_cgan_cnn_3d_real_source_passes_handler_under_center_crop() -> None:
+    """The canonical cgan_cnn_3d Generator3D, paired with
+    heatconduction3d, now produces an output shape that matches
+    ``problem.design_shape`` after the center-crop. Without the crop
+    (PR 4's CGanCnnHandler) the output would be (B, 1, 64, 64, 64)
+    instead of (B, 1, 51, 51, 51).
+
+    This is the lower-level counterpart of
+    ``test_engiopt_cgan_cnn_3d_passes_symbol_signature_artifact``
+    -- it exercises ``CGanCnnHandler.forward`` directly without
+    going through the full validator pipeline.
+    """
+    engiopt_cgan_3d = pytest.importorskip("engiopt.cgan_cnn_3d.cgan_cnn_3d")
+    heatconduction3d = ProblemContract(
+        problem_id="heatconduction3d", design_shape=(51, 51, 51), n_conds=2
+    )
+    handler = CGanCnnHandler()
+    model = handler.construct(
+        engiopt_cgan_3d.Generator3D, latent_dim=32, problem=heatconduction3d
+    )
+    out = handler.forward(model, batch_size=2, latent_dim=32, problem=heatconduction3d)
+    assert out.shape == (2, 1, 51, 51, 51)
+    # numel matches the validator's downstream output-shape assertion
+    # (the whole point of the crop).
+    assert out.numel() == 2 * 51 * 51 * 51

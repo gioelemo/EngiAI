@@ -263,6 +263,56 @@ def construct_model(
 
 
 # ---------------------------------------------------------------------------
+# Shape utilities
+# ---------------------------------------------------------------------------
+
+
+def _center_crop_to_design_shape(
+    out: th.Tensor, design_shape: tuple[int, ...]
+) -> th.Tensor:
+    """Center-crop ``out``'s trailing dims down to ``design_shape``.
+
+    Handles the case where a generator's architecture outputs a
+    spatial volume LARGER than the problem's native shape -- e.g.
+    ``cgan_cnn_3d``'s Generator3D always emits a ``64 x 64 x 64``
+    volume, and the eval companion at
+    ``evaluate_cgan_cnn_3d.py:104-109`` center-crops to the actual
+    problem shape ``(51, 51, 51)`` with hard-coded indices
+    ``crop_start = (64 - 51) // 2``. We mirror that crop here so the
+    validator's numel-based output-shape check passes.
+
+    No-op when ``out``'s trailing dims already equal ``design_shape``
+    (the common case for cgan_cnn_2d, whose architecture is
+    purpose-built for the problem shape).
+
+    Raises:
+        ValueError: if any trailing dim is *smaller* than the target
+            (upsampling would be a separate concern, not crop).
+    """
+    spatial = tuple(out.shape[-len(design_shape) :])
+    if spatial == design_shape:
+        return out
+    deltas = tuple(s - d for s, d in zip(spatial, design_shape, strict=True))
+    if any(d < 0 for d in deltas):
+        msg = (
+            f"_center_crop_to_design_shape: output spatial shape "
+            f"{spatial} has at least one dim smaller than the target "
+            f"design_shape {design_shape}; would require upsampling, "
+            "not crop."
+        )
+        raise ValueError(msg)
+    # Build slices: (slice(None),) * (out.ndim - len(design_shape))
+    # keeps batch/channel dims, then center-crop each spatial dim.
+    starts = tuple(d // 2 for d in deltas)
+    spatial_slices = tuple(
+        slice(start, start + target)
+        for start, target in zip(starts, design_shape, strict=True)
+    )
+    leading = (slice(None),) * (out.ndim - len(design_shape))
+    return out[leading + spatial_slices]
+
+
+# ---------------------------------------------------------------------------
 # Abstract base
 # ---------------------------------------------------------------------------
 
@@ -371,7 +421,25 @@ class CGanCnnHandler(FamilyHandler):
         z = th.randn((batch_size, latent_dim, *trailing_ones))
         c = th.randn((batch_size, problem.n_conds, *trailing_ones))
         with th.no_grad():
-            return model(z, c)
+            out = model(z, c)
+        # Some cgan_cnn architectures emit a spatial volume larger than
+        # the problem's native shape and rely on the eval companion to
+        # crop. cgan_cnn_3d's Generator3D is the canonical case --
+        # ``evaluate_cgan_cnn_3d.py:104-109`` center-crops 64^3 to
+        # heatconduction3d's (51, 51, 51) with hard-coded indices. We
+        # mirror that crop here when (and only when) it's safe to:
+        # the output must be a Tensor AND every spatial dim must
+        # already be >= the target. Both gates exist so the existing
+        # failure-mode diagnostics flow through downstream:
+        # - non-Tensor returns -> validator's "returned <type>" branch
+        # - spatial dim too small -> validator's "not reshapeable" branch
+        # (rather than crashing in the crop helper with messages the
+        # validator can't pretty-print).
+        if isinstance(out, th.Tensor):
+            spatial = tuple(out.shape[-len(problem.design_shape) :])
+            if all(s >= d for s, d in zip(spatial, problem.design_shape, strict=True)):
+                out = _center_crop_to_design_shape(out, problem.design_shape)
+        return out
 
     def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
         conv_layers = [

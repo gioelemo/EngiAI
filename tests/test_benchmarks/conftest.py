@@ -59,3 +59,9 @@ def diffusion_2d_cond_path() -> Path:
 def vqgan_path() -> Path:
     """Resolve the installed engiopt/vqgan/vqgan.py file."""
     return _engiopt_algorithm_source("vqgan", "vqgan.py")
+
+
+@pytest.fixture(scope="module")
+def cgan_cnn_3d_path() -> Path:
+    """Resolve the installed engiopt/cgan_cnn_3d/cgan_cnn_3d.py file."""
+    return _engiopt_algorithm_source("cgan_cnn_3d", "cgan_cnn_3d.py")

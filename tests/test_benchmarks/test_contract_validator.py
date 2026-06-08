@@ -55,6 +55,71 @@ def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_engiopt_cgan_cnn_3d_passes_symbol_signature_artifact(
+    cgan_cnn_3d_path: Path,
+) -> None:
+    """cgan_cnn_3d passes contracts 1, 2, 4 on heatconduction3d after
+    PR 7a's center-crop. Contract 3 (checkpoint) is exercised in the
+    expected-fail test below; see the rationale there.
+
+    cgan_cnn_3d's Generator3D architecture is hardcoded to output a
+    ``(B, 1, 64, 64, 64)`` volume regardless of ``design_shape``.
+    The eval companion at ``evaluate_cgan_cnn_3d.py:104-109``
+    center-crops to ``(51, 51, 51)`` to match heatconduction3d. PR
+    7a added the same crop in ``CGanCnnHandler.forward`` (via
+    ``_center_crop_to_design_shape``); the helper is a no-op when
+    the model's output already matches design_shape (cgan_cnn_2d's
+    case), so PR 7a is behaviour-preserving for the existing 2D
+    client.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST
+
+    report = validate(
+        cgan_cnn_3d_path,
+        contract=ALGORITHM_MANIFEST["cgan_cnn_3d"],
+        problem=PROBLEM_MANIFEST["heatconduction3d"],
+    )
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+
+
+@pytest.mark.unit
+@pytest.mark.xfail(
+    reason=(
+        "Known engiopt-side inconsistency: cgan_cnn_3d.py saves under "
+        'ckpt_gen["generator"] (line 660) but the wandb artifact uses '
+        "the suffix ``_generator_3d``. Contract 3 looks for "
+        "contract.primary_model_type as the dict key, which is "
+        '``"generator_3d"`` (from the wandb naming). PR 7b will add '
+        "a ``checkpoint_key`` field to AlgorithmContract so the dict "
+        "key can decouple from primary_model_type for algorithms where "
+        "engiopt's naming convention diverges from itself."
+    ),
+    strict=True,  # XPASS will fail the suite -- a reminder to drop the mark
+)
+def test_engiopt_cgan_cnn_3d_checkpoint_contract_known_gap(
+    cgan_cnn_3d_path: Path,
+) -> None:
+    """Documents the contract-3 gap on cgan_cnn_3d.
+
+    When PR 7b lands the ``checkpoint_key`` override, this test
+    starts passing -- which would XPASS this xfail and remind us to
+    drop the mark.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST
+
+    report = validate(
+        cgan_cnn_3d_path,
+        contract=ALGORITHM_MANIFEST["cgan_cnn_3d"],
+        problem=PROBLEM_MANIFEST["heatconduction3d"],
+    )
+    assert report.checkpoint.ok, report.checkpoint.detail
+
+
+@pytest.mark.unit
 def test_engiopt_vqgan_passes_all_four(vqgan_path: Path) -> None:
     """Positive: vqgan honours all four contracts via PR 6's family-aware path.
 
