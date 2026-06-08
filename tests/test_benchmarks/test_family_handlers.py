@@ -728,7 +728,9 @@ class TestConstructModel:
         design_shape)`` signature. Pins this so a future split of the
         vae vs cgan kwargs doesn't silently drop n_conds.
         """
-        model = construct_model(_CGanProbe, latent_dim=8, problem=_BEAMS2D, family="vae")
+        model = construct_model(
+            _CGanProbe, latent_dim=8, problem=_BEAMS2D, family="vae"
+        )
         assert model.latent_dim == 8
         assert model.n_conds == _BEAMS2D.n_conds
         assert model.design_shape == _BEAMS2D.design_shape
