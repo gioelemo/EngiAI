@@ -72,7 +72,7 @@ FAMILIES: frozenset[str] = frozenset(
 class AlgorithmContract:
     """The cross-file API contract for one engiopt algorithm.
 
-    Five fields fully describe each algorithm in a form
+    Six fields fully describe each algorithm in a form
     :mod:`contract_validator` can consume:
 
     Attributes:
@@ -95,9 +95,21 @@ class AlgorithmContract:
             by ``evaluate_model`` to compute ``model_quality``. For GAN-family
             algos this is ``"generator"``; for diffusion ``"model"``; for
             VQGAN typically ``"vqgan"``.
+        primary_checkpoint_key: The dict key the primary model's
+            ``state_dict`` lives under inside the saved ``ckpt`` dict
+            (``th.save({<key>: model.state_dict(), ...}, "<file>.pth")``).
+            Defaults to ``None`` -- in which case the validator's
+            contract-3 check uses ``primary_model_type`` (the common
+            case, where the wandb-artifact suffix and the state_dict
+            key are the same string). Set explicitly only when the
+            algorithm's training script diverges: ``cgan_cnn_3d``
+            saves under ``"generator"`` but logs the artifact with
+            the ``_generator_3d`` suffix, so its OVERRIDES sets
+            ``primary_checkpoint_key="generator"``.
 
-    Use :meth:`artifact_name` and :meth:`checkpoint_filename` to derive the
-    canonical paths/names rather than hard-coding the format strings.
+    Use :meth:`artifact_name`, :meth:`checkpoint_filename`, and
+    :meth:`effective_primary_checkpoint_key` to derive the canonical
+    paths/names rather than hard-coding the format strings.
     """
 
     algo: str
@@ -105,6 +117,7 @@ class AlgorithmContract:
     model_types: tuple[str, ...]
     class_names: Mapping[str, str]
     primary_model_type: str
+    primary_checkpoint_key: str | None = None
 
     def __post_init__(self) -> None:
         if self.family not in FAMILIES:
@@ -137,6 +150,20 @@ class AlgorithmContract:
         object.__setattr__(
             self, "class_names", MappingProxyType(dict(self.class_names))
         )
+
+    @property
+    def effective_primary_checkpoint_key(self) -> str:
+        """The dict key the validator's contract-3 check should look for.
+
+        Returns :attr:`primary_checkpoint_key` when set, otherwise
+        falls back to :attr:`primary_model_type`. Use this everywhere
+        the validator inspects ``ckpt[<key>]`` so the well-behaved
+        algorithms (where the wandb suffix and dict key coincide)
+        require no per-algorithm OVERRIDE.
+        """
+        if self.primary_checkpoint_key is not None:
+            return self.primary_checkpoint_key
+        return self.primary_model_type
 
     def artifact_name(self, problem_id: str, model_type: str) -> str:
         """Return the wandb artifact name for ``(problem_id, model_type)``.
@@ -208,6 +235,7 @@ class ContractOverride:
     model_types: tuple[str, ...] | None = None
     class_names: Mapping[str, str] | None = None
     primary_model_type: str | None = None
+    primary_checkpoint_key: str | None = None
     # Reason this override is needed -- shown in errors and in the manifest
     # report. Helps future maintainers know whether the override is still
     # required or whether engiopt has since cleaned the algorithm up.
@@ -268,7 +296,18 @@ OVERRIDES: dict[str, ContractOverride] = {
             "discriminator_3d": "Discriminator3D",
         },
         primary_model_type="generator_3d",
-        reason="``_3d`` suffix breaks the capitalize-match to ``Generator3D``.",
+        # cgan_cnn_3d's training file (``cgan_cnn_3d.py`` line 660) saves
+        # under ``ckpt_gen["generator"]`` -- without the ``_3d`` suffix --
+        # but logs the wandb artifact as ``..._generator_3d``. So the
+        # state_dict key inside the ckpt dict diverges from the wandb
+        # artifact suffix that drives ``primary_model_type``. Pin it
+        # explicitly so contract 3 looks for the right key.
+        primary_checkpoint_key="generator",
+        reason=(
+            "``_3d`` suffix breaks the capitalize-match to ``Generator3D``; "
+            'state_dict key is ``"generator"`` while the wandb artifact '
+            "suffix is ``_generator_3d``."
+        ),
     ),
     # ``cvqgan`` and ``vqgan`` both instantiate the ``VQGAN`` class (the
     # conditional version with a different config). ``discriminator`` is
@@ -476,12 +515,24 @@ def introspect_engiopt_algorithm(algo_dir: Path) -> AlgorithmContract:
         else _pick_primary(model_types)
     )
 
+    # primary_checkpoint_key has no introspection heuristic -- the dict
+    # key inside the ckpt is not reliably derivable from any single
+    # regex on the training source. Default to None (which makes the
+    # contract's effective_primary_checkpoint_key fall back to
+    # primary_model_type) unless OVERRIDES sets it explicitly. The
+    # well-behaved algorithms (the common case) need no override; the
+    # divergent ones (cgan_cnn_3d) get one.
+    primary_checkpoint_key = (
+        override.primary_checkpoint_key if override is not None else None
+    )
+
     return AlgorithmContract(
         algo=algo,
         family=family,
         model_types=model_types,
         class_names=class_names,
         primary_model_type=primary_model_type,
+        primary_checkpoint_key=primary_checkpoint_key,
     )
 
 

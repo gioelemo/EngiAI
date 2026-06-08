@@ -30,8 +30,10 @@ from torch import nn
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.family_handlers import (
     CGanCnnHandler,
+    CGanMlpHandler,
     DiffusionHandler,
     FamilyHandler,
+    GanCnnHandler,
     GanMlpHandler,
     VqganHandler,
     _center_crop_to_design_shape,
@@ -241,6 +243,141 @@ class TestGanMlpHandler:
 
 
 # ---------------------------------------------------------------------------
+# Layer 1c: CGanMlpHandler  (PR 7b)
+# ---------------------------------------------------------------------------
+
+
+class _ToyCGanMlpGenerator(nn.Module):
+    """Minimal cgan_2d-shaped Generator: flat z + flat c, MLP, conditional."""
+
+    def __init__(self, latent_dim: int, n_conds: int, design_shape: tuple[int, ...]):
+        super().__init__()
+        h, w = design_shape
+        self.lin = nn.Linear(latent_dim + n_conds, h * w)
+
+    def forward(self, z: th.Tensor, c: th.Tensor) -> th.Tensor:
+        return self.lin(th.cat([z, c], dim=1))
+
+
+@pytest.mark.unit
+class TestCGanMlpHandler:
+    """Construct + forward + family_check on cgan_mlp-shaped candidates."""
+
+    def test_construct_passes_n_conds_kwarg(self) -> None:
+        """The conditional-MLP constructor signature is
+        ``(latent_dim, n_conds, design_shape)`` -- same as CGanCnn.
+        Guards against a regression where the cgan branch stops
+        threading ``n_conds`` for non-CNN variants.
+        """
+        handler = CGanMlpHandler()
+        model = handler.construct(_ToyCGanMlpGenerator, latent_dim=32, problem=_BEAMS2D)
+        assert isinstance(model, _ToyCGanMlpGenerator)
+
+    def test_forward_uses_flat_z_and_flat_c(self) -> None:
+        handler = CGanMlpHandler()
+        model = handler.construct(_ToyCGanMlpGenerator, latent_dim=32, problem=_BEAMS2D)
+        model.eval()
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
+        # MLP yields (B, prod(design_shape)) -- flat, not spatial.
+        assert out.shape == (2, 50 * 100)
+
+    def test_forward_on_wrong_family_model_crashes(self) -> None:
+        """A CNN cgan generator wrongly routed here receives flat z + c
+        and crashes -- pins the dispatcher's ``_cnn_`` substring check
+        as the differentiating signal between CGanCnn and CGanMlp.
+        """
+        handler = CGanMlpHandler()
+        model = handler.construct(_ToyCGanCnnGenerator, latent_dim=32, problem=_BEAMS2D)
+        model.eval()
+        with pytest.raises(RuntimeError):
+            handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
+
+    def test_family_check_passes_on_mlp(self) -> None:
+        handler = CGanMlpHandler()
+        model = _ToyCGanMlpGenerator(32, 4, (50, 100))
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert "Linear" in extras["linear_layers"]
+        assert "MLP" in detail or "Linear" in detail
+
+    def test_family_check_fails_on_pure_conv(self) -> None:
+        handler = CGanMlpHandler()
+        model = _ToyCGanCnnGenerator(32, 4, (50, 100))
+        ok, _detail, extras = handler.family_check(model)
+        assert ok is False
+        assert extras["linear_layers"] == []
+
+
+# ---------------------------------------------------------------------------
+# Layer 1d: GanCnnHandler  (PR 7b)
+# ---------------------------------------------------------------------------
+
+
+class _ToyGanCnnGenerator(nn.Module):
+    """Minimal gan_cnn_2d-shaped Generator: spatial z, NO conditions, Conv."""
+
+    def __init__(self, latent_dim: int, design_shape: tuple[int, ...]):
+        super().__init__()
+        h, w = design_shape
+        self.deconv = nn.ConvTranspose2d(latent_dim, 1, kernel_size=(h, w))
+
+    def forward(self, z: th.Tensor) -> th.Tensor:
+        return self.deconv(z)
+
+
+@pytest.mark.unit
+class TestGanCnnHandler:
+    """Construct + forward + family_check on gan_cnn-shaped candidates."""
+
+    def test_construct_no_n_conds_kwarg(self) -> None:
+        """The unconditional-CNN GAN constructor signature is
+        ``(latent_dim, design_shape)`` -- same as GanMlp. Guards
+        against a regression where the gan branch starts threading
+        ``n_conds`` for CNN variants (TypeError on unexpected kwarg).
+        """
+        handler = GanCnnHandler()
+        model = handler.construct(_ToyGanCnnGenerator, latent_dim=32, problem=_BEAMS2D)
+        assert isinstance(model, _ToyGanCnnGenerator)
+
+    def test_forward_uses_spatial_2d_z_no_conditions(self) -> None:
+        handler = GanCnnHandler()
+        model = handler.construct(_ToyGanCnnGenerator, latent_dim=32, problem=_BEAMS2D)
+        model.eval()
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
+        # Conv with kernel_size=design_shape over (B, L, 1, 1) yields
+        # (B, 1, H, W) -- the canonical gan_cnn output shape.
+        assert out.shape == (2, 1, 50, 100)
+
+    def test_forward_on_wrong_family_model_crashes(self) -> None:
+        """An MLP generator wrongly routed here receives spatial z
+        ``(B, L, 1, 1)`` and crashes on the Linear matmul -- pins the
+        dispatcher's ``_cnn_`` substring check as the differentiating
+        signal between GanMlp and GanCnn.
+        """
+        handler = GanCnnHandler()
+        model = handler.construct(_ToyGanMlpGenerator, latent_dim=32, problem=_BEAMS2D)
+        model.eval()
+        with pytest.raises(RuntimeError):
+            handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
+
+    def test_family_check_passes_on_conv_generator(self) -> None:
+        handler = GanCnnHandler()
+        model = _ToyGanCnnGenerator(32, (50, 100))
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert "ConvTranspose2d" in extras["conv_layers"]
+        assert "conv layer" in detail
+
+    def test_family_check_fails_on_pure_mlp(self) -> None:
+        handler = GanCnnHandler()
+        model = _ToyGanMlpGenerator(32, (50, 100))
+        ok, detail, extras = handler.family_check(model)
+        assert ok is False
+        assert extras["conv_layers"] == []
+        assert "Conv*" in detail or "MLP" in detail
+
+
+# ---------------------------------------------------------------------------
 # Layer 2: dispatcher
 # ---------------------------------------------------------------------------
 
@@ -328,13 +465,25 @@ class TestGetHandler:
         with pytest.raises(NotImplementedError, match="No FamilyHandler"):
             get_handler(_contract("diffusion_1d", "diffusion"))
 
+    def test_cgan_2d_routes_to_cgan_mlp_handler(self) -> None:
+        # PR 7b: conditional MLP -- same construct signature as
+        # CGanCnnHandler (n_conds passed) but a different forward shape
+        # (flat z + flat c, no spatial trailing-ones).
+        h = get_handler(_contract("cgan_2d", "cgan"))
+        assert isinstance(h, CGanMlpHandler)
+
+    def test_gan_cnn_2d_routes_to_gan_cnn_handler(self) -> None:
+        # PR 7b: unconditional CNN -- same construct signature as
+        # GanMlpHandler (no n_conds) but a different forward shape
+        # (spatial z, no c).
+        h = get_handler(_contract("gan_cnn_2d", "gan"))
+        assert isinstance(h, GanCnnHandler)
+
     @pytest.mark.parametrize(
         ("algo", "family"),
         [
-            ("cgan_2d", "cgan"),  # CGanMlpHandler -- PR 7
-            ("gan_cnn_2d", "gan"),  # GanCnnHandler -- PR 7
             ("pixel_cnn_pp_2d", "pixelcnn"),  # PixelCnnHandler -- PR 8
-            ("cgan_vae", "vae"),  # VaeHandler -- PR 7+
+            ("cgan_vae", "vae"),  # VaeHandler -- PR 7c
             # Diffusion1dHandler -- PR 8 (Unet1D, different from DiffusionHandler).
             ("diffusion_1d", "diffusion"),
         ],
