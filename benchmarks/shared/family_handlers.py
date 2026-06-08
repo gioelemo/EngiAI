@@ -137,13 +137,6 @@ def construct_model(
     expecting to override either silently get the canonical value;
     this is intentional under the strict-engiopt contract.
 
-    Note on ``gan_cnn_2d``: listing it here covers *constructor*
-    dispatch only. End-to-end validation also needs a per-architecture
-    :class:`FamilyHandler` -- ``GanCnnHandler``, scheduled for a later
-    PR. Today ``construct_model`` would build a ``gan_cnn_2d`` candidate
-    correctly, but ``get_handler`` raises ``NotImplementedError`` for
-    it (no forward / family_check yet).
-
     Used by :func:`check_signature` / :func:`check_checkpoint` (which only
     need the constructor signature, not the full forward shape) AND by
     each :class:`FamilyHandler`'s own ``construct`` (so there's one
