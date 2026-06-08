@@ -65,3 +65,15 @@ def vqgan_path() -> Path:
 def cgan_cnn_3d_path() -> Path:
     """Resolve the installed engiopt/cgan_cnn_3d/cgan_cnn_3d.py file."""
     return _engiopt_algorithm_source("cgan_cnn_3d", "cgan_cnn_3d.py")
+
+
+@pytest.fixture(scope="module")
+def cgan_2d_path() -> Path:
+    """Resolve the installed engiopt/cgan_2d/cgan_2d.py file."""
+    return _engiopt_algorithm_source("cgan_2d", "cgan_2d.py")
+
+
+@pytest.fixture(scope="module")
+def gan_cnn_2d_path() -> Path:
+    """Resolve the installed engiopt/gan_cnn_2d/gan_cnn_2d.py file."""
+    return _engiopt_algorithm_source("gan_cnn_2d", "gan_cnn_2d.py")

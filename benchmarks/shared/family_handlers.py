@@ -19,18 +19,26 @@ validator because it's the same for every family.
 
 Handlers shipped so far:
 
-* :class:`CGanCnnHandler` -- cgan_cnn_2d (PR 4), cgan_cnn_3d (PR 7a;
-  output center-cropped to ``problem.design_shape`` to bridge
-  Generator3D's fixed 64^3 emission and engiopt's eval-side crop).
-* :class:`GanMlpHandler` -- gan_2d, gan_1d, gan_bezier (PR 4).
+* :class:`CGanCnnHandler` -- cgan_cnn_2d (PR 4), cgan_cnn_3d (PR 7a +
+  PR 7b; output center-cropped to ``problem.design_shape`` to bridge
+  Generator3D's fixed 64^3 emission, plus a ``primary_checkpoint_key``
+  override for the engiopt-side state_dict-key divergence).
+* :class:`GanMlpHandler` -- gan_2d (PR 4). gan_1d / gan_bezier need
+  normalizer threading -- PR 7c.
 * :class:`DiffusionHandler` -- diffusion_2d_cond (PR 5). UNet
   denoiser from the ``diffusers`` library.
 * :class:`VqganHandler` -- vqgan (PR 6). VQ-VAE-style codebook +
   encoder/decoder from engiopt's own ``VQGAN`` class.
+* :class:`CGanMlpHandler` -- cgan_2d (PR 7b). Conditional MLP --
+  same construct signature as CGanCnn but flat ``(B, L)`` + ``(B, N)``
+  inputs. cgan_1d / cgan_bezier need normalizer threading -- PR 7c.
+* :class:`GanCnnHandler` -- gan_cnn_2d (PR 7b). Unconditional CNN --
+  same construct signature as GanMlp but spatial ``(B, L, 1, 1)`` z.
 
-Subsequent PRs add ``CGanMlpHandler``, ``GanCnnHandler``,
-``PixelCnnHandler``, ``VaeHandler``, and ``Diffusion1dHandler`` one
-at a time as new (problem, algorithm) pairs join the grid.
+Subsequent PRs add ``PixelCnnHandler``, ``VaeHandler``, and
+``Diffusion1dHandler``; ``CGanMlpHandler`` / ``GanMlpHandler`` get
+the normalizer-threaded variants for cgan_1d / cgan_bezier /
+gan_1d / gan_bezier -- all in PR 7c / PR 8.
 """
 
 from __future__ import annotations
@@ -463,6 +471,152 @@ class CGanCnnHandler(FamilyHandler):
 
 
 # ---------------------------------------------------------------------------
+# Conditional GAN, MLP architecture (cgan_2d, cgan_1d, cgan_bezier)
+# ---------------------------------------------------------------------------
+
+
+class CGanMlpHandler(FamilyHandler):
+    """Conditional GAN with a fully-connected (MLP) generator.
+
+    Constructor: ``Generator(latent_dim, n_conds, design_shape)`` --
+    same as :class:`CGanCnnHandler`, threaded through
+    :func:`construct_model` with ``family="cgan"``.
+
+    Latent ``z`` is flat: ``(B, L)``; conditions ``c`` are flat:
+    ``(B, N)``. The eval companion uses ``th.randn((B, latent_dim))``
+    + the per-condition tensor (see ``evaluate_cgan_2d.py:98-99``);
+    cgan_2d's ``Generator.forward`` (lines 88-101) concatenates them
+    along ``dim=-1`` and runs an MLP, then ``view`` s the output back
+    into ``(B, *design_shape)``.
+
+    Family invariant: at least one ``nn.Linear`` layer (a pure-Conv
+    generator would expect spatial ``z`` and crash on the flat input
+    -- the wrong family for this handler, same logic as
+    :class:`GanMlpHandler`).
+    """
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="cgan"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> th.Tensor:
+        z = th.randn((batch_size, latent_dim))
+        c = th.randn((batch_size, problem.n_conds))
+        with th.no_grad():
+            return model(z, c)
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        linear_layers = [
+            type(m).__name__ for m in model.modules() if isinstance(m, nn.Linear)
+        ]
+        if linear_layers:
+            return (
+                True,
+                f"MLP conditional generator ({len(linear_layers)} Linear layer(s))",
+                {"linear_layers": linear_layers},
+            )
+        return (
+            False,
+            "generator has no nn.Linear layers -- looks like a pure-Conv "
+            "network, not the MLP cGAN family. A spatial-z generator would "
+            "fail forward on the flat (B, L)+(B, N) probe this handler runs.",
+            {"linear_layers": []},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Unconditional GAN, CNN architecture (gan_cnn_2d)
+# ---------------------------------------------------------------------------
+
+
+class GanCnnHandler(FamilyHandler):
+    """Unconditional GAN with a convolutional generator.
+
+    Constructor: ``Generator(latent_dim, design_shape)`` -- same as
+    :class:`GanMlpHandler`, threaded through :func:`construct_model`
+    with ``family="gan"``.
+
+    Latent ``z`` is spatial: ``(B, L, 1, ...)`` with trailing ones
+    matching ``problem.design_shape``'s rank (the eval companion uses
+    ``th.randn((B, latent_dim, 1, 1))`` for 2D problems; see
+    ``evaluate_gan_cnn_2d.py:95``). Forward is single-arg:
+    ``model(z)`` -- no conditioning.
+
+    Family invariant: at least one ``Conv2d`` / ``ConvTranspose2d`` /
+    ``Conv3d`` / ``ConvTranspose3d`` layer -- same definition as
+    :class:`CGanCnnHandler`; a pure-MLP generator would not be the
+    CNN family.
+    """
+
+    _CONV_TYPES: tuple[type, ...] = (
+        nn.Conv1d,
+        nn.Conv2d,
+        nn.Conv3d,
+        nn.ConvTranspose1d,
+        nn.ConvTranspose2d,
+        nn.ConvTranspose3d,
+    )
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="gan"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> th.Tensor:
+        # Trailing ones match the problem's spatial rank, same pattern
+        # as CGanCnnHandler. Unconditional, so no ``c``.
+        trailing_ones = (1,) * len(problem.design_shape)
+        z = th.randn((batch_size, latent_dim, *trailing_ones))
+        with th.no_grad():
+            return model(z)
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        conv_layers = [
+            type(m).__name__ for m in model.modules() if isinstance(m, self._CONV_TYPES)
+        ]
+        if conv_layers:
+            return (
+                True,
+                f"convolutional unconditional generator ({len(conv_layers)} conv layer(s))",
+                {"conv_layers": conv_layers},
+            )
+        return (
+            False,
+            "generator has no Conv* layers -- looks like an MLP, not the "
+            "convolutional unconditional GAN family. The eval companion "
+            "expects a spatial (image) generator.",
+            {"conv_layers": []},
+        )
+
+
+# ---------------------------------------------------------------------------
 # Unconditional GAN, MLP architecture (gan_2d, gan_1d, gan_bezier)
 # ---------------------------------------------------------------------------
 
@@ -789,6 +943,10 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
 
     if is_conditional and is_cnn:
         return CGanCnnHandler()
+    if is_conditional and not is_cnn:
+        return CGanMlpHandler()
+    if (not is_conditional) and is_cnn and contract.family == "gan":
+        return GanCnnHandler()
     if (not is_conditional) and (not is_cnn) and contract.family == "gan":
         return GanMlpHandler()
     # Diffusion has multiple architectures behind the same family
@@ -810,9 +968,7 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
     msg = (
         f"No FamilyHandler for algorithm {contract.algo!r} "
         f"(family={contract.family!r}, is_cnn={is_cnn}). "
-        "Subsequent PRs add handlers for the remaining "
-        "(family, cnn/mlp) combos: CGanMlpHandler (cgan_2d / "
-        "cgan_1d / cgan_bezier), GanCnnHandler (gan_cnn_2d), "
+        "Subsequent PRs add handlers for the remaining combos: "
         "PixelCnnHandler (pixel_cnn_pp_2d), VaeHandler (cgan_vae), "
         "Diffusion1dHandler (diffusion_1d -- uses Unet1D from "
         "denoising_diffusion_pytorch, distinct from DiffusionHandler's "
@@ -824,8 +980,10 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
 __all__ = [
     "CONDITIONAL_FAMILIES",
     "CGanCnnHandler",
+    "CGanMlpHandler",
     "DiffusionHandler",
     "FamilyHandler",
+    "GanCnnHandler",
     "GanMlpHandler",
     "VqganHandler",
     "construct_model",

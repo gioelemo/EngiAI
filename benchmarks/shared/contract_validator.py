@@ -620,21 +620,30 @@ def check_checkpoint(
     problem: ProblemContract,
     contract: AlgorithmContract = DEFAULT_CONTRACT,
 ) -> ContractResult:
-    """Contract 3: ``ckpt[<primary_model_type>]`` round-trips AND the source saves under that key.
+    """Contract 3: ``ckpt[<key>]`` round-trips AND the source saves under that key.
 
     Two-part check:
       (a) Class compatibility: build the primary model class (via
           :func:`construct_model`, family-aware), save a state_dict
-          under the ``contract.primary_model_type`` key, reload it into
-          a fresh instance via ``load_state_dict``. Catches a malformed
-          state_dict.
+          under :attr:`AlgorithmContract.effective_primary_checkpoint_key`,
+          reload it into a fresh instance via ``load_state_dict``.
+          Catches a malformed state_dict.
       (b) Source compatibility: the candidate file must literally save
-          under the ``contract.primary_model_type`` key. Catches the
-          spike's gpt-5.4 seed-2 failure where the trained class was
-          fine but the B8 block was dropped.
+          under the same key. Catches the spike's gpt-5.4 seed-2
+          failure where the trained class was fine but the B8 block
+          was dropped.
+
+    The key used is
+    :attr:`AlgorithmContract.effective_primary_checkpoint_key`, which
+    falls back to ``primary_model_type`` for the common case where the
+    wandb-artifact suffix and the state_dict key are the same string.
+    Algorithms whose engiopt source diverges (``cgan_cnn_3d`` saves
+    under ``"generator"`` but logs the artifact as
+    ``..._generator_3d``) carry an explicit
+    ``primary_checkpoint_key`` override in :data:`OVERRIDES`.
     """
     class_name = contract.class_names[contract.primary_model_type]
-    model_type = contract.primary_model_type
+    model_type = contract.effective_primary_checkpoint_key
     model_cls = getattr(mod, class_name, None)
     if model_cls is None:
         return ContractResult("checkpoint", False, f"skipped: no {class_name} symbol")
