@@ -168,6 +168,48 @@ class TestNamingMethods:
             contract.checkpoint_filename("foo")
 
 
+@pytest.mark.unit
+class TestEffectivePrimaryCheckpointKey:
+    """``effective_primary_checkpoint_key`` falls back to ``primary_model_type``.
+
+    Pins the two-state contract independently of the cgan_cnn_3d
+    integration test in test_contract_validator.py: the property is the
+    knob that lets the validator's checkpoint check look up the right
+    state_dict key when the engiopt source's key diverges from the wandb
+    artifact suffix.
+    """
+
+    def test_returns_primary_model_type_when_checkpoint_key_unset(self) -> None:
+        c = AlgorithmContract(
+            algo="cgan_cnn_2d",
+            family="cgan",
+            model_types=("generator", "discriminator"),
+            class_names={"generator": "Generator", "discriminator": "Discriminator"},
+            primary_model_type="generator",
+        )
+        assert c.primary_checkpoint_key is None
+        assert c.effective_primary_checkpoint_key == "generator"
+
+    def test_returns_checkpoint_key_when_set(self) -> None:
+        # cgan_cnn_3d's case: state_dict key is "generator" while the
+        # primary_model_type (driving the wandb artifact suffix) is
+        # "generator_3d".
+        c = AlgorithmContract(
+            algo="cgan_cnn_3d",
+            family="cgan",
+            model_types=("generator_3d", "discriminator_3d"),
+            class_names={
+                "generator_3d": "Generator3D",
+                "discriminator_3d": "Discriminator3D",
+            },
+            primary_model_type="generator_3d",
+            primary_checkpoint_key="generator",
+        )
+        assert c.effective_primary_checkpoint_key == "generator"
+        # And the wandb-artifact-driving field is independent.
+        assert c.primary_model_type == "generator_3d"
+
+
 # ---------------------------------------------------------------------------
 # Heuristic tests (no engiopt required)
 # ---------------------------------------------------------------------------

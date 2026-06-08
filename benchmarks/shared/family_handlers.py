@@ -934,6 +934,13 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:
         return CGanCnnHandler()
     if is_conditional and not is_cnn:
         return CGanMlpHandler()
+    # The cgan branches above don't need a redundant ``family == "cgan"``
+    # guard because ``is_conditional`` *is* that check. The gan branches
+    # below DO need the explicit ``family == "gan"`` because
+    # ``not is_conditional`` matches everything that isn't cgan -- a
+    # future unconditional non-CNN family (e.g. ``vae``) would otherwise
+    # get silently routed to GanMlpHandler instead of falling through to
+    # the NotImplementedError that names the missing handler.
     if (not is_conditional) and is_cnn and contract.family == "gan":
         return GanCnnHandler()
     if (not is_conditional) and (not is_cnn) and contract.family == "gan":
