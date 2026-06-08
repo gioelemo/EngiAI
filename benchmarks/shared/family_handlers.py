@@ -315,6 +315,20 @@ def _center_crop_to_design_shape(
     return out[leading + spatial_slices]
 
 
+# Conv / ConvTranspose layer types every CNN handler's ``family_check``
+# inspects to confirm the generator actually has a convolutional core.
+# Centralised so adding e.g. ``nn.LazyConv2d`` is a one-line change that
+# both CGan and Gan CNN handlers pick up automatically.
+_CONV_TYPES: tuple[type, ...] = (
+    nn.Conv1d,
+    nn.Conv2d,
+    nn.Conv3d,
+    nn.ConvTranspose1d,
+    nn.ConvTranspose2d,
+    nn.ConvTranspose3d,
+)
+
+
 # ---------------------------------------------------------------------------
 # Abstract base
 # ---------------------------------------------------------------------------
@@ -389,15 +403,6 @@ class CGanCnnHandler(FamilyHandler):
     spike caught on cgan_cnn_2d).
     """
 
-    _CONV_TYPES: tuple[type, ...] = (
-        nn.Conv1d,
-        nn.Conv2d,
-        nn.Conv3d,
-        nn.ConvTranspose1d,
-        nn.ConvTranspose2d,
-        nn.ConvTranspose3d,
-    )
-
     def construct(
         self,
         model_cls: type,
@@ -446,7 +451,7 @@ class CGanCnnHandler(FamilyHandler):
 
     def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
         conv_layers = [
-            type(m).__name__ for m in model.modules() if isinstance(m, self._CONV_TYPES)
+            type(m).__name__ for m in model.modules() if isinstance(m, _CONV_TYPES)
         ]
         if conv_layers:
             return (
@@ -555,15 +560,6 @@ class GanCnnHandler(FamilyHandler):
     CNN family.
     """
 
-    _CONV_TYPES: tuple[type, ...] = (
-        nn.Conv1d,
-        nn.Conv2d,
-        nn.Conv3d,
-        nn.ConvTranspose1d,
-        nn.ConvTranspose2d,
-        nn.ConvTranspose3d,
-    )
-
     def construct(
         self,
         model_cls: type,
@@ -592,7 +588,7 @@ class GanCnnHandler(FamilyHandler):
 
     def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
         conv_layers = [
-            type(m).__name__ for m in model.modules() if isinstance(m, self._CONV_TYPES)
+            type(m).__name__ for m in model.modules() if isinstance(m, _CONV_TYPES)
         ]
         if conv_layers:
             return (
