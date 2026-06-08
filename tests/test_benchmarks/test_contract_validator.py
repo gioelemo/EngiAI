@@ -129,6 +129,32 @@ def test_engiopt_gan_cnn_2d_passes_all_four(gan_cnn_2d_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_engiopt_cgan_vae_passes_all_four(cgan_vae_path: Path) -> None:
+    """Positive: cgan_vae honours all four contracts via PR 7c's
+    :class:`VaeHandler`. The primary class is ``Generator3D`` (the
+    sole entry in ``class_names``), but the engiopt source persists
+    three networks (encoder + generator + discriminator) into a single
+    ``_models`` wandb artifact. That bundle drives two divergences from
+    the cgan_cnn_2d baseline, both handled by PR 7b's
+    ``primary_checkpoint_key``:
+
+      * Wandb artifact suffix is ``_models`` (drives the
+        artifact-name check via ``primary_model_type="models"``)
+      * State_dict key for Generator3D inside the bundle is
+        ``"generator"`` (drives the checkpoint check via
+        ``primary_checkpoint_key="generator"``).
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(cgan_vae_path, contract=ALGORITHM_MANIFEST["cgan_vae"])
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
 def test_engiopt_vqgan_passes_all_four(vqgan_path: Path) -> None:
     """Positive: vqgan honours all four contracts via PR 6's family-aware path.
 
