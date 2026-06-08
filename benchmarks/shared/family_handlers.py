@@ -256,12 +256,14 @@ def construct_model(
             "n_conds": problem.n_conds,
             "design_shape": problem.design_shape,
         }
-        # gan_1d / cgan_1d (and the bezier variants in PR 7e) declare
-        # extra ``design_normalizer`` / ``conds_normalizer`` kwargs on
-        # top of the canonical cgan signature. Detect via
-        # ``_signature_takes`` and inject :class:`_DummyNormalizer`
-        # instances -- zero-touch for cgan_2d / cgan_cnn_*  whose
-        # constructors don't have those kwargs.
+        # cgan_1d (and the conditional bezier variant cgan_bezier in
+        # PR 7e) declare extra ``design_normalizer`` /
+        # ``conds_normalizer`` kwargs on top of the canonical cgan
+        # signature. Detect via ``_signature_takes`` and inject
+        # :class:`_DummyNormalizer` instances -- zero-touch for
+        # cgan_2d / cgan_cnn_* whose constructors don't have those
+        # kwargs. The unconditional gan_1d takes the gan branch
+        # below, not this one.
         if _signature_takes(model_cls, "design_normalizer"):
             kwargs["design_normalizer"] = _make_dummy_normalizer(problem.design_shape)
         if _signature_takes(model_cls, "conds_normalizer"):
@@ -375,10 +377,10 @@ def construct_model(
         )
     msg = (
         f"construct_model: family {family!r} is not yet supported. "
-        "Currently the validator routes cgan, gan, diffusion, and "
-        "vqgan families through the family-aware constructor; "
-        "pixelcnn / vae each need their own constructor signature "
-        "added here."
+        "Currently the validator routes cgan, vae, gan, diffusion, "
+        "and vqgan families through the family-aware constructor; "
+        "pixelcnn needs its own constructor signature added here "
+        "(PR 8)."
     )
     raise NotImplementedError(msg)
 
