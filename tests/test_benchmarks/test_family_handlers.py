@@ -126,9 +126,13 @@ class TestCGanCnnHandler:
                 return self.deconv(th.cat([z, c], dim=1))
 
         handler = CGanCnnHandler()
-        model = handler.construct(_Toy3D, latent_dim=16, problem=_HEATCONDUCTION3D_SMALL)
+        model = handler.construct(
+            _Toy3D, latent_dim=16, problem=_HEATCONDUCTION3D_SMALL
+        )
         model.eval()
-        out = handler.forward(model, batch_size=2, latent_dim=16, problem=_HEATCONDUCTION3D_SMALL)
+        out = handler.forward(
+            model, batch_size=2, latent_dim=16, problem=_HEATCONDUCTION3D_SMALL
+        )
         assert out.shape == (2, 1, 8, 8, 8)
 
     def test_family_check_passes_on_conv_generator(self) -> None:
