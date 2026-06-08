@@ -40,11 +40,19 @@ Handlers shipped so far:
   3-net VAE bundle; cgan-shaped constructor and a center-crop on
   the hardcoded 64^3 output (same trick as CGanCnnHandler for
   cgan_cnn_3d).
+* :class:`GanBezierHandler` -- gan_bezier (PR 7e). Bezier-parametric
+  Generator with a fundamentally different shape than the other gans:
+  no ``design_shape``, 4 bezier-specific construction kwargs (auto-
+  detected via ``n_control_points`` in the gan branch of
+  :func:`construct_model`), ``(c, z)`` forward signature, and a
+  6-tuple output we unwrap to the data-points tensor. (cgan_bezier
+  needs the same plumbing on the cgan branch, but its engiopt
+  source ships without ``evaluate_cgan_bezier.py`` so the algorithm
+  never reaches the manifest -- deferred until engiopt closes that
+  gap.)
 
-Subsequent PRs add ``PixelCnnHandler`` and ``Diffusion1dHandler``,
-plus extra-kwarg handling for the bezier variants (gan_bezier /
-cgan_bezier, 9+ kwargs on top of the canonical signature) -- PR 7e
-(bezier), PR 8 (pixelcnn + diffusion_1d).
+Subsequent PRs add ``PixelCnnHandler`` and ``Diffusion1dHandler`` --
+PR 8 (pixelcnn + diffusion_1d).
 """
 
 from __future__ import annotations
@@ -96,6 +104,20 @@ def family_uses_n_conds(family: str) -> bool:
 # previously the same literal lived in two places with only a
 # docstring warning to keep them in sync.
 _VQGAN_IMAGE_SIZE = 128
+
+
+# Canonical engiopt defaults for the bezier family. Shared by
+# :func:`construct_model`'s bezier branch and :class:`GanBezierHandler`'s
+# forward (which needs ``noise_dim`` to shape z). Values match the
+# ``Args`` dataclass defaults in ``engiopt/gan_bezier/gan_bezier.py``
+# (``noise_dim=10``, ``bezier_control_pts=32``). ``n_data_points`` is
+# not a training arg in engiopt -- it's derived from
+# ``problem.design_space["coords"].shape[1]``; 192 is the UIUC airfoil
+# canonical discretization, the only problem engiopt pairs bezier
+# algorithms with today.
+_BEZIER_NOISE_DIM = 10
+_BEZIER_N_CONTROL_POINTS = 32
+_BEZIER_N_DATA_POINTS = 192
 
 
 class _DummyNormalizer:
@@ -270,13 +292,30 @@ def construct_model(
             kwargs["conds_normalizer"] = _make_dummy_normalizer((problem.n_conds,))
         return model_cls(**kwargs)
     if family == "gan":
+        # Bezier detour: gan_bezier's Generator does NOT take
+        # ``design_shape`` (it's only on the Discriminator), and it
+        # adds 4 required bezier-specific kwargs. We detect via
+        # ``n_control_points`` -- a marker present in bezier
+        # constructors only -- and switch to the bezier kwarg set.
+        # See :data:`_BEZIER_NOISE_DIM` etc. for the canonical values.
+        # (cgan_bezier would take the cgan branch above with an
+        # analogous detour; not wired today because the engiopt
+        # source ships without ``evaluate_cgan_bezier.py`` so the
+        # algorithm never reaches the manifest.)
+        if _signature_takes(model_cls, "n_control_points"):
+            return model_cls(
+                latent_dim=latent_dim,
+                noise_dim=_BEZIER_NOISE_DIM,
+                n_control_points=_BEZIER_N_CONTROL_POINTS,
+                n_data_points=_BEZIER_N_DATA_POINTS,
+                design_scalars_normalizer=_make_dummy_normalizer((1,)),
+            )
         kwargs = {
             "latent_dim": latent_dim,
             "design_shape": problem.design_shape,
         }
-        # gan_1d (and gan_bezier in PR 7e) declare an extra
-        # ``design_normalizer`` kwarg. Same auto-detect as the cgan
-        # branch above.
+        # gan_1d declares an extra ``design_normalizer`` kwarg.
+        # Auto-detect as in the cgan branch above.
         if _signature_takes(model_cls, "design_normalizer"):
             kwargs["design_normalizer"] = _make_dummy_normalizer(problem.design_shape)
         return model_cls(**kwargs)
@@ -1118,6 +1157,100 @@ class VaeHandler(FamilyHandler):
 
 
 # ---------------------------------------------------------------------------
+# Bezier (gan_bezier) -- parametric Bezier curve Generator with 6-tuple forward
+# ---------------------------------------------------------------------------
+
+
+class GanBezierHandler(FamilyHandler):
+    """gan_bezier's Generator -- a Bezier-parametric design generator.
+
+    Constructor: ``(latent_dim, noise_dim, n_control_points,
+    n_data_points, design_scalars_normalizer, ...)`` -- 5 required
+    kwargs, no ``design_shape`` (only the Discriminator takes
+    design_shape, and we never instantiate it here). Detected via
+    :func:`_signature_takes` on ``n_control_points`` and built via
+    :func:`construct_model`'s bezier detour in the gan branch.
+
+    Forward call: ``model(c, z)`` where ``c`` is the latent code
+    ``(B, latent_dim)`` and ``z`` is the noise ``(B, _BEZIER_NOISE_DIM)``.
+    Returns a 6-tuple ``(dp, cp, w, ub, db, sf)``; we unwrap ``dp``
+    (the data points) as the primary output so the downstream
+    validator sees a plain Tensor with shape ``(B, 2, n_data_points)``
+    -- ``2`` is the (x, y) coordinate channels of a 2D Bezier curve.
+
+    Family invariant: the model has a :class:`BezierLayer`-named
+    submodule (engiopt's curve-evaluation block) -- the distinctive
+    structural fingerprint of the bezier family. A pure-MLP /
+    pure-Conv generator without it would be the wrong family for
+    gan_bezier. Same substring-match convention :class:`DiffusionHandler`
+    and :class:`VqganHandler` use.
+    """
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="gan"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,
+        problem: ProblemContract,  # noqa: ARG002 -- bezier shape is intrinsic
+    ) -> th.Tensor:
+        # gan_bezier's forward takes the latent code ``c`` and the
+        # Bezier-specific noise ``z`` as TWO positional args (most
+        # other gan generators take only ``z``). ``c`` and ``z`` are
+        # both flat (B, *) tensors; engiopt samples ``c`` from a
+        # uniform and ``z`` from a normal but here a standard normal
+        # for both is fine -- the validator only cares about the
+        # output shape.
+        c = th.randn((batch_size, latent_dim))
+        z = th.randn((batch_size, _BEZIER_NOISE_DIM))
+        with th.no_grad():
+            out = model(c, z)
+        # Generator.forward returns a 6-tuple -- ``dp`` (data points,
+        # the actual design output) is the first element. Unwrap so
+        # the validator's downstream output-shape check sees a Tensor,
+        # not a tuple. Mirrors what :class:`VqganHandler.forward` does
+        # for VQGAN's 3-tuple return.
+        return out[0]
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        # Substring match on ``"Bezier"`` (catches ``BezierLayer`` --
+        # the curve-evaluation block engiopt defines locally in
+        # ``gan_bezier.py``). Same name-coupling convention used by
+        # :class:`DiffusionHandler` and :class:`VqganHandler`; the
+        # live integration test against the real engiopt source
+        # surfaces an upstream rename immediately.
+        bezier_modules = [
+            type(m).__name__ for m in model.modules() if "Bezier" in type(m).__name__
+        ]
+        if bezier_modules:
+            return (
+                True,
+                f"bezier-parametric generator ({len(bezier_modules)} "
+                f"BezierLayer module(s))",
+                {"bezier_modules": bezier_modules},
+            )
+        return (
+            False,
+            "generator has no BezierLayer submodule -- looks like a "
+            "plain MLP / Conv generator, not the bezier family. The "
+            "curve-evaluation block is the distinctive structure that "
+            "separates gan_bezier from gan_1d / gan_2d.",
+            {"bezier_modules": []},
+        )
+
+
+# ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------
 
@@ -1167,6 +1300,13 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:  # noqa: PLR0911 
     # the NotImplementedError that names the missing handler.
     if (not is_conditional) and is_cnn and contract.family == "gan":
         return GanCnnHandler()
+    # Bezier is gan-family but its Generator has a fundamentally
+    # different shape (no design_shape, 6-tuple forward, takes
+    # ``(c, z)`` not just ``z``). Narrow by algorithm name BEFORE the
+    # GanMlpHandler fallback -- same pattern diffusion_2d_cond uses
+    # to claim its slot before the diffusion fall-through.
+    if contract.algo == "gan_bezier":
+        return GanBezierHandler()
     if (not is_conditional) and (not is_cnn) and contract.family == "gan":
         return GanMlpHandler()
     # Diffusion has multiple architectures behind the same family
@@ -1210,6 +1350,7 @@ __all__ = [
     "CGanMlpHandler",
     "DiffusionHandler",
     "FamilyHandler",
+    "GanBezierHandler",
     "GanCnnHandler",
     "GanMlpHandler",
     "VaeHandler",

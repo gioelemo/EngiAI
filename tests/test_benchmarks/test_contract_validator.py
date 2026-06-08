@@ -169,6 +169,36 @@ def test_engiopt_cgan_1d_passes_all_four(cgan_1d_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_engiopt_gan_bezier_passes_all_four(gan_bezier_path: Path) -> None:
+    """Positive: gan_bezier honours all four contracts via PR 7e's
+    bezier branch in :func:`construct_model`. The bezier Generator
+    has a fundamentally different shape than other gans:
+
+      * 4 bezier-specific construction kwargs (``noise_dim``,
+        ``n_control_points``, ``n_data_points``, plus
+        ``design_scalars_normalizer``); detected via
+        ``_signature_takes(model_cls, "n_control_points")``.
+      * No ``design_shape`` -- only the Discriminator declares it.
+      * ``(c, z)`` forward returning a 6-tuple; unwrapped to ``dp``
+        by :class:`GanBezierHandler.forward`.
+
+    The four contracts don't exercise the forward path
+    (``check_checkpoint`` only does state_dict round-trip), so the
+    construct branch alone is sufficient for the contract layer.
+    Handler-level forward + family_check coverage lives in
+    :file:`test_family_handlers.py`.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(gan_bezier_path, contract=ALGORITHM_MANIFEST["gan_bezier"])
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
 def test_engiopt_cgan_vae_passes_all_four(cgan_vae_path: Path) -> None:
     """Positive: cgan_vae honours all four contracts via PR 7c's
     :class:`VaeHandler`. The primary class is ``Generator3D`` (the

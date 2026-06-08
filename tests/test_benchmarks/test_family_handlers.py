@@ -29,10 +29,14 @@ from torch import nn
 
 from benchmarks.shared.algorithm_contracts import AlgorithmContract
 from benchmarks.shared.family_handlers import (
+    _BEZIER_N_CONTROL_POINTS,
+    _BEZIER_N_DATA_POINTS,
+    _BEZIER_NOISE_DIM,
     CGanCnnHandler,
     CGanMlpHandler,
     DiffusionHandler,
     FamilyHandler,
+    GanBezierHandler,
     GanCnnHandler,
     GanMlpHandler,
     VaeHandler,
@@ -491,6 +495,16 @@ class TestGetHandler:
         h = get_handler(_contract("cgan_vae", "vae"))
         assert isinstance(h, VaeHandler)
 
+    def test_gan_bezier_routes_to_gan_bezier_handler(self) -> None:
+        # PR 7e: gan_bezier is gan-family but has a fundamentally
+        # different shape than gan_2d / gan_cnn_2d / gan_1d (no
+        # design_shape, 6-tuple forward). The dispatcher narrows by
+        # algorithm NAME -- same pattern diffusion_2d_cond uses --
+        # claiming its slot before the GanMlpHandler fallback for
+        # generic gan-family algos.
+        h = get_handler(_contract("gan_bezier", "gan"))
+        assert isinstance(h, GanBezierHandler)
+
     @pytest.mark.parametrize(
         ("algo", "family"),
         [
@@ -806,6 +820,29 @@ class TestConstructModel:
         model = construct_model(_GanProbe, latent_dim=8, problem=_BEAMS2D, family="gan")
         assert model.latent_dim == 8
         assert not hasattr(model, "design_normalizer")
+
+    def test_gan_family_bezier_detour(self) -> None:
+        """PR 7e: a gan-family Generator that declares
+        ``n_control_points`` triggers the bezier branch in
+        ``construct_model``. Canonical engiopt kwargs are injected
+        (noise_dim=10, n_control_points=32, n_data_points=192),
+        ``design_shape`` is OMITTED (bezier Generators don't take
+        it), and ``design_scalars_normalizer`` gets a
+        :class:`_DummyNormalizer` -- distinct from the gan_1d
+        ``design_normalizer`` plumbing.
+        """
+        model = construct_model(
+            _ToyBezierGenerator, latent_dim=4, problem=_BEAMS2D, family="gan"
+        )
+        assert model.latent_dim == 4
+        assert model.noise_dim == _BEZIER_NOISE_DIM
+        assert model.n_control_points == _BEZIER_N_CONTROL_POINTS
+        assert model.n_data_points == _BEZIER_N_DATA_POINTS
+        assert isinstance(model.design_scalars_normalizer, _DummyNormalizer)
+        # Sanity: design_shape didn't sneak through. (_ToyBezierGenerator
+        # doesn't declare it, so passing it would raise TypeError --
+        # the assertion here is implicit in construction succeeding.)
+        assert not hasattr(model, "design_shape")
 
 
 @pytest.mark.unit
@@ -1230,7 +1267,154 @@ def test_cgan_vae_real_source_passes_under_vae_handler(
 
 
 # ---------------------------------------------------------------------------
-# Layer 1f: _center_crop_to_design_shape (PR 7a)
+# Layer 1f: GanBezierHandler (PR 7e)
+# ---------------------------------------------------------------------------
+
+
+class _ToyBezierLayer(nn.Module):
+    """Single ``BezierLayer`` substring-matched submodule for family_check."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lin = nn.Linear(1, 1)
+
+    def forward(self, x: th.Tensor) -> th.Tensor:
+        return self.lin(x)
+
+
+class _ToyBezierGenerator(nn.Module):
+    """Minimal gan_bezier-shaped Generator.
+
+    The 5 required engiopt kwargs + a flat-z + flat-c forward
+    returning a 6-tuple of correctly-shaped tensors -- mirrors the
+    real engiopt Generator's behavioural contract without the
+    intermediate MLP / CPW / Bezier machinery.
+    """
+
+    def __init__(
+        self,
+        latent_dim: int,
+        noise_dim: int,
+        n_control_points: int,
+        n_data_points: int,
+        design_scalars_normalizer: object,
+    ):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.noise_dim = noise_dim
+        self.n_control_points = n_control_points
+        self.n_data_points = n_data_points
+        self.design_scalars_normalizer = design_scalars_normalizer
+        # The handler's family_check looks for a ``Bezier``-named
+        # submodule; this satisfies the substring match without
+        # pulling in the real CPWGenerator etc.
+        self.bezier_layer = _ToyBezierLayer()
+
+    def forward(
+        self, c: th.Tensor, z: th.Tensor
+    ) -> tuple[th.Tensor, th.Tensor, th.Tensor, th.Tensor, th.Tensor, th.Tensor]:
+        # Mirror the real engiopt 6-tuple shape so the handler's
+        # ``out[0]`` unwrap behaves the same.
+        b = c.size(0)
+        dp = th.zeros(b, 2, self.n_data_points)
+        cp = th.zeros(b, 2, self.n_control_points)
+        w = th.zeros(b, 1, self.n_control_points)
+        ub = th.zeros(b, 1, self.n_data_points)
+        db = th.zeros(b, self.n_data_points)
+        sf = th.zeros(b, 1)
+        return dp, cp, w, ub, db, sf
+
+
+@pytest.mark.unit
+class TestGanBezierHandler:
+    """Construct + forward + family_check on bezier-shaped candidates."""
+
+    def test_construct_passes_bezier_kwargs(self) -> None:
+        handler = GanBezierHandler()
+        model = handler.construct(_ToyBezierGenerator, latent_dim=4, problem=_BEAMS2D)
+        assert isinstance(model, _ToyBezierGenerator)
+        # Canonical engiopt values come from the module-level constants.
+        assert model.noise_dim == _BEZIER_NOISE_DIM
+        assert model.n_control_points == _BEZIER_N_CONTROL_POINTS
+        assert model.n_data_points == _BEZIER_N_DATA_POINTS
+        # The design_scalars_normalizer is auto-detected + injected as
+        # a _DummyNormalizer (same mechanism as gan_1d -- PR 7d).
+        assert isinstance(model.design_scalars_normalizer, _DummyNormalizer)
+
+    def test_forward_unwraps_dp_from_6_tuple(self) -> None:
+        """The headline assertion: forward returns a Tensor, not a
+        tuple. dp is the first element of engiopt's 6-tuple return
+        and has shape ``(B, 2, n_data_points)``.
+        """
+        handler = GanBezierHandler()
+        model = handler.construct(_ToyBezierGenerator, latent_dim=4, problem=_BEAMS2D)
+        model.eval()
+        out = handler.forward(model, batch_size=3, latent_dim=4, problem=_BEAMS2D)
+        assert isinstance(out, th.Tensor)
+        assert out.shape == (3, 2, _BEZIER_N_DATA_POINTS)
+
+    def test_family_check_passes_on_bezier_layer_submodule(self) -> None:
+        handler = GanBezierHandler()
+        model = handler.construct(_ToyBezierGenerator, latent_dim=4, problem=_BEAMS2D)
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert any("Bezier" in n for n in extras["bezier_modules"])
+        assert "bezier" in detail.lower()
+
+    def test_family_check_fails_on_plain_mlp(self) -> None:
+        """A plain MLP generator (no Bezier submodule) is the wrong
+        family for gan_bezier. The bezier curve-evaluation block is
+        the distinctive structure -- same negative test pattern as
+        :class:`VqganHandler` (codebook) and :class:`DiffusionHandler`
+        (attention).
+        """
+        handler = GanBezierHandler()
+        model = _ToyGanMlpGenerator(4, (50, 100))
+        ok, _detail, extras = handler.family_check(model)
+        assert ok is False
+        assert extras["bezier_modules"] == []
+
+
+@pytest.mark.unit
+def test_gan_bezier_real_source_passes_under_gan_bezier_handler(
+    gan_bezier_path: Path,
+) -> None:
+    """The canonical gan_bezier source builds + runs + family-checks
+    cleanly. Validates PR 7e's headline assertion: the real engiopt
+    Generator's 12-arg constructor, ``(c, z)`` forward signature, and
+    6-tuple output all flow through the handler without code changes
+    outside ``family_handlers.py``.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.contract_validator import _import_candidate
+
+    mod = _import_candidate(gan_bezier_path)
+    contract = ALGORITHM_MANIFEST["gan_bezier"]
+    handler = get_handler(contract)
+    assert isinstance(handler, GanBezierHandler)
+
+    cls = getattr(mod, contract.class_names[contract.primary_model_type])
+    # The airfoil problem isn't in PROBLEM_MANIFEST (engibench
+    # introspection fails on its Dict design_space); build a
+    # synthetic ProblemContract with the canonical UIUC shape so the
+    # forward output dimension matches.
+    problem = ProblemContract(
+        problem_id="airfoil",
+        design_shape=(2, _BEZIER_N_DATA_POINTS),
+        n_conds=0,
+    )
+    model = handler.construct(cls, latent_dim=4, problem=problem)
+    model.eval()
+
+    family_ok, _, _ = handler.family_check(model)
+    assert family_ok
+
+    out = handler.forward(model, batch_size=2, latent_dim=4, problem=problem)
+    assert out.shape == (2, 2, _BEZIER_N_DATA_POINTS)
+
+
+# ---------------------------------------------------------------------------
+# Layer 1g: _center_crop_to_design_shape (PR 7a)
 # ---------------------------------------------------------------------------
 
 
