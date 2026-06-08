@@ -23,15 +23,17 @@ Handlers shipped so far:
   PR 7b; output center-cropped to ``problem.design_shape`` to bridge
   Generator3D's fixed 64^3 emission, plus a ``primary_checkpoint_key``
   override for the engiopt-side state_dict-key divergence).
-* :class:`GanMlpHandler` -- gan_2d (PR 4). gan_1d / gan_bezier need
-  normalizer threading -- PR 7d / 7e.
+* :class:`GanMlpHandler` -- gan_2d (PR 4), gan_1d (PR 7d). The 1D
+  variant's Generator additionally takes a ``design_normalizer``
+  kwarg, auto-detected and injected as a :class:`_DummyNormalizer`
+  by :func:`construct_model`.
 * :class:`DiffusionHandler` -- diffusion_2d_cond (PR 5). UNet
   denoiser from the ``diffusers`` library.
 * :class:`VqganHandler` -- vqgan (PR 6). VQ-VAE-style codebook +
   encoder/decoder from engiopt's own ``VQGAN`` class.
-* :class:`CGanMlpHandler` -- cgan_2d (PR 7b). Conditional MLP --
-  same construct signature as CGanCnn but flat ``(B, L)`` + ``(B, N)``
-  inputs. cgan_1d / cgan_bezier need normalizer threading -- PR 7d / 7e.
+* :class:`CGanMlpHandler` -- cgan_2d (PR 7b), cgan_1d (PR 7d). The
+  1D variant's Generator additionally takes ``design_normalizer`` +
+  ``conds_normalizer`` kwargs -- same auto-detect path as gan_1d.
 * :class:`GanCnnHandler` -- gan_cnn_2d (PR 7b). Unconditional CNN --
   same construct signature as GanMlp but spatial ``(B, L, 1, 1)`` z.
 * :class:`VaeHandler` -- cgan_vae (PR 7c). Generator3D from the
@@ -39,16 +41,16 @@ Handlers shipped so far:
   the hardcoded 64^3 output (same trick as CGanCnnHandler for
   cgan_cnn_3d).
 
-Subsequent PRs add ``PixelCnnHandler`` and ``Diffusion1dHandler``;
-``CGanMlpHandler`` / ``GanMlpHandler`` get the normalizer-threaded
-variants for cgan_1d / cgan_bezier / gan_1d / gan_bezier -- PR 7d
-(gan_1d / cgan_1d), PR 7e (bezier variants), PR 8 (pixelcnn +
-diffusion_1d).
+Subsequent PRs add ``PixelCnnHandler`` and ``Diffusion1dHandler``,
+plus extra-kwarg handling for the bezier variants (gan_bezier /
+cgan_bezier, 9+ kwargs on top of the canonical signature) -- PR 7e
+(bezier), PR 8 (pixelcnn + diffusion_1d).
 """
 
 from __future__ import annotations
 
 import abc
+import inspect
 from typing import Any
 
 import torch as th
@@ -96,6 +98,88 @@ def family_uses_n_conds(family: str) -> bool:
 _VQGAN_IMAGE_SIZE = 128
 
 
+class _DummyNormalizer:
+    """Duck-typed stand-in for engiopt's per-algo ``Normalizer`` class.
+
+    engiopt's gan_1d / cgan_1d (and the bezier variants) define a
+    plain Python ``Normalizer`` class locally inside each training file
+    -- it's NOT an ``nn.Module``, just a thin wrapper around min/max
+    tensors that exposes ``.normalize()`` / ``.denormalize()``. The
+    Generator stores it as a plain attribute and calls those methods
+    in its ``forward``; nothing else.
+
+    The validator needs to construct a Generator without access to the
+    training dataset (no real min/max). We instantiate this duck-typed
+    stand-in with ``min=zeros``, ``max=ones``, ``eps=1e-7`` -- the
+    normalize/denormalize math collapses to ``x / (1 + eps)`` and
+    ``x * (1 + eps)`` respectively, which preserves shape (the
+    validator's only structural requirement) without altering values
+    meaningfully.
+
+    Why not ``nn.Module``: engiopt's class isn't one either, and the
+    Generator wires it in as ``self.design_normalizer = ...`` (plain
+    attribute, not via ``add_module``). A subclass of ``nn.Module``
+    would silently change the model's state_dict (the buffers would
+    appear under ``design_normalizer.min_val`` etc.), breaking the
+    check_checkpoint round-trip.
+
+    Why ``_`` prefix: this is a contract-validation helper, not part
+    of the family-handler API. Candidates produced by an agent should
+    never see this class.
+    """
+
+    def __init__(
+        self,
+        min_val: th.Tensor,
+        max_val: th.Tensor,
+        eps: float = 1e-7,
+    ):
+        self.min_val = min_val
+        self.max_val = max_val
+        self.eps = eps
+
+    def normalize(self, x: th.Tensor) -> th.Tensor:
+        return (x - self.min_val) / (self.max_val - self.min_val + self.eps)
+
+    def denormalize(self, x: th.Tensor) -> th.Tensor:
+        return x * (self.max_val - self.min_val + self.eps) + self.min_val
+
+
+def _make_dummy_normalizer(shape: tuple[int, ...]) -> _DummyNormalizer:
+    """Build a :class:`_DummyNormalizer` shaped to broadcast over ``shape``.
+
+    Used by :func:`construct_model` when a candidate's Generator
+    declares a ``design_normalizer`` or ``conds_normalizer`` kwarg. The
+    shape just has to broadcast cleanly with the data the Generator
+    feeds through ``.normalize()`` / ``.denormalize()``; ``zeros``/``ones``
+    tensors of the right shape do that for both per-element (design)
+    and per-condition (conds) normalization.
+    """
+    return _DummyNormalizer(min_val=th.zeros(shape), max_val=th.ones(shape))
+
+
+def _signature_takes(model_cls: type, kwarg: str) -> bool:
+    """True if ``model_cls.__init__`` declares ``kwarg`` as a parameter.
+
+    Used by :func:`construct_model` to detect the gan_1d / cgan_1d
+    family of candidates whose Generators add ``design_normalizer`` /
+    ``conds_normalizer`` to the canonical ``(latent_dim, [n_conds,]
+    design_shape)`` signature. Candidates without those kwargs
+    (gan_2d, cgan_2d, cgan_cnn_2d, etc.) fall through unchanged --
+    no behaviour change for existing handlers.
+
+    Returns ``False`` if introspection raises (e.g. C-extension class
+    with no Python-level signature). Validator falls back to the
+    canonical kwargs in that case; if the class actually needs the
+    kwarg the constructor will raise a clear ``TypeError`` that
+    :func:`check_signature` surfaces verbatim.
+    """
+    try:
+        return kwarg in inspect.signature(model_cls).parameters
+    except (ValueError, TypeError):
+        return False
+
+
 def construct_model(
     model_cls: type,
     *,
@@ -109,17 +193,21 @@ def construct_model(
     :class:`FamilyHandler` cares about. The constructor signature is
     fixed per family across both architectural variants:
 
-      * ``cgan`` family (cgan_cnn_2d, cgan_cnn_3d, cgan_2d, cgan_1d,
-        cgan_bezier): ``(latent_dim, n_conds, design_shape)``.
+      * ``cgan`` family (cgan_cnn_2d, cgan_cnn_3d, cgan_2d, cgan_1d):
+        ``(latent_dim, n_conds, design_shape)`` plus, for cgan_1d
+        only, ``design_normalizer`` + ``conds_normalizer``. The
+        normalizer kwargs are auto-detected via :func:`_signature_takes`
+        and injected as :class:`_DummyNormalizer` instances -- no
+        change for cgan_2d / cgan_cnn_* whose Generators don't
+        declare them. (cgan_bezier needs 9+ extra kwargs on top --
+        joins the dispatch in PR 7e.)
       * ``vae`` family (cgan_vae -- Generator3D class): same signature
         as cgan, ``(latent_dim, n_conds, design_shape)``. Treated as a
         conditional family (member of :data:`CONDITIONAL_FAMILIES`) so
         the cgan branch handles it without a dedicated body.
-      * ``gan`` family (gan_2d, gan_cnn_2d): ``(latent_dim,
-        design_shape)`` -- no ``n_conds``. (gan_1d, gan_bezier,
-        cgan_1d, cgan_bezier additionally need ``design_normalizer`` /
-        ``conds_normalizer`` kwargs -- not threaded yet, those algos
-        join the dispatch in a subsequent PR.)
+      * ``gan`` family (gan_2d, gan_cnn_2d, gan_1d): ``(latent_dim,
+        design_shape)`` plus, for gan_1d only, ``design_normalizer``
+        (same auto-detect pattern). (gan_bezier joins in PR 7e.)
       * ``diffusion`` family (diffusion_2d_cond -- only the diffusers
         ``UNet2DConditionModel`` variant): the 10 canonical engiopt
         kwargs (``sample_size``, ``in_channels=1``, ``out_channels=1``,
@@ -163,16 +251,33 @@ def construct_model(
     picking up the cgan kwargs and producing a misleading TypeError.
     """
     if family_uses_n_conds(family):
-        return model_cls(
-            latent_dim=latent_dim,
-            n_conds=problem.n_conds,
-            design_shape=problem.design_shape,
-        )
+        kwargs: dict[str, Any] = {
+            "latent_dim": latent_dim,
+            "n_conds": problem.n_conds,
+            "design_shape": problem.design_shape,
+        }
+        # gan_1d / cgan_1d (and the bezier variants in PR 7e) declare
+        # extra ``design_normalizer`` / ``conds_normalizer`` kwargs on
+        # top of the canonical cgan signature. Detect via
+        # ``_signature_takes`` and inject :class:`_DummyNormalizer`
+        # instances -- zero-touch for cgan_2d / cgan_cnn_*  whose
+        # constructors don't have those kwargs.
+        if _signature_takes(model_cls, "design_normalizer"):
+            kwargs["design_normalizer"] = _make_dummy_normalizer(problem.design_shape)
+        if _signature_takes(model_cls, "conds_normalizer"):
+            kwargs["conds_normalizer"] = _make_dummy_normalizer((problem.n_conds,))
+        return model_cls(**kwargs)
     if family == "gan":
-        return model_cls(
-            latent_dim=latent_dim,
-            design_shape=problem.design_shape,
-        )
+        kwargs = {
+            "latent_dim": latent_dim,
+            "design_shape": problem.design_shape,
+        }
+        # gan_1d (and gan_bezier in PR 7e) declare an extra
+        # ``design_normalizer`` kwarg. Same auto-detect as the cgan
+        # branch above.
+        if _signature_takes(model_cls, "design_normalizer"):
+            kwargs["design_normalizer"] = _make_dummy_normalizer(problem.design_shape)
+        return model_cls(**kwargs)
     if family == "vqgan":
         # The VQGAN class from ``engiopt/vqgan/vqgan.py``. The
         # primary model_type for this algorithm is ``"vqgan"`` (the
