@@ -120,6 +120,24 @@ class ProblemContractOverride:
 OVERRIDES: dict[str, ProblemContractOverride] = {}
 
 
+# Problems that engibench ships (so they appear in ``BUILTIN_PROBLEMS``)
+# but which the benchmark intentionally does NOT include yet. These are
+# skipped in :func:`_build_manifest`, so ``PROBLEM_MANIFEST`` -- the single
+# source of truth every downstream consumer reads (the ``--problem`` CLI
+# choices, the contract validator, the SUPPORTED_PAIRS grid) -- stays on
+# the established problem set.
+#
+# ``thermoelastic3d`` landed in engibench but isn't wired into the
+# benchmark yet; adopting it is a deliberate follow-up (drop it from this
+# set AND extend ``_EXPECTED_VIABLE_PROBLEMS`` in
+# ``test_problem_contracts.py``). Note: the problem's module is still
+# *imported* by engibench's ``list_problems()`` auto-discovery (its
+# top-level ``import napari`` is why ``engibench[all]`` is pinned in
+# pyproject.toml); excluding it here only keeps it out of the manifest,
+# it does not avoid the import.
+_EXCLUDED_PROBLEMS: frozenset[str] = frozenset({"thermoelastic3d"})
+
+
 def _design_shape_from_space(design_space: Any) -> tuple[int, ...] | None:
     """Return ``design_space.shape`` as a tuple of ints if available.
 
@@ -248,6 +266,10 @@ def _build_manifest() -> dict[str, ProblemContract]:
 
     manifest: dict[str, ProblemContract] = {}
     for problem_id in sorted(BUILTIN_PROBLEMS):
+        if problem_id in _EXCLUDED_PROBLEMS:
+            # Deliberately not part of the benchmark yet -- see
+            # :data:`_EXCLUDED_PROBLEMS`.
+            continue
         try:
             manifest[problem_id] = introspect_engibench_problem(problem_id)
         except ValueError as exc:
