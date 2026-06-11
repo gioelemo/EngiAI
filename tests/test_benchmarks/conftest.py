@@ -101,3 +101,15 @@ def cgan_1d_path() -> Path:
 def gan_bezier_path() -> Path:
     """Resolve the installed engiopt/gan_bezier/gan_bezier.py file."""
     return _engiopt_algorithm_source("gan_bezier", "gan_bezier.py")
+
+
+@pytest.fixture(scope="module")
+def pixel_cnn_pp_2d_path() -> Path:
+    """Resolve the installed engiopt/pixel_cnn_pp_2d/pixel_cnn_pp_2d.py file."""
+    return _engiopt_algorithm_source("pixel_cnn_pp_2d", "pixel_cnn_pp_2d.py")
+
+
+@pytest.fixture(scope="module")
+def diffusion_1d_path() -> Path:
+    """Resolve the installed engiopt/diffusion_1d/diffusion_1d.py file."""
+    return _engiopt_algorithm_source("diffusion_1d", "diffusion_1d.py")

@@ -50,9 +50,21 @@ Handlers shipped so far:
   source ships without ``evaluate_cgan_bezier.py`` so the algorithm
   never reaches the manifest -- deferred until engiopt closes that
   gap.)
+* :class:`PixelCnnHandler` -- pixel_cnn_pp_2d (PR 8). PixelCNN++
+  autoregressive model with the distinctive ``DownShifted*`` masked
+  convolutions. Forward returns mixture-of-logistics distribution
+  parameters, NOT a sampled image (sampling is autoregressive and
+  algorithm-specific). 2D-only.
+* :class:`Diffusion1dHandler` -- diffusion_1d (PR 8). ``Unet1D`` from
+  ``denoising_diffusion_pytorch`` -- a separate library from the
+  ``diffusers`` UNet :class:`DiffusionHandler` wraps. 2-kwarg
+  constructor (``dim``, ``channels``), ``(x, time)`` forward signature
+  with ``x`` shaped ``(B, 1, prod(design_shape))``.
 
-Subsequent PRs add ``PixelCnnHandler`` and ``Diffusion1dHandler`` --
-PR 8 (pixelcnn + diffusion_1d).
+All engiopt algorithms in :data:`ALGORITHM_MANIFEST` today have a
+handler. cgan_bezier is the only known remaining algorithm (engiopt
+ships its source without ``evaluate_cgan_bezier.py``, blocking
+manifest entry until that gap closes upstream).
 """
 
 from __future__ import annotations
@@ -118,6 +130,26 @@ _VQGAN_IMAGE_SIZE = 128
 _BEZIER_NOISE_DIM = 10
 _BEZIER_N_CONTROL_POINTS = 32
 _BEZIER_N_DATA_POINTS = 192
+
+
+# Canonical engiopt defaults for the pixelcnn family. Match the
+# ``Args`` dataclass defaults in
+# ``engiopt/pixel_cnn_pp_2d/pixel_cnn_pp_2d.py:66-74``. Shared by
+# :func:`construct_model`'s pixelcnn branch.
+_PIXELCNN_NR_RESNET = 5
+_PIXELCNN_NR_FILTERS = 160
+_PIXELCNN_NR_LOGISTIC_MIX = 10
+_PIXELCNN_RESNET_NONLINEARITY = "concat_elu"
+_PIXELCNN_DROPOUT_P = 0.5
+
+
+# Canonical engiopt defaults for the ``denoising_diffusion_pytorch``
+# Unet1D variant. Match the ``Args`` dataclass defaults in
+# ``engiopt/diffusion_1d/diffusion_1d.py:121-123``. Shared by
+# :func:`construct_model`'s diffusion branch (Unet1D arm) and
+# :class:`Diffusion1dHandler.forward`.
+_UNET1D_DIM = 32
+_UNET1D_CHANNELS = 1
 
 
 class _DummyNormalizer:
@@ -202,7 +234,7 @@ def _signature_takes(model_cls: type, kwarg: str) -> bool:
         return False
 
 
-def construct_model(
+def construct_model(  # noqa: PLR0911 -- one return per family by design
     model_cls: type,
     *,
     latent_dim: int,
@@ -230,16 +262,22 @@ def construct_model(
       * ``gan`` family (gan_2d, gan_cnn_2d, gan_1d): ``(latent_dim,
         design_shape)`` plus, for gan_1d only, ``design_normalizer``
         (same auto-detect pattern). (gan_bezier joins in PR 7e.)
-      * ``diffusion`` family (diffusion_2d_cond -- only the diffusers
-        ``UNet2DConditionModel`` variant): the 10 canonical engiopt
-        kwargs (``sample_size``, ``in_channels=1``, ``out_channels=1``,
-        ``cross_attention_dim=64``, ``block_out_channels``,
-        ``down_block_types``, ``up_block_types``, ``layers_per_block=2``,
-        ``transformer_layers_per_block=1``,
-        ``encoder_hid_dim=problem.n_conds``, ``only_cross_attention``).
-        Gated by ``model_cls.__name__`` so ``diffusion_1d`` (which uses
-        ``Unet1D`` from ``denoising_diffusion_pytorch`` with a different
-        API) doesn't accidentally pick up these kwargs.
+      * ``diffusion`` family. Two incompatible architectures behind
+        one family label, gated by ``model_cls.__name__``:
+
+          - ``diffusion_2d_cond`` -> ``UNet2DConditionModel`` from
+            the ``diffusers`` library: 10 canonical engiopt kwargs
+            (``sample_size``, ``in_channels=1``, ``out_channels=1``,
+            ``cross_attention_dim=64``, ``block_out_channels``,
+            ``down_block_types``, ``up_block_types``,
+            ``layers_per_block=2``, ``transformer_layers_per_block=1``,
+            ``encoder_hid_dim=problem.n_conds``,
+            ``only_cross_attention``).
+          - ``diffusion_1d`` -> ``Unet1D`` from
+            ``denoising_diffusion_pytorch``: 2 kwargs
+            (``dim=_UNET1D_DIM``, ``channels=_UNET1D_CHANNELS``) --
+            matches engiopt's canonical ``Args`` defaults.
+
       * ``vqgan`` family (vqgan -- engiopt's own ``VQGAN`` class):
         the 13 canonical engiopt kwargs (``device=cpu``, ``is_c=False``,
         ``encoder_channels=(64, 64, 128, 128, 256)``,
@@ -248,6 +286,11 @@ def construct_model(
         ``decoder_start_resolution=16``, ``decoder_attn_resolutions=(16,)``,
         ``decoder_num_res_blocks=3``, ``image_channels=1``,
         ``latent_dim=16``, ``num_codebook_vectors=256``).
+      * ``pixelcnn`` family (pixel_cnn_pp_2d -- engiopt's own
+        ``PixelCNNpp`` class): 7 canonical engiopt kwargs
+        (``nr_resnet=5``, ``nr_filters=160``, ``nr_logistic_mix=10``,
+        ``resnet_nonlinearity="concat_elu"``, ``dropout_p=0.5``,
+        ``input_channels=1``, ``nr_conditions=problem.n_conds``).
 
     Note on ``latent_dim``: ``cgan`` and ``gan`` families thread the
     caller's ``latent_dim`` into the constructor; ``diffusion`` and
@@ -266,11 +309,11 @@ def construct_model(
     source of truth -- a future tightening of the cgan-family kwargs
     updates here and the handlers track automatically).
 
-    Other families (pixelcnn, and the gan/cgan-with-normalizer
-    variants noted above) need their own constructor shapes;
-    subsequent PRs extend this dispatch as they join the grid. Today
-    they raise ``NotImplementedError`` here instead of silently
-    picking up the cgan kwargs and producing a misleading TypeError.
+    Any family not listed above falls through to
+    ``NotImplementedError`` instead of silently picking up the cgan
+    kwargs and producing a misleading TypeError. The cgan_bezier
+    variant (conditional bezier) is the only known
+    not-yet-supported case today.
     """
     if family_uses_n_conds(family):
         kwargs: dict[str, Any] = {
@@ -371,24 +414,23 @@ def construct_model(
         # * ``diffusion_2d_cond`` uses ``UNet2DConditionModel`` from
         #   the ``diffusers`` library (the 10 kwargs below).
         # * ``diffusion_1d`` uses ``Unet1D`` from
-        #   ``denoising_diffusion_pytorch`` (a different API).
+        #   ``denoising_diffusion_pytorch`` (a 2-kwarg API).
         #
-        # PR 5 supports only the diffusers variant. Gate by the
-        # class name so an unsupported variant raises the same clean
-        # NotImplementedError the unknown-family branch raises,
-        # instead of calling diffusers kwargs on the wrong class and
+        # Gate by the class name. An unrecognised class raises the
+        # same clean NotImplementedError the unknown-family branch
+        # raises, instead of calling kwargs on the wrong class and
         # producing a misleading TypeError. ``latent_dim`` is unused
         # in either branch -- diffusion doesn't take a latent input.
+        if model_cls.__name__ == "Unet1D":
+            return model_cls(
+                dim=_UNET1D_DIM,
+                channels=_UNET1D_CHANNELS,
+            )
         if model_cls.__name__ != "UNet2DConditionModel":
             msg = (
-                f"construct_model: family='diffusion' currently only "
-                f"supports ``UNet2DConditionModel`` from the diffusers "
-                f"library; got {model_cls.__name__!r}. The other "
-                "diffusion variant (``Unet1D`` from "
-                "``denoising_diffusion_pytorch``, used by "
-                "``diffusion_1d``) has a different constructor "
-                "signature and needs its own family branch (planned "
-                "for PR 8)."
+                f"construct_model: family='diffusion' supports "
+                f"``UNet2DConditionModel`` (diffusers) and ``Unet1D`` "
+                f"(denoising_diffusion_pytorch); got {model_cls.__name__!r}."
             )
             raise NotImplementedError(msg)
         return model_cls(
@@ -414,12 +456,27 @@ def construct_model(
             encoder_hid_dim=problem.n_conds,
             only_cross_attention=True,
         )
+    if family == "pixelcnn":
+        # PixelCNN++ (engiopt-local ``PixelCNNpp`` class). 5 required
+        # kwargs + ``input_channels`` (fixed at 1 to match engiopt's
+        # instantiation at pixel_cnn_pp_2d.py:735) +
+        # ``nr_conditions=problem.n_conds`` (the only kwarg that varies
+        # by problem). All non-conditional kwargs come from the
+        # canonical engiopt ``Args`` defaults.
+        return model_cls(
+            nr_resnet=_PIXELCNN_NR_RESNET,
+            nr_filters=_PIXELCNN_NR_FILTERS,
+            nr_logistic_mix=_PIXELCNN_NR_LOGISTIC_MIX,
+            resnet_nonlinearity=_PIXELCNN_RESNET_NONLINEARITY,
+            dropout_p=_PIXELCNN_DROPOUT_P,
+            input_channels=1,
+            nr_conditions=problem.n_conds,
+        )
     msg = (
         f"construct_model: family {family!r} is not yet supported. "
         "Currently the validator routes cgan, vae, gan, diffusion, "
-        "and vqgan families through the family-aware constructor; "
-        "pixelcnn needs its own constructor signature added here "
-        "(PR 8)."
+        "vqgan, and pixelcnn families through the family-aware "
+        "constructor. Add a new branch here for any additional family."
     )
     raise NotImplementedError(msg)
 
@@ -1251,6 +1308,215 @@ class GanBezierHandler(FamilyHandler):
 
 
 # ---------------------------------------------------------------------------
+# PixelCNN (pixel_cnn_pp_2d) -- autoregressive masked-conv image model
+# ---------------------------------------------------------------------------
+
+
+class PixelCnnHandler(FamilyHandler):
+    """PixelCNN++ -- engiopt's own ``PixelCNNpp`` autoregressive model.
+
+    Constructor: 7 canonical engiopt kwargs (see
+    :func:`construct_model` for the full list). ``input_channels``
+    is hardcoded to 1 (engiopt's instantiation); ``nr_conditions``
+    is the only kwarg threading through ``problem.n_conds``.
+
+    Forward call: ``model(x, c)`` where ``x`` is
+    ``(B, 1, H, W)`` design-shaped noise and ``c`` is
+    ``(B, n_conds)``. Returns a single Tensor of shape
+    ``(B, 3*nr_logistic_mix, H, W)`` -- the parameters of a
+    discretized mixture-of-logistics distribution over pixel values,
+    NOT a sampled image. (Sampling is autoregressive and requires
+    the engiopt sampling loop at ``pixel_cnn_pp_2d.py:790-795``; the
+    contract validator only needs to confirm the model produces a
+    Tensor with the right shape.)
+
+    Family invariant: at least one ``DownShifted``-prefixed Conv
+    submodule (engiopt's masked-convolution blocks at
+    ``pixel_cnn_pp_2d.py:161,229``). A plain Conv generator without
+    masked convs would be the wrong family for pixel_cnn_pp_2d --
+    the autoregressive structure is the distinctive marker.
+    """
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        # PixelCNN has no latent input, but we thread ``latent_dim``
+        # through to ``construct_model`` for signature uniformity --
+        # the pixelcnn branch ignores it.
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="pixelcnn"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,  # noqa: ARG002 -- PixelCNN has no latent input
+        problem: ProblemContract,
+    ) -> th.Tensor:
+        # PixelCNN is 2D-only -- engiopt's
+        # ``DownShiftedConv2d`` / ``DownRightShiftedConv2d`` blocks
+        # are Conv2d under the hood. Pairing with a 1D or 3D
+        # problem is unsupported; fail fast with a clear
+        # ``ValueError`` instead of letting the underlying Conv2d
+        # raise a cryptic shape error. Mirrors
+        # :class:`VqganHandler.forward`'s guard.
+        if len(problem.design_shape) != 2:  # noqa: PLR2004 -- "2D" is literal
+            msg = (
+                f"PixelCnnHandler.forward only supports 2D problems "
+                f"(design_shape with 2 dimensions); got "
+                f"{len(problem.design_shape)}D shape "
+                f"{problem.design_shape!r} for problem "
+                f"{problem.problem_id!r}. PixelCNN++ is a 2D model; "
+                "pairing it with a 1D or 3D problem is not a "
+                "supported (problem, algorithm) combo."
+            )
+            raise ValueError(msg)
+        x = th.randn((batch_size, 1, *problem.design_shape))
+        c = th.randn((batch_size, problem.n_conds))
+        with th.no_grad():
+            return model(x, c)
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        # Substring match on ``"DownShifted"`` -- catches both
+        # ``DownShiftedConv2d`` (masks future rows) and
+        # ``DownRightShiftedConv2d`` (masks future rows + columns),
+        # the two masked-conv variants engiopt defines locally at
+        # ``pixel_cnn_pp_2d.py:161,229``. Same name-coupling
+        # convention :class:`DiffusionHandler` / :class:`VqganHandler`
+        # / :class:`GanBezierHandler` use.
+        masked_conv_modules = [
+            type(m).__name__
+            for m in model.modules()
+            if "DownShifted" in type(m).__name__
+        ]
+        if masked_conv_modules:
+            return (
+                True,
+                f"autoregressive masked-conv model ({len(masked_conv_modules)} "
+                f"masked-conv module(s))",
+                {"masked_conv_modules": masked_conv_modules},
+            )
+        return (
+            False,
+            "model has no DownShifted* submodules -- looks like a "
+            "plain Conv model, not the PixelCNN family. The "
+            "autoregressive masked convolutions are the distinctive "
+            "structure separating PixelCNN from VAE / diffusion.",
+            {"masked_conv_modules": []},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Diffusion 1D (diffusion_1d) -- denoising_diffusion_pytorch Unet1D variant
+# ---------------------------------------------------------------------------
+
+
+class Diffusion1dHandler(FamilyHandler):
+    """``Unet1D`` from ``denoising_diffusion_pytorch`` -- the 1D denoiser.
+
+    Distinct from :class:`DiffusionHandler` (which wraps the
+    ``diffusers`` library's ``UNet2DConditionModel``):
+
+      * **Constructor**: 2 kwargs (``dim``, ``channels``) vs the
+        diffusers UNet's 10.
+      * **Forward signature**: ``model(x, time)`` with x shaped
+        ``(B, channels, seq_length)`` vs diffusers' ``model(sample,
+        timestep, encoder_hidden_states).sample``.
+      * **Library lineage**: ``denoising_diffusion_pytorch`` defines
+        its own building blocks (``ResnetBlock``, ``SinusoidalPosEmb``)
+        that don't share names with diffusers'.
+
+    Forward call: ``model(x, time)`` where ``x`` is
+    ``(B, 1, prod(design_shape))`` random noise and ``time`` is
+    ``(B,)`` random timestep indices. Returns a single Tensor
+    matching ``x``'s shape -- the predicted noise per the standard
+    denoising objective. Single tensor return; no ``.sample``
+    attribute unwrap (that's a diffusers-ism).
+
+    Family invariant: at least one ``SinusoidalPosEmb`` submodule
+    (denoising_diffusion_pytorch's time embedding). The diffusers
+    UNet uses its own ``Timesteps``/``TimestepEmbedding`` blocks
+    instead; checking for ``SinusoidalPosEmb`` distinguishes the
+    two diffusion variants cleanly.
+    """
+
+    def construct(
+        self,
+        model_cls: type,
+        *,
+        latent_dim: int,
+        problem: ProblemContract,
+    ) -> nn.Module:
+        return construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family="diffusion"
+        )
+
+    def forward(
+        self,
+        model: nn.Module,
+        *,
+        batch_size: int,
+        latent_dim: int,  # noqa: ARG002 -- diffusion has no latent input
+        problem: ProblemContract,
+    ) -> th.Tensor:
+        # Unet1D expects (B, channels, seq_length). engiopt's
+        # ``diffusion_1d.py:179`` flattens problem.design_shape into
+        # ``seq_length = prod(design_shape)`` regardless of original
+        # rank, then wraps Unet1D in GaussianDiffusion1D. We mirror
+        # that here -- the forward smoke check works for any rank
+        # problem the SUPPORTED_PAIRS grid (PR 9) pairs diffusion_1d
+        # with.
+        import math  # noqa: PLC0415 -- only needed when forward is called
+
+        seq_length = math.prod(problem.design_shape)
+        x = th.randn((batch_size, _UNET1D_CHANNELS, seq_length))
+        # Random timestep indices for the denoising step. The exact
+        # range doesn't matter for shape -- denoising_diffusion_pytorch
+        # samples uniformly over [0, num_timesteps); 1000 is the
+        # library default.
+        time = th.randint(0, 1000, (batch_size,)).long()
+        with th.no_grad():
+            return model(x, time)
+
+    def family_check(self, model: nn.Module) -> tuple[bool, str, dict[str, Any]]:
+        # Substring match on ``"SinusoidalPosEmb"`` (catches the
+        # canonical class name + ``LearnedSinusoidalPosEmb`` /
+        # ``RandomOrLearnedSinusoidalPosEmb`` siblings). Same
+        # name-coupling convention :class:`DiffusionHandler` uses
+        # (``Attention`` substring match for the cross-attention
+        # blocks). The diffusers UNet2DConditionModel doesn't expose
+        # any ``SinusoidalPosEmb``-named module, so the test
+        # cleanly separates the two diffusion variants.
+        sinusoidal_modules = [
+            type(m).__name__
+            for m in model.modules()
+            if "SinusoidalPosEmb" in type(m).__name__
+        ]
+        if sinusoidal_modules:
+            return (
+                True,
+                f"denoising diffusion model ({len(sinusoidal_modules)} "
+                f"sinusoidal time-embedding module(s))",
+                {"sinusoidal_modules": sinusoidal_modules},
+            )
+        return (
+            False,
+            "model has no SinusoidalPosEmb submodule -- looks like a "
+            "non-denoising_diffusion_pytorch model. The sinusoidal "
+            "time-embedding is the distinctive structure for the "
+            "Unet1D variant (the diffusers UNet uses a different "
+            "embedding block name).",
+            {"sinusoidal_modules": []},
+        )
+
+
+# ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------
 
@@ -1313,15 +1579,16 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:  # noqa: PLR0911 
         return GanBezierHandler()
     if (not is_conditional) and (not is_cnn) and contract.family == "gan":
         return GanMlpHandler()
-    # Diffusion has multiple architectures behind the same family
-    # label: ``diffusion_2d_cond`` uses UNet from ``diffusers``;
-    # ``diffusion_1d`` uses Unet1D from ``denoising_diffusion_pytorch``
-    # with a different constructor + forward path. DiffusionHandler
-    # only knows the diffusers variant, so we narrow by algorithm
-    # name -- the Unet1D variant falls through to NotImplementedError
-    # with a message naming the missing handler.
-    if contract.algo == "diffusion_2d_cond":
+    # Diffusion has two architectures behind the same family label
+    # with incompatible constructors + forward paths -- narrow by
+    # algorithm name. ``diffusion_2d_cond`` uses UNet from
+    # ``diffusers``; ``diffusion_1d`` uses Unet1D from
+    # ``denoising_diffusion_pytorch``. Same algo-name narrowing
+    # pattern :func:`construct_model` uses internally.
+    if contract.algo == "diffusion_2d_cond" and contract.family == "diffusion":
         return DiffusionHandler()
+    if contract.algo == "diffusion_1d" and contract.family == "diffusion":
+        return Diffusion1dHandler()
     # VQGAN family has one algorithm today (``vqgan``); the handler
     # constructs engiopt's own VQGAN class with the canonical Stage-1
     # (unconditional) kwargs and resizes the upsampled output back to
@@ -1335,15 +1602,20 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:  # noqa: PLR0911 
     # 64^3 output to design_shape.
     if contract.family == "vae":
         return VaeHandler()
+    # PixelCNN family has one algorithm today (pixel_cnn_pp_2d). The
+    # handler constructs engiopt's PixelCNNpp with the 7 canonical
+    # kwargs and feeds ``(B, 1, H, W)`` x + ``(B, n_conds)`` c through
+    # the autoregressive masked-conv stack.
+    if contract.family == "pixelcnn":
+        return PixelCnnHandler()
 
     msg = (
         f"No FamilyHandler for algorithm {contract.algo!r} "
         f"(family={contract.family!r}, is_cnn={is_cnn}). "
-        "Subsequent PRs add handlers for the remaining combos: "
-        "PixelCnnHandler (pixel_cnn_pp_2d), "
-        "Diffusion1dHandler (diffusion_1d -- uses Unet1D from "
-        "denoising_diffusion_pytorch, distinct from DiffusionHandler's "
-        "diffusers UNet)."
+        "All engiopt algorithms in the manifest today have a handler; "
+        "if you're seeing this, the contract.family or contract.algo "
+        "value is unexpected -- check the OVERRIDES table in "
+        "``algorithm_contracts.py`` or add a new handler branch above."
     )
     raise NotImplementedError(msg)
 
@@ -1352,11 +1624,13 @@ __all__ = [
     "CONDITIONAL_FAMILIES",
     "CGanCnnHandler",
     "CGanMlpHandler",
+    "Diffusion1dHandler",
     "DiffusionHandler",
     "FamilyHandler",
     "GanBezierHandler",
     "GanCnnHandler",
     "GanMlpHandler",
+    "PixelCnnHandler",
     "VaeHandler",
     "VqganHandler",
     "construct_model",

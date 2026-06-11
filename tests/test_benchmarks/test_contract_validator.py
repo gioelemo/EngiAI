@@ -169,6 +169,51 @@ def test_engiopt_cgan_1d_passes_all_four(cgan_1d_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_engiopt_pixel_cnn_pp_2d_passes_all_four(
+    pixel_cnn_pp_2d_path: Path,
+) -> None:
+    """Positive: pixel_cnn_pp_2d honours all four contracts via PR 8's
+    new ``pixelcnn`` branch in :func:`construct_model`. The engiopt
+    ``PixelCNNpp`` class has 7 required-ish kwargs (5 from the
+    canonical Args defaults + ``input_channels=1`` + ``nr_conditions``)
+    that need to be threaded explicitly -- this PR adds them.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(
+        pixel_cnn_pp_2d_path, contract=ALGORITHM_MANIFEST["pixel_cnn_pp_2d"]
+    )
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
+def test_engiopt_diffusion_1d_passes_all_four(diffusion_1d_path: Path) -> None:
+    """Positive: diffusion_1d honours all four contracts via PR 8's
+    new ``Unet1D`` arm in the ``diffusion`` branch of
+    :func:`construct_model`. The arm gates on ``model_cls.__name__``:
+
+      * ``UNet2DConditionModel`` (diffusers) -> the 10 PR 5 kwargs
+      * ``Unet1D`` (denoising_diffusion_pytorch) -> 2 kwargs
+        (``dim=_UNET1D_DIM``, ``channels=_UNET1D_CHANNELS``)
+
+    Pre-PR-8, the Unet1D branch raised NotImplementedError at the
+    construct step -- this PR closes that gap.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    report = validate(diffusion_1d_path, contract=ALGORITHM_MANIFEST["diffusion_1d"])
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail
+    assert report.checkpoint.ok, report.checkpoint.detail
+    assert report.artifact_name.ok, report.artifact_name.detail
+    assert report.ok
+
+
+@pytest.mark.unit
 def test_engiopt_gan_bezier_passes_all_four(gan_bezier_path: Path) -> None:
     """Positive: gan_bezier honours all four contracts via PR 7e's
     bezier branch in :func:`construct_model`. The bezier Generator
@@ -1052,17 +1097,20 @@ def test_explicit_kwargs_override_problem_defaults(tmp_path: Path) -> None:
 
 
 def _unsupported_family_contract() -> AlgorithmContract:
-    """A pixelcnn-family contract that no handler implements yet.
+    """A surrogate-family contract that no handler implements.
 
-    PR 5 unblocked diffusion, PR 6 unblocked vqgan -- this fixture
-    has moved twice. ``pixelcnn`` is the next family on the
-    "subsequent PRs add a handler" list (target: PR 8). When PR 8
-    ships, retarget to ``vae`` (cgan_vae handler) or whatever the
-    last unsupported family is at that point.
+    Every engiopt family that ships an algorithm today has a handler
+    (cgan / vae / gan / diffusion / vqgan / pixelcnn). This fixture
+    has retargeted three times: diffusion (PR 4 era) -> vqgan
+    (PR 5) -> pixelcnn (PR 6/7) -> surrogate (PR 8, when pixelcnn
+    landed). ``surrogate`` is a deliberate placeholder for
+    "anything we haven't shipped yet"; it never matches a real
+    engiopt family, so any retarget needed by a future PR amounts to
+    swapping this string for a more specific upcoming family.
     """
     return AlgorithmContract(
-        algo="fake_pixelcnn",
-        family="pixelcnn",
+        algo="fake_surrogate",
+        family="surrogate",
         model_types=("model",),
         class_names={"model": "Sampler"},
         primary_model_type="model",
