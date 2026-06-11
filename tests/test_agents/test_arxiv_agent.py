@@ -348,10 +348,12 @@ class TestArXivAgentDownloadAndAnalyzeTool:
 
         mock_init_llm.return_value = FakeLLMWithTools()
         mock_client.results.return_value = iter([mock_arxiv_paper])
-        # arxiv 4.x: the PDF is fetched via urllib, not Result.download_pdf().
-        mock_urlopen.return_value.__enter__.return_value.read.return_value = (
-            b"%PDF-1.4 fake pdf bytes"
-        )
+        # arxiv 4.x: the PDF is fetched via urllib + streamed in chunks.
+        # side_effect ends the read-loop: one chunk of bytes, then b"".
+        mock_urlopen.return_value.__enter__.return_value.read.side_effect = [
+            b"%PDF-1.4 fake pdf bytes",
+            b"",
+        ]
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -412,9 +414,10 @@ class TestArXivAgentDownloadAndAnalyzeTool:
 
         mock_init_llm.return_value = FakeLLMWithTools()
         mock_client.results.return_value = iter([mock_arxiv_paper])
-        mock_urlopen.return_value.__enter__.return_value.read.return_value = (
-            b"%PDF fake"
-        )
+        mock_urlopen.return_value.__enter__.return_value.read.side_effect = [
+            b"%PDF fake",
+            b"",
+        ]
         mock_mmore_client.upload_file.side_effect = Exception("Upload failed")
         mock_mmore_cls.return_value = mock_mmore_client
 

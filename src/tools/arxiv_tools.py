@@ -32,6 +32,9 @@ MAX_AUTHORS_DISPLAY = 3
 SUMMARY_PREVIEW_LENGTH = 300
 AUTHORS_PREVIEW_LENGTH = 100
 
+# Read size when streaming a PDF download to disk (1 MiB per chunk).
+_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+
 
 @tool
 def search_arxiv(
@@ -186,13 +189,22 @@ def create_download_and_analyze_tool(mmore_client: "MMOREClient"):
             # arxiv 4.x removed ``Result.download_pdf()``; fetch the PDF
             # directly from ``paper.pdf_url`` (the upstream-recommended
             # replacement). ``clean_id`` may contain a "/" for old-style IDs.
+            # Stream to disk in chunks with a timeout so a slow/hung
+            # connection can't block the agent indefinitely (the old
+            # ``download_pdf`` got this from the arxiv Client; raw urllib
+            # doesn't). The timeout is per-read, so a large-but-progressing
+            # download isn't killed.
             pdf_file = temp_dir / f"{clean_id.replace('/', '_')}.pdf"
             download_request = urllib.request.Request(
                 paper.pdf_url,
                 headers={"User-Agent": "engiai-arxiv-tool"},
             )
-            with urllib.request.urlopen(download_request) as response:
-                pdf_file.write_bytes(response.read())
+            with (
+                urllib.request.urlopen(download_request, timeout=30) as response,
+                pdf_file.open("wb") as pdf_fh,
+            ):
+                while chunk := response.read(_DOWNLOAD_CHUNK_BYTES):
+                    pdf_fh.write(chunk)
             pdf_path = str(pdf_file)
 
             # Generate file_id for MMORE
