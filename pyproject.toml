@@ -297,6 +297,11 @@ files = ["src/", "tests/", "scripts/", "benchmarks/", "services/"]
 exclude = [
   "build",
   "docs",
+  # Generated agent candidate scripts (gitignored). They import
+  # torchvision/tqdm without stubs; mypy ignores .gitignore so an
+  # explicit `mypy .` would otherwise analyze them. CI's bare `mypy`
+  # already skips them via files=, but `make lint` (mypy .) needs this.
+  "outputs",
   "benchmarks/shared/metrics.py",
   "benchmarks/spikes",
   "benchmarks/problems/training_code_beams2d/templates",
