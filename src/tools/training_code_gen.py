@@ -170,7 +170,7 @@ def _compile_check(src: str, path: Path) -> tuple[bool, str]:
     return True, "compiles without syntax errors"
 
 
-def _check_family_and_forward(  # noqa: PLR0913
+def _check_family_and_forward(  # noqa: PLR0913, PLR0911 -- one return per failure mode by design
     mod: Any,
     *,
     latent_dim: int = PROBE_LATENT_DIM,
@@ -287,6 +287,30 @@ def _check_family_and_forward(  # noqa: PLR0913
     # canonical value off the (possibly-rebuilt) problem contract so the
     # shape-check messages match what the handler ran.
     design_shape = problem.design_shape
+
+    # PixelCNN++ is autoregressive: its forward returns mixture-of-logistics
+    # distribution parameters with shape (B, 3*nr_logistic_mix, H, W), NOT a
+    # design sample. The eval companion (engiopt/pixel_cnn_pp_2d/...) samples
+    # pixel-by-pixel via an iterative loop, then reshapes the post-sampling
+    # tensor to design_shape -- the raw forward output cannot satisfy the
+    # numel == B * prod(design_shape) invariant by construction. Skip the
+    # numel check for this family; the family_check (DownShifted* masked
+    # convs), Tensor-type, and batch-dim guards above already catch the bug
+    # classes the numel check was designed to catch (the eval companion's
+    # design-shape reshape is the *post-sampling* step, not a constraint on
+    # the model's forward output).
+    if contract.family == "pixelcnn":
+        forward = {
+            "ok": True,
+            "detail": (
+                f"forward pass produced output shape {tuple(out.shape)} "
+                "(PixelCNN++ mixture-of-logistics distribution parameters; "
+                "design-shape reshape happens after autoregressive sampling "
+                "in the eval companion, not on the raw forward output)."
+            ),
+            "output_shape": list(out.shape),
+        }
+        return family, forward
 
     # The eval companion does `gen_designs.reshape(n_samples, *design_shape)`
     # (evaluate_cgan_cnn_2d.py). That pins both the batch dim and the per-sample

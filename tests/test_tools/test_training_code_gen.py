@@ -794,20 +794,64 @@ def test_check_family_and_forward_uses_contract_class_name(tmp_path: Path) -> No
 
 
 @pytest.mark.unit
+def test_check_family_and_forward_skips_numel_check_for_pixelcnn() -> None:
+    """PixelCNN++ forward produces mixture-of-logistics distribution
+    parameters with shape ``(B, 3*nr_logistic_mix, H, W)`` -- the eval
+    companion samples autoregressively then reshapes the *post-sampling*
+    tensor to ``design_shape``. The raw forward output cannot satisfy
+    ``numel == B * prod(design_shape)`` by construction.
+
+    Without the pixelcnn skip-branch, validate_training_script would
+    deterministically report ``forward_pass.ok = False`` on a correctly
+    trained PixelCNN candidate. Pins the skip so a future refactor
+    can't silently regress this -- the consequence would be every
+    PixelCNN training script the agent generates being misjudged.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.contract_validator import _import_candidate
+
+    # The real engiopt source -- a candidate that ANY agent producing a
+    # correct pixel_cnn_pp_2d training script should match.
+    engiopt = pytest.importorskip("engiopt")
+    src_path = Path(engiopt.__file__).parent / "pixel_cnn_pp_2d" / "pixel_cnn_pp_2d.py"
+    if not src_path.exists():
+        pytest.skip(f"engiopt pixel_cnn_pp_2d source not found at {src_path}")
+
+    mod = _import_candidate(src_path)
+    contract = ALGORITHM_MANIFEST["pixel_cnn_pp_2d"]
+
+    # 16x16 keeps the test fast -- the numel mismatch is independent of
+    # design_shape size.
+    family, forward = _check_family_and_forward(
+        mod,
+        latent_dim=32,
+        n_conds=2,
+        design_shape=(16, 16),
+        contract=contract,
+    )
+    assert family["ok"] is True, family["detail"]
+    assert forward["ok"] is True, forward["detail"]
+    # The detail message names the architecture so the user understands
+    # why the numel check was skipped.
+    assert "PixelCNN" in forward["detail"]
+    assert "mixture-of-logistics" in forward["detail"]
+
+
+@pytest.mark.unit
 def test_check_family_and_forward_rejects_unsupported_family() -> None:
     """A contract without a registered :class:`FamilyHandler` raises ``NotImplementedError``.
 
-    Guards against a VAE / PixelCNN contract reaching this function
-    and accidentally being judged by the cGAN-CNN family's spatial-z
-    assertions. Per-family handlers join in subsequent PRs; until
-    then the dispatcher fails loudly with a message naming the
-    missing handler. (PR 5 unblocked diffusion, PR 6 unblocked vqgan
-    -- this test retargeted to ``pixelcnn`` as the next still-
-    unsupported family until PR 8 ships ``PixelCnnHandler``.)
+    Guards against an unhandled-family contract reaching this
+    function and accidentally being judged by the cGAN-CNN family's
+    spatial-z assertions. PR 8 closes the last engiopt handler gap
+    (pixelcnn + diffusion_1d); the fixture retargets to the
+    ``surrogate`` placeholder family for "anything we haven't
+    shipped". (Prior retargets: diffusion -> vqgan (PR 5) -> pixelcnn
+    (PR 6/7) -> surrogate (PR 8).)
     """
-    pixelcnn_contract = AlgorithmContract(
-        algo="fake_pixelcnn",
-        family="pixelcnn",
+    unsupported_contract = AlgorithmContract(
+        algo="fake_surrogate",
+        family="surrogate",
         model_types=("model",),
         class_names={"model": "Sampler"},
         primary_model_type="model",
@@ -818,5 +862,5 @@ def test_check_family_and_forward_rejects_unsupported_family() -> None:
             latent_dim=32,
             n_conds=4,
             design_shape=(50, 100),
-            contract=pixelcnn_contract,
+            contract=unsupported_contract,
         )

@@ -32,13 +32,17 @@ from benchmarks.shared.family_handlers import (
     _BEZIER_N_CONTROL_POINTS,
     _BEZIER_N_DATA_POINTS,
     _BEZIER_NOISE_DIM,
+    _PIXELCNN_NR_LOGISTIC_MIX,
+    _UNET1D_CHANNELS,
     CGanCnnHandler,
     CGanMlpHandler,
+    Diffusion1dHandler,
     DiffusionHandler,
     FamilyHandler,
     GanBezierHandler,
     GanCnnHandler,
     GanMlpHandler,
+    PixelCnnHandler,
     VaeHandler,
     VqganHandler,
     _center_crop_to_design_shape,
@@ -448,7 +452,7 @@ class TestGetHandler:
         # (``UNet2DConditionModel``). The dispatcher narrows by algo
         # name (not just by family) because diffusion has two
         # incompatible architectures behind the same family label --
-        # see :meth:`test_diffusion_1d_raises_until_diffusion_1d_handler`.
+        # the Unet1D variant gets its own Diffusion1dHandler in PR 8.
         h = get_handler(_contract("diffusion_2d_cond", "diffusion"))
         assert isinstance(h, DiffusionHandler)
 
@@ -458,20 +462,19 @@ class TestGetHandler:
         h = get_handler(_contract("vqgan", "vqgan"))
         assert isinstance(h, VqganHandler)
 
-    def test_diffusion_1d_raises_until_diffusion_1d_handler(self) -> None:
+    def test_diffusion_1d_does_not_misroute_to_diffusion_handler(self) -> None:
         """diffusion_1d uses Unet1D from ``denoising_diffusion_pytorch`` --
-        a different library with a different constructor signature than
-        the ``diffusers`` UNet that ``DiffusionHandler`` is built for.
-
-        The dispatcher must NOT route diffusion_1d to DiffusionHandler;
-        the resulting ``UNet2DConditionModel``-shaped kwargs would
-        produce a confusing ``TypeError`` on ``Unet1D(sample_size=...,
-        cross_attention_dim=64, ...)`` instead of the clean
-        ``NotImplementedError`` callers expect. Pins the narrowing so
-        a future refactor can't silently regress.
+        a different library with a different constructor signature
+        than the ``diffusers`` UNet :class:`DiffusionHandler` is built
+        for. Even though PR 8 adds :class:`Diffusion1dHandler`, the
+        dispatcher MUST NOT route diffusion_1d to DiffusionHandler;
+        the kwarg mismatch would produce a confusing TypeError instead
+        of cleanly running diffusion_1d's own handler. Pins the
+        narrowing so a future refactor can't silently regress.
         """
-        with pytest.raises(NotImplementedError, match="No FamilyHandler"):
-            get_handler(_contract("diffusion_1d", "diffusion"))
+        h = get_handler(_contract("diffusion_1d", "diffusion"))
+        assert not isinstance(h, DiffusionHandler)
+        assert isinstance(h, Diffusion1dHandler)
 
     def test_cgan_2d_routes_to_cgan_mlp_handler(self) -> None:
         # PR 7b: conditional MLP -- same construct signature as
@@ -505,6 +508,22 @@ class TestGetHandler:
         h = get_handler(_contract("gan_bezier", "gan"))
         assert isinstance(h, GanBezierHandler)
 
+    def test_pixel_cnn_pp_2d_routes_to_pixel_cnn_handler(self) -> None:
+        # PR 8: pixelcnn family has one algorithm today; the dispatcher
+        # routes by family alone (no CNN/MLP variant for autoregressive
+        # models).
+        h = get_handler(_contract("pixel_cnn_pp_2d", "pixelcnn"))
+        assert isinstance(h, PixelCnnHandler)
+
+    def test_diffusion_1d_routes_to_diffusion_1d_handler(self) -> None:
+        # PR 8: diffusion family now has TWO handlers behind it. The
+        # dispatcher narrows by algorithm name (diffusion_1d ->
+        # Diffusion1dHandler, diffusion_2d_cond -> DiffusionHandler) --
+        # same pattern construct_model uses internally to dispatch
+        # between Unet1D and UNet2DConditionModel.
+        h = get_handler(_contract("diffusion_1d", "diffusion"))
+        assert isinstance(h, Diffusion1dHandler)
+
     def test_gan_bezier_under_wrong_family_falls_through(self) -> None:
         """Pins the ``family == "gan"`` guard on the gan_bezier
         dispatch (PR 7e review fix): an algorithm named ``gan_bezier``
@@ -525,19 +544,17 @@ class TestGetHandler:
         with pytest.raises(NotImplementedError, match="No FamilyHandler"):
             get_handler(_contract("gan_bezier", "surrogate"))
 
-    @pytest.mark.parametrize(
-        ("algo", "family"),
-        [
-            ("pixel_cnn_pp_2d", "pixelcnn"),  # PixelCnnHandler -- PR 8
-            # Diffusion1dHandler -- PR 8 (Unet1D, different from DiffusionHandler).
-            ("diffusion_1d", "diffusion"),
-        ],
-    )
-    def test_unsupported_combos_raise_with_actionable_message(
-        self, algo: str, family: str
-    ) -> None:
+    def test_unknown_family_raises_with_actionable_message(self) -> None:
+        """Sanity guard: every engiopt algorithm in the manifest today
+        has a handler (PR 8 ships the last two). The
+        NotImplementedError fallback still has to fire for genuinely
+        unknown contracts -- e.g. an OVERRIDES entry typo that names
+        a family no branch handles. Uses the placeholder
+        ``"surrogate"`` family for "anything we haven't shipped a
+        handler for yet".
+        """
         with pytest.raises(NotImplementedError, match="No FamilyHandler"):
-            get_handler(_contract(algo, family))
+            get_handler(_contract("hypothetical_algo", "surrogate"))
 
 
 @pytest.mark.unit
@@ -759,38 +776,94 @@ class TestConstructModel:
         ]
         assert codebook_modules, "engiopt VQGAN must expose a Codebook submodule"
 
-    def test_diffusion_family_rejects_non_unet2dconditionmodel_class(self) -> None:
+    def test_diffusion_family_rejects_unknown_class(self) -> None:
         """Calling ``construct_model(family="diffusion", model_cls=<other>)``
-        raises a clean ``NotImplementedError`` -- not a confusing TypeError.
+        with a class name that's NEITHER ``UNet2DConditionModel`` nor
+        ``Unet1D`` raises a clean ``NotImplementedError`` -- not a
+        confusing TypeError.
 
-        Guards the ``diffusion_1d`` regression path. ``check_signature`` /
-        ``check_checkpoint`` call ``construct_model`` directly (bypassing
-        ``get_handler``), so the gate on ``model_cls.__name__`` is what
-        prevents an ``Unet1D`` candidate from being constructed with
-        diffusers' 10-kwarg signature.
+        ``check_signature`` / ``check_checkpoint`` call
+        ``construct_model`` directly (bypassing ``get_handler``), so
+        the gate on ``model_cls.__name__`` is what prevents an
+        unknown candidate from being constructed with kwargs meant
+        for a sibling architecture. PR 8 added the Unet1D arm; this
+        test pins that the gate still rejects ANY OTHER class name.
         """
 
-        class Unet1D:  # name matters; mirrors denoising_diffusion_pytorch
+        class WeirdDiffuserBackbone:
             def __init__(self, *_args, **_kwargs):
                 pass
 
         with pytest.raises(NotImplementedError, match="UNet2DConditionModel"):
-            construct_model(Unet1D, latent_dim=32, problem=_BEAMS2D, family="diffusion")
+            construct_model(
+                WeirdDiffuserBackbone,
+                latent_dim=32,
+                problem=_BEAMS2D,
+                family="diffusion",
+            )
 
-    @pytest.mark.parametrize(
-        "family",
-        # ``vae`` was here pre-PR-7c; now it's a member of
-        # CONDITIONAL_FAMILIES and shares the cgan branch in
-        # ``construct_model``. The remaining unsupported families are
-        # ``pixelcnn`` (PR 8) and a placeholder ``surrogate`` (no PR
-        # planned -- proxies "an arbitrary new family name").
-        ["pixelcnn", "surrogate"],
-    )
-    def test_unsupported_family_raises_with_actionable_message(
-        self, family: str
-    ) -> None:
+    def test_diffusion_family_uses_unet1d_when_class_matches(self) -> None:
+        """PR 8: the diffusion branch dispatches on ``model_cls.__name__``;
+        when given the real ``Unet1D`` from ``denoising_diffusion_pytorch``,
+        construct_model passes ``dim=_UNET1D_DIM``, ``channels=_UNET1D_CHANNELS``
+        (NOT the 10 diffusers kwargs). Pins the multi-class dispatch
+        independently of the live integration test.
+        """
+        denoising = pytest.importorskip(
+            "denoising_diffusion_pytorch", reason="denoising_diffusion_pytorch required"
+        )
+        model = construct_model(
+            denoising.Unet1D,
+            latent_dim=32,  # unused for diffusion
+            problem=_BEAMS2D,
+            family="diffusion",
+        )
+        assert isinstance(model, denoising.Unet1D)
+        # channels==_UNET1D_CHANNELS is wired through; the only kwarg
+        # that's plumbed by problem ("dim" is fixed at engiopt's
+        # canonical default).
+        assert model.channels == _UNET1D_CHANNELS
+
+    def test_pixelcnn_family_uses_engiopt_canonical_kwargs(self) -> None:
+        """PR 8: pixelcnn routes to engiopt's ``PixelCNNpp`` class.
+        ``construct_model`` calls it with the 7 canonical kwargs from
+        ``pixel_cnn_pp_2d.py:729-737``. Instantiating the real class
+        proves the full kwarg list still matches; an engiopt-side
+        rename surfaces here before the live integration test catches
+        it.
+        """
+        engiopt_pixelcnn = pytest.importorskip(
+            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d", reason="engiopt required"
+        )
+        cls = engiopt_pixelcnn.PixelCNNpp
+
+        model = construct_model(
+            cls,
+            latent_dim=32,  # unused -- PixelCNN has no latent input
+            problem=_BEAMS2D,
+            family="pixelcnn",
+        )
+        assert isinstance(model, cls)
+        # The distinctive structural marker: masked DownShifted convs
+        # at the input layer (autoregressive masking).
+        masked_convs = [
+            type(m).__name__
+            for m in model.modules()
+            if "DownShifted" in type(m).__name__
+        ]
+        assert masked_convs, "engiopt PixelCNNpp must expose DownShifted* convs"
+
+    def test_unsupported_family_raises_with_actionable_message(self) -> None:
+        """Sanity guard: every shipped family today has a branch
+        (cgan / vae / gan / diffusion / vqgan / pixelcnn). The
+        fallthrough still has to fire for a genuinely unknown family
+        name -- e.g. an OVERRIDES typo. ``surrogate`` is the
+        placeholder family for "anything we haven't shipped yet".
+        """
         with pytest.raises(NotImplementedError, match="not yet supported"):
-            construct_model(_CGanProbe, latent_dim=32, problem=_BEAMS2D, family=family)
+            construct_model(
+                _CGanProbe, latent_dim=32, problem=_BEAMS2D, family="surrogate"
+            )
 
     def test_vae_family_uses_cgan_branch(self) -> None:
         """``"vae"`` is a member of :data:`CONDITIONAL_FAMILIES` (PR 7c),
@@ -1434,7 +1507,253 @@ def test_gan_bezier_real_source_passes_under_gan_bezier_handler(
 
 
 # ---------------------------------------------------------------------------
-# Layer 1g: _center_crop_to_design_shape (PR 7a)
+# Layer 1g: PixelCnnHandler (PR 8) -- autoregressive masked-conv
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestPixelCnnHandler:
+    """Construct + forward + family_check against the real engiopt PixelCNNpp.
+
+    Unlike toy-class tests for the gan / cgan handlers, PixelCNN's
+    constructor takes 7 specific kwargs and the only realistic
+    ``model_cls`` is engiopt's ``PixelCNNpp`` -- importing it
+    directly proves the kwarg list still matches engiopt's API.
+    """
+
+    def test_construct_returns_engiopt_pixelcnnpp(self) -> None:
+        engiopt_pixelcnn = pytest.importorskip(
+            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+        )
+        model = PixelCnnHandler().construct(
+            engiopt_pixelcnn.PixelCNNpp, latent_dim=32, problem=_BEAMS2D
+        )
+        assert isinstance(model, engiopt_pixelcnn.PixelCNNpp)
+
+    def test_forward_returns_distribution_params_shape(self) -> None:
+        """Headline assertion: forward returns the mixture-of-logistics
+        parameter tensor with shape ``(B, 3*nr_logistic_mix, H, W)``.
+        NOT a sampled image -- sampling is autoregressive and needs
+        the engiopt loop (out of scope for the contract validator).
+        """
+        engiopt_pixelcnn = pytest.importorskip(
+            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+        )
+        # A tiny shape so the test doesn't burn RAM. PixelCNN++ scales
+        # quadratically in design shape; 16x16 keeps the smoke fast.
+        small = ProblemContract(problem_id="tiny", design_shape=(16, 16), n_conds=2)
+        handler = PixelCnnHandler()
+        model = handler.construct(
+            engiopt_pixelcnn.PixelCNNpp, latent_dim=32, problem=small
+        )
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=small)
+        # 3*nr_logistic_mix is the per-pixel parameterization
+        # (mu + log_sigma + logits, all per mixture component).
+        assert out.shape == (2, 3 * _PIXELCNN_NR_LOGISTIC_MIX, 16, 16)
+
+    @pytest.mark.parametrize(
+        ("problem_id", "design_shape", "n_conds"),
+        [
+            ("power_electronics", (20,), 0),  # 1D
+            ("heatconduction3d", (8, 8, 8), 2),  # 3D
+        ],
+    )
+    def test_forward_rejects_non_2d_problems_with_clear_message(
+        self, problem_id: str, design_shape: tuple[int, ...], n_conds: int
+    ) -> None:
+        """PixelCNN is a 2D-only model (masked Conv2d throughout).
+        Pairing with a 1D or 3D problem is unsupported -- guard fires
+        with ``ValueError`` BEFORE PyTorch raises a cryptic shape
+        error. Mirrors :class:`VqganHandler`'s 2D-only guard.
+        """
+        engiopt_pixelcnn = pytest.importorskip(
+            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+        )
+        bad = ProblemContract(
+            problem_id=problem_id, design_shape=design_shape, n_conds=n_conds
+        )
+        handler = PixelCnnHandler()
+        # Construction is shape-agnostic -- the kwargs come from
+        # canonical Args defaults + n_conds, no design_shape.
+        model = handler.construct(
+            engiopt_pixelcnn.PixelCNNpp, latent_dim=32, problem=bad
+        )
+        with pytest.raises(ValueError, match="only supports 2D problems"):
+            handler.forward(model, batch_size=2, latent_dim=32, problem=bad)
+
+    def test_family_check_passes_on_engiopt_pixelcnnpp(self) -> None:
+        engiopt_pixelcnn = pytest.importorskip(
+            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+        )
+        handler = PixelCnnHandler()
+        model = handler.construct(
+            engiopt_pixelcnn.PixelCNNpp, latent_dim=32, problem=_BEAMS2D
+        )
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert extras["masked_conv_modules"]
+        assert "masked" in detail.lower() or "autoregressive" in detail.lower()
+
+    def test_family_check_fails_on_plain_conv(self) -> None:
+        """A plain Conv generator (no DownShifted masking) is not the
+        PixelCNN family. The autoregressive structure is the
+        distinguishing feature."""
+
+        class _PlainConv(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.conv = nn.Conv2d(1, 1, kernel_size=3, padding=1)
+
+            def forward(self, x: th.Tensor) -> th.Tensor:
+                return self.conv(x)
+
+        ok, _detail, extras = PixelCnnHandler().family_check(_PlainConv())
+        assert ok is False
+        assert extras["masked_conv_modules"] == []
+
+
+@pytest.mark.unit
+def test_pixel_cnn_pp_2d_real_source_passes_under_pixel_cnn_handler(
+    pixel_cnn_pp_2d_path: Path,
+) -> None:
+    """The canonical pixel_cnn_pp_2d source builds + runs + family-checks
+    cleanly. Mirrors the live-engiopt integration tests for the other
+    PR 7+ handlers.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.contract_validator import _import_candidate
+
+    mod = _import_candidate(pixel_cnn_pp_2d_path)
+    contract = ALGORITHM_MANIFEST["pixel_cnn_pp_2d"]
+    handler = get_handler(contract)
+    assert isinstance(handler, PixelCnnHandler)
+
+    cls = getattr(mod, contract.class_names[contract.primary_model_type])
+    # Small 2D shape -- 16x16 keeps the test fast.
+    problem = ProblemContract(problem_id="tiny", design_shape=(16, 16), n_conds=2)
+    model = handler.construct(cls, latent_dim=32, problem=problem)
+    model.eval()
+
+    ok, _detail, _extras = handler.family_check(model)
+    assert ok
+
+    out = handler.forward(model, batch_size=2, latent_dim=32, problem=problem)
+    assert out.shape == (2, 3 * _PIXELCNN_NR_LOGISTIC_MIX, 16, 16)
+
+
+# ---------------------------------------------------------------------------
+# Layer 1h: Diffusion1dHandler (PR 8) -- denoising_diffusion_pytorch Unet1D
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestDiffusion1dHandler:
+    """Construct + forward + family_check against the real Unet1D class."""
+
+    def test_construct_returns_real_unet1d(self) -> None:
+        denoising = pytest.importorskip("denoising_diffusion_pytorch")
+        model = Diffusion1dHandler().construct(
+            denoising.Unet1D, latent_dim=32, problem=_BEAMS2D
+        )
+        assert isinstance(model, denoising.Unet1D)
+
+    def test_forward_returns_input_shape(self) -> None:
+        """Headline assertion: Unet1D forward returns a Tensor with the
+        SAME shape as the input. The validator's downstream output
+        check only needs a Tensor (not a tuple, no ``.sample`` unwrap).
+        """
+        denoising = pytest.importorskip("denoising_diffusion_pytorch")
+        handler = Diffusion1dHandler()
+        # 1D problem with a small seq_length so the test is fast.
+        problem = ProblemContract(problem_id="tiny_1d", design_shape=(64,), n_conds=0)
+        model = handler.construct(denoising.Unet1D, latent_dim=32, problem=problem)
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=problem)
+        assert out.shape == (2, _UNET1D_CHANNELS, 64)
+
+    def test_forward_flattens_multi_dim_design_shape(self) -> None:
+        """Unet1D operates on flat sequences. For multi-dim problems
+        the handler flattens ``design_shape`` to ``prod(design_shape)``
+        -- mirrors what engiopt's diffusion_1d.py:179 does with
+        GaussianDiffusion1D's ``seq_length=np.prod(design_shape)``.
+        Pins this so a future refactor doesn't accidentally try to
+        pass a multi-dim tensor to Unet1D.
+        """
+        denoising = pytest.importorskip("denoising_diffusion_pytorch")
+        handler = Diffusion1dHandler()
+        # 2D shape would normally go to diffusion_2d_cond, but the
+        # handler should still produce a sensible 1D-flattened result.
+        problem = ProblemContract(problem_id="tiny_2d", design_shape=(8, 8), n_conds=0)
+        model = handler.construct(denoising.Unet1D, latent_dim=32, problem=problem)
+        out = handler.forward(model, batch_size=2, latent_dim=32, problem=problem)
+        # 8*8 = 64 flattened seq_length
+        assert out.shape == (2, _UNET1D_CHANNELS, 64)
+
+    def test_family_check_passes_on_real_unet1d(self) -> None:
+        denoising = pytest.importorskip("denoising_diffusion_pytorch")
+        handler = Diffusion1dHandler()
+        model = handler.construct(denoising.Unet1D, latent_dim=32, problem=_BEAMS2D)
+        ok, detail, extras = handler.family_check(model)
+        assert ok is True
+        assert extras["sinusoidal_modules"]
+        assert (
+            "sinusoidal" in detail.lower()
+            or "denoising" in detail.lower()
+            or "diffusion" in detail.lower()
+        )
+
+    def test_family_check_fails_on_diffusers_unet(self) -> None:
+        """The other diffusion variant -- diffusers' UNet2DConditionModel
+        -- has its own time-embedding (``Timesteps``, NOT
+        ``SinusoidalPosEmb``). family_check distinguishes the two
+        cleanly, so dispatcher misroutes surface immediately at the
+        handler level.
+        """
+        from diffusers import UNet2DConditionModel
+
+        # Build the diffusers UNet via construct_model so it's a real
+        # one, not a stub. (The 10 canonical kwargs run on it cleanly.)
+        diffusers_unet = construct_model(
+            UNet2DConditionModel,
+            latent_dim=32,
+            problem=_BEAMS2D,
+            family="diffusion",
+        )
+        ok, _detail, extras = Diffusion1dHandler().family_check(diffusers_unet)
+        assert ok is False
+        assert extras["sinusoidal_modules"] == []
+
+
+@pytest.mark.unit
+def test_diffusion_1d_real_source_passes_under_diffusion_1d_handler(
+    diffusion_1d_path: Path,
+) -> None:
+    """The canonical diffusion_1d source builds + runs + family-checks
+    cleanly. Mirrors the live-engiopt integration tests for the other
+    PR 7+ handlers.
+    """
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+    from benchmarks.shared.contract_validator import _import_candidate
+
+    mod = _import_candidate(diffusion_1d_path)
+    contract = ALGORITHM_MANIFEST["diffusion_1d"]
+    handler = get_handler(contract)
+    assert isinstance(handler, Diffusion1dHandler)
+
+    cls = getattr(mod, contract.class_names[contract.primary_model_type])
+    # Small 1D problem (e.g., power_electronics-style).
+    problem = ProblemContract(problem_id="tiny_1d", design_shape=(64,), n_conds=0)
+    model = handler.construct(cls, latent_dim=32, problem=problem)
+    model.eval()
+
+    ok, _detail, _extras = handler.family_check(model)
+    assert ok
+
+    out = handler.forward(model, batch_size=2, latent_dim=32, problem=problem)
+    assert out.shape == (2, _UNET1D_CHANNELS, 64)
+
+
+# ---------------------------------------------------------------------------
+# Layer 1i: _center_crop_to_design_shape (PR 7a)
 # ---------------------------------------------------------------------------
 
 
