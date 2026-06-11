@@ -56,10 +56,9 @@ def mock_paper():
 @pytest.mark.unit
 def test_search_arxiv_success(mock_paper):
     """Test successful ArXiv search."""
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([mock_paper])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch(
+        "src.tools.arxiv_tools._CLIENT.results", return_value=iter([mock_paper])
+    ):
         result = search_arxiv.invoke(
             {"query": "attention mechanisms", "max_results": 5}
         )
@@ -72,10 +71,7 @@ def test_search_arxiv_success(mock_paper):
 @pytest.mark.unit
 def test_search_arxiv_no_results():
     """Test search with no results."""
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch("src.tools.arxiv_tools._CLIENT.results", return_value=iter([])):
         result = search_arxiv.invoke({"query": "nonexistent topic xyz123"})
 
     assert "No papers found" in result
@@ -101,10 +97,9 @@ def test_search_arxiv_truncates_authors(mock_paper):
         author.name = f"Author {i}"
     mock_paper.authors = extra_authors
 
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([mock_paper])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch(
+        "src.tools.arxiv_tools._CLIENT.results", return_value=iter([mock_paper])
+    ):
         result = search_arxiv.invoke({"query": "test"})
 
     assert "et al." in result
@@ -116,10 +111,9 @@ def test_search_arxiv_truncates_summary(mock_paper):
     """Test that long summaries are truncated."""
     mock_paper.summary = "x" * 500  # Longer than SUMMARY_PREVIEW_LENGTH
 
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([mock_paper])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch(
+        "src.tools.arxiv_tools._CLIENT.results", return_value=iter([mock_paper])
+    ):
         result = search_arxiv.invoke({"query": "test"})
 
     assert "..." in result
@@ -128,10 +122,10 @@ def test_search_arxiv_truncates_summary(mock_paper):
 @pytest.mark.unit
 def test_search_arxiv_default_max_results():
     """Test search uses default max_results of 5."""
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search) as mock:
+    with (
+        patch("src.tools.arxiv_tools.arxiv.Search") as mock,
+        patch("src.tools.arxiv_tools._CLIENT.results", return_value=iter([])),
+    ):
         search_arxiv.invoke({"query": "test"})
 
     # Check that max_results was set to 5 (default)
@@ -148,10 +142,9 @@ def test_search_arxiv_default_max_results():
 @pytest.mark.unit
 def test_get_arxiv_paper_success(mock_paper):
     """Test successful paper retrieval."""
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([mock_paper])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch(
+        "src.tools.arxiv_tools._CLIENT.results", return_value=iter([mock_paper])
+    ):
         result = get_arxiv_paper.invoke({"arxiv_id": "1706.03762"})
 
     assert "Attention Is All You Need" in result
@@ -175,10 +168,10 @@ def test_get_arxiv_paper_with_prefix():
     mock_paper.categories = ["cs.AI"]
     mock_paper.doi = None
 
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([mock_paper])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search) as mock:
+    with (
+        patch("src.tools.arxiv_tools.arxiv.Search") as mock,
+        patch("src.tools.arxiv_tools._CLIENT.results", return_value=iter([mock_paper])),
+    ):
         result = get_arxiv_paper.invoke({"arxiv_id": "arxiv:1234.5678"})
 
     # Should strip the prefix
@@ -190,10 +183,7 @@ def test_get_arxiv_paper_with_prefix():
 @pytest.mark.unit
 def test_get_arxiv_paper_not_found():
     """Test paper retrieval when paper not found."""
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch("src.tools.arxiv_tools._CLIENT.results", return_value=iter([])):
         result = get_arxiv_paper.invoke({"arxiv_id": "0000.00000"})
 
     assert "not found" in result
@@ -215,10 +205,9 @@ def test_get_arxiv_paper_no_doi(mock_paper):
     """Test paper display when DOI is None."""
     mock_paper.doi = None
 
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([mock_paper])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch(
+        "src.tools.arxiv_tools._CLIENT.results", return_value=iter([mock_paper])
+    ):
         result = get_arxiv_paper.invoke({"arxiv_id": "1706.03762"})
 
     assert "DOI:" in result
@@ -304,10 +293,7 @@ def test_search_arxiv_multiple_results():
         paper.pdf_url = f"http://arxiv.org/pdf/2020.{i:05d}"
         papers.append(paper)
 
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter(papers)
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search):
+    with patch("src.tools.arxiv_tools._CLIENT.results", return_value=iter(papers)):
         result = search_arxiv.invoke({"query": "test", "max_results": 3})
 
     assert "Found 3 papers" in result
@@ -330,10 +316,10 @@ def test_get_arxiv_paper_strips_arxiv_capital_prefix():
     mock_paper.categories = []
     mock_paper.doi = None
 
-    mock_search = MagicMock()
-    mock_search.results.return_value = iter([mock_paper])
-
-    with patch("src.tools.arxiv_tools.arxiv.Search", return_value=mock_search) as mock:
+    with (
+        patch("src.tools.arxiv_tools.arxiv.Search") as mock,
+        patch("src.tools.arxiv_tools._CLIENT.results", return_value=iter([mock_paper])),
+    ):
         get_arxiv_paper.invoke({"arxiv_id": "arXiv:1234.5678"})
 
     # Should handle both lowercase and mixed case prefix
