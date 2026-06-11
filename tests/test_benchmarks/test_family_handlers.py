@@ -745,9 +745,12 @@ class TestConstructModel:
         # The model should be a real diffusers UNet -- not a stub.
         assert isinstance(model, UNet2DConditionModel)
         # encoder_hid_dim is wired to problem.n_conds (engiopt convention).
-        assert model.config.encoder_hid_dim == _BEAMS2D.n_conds
+        # construct() is typed th.Tensor | nn.Module; the diffusers isinstance
+        # above can't narrow it (diffusers is untyped), so .config trips
+        # union-attr only when torch is installed locally -- silence it.
+        assert model.config.encoder_hid_dim == _BEAMS2D.n_conds  # type: ignore[union-attr]
         # Sample-size matches the problem's design_shape (B, 1, H, W).
-        assert tuple(model.config.sample_size) == _BEAMS2D.design_shape
+        assert tuple(model.config.sample_size) == _BEAMS2D.design_shape  # type: ignore[union-attr, arg-type]
 
     def test_vqgan_family_uses_engiopt_canonical_kwargs(self) -> None:
         # PR 6: vqgan routes to engiopt's own ``VQGAN`` class.
@@ -1050,7 +1053,10 @@ class TestDiffusionHandler:
             UNet2DConditionModel, latent_dim=32, problem=_BEAMS2D
         )
         assert isinstance(model, UNet2DConditionModel)
-        assert model.config.encoder_hid_dim == _BEAMS2D.n_conds
+        # construct() typed th.Tensor | nn.Module; see note above -- the
+        # untyped-diffusers isinstance can't narrow, so .config trips
+        # union-attr only with torch installed.
+        assert model.config.encoder_hid_dim == _BEAMS2D.n_conds  # type: ignore[union-attr]
 
     def test_forward_returns_noise_prediction_matching_input_shape(self) -> None:
         from diffusers import UNet2DConditionModel
