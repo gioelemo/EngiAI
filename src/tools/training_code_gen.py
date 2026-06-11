@@ -191,9 +191,9 @@ def _check_family_and_forward(  # noqa: PLR0913, PLR0911 -- one return per failu
     family-specific. :func:`benchmarks.shared.family_handlers.get_handler`
     picks the right :class:`FamilyHandler` for ``contract``; this function
     orchestrates the handler calls and the family-agnostic output-shape
-    check (reshape into ``problem.design_shape``). Families without a
-    handler raise ``NotImplementedError`` -- subsequent PRs add
-    handlers (diffusion, VQGAN, ...).
+    check (reshape into ``problem.design_shape``). A family without a
+    handler raises ``NotImplementedError`` -- today only cgan_bezier
+    (which is excluded from the manifest).
 
     ``problem`` supplies the default ``n_conds`` and ``design_shape``;
     pass explicit ``n_conds=`` / ``design_shape=`` to override

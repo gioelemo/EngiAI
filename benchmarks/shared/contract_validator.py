@@ -107,10 +107,10 @@ except KeyError as _missing_problem_exc:  # pragma: no cover - misconfig guard
 # ``cgan_cnn_2d/cgan_cnn_2d.py`` ``Args.latent_dim`` default
 # (critically 32, not the DCGAN-paper 100) so the validator doesn't
 # falsely reject a candidate that specialised its generator for the
-# eval companion's 32-dim latent space. A future PR can promote this
-# to ``AlgorithmContract.default_latent_dim`` so each engiopt
-# algorithm carries its own canonical probe value; until then, 32 is
-# the right default for every algorithm we validate today.
+# eval companion's 32-dim latent space. This could later move to an
+# ``AlgorithmContract.default_latent_dim`` field so each engiopt
+# algorithm carries its own canonical probe value; for now 32 is the
+# right default for every algorithm we validate today.
 PROBE_LATENT_DIM = 32
 
 # The default :class:`AlgorithmContract` every check is parameterised
@@ -120,8 +120,8 @@ PROBE_LATENT_DIM = 32
 # from those two facts. Defaulting to ``cgan_cnn_2d`` is the first
 # algorithm the training-code benchmark validates end-to-end; pass
 # ``contract=`` to :func:`validate` to target any other entry in
-# :data:`ALGORITHM_MANIFEST` (PR 4 wired gan_2d through
-# ``GanMlpHandler``; PR 5+ extends the dispatcher).
+# :data:`ALGORITHM_MANIFEST` (the dispatcher in ``family_handlers`` routes
+# each family to its handler).
 #
 # ``ALGORITHM_MANIFEST`` is empty when engiopt is unavailable -- engiopt
 # is a hard dependency in ``pyproject.toml`` so this only fires in a
@@ -131,7 +131,7 @@ PROBE_LATENT_DIM = 32
 # warning logged by ``introspect_engiopt_algorithm``). We deliberately do
 # *not* fall back to a hard-coded contract literal: that would create a
 # second source of truth that silently drifts when engiopt renames
-# classes or model_types upstream, defeating the point of PR 1's
+# classes or model_types upstream, defeating the point of the
 # auto-introspection.
 _DEFAULT_ALGORITHM_ID = "cgan_cnn_2d"
 try:
@@ -571,9 +571,8 @@ def check_signature(
     Dispatches the constructor call through
     :func:`benchmarks.shared.family_handlers.construct_model`, which
     knows each family's kwargs (``(latent_dim, n_conds, design_shape)``
-    for cgan; ``(latent_dim, design_shape)`` for gan; the remaining
-    families raise ``NotImplementedError`` here until subsequent PRs
-    add their construction rules). The check passes iff the construction
+    for cgan; ``(latent_dim, design_shape)`` for gan; and the diffusion,
+    vqgan, and pixelcnn variants). The check passes iff the construction
     succeeds with the family-correct kwargs.
     """
     class_name = contract.class_names[contract.primary_model_type]
@@ -714,7 +713,7 @@ def check_artifact_name(
 ) -> ContractResult:
     """Contract 4: source logs a ``_<primary_model_type>`` artifact with a ``seed_{seed}`` alias.
 
-    The exact pattern in ``evaluate_cgan_cnn_2d.py:71-73`` is
+    The exact pattern in ``evaluate_cgan_cnn_2d.py`` is
     ``{problem_id}_{algo}_<primary_model_type>:seed_{seed}``. We don't
     call wandb; we walk the AST for ``wandb.Artifact(...)`` and
     ``wandb.log_artifact(..., aliases=[...])`` call sites and match the
@@ -898,7 +897,7 @@ def main() -> int:
     )
     # ``--algorithm`` selects which engiopt algorithm contract drives
     # the symbol / signature / checkpoint / artifact-name conventions
-    # (class name, primary_model_type, family). PR 4's family-handler
+    # (class name, primary_model_type, family). The family-handler
     # dispatcher routes the construction + forward to the right shape.
     ap.add_argument(
         "--algorithm",

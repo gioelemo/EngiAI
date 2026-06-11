@@ -857,10 +857,10 @@ class TestConstructModel:
         """Sanity guard: every shipped family today has a branch
         (cgan / vae / gan / diffusion / vqgan / pixelcnn). The
         fallthrough still has to fire for a genuinely unknown family
-        name -- e.g. an OVERRIDES typo. ``surrogate`` is the
-        placeholder family for "anything we haven't shipped yet".
+        name -- e.g. an OVERRIDES typo. ``surrogate`` is a stand-in
+        for any family with no construct branch.
         """
-        with pytest.raises(NotImplementedError, match="not yet supported"):
+        with pytest.raises(NotImplementedError, match="unknown family"):
             construct_model(
                 _CGanProbe, latent_dim=32, problem=_BEAMS2D, family="surrogate"
             )

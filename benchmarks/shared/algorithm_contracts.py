@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 # Family registry
 # ---------------------------------------------------------------------------
 # The set of architecture families each algorithm contract belongs to. Each
-# family gets its own validator/forward-pass handler (added in PR 2+).
+# family gets its own validator/forward-pass handler in ``family_handlers``.
 # Listed in order of expected prevalence in engiopt.
 FAMILIES: frozenset[str] = frozenset(
     {
