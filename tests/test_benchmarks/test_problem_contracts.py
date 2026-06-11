@@ -29,6 +29,7 @@ from unittest.mock import patch
 import pytest
 
 from benchmarks.shared.problem_contracts import (
+    _EXCLUDED_PROBLEMS,
     OVERRIDES,
     PROBLEM_MANIFEST,
     ProblemContract,
@@ -344,8 +345,45 @@ _EXPECTED_VIABLE_PROBLEMS: frozenset[str] = frozenset(
 def test_manifest_contains_all_expected_problems(_engibench_available: None) -> None:
     """If this fails on an upgrade, engibench has added or renamed problems
     OR airfoil's design_space changed to a single Box.
+
+    Note: problems engibench ships but that the benchmark intentionally
+    defers live in :data:`_EXCLUDED_PROBLEMS`, not here -- see
+    :func:`test_excluded_problems_are_discovered_but_kept_out_of_manifest`.
     """
     assert set(PROBLEM_MANIFEST.keys()) == _EXPECTED_VIABLE_PROBLEMS
+
+
+@pytest.mark.unit
+def test_excluded_problems_are_discovered_but_kept_out_of_manifest(
+    _engibench_available: None,
+) -> None:
+    """``_EXCLUDED_PROBLEMS`` are deliberately deferred: engibench *discovers*
+    them (they're in ``BUILTIN_PROBLEMS``) but ``_build_manifest`` skips them,
+    so they never reach ``PROBLEM_MANIFEST`` or any downstream consumer.
+
+    Pins the intentional exclusion so it can't silently regress: if the
+    denylist is dropped, an excluded problem leaks into the manifest and
+    ``test_manifest_contains_all_expected_problems`` flips red; if engibench
+    stops shipping an excluded problem (or its discovery dep goes missing),
+    the first assertion here flags the stale denylist entry.
+
+    Concretely today: ``thermoelastic3d`` ships in engibench but is not yet
+    wired into the benchmark (its module's top-level ``import napari`` is why
+    ``engibench[all]`` is pinned). It must be discoverable but excluded.
+    """
+    from engibench.utils.all_problems import BUILTIN_PROBLEMS
+
+    assert _EXCLUDED_PROBLEMS, "expected at least one deferred problem"
+    for problem_id in _EXCLUDED_PROBLEMS:
+        assert problem_id in BUILTIN_PROBLEMS, (
+            f"{problem_id!r} is in _EXCLUDED_PROBLEMS but engibench no longer "
+            "ships it -- drop the stale denylist entry."
+        )
+        assert problem_id not in PROBLEM_MANIFEST, (
+            f"{problem_id!r} leaked into PROBLEM_MANIFEST despite the denylist."
+        )
+    # The two sets must be disjoint by construction.
+    assert _EXCLUDED_PROBLEMS.isdisjoint(PROBLEM_MANIFEST)
 
 
 @pytest.mark.unit
