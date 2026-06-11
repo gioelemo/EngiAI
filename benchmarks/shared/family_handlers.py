@@ -17,54 +17,53 @@ forward to the handler returned by :func:`get_handler`; the
 output-shape check (reshape into ``problem.design_shape``) stays in the
 validator because it's the same for every family.
 
-Handlers shipped so far:
+Handler inventory -- every engiopt algorithm in
+:data:`ALGORITHM_MANIFEST` is covered:
 
-* :class:`CGanCnnHandler` -- cgan_cnn_2d (PR 4), cgan_cnn_3d (PR 7a +
-  PR 7b; output center-cropped to ``problem.design_shape`` to bridge
+* :class:`CGanCnnHandler` -- cgan_cnn_2d, cgan_cnn_3d. The 3D output
+  is center-cropped to ``problem.design_shape`` to bridge
   Generator3D's fixed 64^3 emission, plus a ``primary_checkpoint_key``
-  override for the engiopt-side state_dict-key divergence).
-* :class:`GanMlpHandler` -- gan_2d (PR 4), gan_1d (PR 7d). The 1D
-  variant's Generator additionally takes a ``design_normalizer``
-  kwarg, auto-detected and injected as a :class:`_DummyNormalizer`
-  by :func:`construct_model`.
-* :class:`DiffusionHandler` -- diffusion_2d_cond (PR 5). UNet
-  denoiser from the ``diffusers`` library.
-* :class:`VqganHandler` -- vqgan (PR 6). VQ-VAE-style codebook +
+  override for the engiopt-side state_dict-key divergence.
+* :class:`GanMlpHandler` -- gan_2d, gan_1d. The 1D variant's
+  Generator additionally takes a ``design_normalizer`` kwarg,
+  auto-detected and injected as a :class:`_DummyNormalizer` by
+  :func:`construct_model`.
+* :class:`DiffusionHandler` -- diffusion_2d_cond. UNet denoiser from
+  the ``diffusers`` library.
+* :class:`VqganHandler` -- vqgan. VQ-VAE-style codebook +
   encoder/decoder from engiopt's own ``VQGAN`` class.
-* :class:`CGanMlpHandler` -- cgan_2d (PR 7b), cgan_1d (PR 7d). The
-  1D variant's Generator additionally takes ``design_normalizer`` +
+* :class:`CGanMlpHandler` -- cgan_2d, cgan_1d. The 1D variant's
+  Generator additionally takes ``design_normalizer`` +
   ``conds_normalizer`` kwargs -- same auto-detect path as gan_1d.
-* :class:`GanCnnHandler` -- gan_cnn_2d (PR 7b). Unconditional CNN --
-  same construct signature as GanMlp but spatial ``(B, L, 1, 1)`` z.
-* :class:`VaeHandler` -- cgan_vae (PR 7c). Generator3D from the
-  3-net VAE bundle; cgan-shaped constructor and a center-crop on
-  the hardcoded 64^3 output (same trick as CGanCnnHandler for
-  cgan_cnn_3d).
-* :class:`GanBezierHandler` -- gan_bezier (PR 7e). Bezier-parametric
+* :class:`GanCnnHandler` -- gan_cnn_2d. Unconditional CNN -- same
+  construct signature as GanMlp but spatial ``(B, L, 1, 1)`` z.
+* :class:`VaeHandler` -- cgan_vae. Generator3D from the 3-net VAE
+  bundle; cgan-shaped constructor and a center-crop on the hardcoded
+  64^3 output (same trick as CGanCnnHandler for cgan_cnn_3d).
+* :class:`GanBezierHandler` -- gan_bezier. Bezier-parametric
   Generator with a fundamentally different shape than the other gans:
   no ``design_shape``, 4 bezier-specific construction kwargs (auto-
   detected via ``n_control_points`` in the gan branch of
   :func:`construct_model`), ``(c, z)`` forward signature, and a
-  6-tuple output we unwrap to the data-points tensor. (cgan_bezier
-  needs the same plumbing on the cgan branch, but its engiopt
-  source ships without ``evaluate_cgan_bezier.py`` so the algorithm
-  never reaches the manifest -- deferred until engiopt closes that
-  gap.)
-* :class:`PixelCnnHandler` -- pixel_cnn_pp_2d (PR 8). PixelCNN++
+  6-tuple output we unwrap to the data-points tensor.
+* :class:`PixelCnnHandler` -- pixel_cnn_pp_2d. PixelCNN++
   autoregressive model with the distinctive ``DownShifted*`` masked
   convolutions. Forward returns mixture-of-logistics distribution
   parameters, NOT a sampled image (sampling is autoregressive and
   algorithm-specific). 2D-only.
-* :class:`Diffusion1dHandler` -- diffusion_1d (PR 8). ``Unet1D`` from
+* :class:`Diffusion1dHandler` -- diffusion_1d. ``Unet1D`` from
   ``denoising_diffusion_pytorch`` -- a separate library from the
   ``diffusers`` UNet :class:`DiffusionHandler` wraps. 2-kwarg
   constructor (``dim``, ``channels``), ``(x, time)`` forward signature
   with ``x`` shaped ``(B, 1, prod(design_shape))``.
 
-All engiopt algorithms in :data:`ALGORITHM_MANIFEST` today have a
-handler. cgan_bezier is the only known remaining algorithm (engiopt
-ships its source without ``evaluate_cgan_bezier.py``, blocking
-manifest entry until that gap closes upstream).
+``cgan_bezier`` is the one engiopt algorithm with no handler: it is
+intentionally excluded from :data:`ALGORITHM_MANIFEST` because engiopt
+ships its training file (``cgan_bezier.py``) without the required
+``evaluate_cgan_bezier.py`` companion, so it never passes the
+algorithm-discovery filter. It would reuse the cgan branch with a
+bezier detour analogous to :class:`GanBezierHandler` if that companion
+were added upstream.
 """
 
 from __future__ import annotations
@@ -134,7 +133,7 @@ _BEZIER_N_DATA_POINTS = 192
 
 # Canonical engiopt defaults for the pixelcnn family. Match the
 # ``Args`` dataclass defaults in
-# ``engiopt/pixel_cnn_pp_2d/pixel_cnn_pp_2d.py:66-74``. Shared by
+# ``engiopt/pixel_cnn_pp_2d/pixel_cnn_pp_2d.py``. Shared by
 # :func:`construct_model`'s pixelcnn branch.
 _PIXELCNN_NR_RESNET = 5
 _PIXELCNN_NR_FILTERS = 160
@@ -145,7 +144,7 @@ _PIXELCNN_DROPOUT_P = 0.5
 
 # Canonical engiopt defaults for the ``denoising_diffusion_pytorch``
 # Unet1D variant. Match the ``Args`` dataclass defaults in
-# ``engiopt/diffusion_1d/diffusion_1d.py:121-123``. Shared by
+# ``engiopt/diffusion_1d/diffusion_1d.py``. Shared by
 # :func:`construct_model`'s diffusion branch (Unet1D arm) and
 # :class:`Diffusion1dHandler.forward`.
 _UNET1D_DIM = 32
@@ -253,15 +252,17 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
         normalizer kwargs are auto-detected via :func:`_signature_takes`
         and injected as :class:`_DummyNormalizer` instances -- no
         change for cgan_2d / cgan_cnn_* whose Generators don't
-        declare them. (cgan_bezier needs 9+ extra kwargs on top --
-        joins the dispatch in PR 7e.)
+        declare them. (cgan_bezier would need 9+ extra kwargs on top,
+        but it has no handler -- see the module docstring.)
       * ``vae`` family (cgan_vae -- Generator3D class): same signature
         as cgan, ``(latent_dim, n_conds, design_shape)``. Treated as a
         conditional family (member of :data:`CONDITIONAL_FAMILIES`) so
         the cgan branch handles it without a dedicated body.
-      * ``gan`` family (gan_2d, gan_cnn_2d, gan_1d): ``(latent_dim,
-        design_shape)`` plus, for gan_1d only, ``design_normalizer``
-        (same auto-detect pattern). (gan_bezier joins in PR 7e.)
+      * ``gan`` family (gan_2d, gan_cnn_2d, gan_1d, gan_bezier):
+        ``(latent_dim, design_shape)`` plus, for gan_1d only,
+        ``design_normalizer`` (same auto-detect pattern). gan_bezier
+        takes a different signature entirely via the ``n_control_points``
+        bezier detour (see the gan branch below).
       * ``diffusion`` family. Two incompatible architectures behind
         one family label, gated by ``model_cls.__name__``:
 
@@ -321,8 +322,7 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
             "n_conds": problem.n_conds,
             "design_shape": problem.design_shape,
         }
-        # cgan_1d (and the conditional bezier variant cgan_bezier in
-        # PR 7e) declare extra ``design_normalizer`` /
+        # cgan_1d declares extra ``design_normalizer`` /
         # ``conds_normalizer`` kwargs on top of the canonical cgan
         # signature. Detect via ``_signature_takes`` and inject
         # :class:`_DummyNormalizer` instances -- zero-touch for
@@ -342,9 +342,8 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
         # constructors only -- and switch to the bezier kwarg set.
         # See :data:`_BEZIER_NOISE_DIM` etc. for the canonical values.
         # (cgan_bezier would take the cgan branch above with an
-        # analogous detour; not wired today because the engiopt
-        # source ships without ``evaluate_cgan_bezier.py`` so the
-        # algorithm never reaches the manifest.)
+        # analogous detour, but it has no handler -- see the module
+        # docstring for why.)
         if _signature_takes(model_cls, "n_control_points"):
             return model_cls(
                 latent_dim=latent_dim,
@@ -376,17 +375,17 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
         # ``construct_model`` docstring's "Note on latent_dim" for
         # the broader rationale.
         #
-        # Engiopt-canonical kwargs from ``vqgan.py:793-806`` (Args
+        # Engiopt-canonical kwargs from ``vqgan.py`` (Args
         # defaults). image_size=128 is engiopt's canonical upsampled
         # input size; the eval companion resizes the VQGAN's
         # ``(B, 1, 128, 128)`` output back to ``problem.design_shape``
-        # (see ``evaluate_vqgan.py:181-182``). latent_size mirrors
-        # engiopt's own formula at ``vqgan.py:682``:
+        # (see ``evaluate_vqgan.py``). latent_size mirrors
+        # engiopt's own formula at ``vqgan.py``:
         # ``image_size // 2 ** (len(encoder_channels) - 2)``. The
         # ``len - 2`` is structural -- the encoder loops over
         # ``len(channels) - 1`` stage transitions but skips the
         # downsample on the last (bottom) stage (see
-        # ``vqgan.py:212``: ``if i != len(channels) - 2``), so the
+        # ``vqgan.py``: ``if i != len(channels) - 2``), so the
         # spatial halvings count is ``len(channels) - 2``. With the
         # 5-entry default that's 3 halvings -> 128 // 8 = 16.
         encoder_channels: tuple[int, ...] = (64, 64, 128, 128, 256)
@@ -459,7 +458,7 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
     if family == "pixelcnn":
         # PixelCNN++ (engiopt-local ``PixelCNNpp`` class). 5 required
         # kwargs + ``input_channels`` (fixed at 1 to match engiopt's
-        # instantiation at pixel_cnn_pp_2d.py:735) +
+        # instantiation at pixel_cnn_pp_2d.py) +
         # ``nr_conditions=problem.n_conds`` (the only kwarg that varies
         # by problem). All non-conditional kwargs come from the
         # canonical engiopt ``Args`` defaults.
@@ -473,10 +472,10 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
             nr_conditions=problem.n_conds,
         )
     msg = (
-        f"construct_model: family {family!r} is not yet supported. "
-        "Currently the validator routes cgan, vae, gan, diffusion, "
-        "vqgan, and pixelcnn families through the family-aware "
-        "constructor. Add a new branch here for any additional family."
+        f"construct_model: unknown family {family!r}. Expected one of "
+        "cgan, vae, gan, diffusion, vqgan, pixelcnn. This points to a bad "
+        "family field in ALGORITHM_MANIFEST, or a new engiopt family that "
+        "needs a branch added here."
     )
     raise NotImplementedError(msg)
 
@@ -495,7 +494,7 @@ def _center_crop_to_design_shape(
     spatial volume LARGER than the problem's native shape -- e.g.
     ``cgan_cnn_3d``'s Generator3D always emits a ``64 x 64 x 64``
     volume, and the eval companion at
-    ``evaluate_cgan_cnn_3d.py:104-109`` center-crops to the actual
+    ``evaluate_cgan_cnn_3d.py`` center-crops to the actual
     problem shape ``(51, 51, 51)`` with hard-coded indices
     ``crop_start = (64 - 51) // 2``. We mirror that crop here so the
     validator's numel-based output-shape check passes.
@@ -649,7 +648,7 @@ class CGanCnnHandler(FamilyHandler):
         # Some cgan_cnn architectures emit a spatial volume larger than
         # the problem's native shape and rely on the eval companion to
         # crop. cgan_cnn_3d's Generator3D is the canonical case --
-        # ``evaluate_cgan_cnn_3d.py:104-109`` center-crops 64^3 to
+        # ``evaluate_cgan_cnn_3d.py`` center-crops 64^3 to
         # heatconduction3d's (51, 51, 51) with hard-coded indices. We
         # mirror that crop here when (and only when) it's safe to:
         # the output must be a Tensor AND every spatial dim must
@@ -698,7 +697,7 @@ class CGanMlpHandler(FamilyHandler):
 
     Latent ``z`` is flat: ``(B, L)``; conditions ``c`` are flat:
     ``(B, N)``. The eval companion uses ``th.randn((B, latent_dim))``
-    + the per-condition tensor (see ``evaluate_cgan_2d.py:98-99``);
+    + the per-condition tensor (see ``evaluate_cgan_2d.py``);
     cgan_2d's ``Generator.forward`` (lines 88-101) concatenates them
     along ``dim=-1`` and runs an MLP, then ``view`` s the output back
     into ``(B, *design_shape)``.
@@ -767,7 +766,7 @@ class GanCnnHandler(FamilyHandler):
     Latent ``z`` is spatial: ``(B, L, 1, ...)`` with trailing ones
     matching ``problem.design_shape``'s rank (the eval companion uses
     ``th.randn((B, latent_dim, 1, 1))`` for 2D problems; see
-    ``evaluate_gan_cnn_2d.py:95``). Forward is single-arg:
+    ``evaluate_gan_cnn_2d.py``). Forward is single-arg:
     ``model(z)`` -- no conditioning.
 
     Family invariant: at least one ``Conv2d`` / ``ConvTranspose2d`` /
@@ -1069,7 +1068,7 @@ class VqganHandler(FamilyHandler):
             decoded, _indices, _q_loss = model(designs)
         # Resize back to the problem's native shape so the validator's
         # numel-based output-shape check matches. Mirrors what the eval
-        # companion does at ``evaluate_vqgan.py:181-182``. Bilinear is
+        # companion does at ``evaluate_vqgan.py``. Bilinear is
         # safe enough for a forward-pass smoke test (the actual
         # ``resize_to`` engiopt uses is a thin wrapper around it).
         return th.nn.functional.interpolate(
@@ -1326,13 +1325,13 @@ class PixelCnnHandler(FamilyHandler):
     ``(B, 3*nr_logistic_mix, H, W)`` -- the parameters of a
     discretized mixture-of-logistics distribution over pixel values,
     NOT a sampled image. (Sampling is autoregressive and requires
-    the engiopt sampling loop at ``pixel_cnn_pp_2d.py:790-795``; the
+    the engiopt sampling loop at ``pixel_cnn_pp_2d.py``; the
     contract validator only needs to confirm the model produces a
     Tensor with the right shape.)
 
     Family invariant: at least one ``DownShifted``-prefixed Conv
     submodule (engiopt's masked-convolution blocks at
-    ``pixel_cnn_pp_2d.py:161,229``). A plain Conv generator without
+    ``pixel_cnn_pp_2d.py``). A plain Conv generator without
     masked convs would be the wrong family for pixel_cnn_pp_2d --
     the autoregressive structure is the distinctive marker.
     """
@@ -1387,7 +1386,7 @@ class PixelCnnHandler(FamilyHandler):
         # ``DownShiftedConv2d`` (masks future rows) and
         # ``DownRightShiftedConv2d`` (masks future rows + columns),
         # the two masked-conv variants engiopt defines locally at
-        # ``pixel_cnn_pp_2d.py:161,229``. Same name-coupling
+        # ``pixel_cnn_pp_2d.py``. Same name-coupling
         # convention :class:`DiffusionHandler` / :class:`VqganHandler`
         # / :class:`GanBezierHandler` use.
         masked_conv_modules = [
@@ -1466,12 +1465,11 @@ class Diffusion1dHandler(FamilyHandler):
         problem: ProblemContract,
     ) -> th.Tensor:
         # Unet1D expects (B, channels, seq_length). engiopt's
-        # ``diffusion_1d.py:179`` flattens problem.design_shape into
+        # ``diffusion_1d.py`` flattens problem.design_shape into
         # ``seq_length = prod(design_shape)`` regardless of original
         # rank, then wraps Unet1D in GaussianDiffusion1D. We mirror
         # that here -- the forward smoke check works for any rank
-        # problem the SUPPORTED_PAIRS grid (PR 9) pairs diffusion_1d
-        # with.
+        # problem diffusion_1d is paired with.
         import math  # noqa: PLC0415 -- only needed when forward is called
 
         seq_length = math.prod(problem.design_shape)
@@ -1546,9 +1544,10 @@ def get_handler(contract: AlgorithmContract) -> FamilyHandler:  # noqa: PLR0911 
         CNN architecture; everything else is treated as flat-latent
         MLP.
 
-    Raises ``NotImplementedError`` for families and (family,
-    architecture) combos we haven't shipped a handler for yet. The
-    error names what's missing so subsequent PRs know what to add.
+    Raises ``NotImplementedError`` for any (family, architecture) combo
+    without a handler -- today only cgan_bezier (see the module
+    docstring). The error names what's missing so a new engiopt family
+    has a clear pointer to what to add.
     """
     is_cnn = _is_cnn_algorithm(contract.algo)
     is_conditional = contract.family == "cgan"
