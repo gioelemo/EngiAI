@@ -10,6 +10,7 @@ Provides tools for:
 
 import logging
 import tempfile
+import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -20,6 +21,11 @@ if TYPE_CHECKING:
     from src.tools.mmore_client import MMOREClient
 
 logger = logging.getLogger(__name__)
+
+# arxiv 4.x removed ``Search.results()``; fetching now goes through a
+# ``Client``. One module-level client lets the polite ~3s inter-request
+# delay the arXiv API asks for be shared across all tool calls.
+_CLIENT = arxiv.Client()
 
 # Constants for formatting
 MAX_AUTHORS_DISPLAY = 3
@@ -51,7 +57,7 @@ def search_arxiv(
         )
 
         results = []
-        for i, paper in enumerate(search.results(), start=1):
+        for i, paper in enumerate(_CLIENT.results(search), start=1):
             authors = ", ".join(
                 [author.name for author in paper.authors[:MAX_AUTHORS_DISPLAY]]
             )
@@ -105,7 +111,7 @@ def get_arxiv_paper(
 
         # Search for the specific paper
         search = arxiv.Search(id_list=[clean_id])
-        paper = next(search.results())
+        paper = next(_CLIENT.results(search))
 
         # Format authors
         authors = ", ".join([author.name for author in paper.authors])
@@ -170,14 +176,24 @@ def create_download_and_analyze_tool(mmore_client: "MMOREClient"):
 
             # Get paper details
             search = arxiv.Search(id_list=[clean_id])
-            paper = next(search.results())
+            paper = next(_CLIENT.results(search))
 
             # Download to temp directory
             temp_dir = Path(tempfile.gettempdir()) / "arxiv_papers"
             temp_dir.mkdir(parents=True, exist_ok=True)
 
             logger.info(f"Downloading paper {clean_id}...")
-            pdf_path = paper.download_pdf(dirpath=str(temp_dir))
+            # arxiv 4.x removed ``Result.download_pdf()``; fetch the PDF
+            # directly from ``paper.pdf_url`` (the upstream-recommended
+            # replacement). ``clean_id`` may contain a "/" for old-style IDs.
+            pdf_file = temp_dir / f"{clean_id.replace('/', '_')}.pdf"
+            download_request = urllib.request.Request(
+                paper.pdf_url,
+                headers={"User-Agent": "engiai-arxiv-tool"},
+            )
+            with urllib.request.urlopen(download_request) as response:
+                pdf_file.write_bytes(response.read())
+            pdf_path = str(pdf_file)
 
             # Generate file_id for MMORE
             file_id = f"arxiv_{clean_id}"

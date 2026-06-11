@@ -55,15 +55,6 @@ def mock_arxiv_paper():
     mock.categories = ["cs.CE", "math.OC"]
     mock.pdf_url = "http://arxiv.org/pdf/1605.08386"
     mock.doi = "10.1234/example.doi"
-    mock.download_pdf.return_value = "/tmp/arxiv_papers/1605.08386.pdf"
-    return mock
-
-
-@pytest.fixture
-def mock_arxiv_search(mock_arxiv_paper):
-    """Mock ArXiv search for testing."""
-    mock = Mock()
-    mock.results.return_value = iter([mock_arxiv_paper])
     return mock
 
 
@@ -134,6 +125,7 @@ class TestArXivAgentInitialization:
 class TestArXivAgentSearchTool:
     """Test the search_arxiv tool."""
 
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -142,7 +134,7 @@ class TestArXivAgentSearchTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
-        mock_arxiv_search,
+        mock_client,
         mock_arxiv_paper,
         mock_mmore_client,
     ):
@@ -150,7 +142,7 @@ class TestArXivAgentSearchTool:
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search_cls.return_value = mock_arxiv_search
+        mock_client.results.return_value = iter([mock_arxiv_paper])
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -164,6 +156,7 @@ class TestArXivAgentSearchTool:
         assert "John Doe" in result
         mock_search_cls.assert_called_once()
 
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -172,14 +165,15 @@ class TestArXivAgentSearchTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
-        mock_arxiv_search,
+        mock_client,
+        mock_arxiv_paper,
         mock_mmore_client,
     ):
         """Test ArXiv search with custom max results."""
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search_cls.return_value = mock_arxiv_search
+        mock_client.results.return_value = iter([mock_arxiv_paper])
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -191,6 +185,7 @@ class TestArXivAgentSearchTool:
         call_args = mock_search_cls.call_args
         assert call_args.kwargs["max_results"] == 10
 
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -199,15 +194,14 @@ class TestArXivAgentSearchTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
+        mock_client,
         mock_mmore_client,
     ):
         """Test ArXiv search with no results."""
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search = Mock()
-        mock_search.results.return_value = iter([])
-        mock_search_cls.return_value = mock_search
+        mock_client.results.return_value = iter([])
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -245,6 +239,7 @@ class TestArXivAgentSearchTool:
 class TestArXivAgentGetPaperTool:
     """Test the get_arxiv_paper tool."""
 
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -253,7 +248,7 @@ class TestArXivAgentGetPaperTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
-        mock_arxiv_search,
+        mock_client,
         mock_arxiv_paper,
         mock_mmore_client,
     ):
@@ -261,7 +256,7 @@ class TestArXivAgentGetPaperTool:
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search_cls.return_value = mock_arxiv_search
+        mock_client.results.return_value = iter([mock_arxiv_paper])
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -275,6 +270,7 @@ class TestArXivAgentGetPaperTool:
         assert "Abstract:" in result
         mock_search_cls.assert_called_once()
 
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -283,14 +279,15 @@ class TestArXivAgentGetPaperTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
-        mock_arxiv_search,
+        mock_client,
+        mock_arxiv_paper,
         mock_mmore_client,
     ):
         """Test paper retrieval with arxiv: prefix."""
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search_cls.return_value = mock_arxiv_search
+        mock_client.results.return_value = iter([mock_arxiv_paper])
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -301,6 +298,7 @@ class TestArXivAgentGetPaperTool:
         call_args = mock_search_cls.call_args
         assert call_args.kwargs["id_list"] == ["1605.08386"]
 
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -309,15 +307,14 @@ class TestArXivAgentGetPaperTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
+        mock_client,
         mock_mmore_client,
     ):
         """Test paper retrieval when paper not found."""
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search = Mock()
-        mock_search.results.return_value = iter([])
-        mock_search_cls.return_value = mock_search
+        mock_client.results.return_value = iter([])
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -331,6 +328,8 @@ class TestArXivAgentGetPaperTool:
 class TestArXivAgentDownloadAndAnalyzeTool:
     """Test the download_and_analyze_paper tool."""
 
+    @patch("src.tools.arxiv_tools.urllib.request.urlopen")
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -339,7 +338,8 @@ class TestArXivAgentDownloadAndAnalyzeTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
-        mock_arxiv_search,
+        mock_client,
+        mock_urlopen,
         mock_arxiv_paper,
         mock_mmore_client,
     ):
@@ -347,7 +347,11 @@ class TestArXivAgentDownloadAndAnalyzeTool:
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search_cls.return_value = mock_arxiv_search
+        mock_client.results.return_value = iter([mock_arxiv_paper])
+        # arxiv 4.x: the PDF is fetched via urllib, not Result.download_pdf().
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = (
+            b"%PDF-1.4 fake pdf bytes"
+        )
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -359,9 +363,10 @@ class TestArXivAgentDownloadAndAnalyzeTool:
         assert "Successfully downloaded and analyzed" in result
         assert "Topology Optimization in Engineering" in result
         assert "1605.08386" in result
-        mock_arxiv_paper.download_pdf.assert_called_once()
+        mock_urlopen.assert_called_once()
         mock_mmore_client.upload_file.assert_called_once()
 
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -370,15 +375,14 @@ class TestArXivAgentDownloadAndAnalyzeTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
+        mock_client,
         mock_mmore_client,
     ):
         """Test download when paper not found."""
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search = Mock()
-        mock_search.results.return_value = iter([])
-        mock_search_cls.return_value = mock_search
+        mock_client.results.return_value = iter([])
         mock_mmore_cls.return_value = mock_mmore_client
 
         agent = ArXivAgent()
@@ -388,6 +392,8 @@ class TestArXivAgentDownloadAndAnalyzeTool:
 
         assert "not found" in result
 
+    @patch("src.tools.arxiv_tools.urllib.request.urlopen")
+    @patch("src.tools.arxiv_tools._CLIENT")
     @patch("src.tools.arxiv_tools.arxiv.Search")
     @patch("src.agents.arxiv_agent.MMOREClient")
     @patch("src.agents.base_agent.init_chat_model")
@@ -396,7 +402,8 @@ class TestArXivAgentDownloadAndAnalyzeTool:
         mock_init_llm,
         mock_mmore_cls,
         mock_search_cls,
-        mock_arxiv_search,
+        mock_client,
+        mock_urlopen,
         mock_arxiv_paper,
         mock_mmore_client,
     ):
@@ -404,7 +411,10 @@ class TestArXivAgentDownloadAndAnalyzeTool:
         from src.agents.arxiv_agent import ArXivAgent
 
         mock_init_llm.return_value = FakeLLMWithTools()
-        mock_search_cls.return_value = mock_arxiv_search
+        mock_client.results.return_value = iter([mock_arxiv_paper])
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = (
+            b"%PDF fake"
+        )
         mock_mmore_client.upload_file.side_effect = Exception("Upload failed")
         mock_mmore_cls.return_value = mock_mmore_client
 
