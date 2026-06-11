@@ -95,3 +95,9 @@ def gan_1d_path() -> Path:
 def cgan_1d_path() -> Path:
     """Resolve the installed engiopt/cgan_1d/cgan_1d.py file."""
     return _engiopt_algorithm_source("cgan_1d", "cgan_1d.py")
+
+
+@pytest.fixture(scope="module")
+def gan_bezier_path() -> Path:
+    """Resolve the installed engiopt/gan_bezier/gan_bezier.py file."""
+    return _engiopt_algorithm_source("gan_bezier", "gan_bezier.py")
