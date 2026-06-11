@@ -35,7 +35,6 @@ from src.utils.api_usage import (  # noqa: E402
 
 # Constants
 SECONDS_PER_HOUR = 3600
-SESSION_WARNING_AGE_HOURS = 24
 
 
 def _inject_custom_css() -> None:
@@ -208,18 +207,6 @@ def _get_file_age_hours(file_path: Path) -> float:
         return age_seconds / 3600  # Convert to hours
     except Exception:
         return 0.0
-
-
-def _cleanup_old_connect_state(
-    max_age_hours: int = SESSION_WARNING_AGE_HOURS,  # noqa: ARG001
-) -> tuple[bool, str]:
-    """Legacy session cleanup — now a no-op.
-
-    Prusa MCP now uses OAuth2 refresh tokens which are long-lived and
-    rotated on every call, so there is nothing to periodically expire.
-    The function is kept so the render() path stays backwards-compatible.
-    """
-    return False, "OAuth tokens are long-lived; no cleanup needed"
 
 
 def _render_export_button(
@@ -1251,15 +1238,6 @@ def render() -> None:
 
     # Inject custom CSS
     _inject_custom_css()
-
-    # Auto-cleanup old Prusa Connect session on page load (runs once per session)
-    if "session_cleanup_done" not in st.session_state:
-        was_deleted, message = _cleanup_old_connect_state(
-            max_age_hours=SESSION_WARNING_AGE_HOURS
-        )
-        if was_deleted:
-            st.toast(f"🔄 {message}", icon="🔄")
-        st.session_state.session_cleanup_done = True
 
     st.markdown("# ⚙️ Settings")
     st.markdown("Configure your preferences and application settings.")
