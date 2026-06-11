@@ -4,6 +4,8 @@ Tests for prusa_mcp_server/server.py module.
 These tests cover the Prusa MCP server startup and configuration.
 """
 
+import sys
+import types
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,6 +15,54 @@ from prusa_mcp_server.server import main
 # ============================================================================
 # MAIN FUNCTION TESTS
 # ============================================================================
+
+
+@pytest.fixture(autouse=True)
+def _stub_mcp_sdk_boundary():
+    """Stub the ``mcp.server.fastmcp.server`` import chain for every test here.
+
+    ``main()`` reaches across the mcp-SDK boundary at runtime: it imports
+    ``TransportSecuritySettings`` + ``FastMCP`` from
+    ``mcp.server.fastmcp.server`` AND reassigns ``FastMCP.__init__`` on the
+    real class (server.py monkeypatches it to inject transport security).
+    These unit tests only care about ``main()``'s orchestration (env -> host/
+    port, sse_app factory handling, the ``uvicorn.run`` call), not the mcp SDK
+    internals -- so without this stub the tests were neither hermetic nor
+    isolated:
+
+    * **CI**: the real ``mcp.server.fastmcp`` was unresolvable under full-suite
+      import state -> ``ModuleNotFoundError``.
+    * **Locally**: each ``main()`` mutated the real ``FastMCP.__init__`` and
+      re-triggered pydantic generic-model construction; repeated across the
+      four tests it corrupted pydantic's generic cache (first test passed,
+      the rest raised ``KeyError`` in ``pydantic._internal._generics``).
+
+    Injecting a fake module chain into ``sys.modules`` makes ``main()`` resolve
+    the SDK entirely from the stub -- the real package is never imported and
+    its global ``FastMCP.__init__`` is never touched. ``FastMCP`` is a real
+    throwaway class (not a ``MagicMock``) so server.py's
+    ``FastMCPClass.__init__ = patched_init`` reassignment behaves like it does
+    against the real class, scoped to a fresh per-test class object.
+    """
+
+    class _FakeFastMCP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    fake_server = types.ModuleType("mcp.server.fastmcp.server")
+    fake_server.FastMCP = _FakeFastMCP  # type: ignore[attr-defined]
+    fake_server.TransportSecuritySettings = MagicMock()  # type: ignore[attr-defined]
+
+    # Stub the full parent chain so the dotted ``from`` import resolves from
+    # sys.modules without importing the real (CI-absent / ABI-fragile) SDK.
+    stub_modules = {
+        "mcp": types.ModuleType("mcp"),
+        "mcp.server": types.ModuleType("mcp.server"),
+        "mcp.server.fastmcp": types.ModuleType("mcp.server.fastmcp"),
+        "mcp.server.fastmcp.server": fake_server,
+    }
+    with patch.dict(sys.modules, stub_modules):
+        yield
 
 
 @pytest.mark.unit
