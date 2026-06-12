@@ -32,7 +32,7 @@ dependencies = [
     "langchain-tavily==0.2.18",
     "langgraph==1.2.4",
     "langgraph-checkpoint-postgres==3.1.0",
-    "matplotlib==3.10.9",
+    "matplotlib==3.11.0",
     "nest-asyncio>=1.6.0",
     "pillow==12.2.0",
     "psycopg[binary]>=3.2.0",
