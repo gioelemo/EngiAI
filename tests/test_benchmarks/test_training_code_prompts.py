@@ -11,6 +11,8 @@ from __future__ import annotations
 import pytest
 
 from benchmarks.problems.training_code_beams2d.generate_prompts import (
+    ALGORITHMS,
+    DEFAULT_ALGORITHM,
     PROMPT_STYLES,
     SEEDS,
     TIERS,
@@ -171,7 +173,9 @@ def test_missing_source_of_truth_raises_clear_error(tmp_path, monkeypatch) -> No
     """A missing source-of-truth gives a what/where hint, not a bare error."""
     from benchmarks.problems.training_code_beams2d import generate_prompts as gp
 
-    monkeypatch.setattr(gp, "SOURCE_OF_TRUTH", tmp_path / "does_not_exist.py")
+    monkeypatch.setattr(
+        gp, "_source_of_truth", lambda _algorithm: tmp_path / "does_not_exist.py"
+    )
     with pytest.raises(FileNotFoundError, match="source-of-truth not found"):
         gp._load_blanked_template("t2")
 
@@ -185,3 +189,49 @@ def test_t4_default_prompt_keeps_signatures_blanks_bodies() -> None:
     assert "# BLANK B3.G.forward" in embedded
     assert "def forward(self, z: th.Tensor, c: th.Tensor) -> th.Tensor:" in embedded
     assert "self.up_blocks = nn.Sequential(" not in embedded  # body gone
+
+
+# --- multi-algorithm: diffusion_2d_cond -------------------------------------
+
+
+@pytest.mark.unit
+def test_registry_default_is_cgan_and_has_diffusion() -> None:
+    assert DEFAULT_ALGORITHM == "cgan_cnn_2d"
+    assert set(ALGORITHMS) == {"cgan_cnn_2d", "diffusion_2d_cond"}
+    # Both algorithms expose the same tier keys, so the style set is shared.
+    for spec in ALGORITHMS.values():
+        assert set(spec["tiers"]) == set(TIERS)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", sorted(PROMPT_STYLES))
+def test_diffusion_prompts_generate(style: str) -> None:
+    """The diffusion algorithm produces prompts from its own template + config
+    (real on-disk loader), with diffusion content and no leaked cGAN hints."""
+    prompts = create_training_code_prompts(style, algorithm="diffusion_2d_cond")
+    assert len(prompts) == len(SEEDS)
+    tier = style.rsplit("-", 1)[0]
+    expected_regions = ALGORITHMS["diffusion_2d_cond"]["tiers"][tier]["blanked_regions"]
+    for p in prompts:
+        assert p["conditions"]["algorithm"] == "diffusion_2d_cond"
+        assert p["metadata"]["blanked_regions"] == expected_regions
+        assert "NoiseProcess" in p["prompt"]  # diffusion class present/referenced
+        assert "Generator = NetG" not in p["prompt"]  # cGAN hint must not leak
+        assert "evaluate_model" in p["prompt"]
+
+
+@pytest.mark.unit
+def test_diffusion_t4_blanks_the_noiseprocess_class() -> None:
+    """T4 (architecture) for diffusion blanks B3 = the NoiseProcess class body,
+    keeping the class line."""
+    embedded = create_training_code_prompts("t4-terse", algorithm="diffusion_2d_cond")[
+        0
+    ]["prompt"]
+    assert "# BLANK B3" in embedded
+    assert "class NoiseProcess:" in embedded
+
+
+@pytest.mark.unit
+def test_unknown_algorithm_raises() -> None:
+    with pytest.raises(ValueError, match="Unknown algorithm"):
+        create_training_code_prompts("t2-terse", algorithm="nonexistent_algo")
