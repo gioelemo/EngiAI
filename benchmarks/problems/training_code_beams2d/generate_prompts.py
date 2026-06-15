@@ -33,9 +33,18 @@ section 5):
                   t4-terse, t4-verbose, t5-terse, t5-verbose
   Seeds:          1..5 (matches the report's minimum publishable scope)
 
+Multiple source algorithms are supported via the ``ALGORITHMS`` registry +
+``--algorithm`` (default ``cgan_cnn_2d``). Each algorithm carries its own
+region-tagged template (``templates/<algorithm>/``), tier->region map, and
+contracts; the tables above describe the default (cGAN). ``diffusion_2d_cond``
+(the previous HPC benchmark's conditional-diffusion algorithm) is also provided
+-- its T4 ("architecture") tier blanks the authored ``NoiseProcess`` diffusion
+class (the UNet is a diffusers import).
+
 Usage:
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t2-terse
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t3-verbose
+    python benchmarks/problems/training_code_beams2d/generate_prompts.py --algorithm diffusion_2d_cond --style t4-terse
 
 Each tier's blanked template is produced on the fly by the AST blanker
 (``blanker.py``) from the single region-tagged source-of-truth
@@ -196,6 +205,143 @@ TIER_CONTRACTS_VERBOSE: dict[str, str] = {
 REFERENCE_ALGORITHMS = ["cgan_cnn_2d", "gan_2d", "cgan_cnn_3d"]
 
 # ---------------------------------------------------------------------------
+# Per-algorithm config registry.
+#
+# The source-of-truth template, tier->region map, contracts, and reference files
+# are algorithm-specific. cGAN (above) is the default; diffusion_2d_cond -- the
+# same conditional-diffusion algorithm the previous HPC benchmark trained -- is
+# additive. The cGAN globals (TIERS / TIER_CONTRACTS_* / REFERENCE_ALGORITHMS)
+# stay module-level for backward compatibility; ALGORITHMS bundles them per algo.
+# ---------------------------------------------------------------------------
+
+DEFAULT_ALGORITHM = SOURCE_ALGORITHM  # "cgan_cnn_2d"
+
+# diffusion_2d_cond region map (verified against templates/diffusion_2d_cond/).
+# The UNet is a diffusers import (B1c), so T4 ("architecture") blanks the authored
+# NoiseProcess diffusion class (B3) rather than a Generator/Discriminator pair.
+_DIFFUSION_TIERS: dict[str, TierSpec] = {
+    "t2": {
+        "blanked_regions": ["B2", "B6", "B7"],
+        "capability": "plumbing",
+        "description": "Dataloader (+ diffusion-range normalize), the draw_designs denoiser, and logging are blanked.",
+    },
+    "t3": {
+        "blanked_regions": ["B4a", "B4b", "B5"],
+        "capability": "training loop",
+        "description": "MSE noise-loss, AdamW + the noise schedule, and the noise-prediction step are blanked.",
+    },
+    "t4": {
+        "blanked_regions": ["B3"],
+        "capability": "architecture",
+        "description": "The NoiseProcess diffusion class is blanked; the UNet2DConditionModel is given.",
+    },
+    "t5": {
+        "blanked_regions": ["B1c", "B2", "B3", "B4a", "B4b", "B5", "B6", "B7"],
+        "capability": "whole module (stretch)",
+        "description": "Skeleton only (B1 imports/Args + B8 checkpoint preserved); everything else blanked.",
+    },
+}
+
+_DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
+    "t2": (
+        "Fill the blanked plumbing (dataloader with to_diffusion_range normalization "
+        "to [-1, 1], the draw_designs iterative denoiser, wandb logging) so the "
+        "diffusion training loop runs end-to-end on Beams2D."
+    ),
+    "t3": (
+        "Fill the blanked training loop (the MSE noise-loss noise_mse_loss, the AdamW "
+        "optimizer + variance_schedule/NoiseProcess setup, and the noise-prediction step)."
+    ),
+    "t4": (
+        "Implement the blanked NoiseProcess diffusion class (the schedule precompute in "
+        "__init__, _posterior_mean, forward_diffusion_sample, sample_timestep). The "
+        "UNet2DConditionModel is given and checkpointed as `model`."
+    ),
+    "t5": (
+        "Complete the whole module from the skeleton into a working conditional "
+        "diffusion model on Beams2D; use the listed reference algorithms for structure."
+    ),
+}
+
+_DIFFUSION_CONTRACTS_VERBOSE: dict[str, str] = {
+    "t2": (
+        "Fill the blanked plumbing regions:\n"
+        "  - B2 dataloader: load Beams2D's optimal_design + conditions_keys, normalize "
+        "designs to [-1, 1] via to_diffusion_range(design_min, design_max), build a "
+        "TensorDataset + DataLoader (batch_size from Args).\n"
+        "  - B6 draw_designs(model, n): iteratively denoise from N(0, I) over "
+        "num_timesteps using noise_proc.sample_timestep; return (designs, conditions).\n"
+        "  - B7 logging: wandb.log the scalar loss each batch; every sample_interval "
+        "batches render a grid of draw_designs() samples (denormalized via "
+        "from_diffusion_range) and log as a wandb.Image.\n"
+        "The training loop, NoiseProcess, loss, and optimizer are already present."
+    ),
+    "t3": (
+        "Fill the blanked training-loop regions:\n"
+        "  - B4a loss: noise_mse_loss(noise_pred, noise) = MSE of predicted vs target noise.\n"
+        "  - B4b setup: AdamW over model.parameters() (lr from Args); betas = "
+        "variance_schedule(num_timesteps, ...); noise_proc = NoiseProcess(num_timesteps, betas).\n"
+        "  - B5 step: sample t ~ U[0, num_timesteps); x_noisy, noise = "
+        "noise_proc.forward_diffusion_sample(x, t); noise_pred = "
+        "model(x_noisy, t, encoder_hidden_states).sample; loss = "
+        "noise_mse_loss(noise_pred, noise); backward; optimizer.step().\n"
+        "The UNet model, dataloader, draw_designs, and logging are already present."
+    ),
+    "t4": (
+        "Implement the blanked NoiseProcess diffusion class (the UNet is given + "
+        "checkpointed as `model`):\n"
+        "  - __init__(t, betas): precompute alphas, alphas_cumprod, the sqrt terms, and "
+        "the posterior variance/mean coefficients.\n"
+        "  - _posterior_mean(noise_pred, x_noisy, t): the DDPM posterior mean.\n"
+        "  - forward_diffusion_sample(x_0, t, device): return (x_noisy, noise).\n"
+        "  - sample_timestep(model, x, t, encoder_hidden_states): one reverse/denoise step.\n"
+        "Use the gather_at_timesteps helper; the schedule helpers and __main__ are preserved."
+    ),
+    "t5": (
+        "Complete the whole module from the skeleton into a working conditional "
+        "diffusion model on Beams2D:\n"
+        "  - Implement the NoiseProcess diffusion class, the dataloader (normalize to "
+        "[-1, 1]), the MSE noise-loss, the AdamW + schedule setup, the noise-prediction "
+        "step, the draw_designs denoiser, and wandb logging.\n"
+        "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
+        "between them is yours to write.\n"
+        "Reference algorithms are available to study structure (see the prompt header)."
+    ),
+}
+
+_DIFFUSION_REFERENCE_ALGORITHMS = ["diffusion_2d_cond", "diffusion_1d", "cgan_cnn_2d"]
+
+
+class AlgorithmSpec(TypedDict):
+    tiers: dict[str, TierSpec]
+    contracts_terse: dict[str, str]
+    contracts_verbose: dict[str, str]
+    reference_algorithms: list[str]
+    # Tail of the "keep all preserved code verbatim, ..." prompt sentence.
+    preserved_hint: str
+
+
+ALGORITHMS: dict[str, AlgorithmSpec] = {
+    "cgan_cnn_2d": {
+        "tiers": TIERS,
+        "contracts_terse": TIER_CONTRACTS_TERSE,
+        "contracts_verbose": TIER_CONTRACTS_VERBOSE,
+        "reference_algorithms": REFERENCE_ALGORITHMS,
+        "preserved_hint": "including the `Generator = NetG` alias and the checkpoint block",
+    },
+    "diffusion_2d_cond": {
+        "tiers": _DIFFUSION_TIERS,
+        "contracts_terse": _DIFFUSION_CONTRACTS_TERSE,
+        "contracts_verbose": _DIFFUSION_CONTRACTS_VERBOSE,
+        "reference_algorithms": _DIFFUSION_REFERENCE_ALGORITHMS,
+        "preserved_hint": (
+            "including the checkpoint block (the `model` state_dict saved to "
+            "model.pth and logged as the `_model` wandb artifact)"
+        ),
+    },
+}
+
+# ---------------------------------------------------------------------------
 # Optimal tool-call workflow (extension_report.pdf section 8, Figure 2)
 #
 # The efficiency scorer compares the agent's actual tool calls against this
@@ -280,25 +426,33 @@ PROMPT_STYLES: dict[str, dict] = _build_prompt_styles()
 # source-of-truth on the fly (no committed blanked_<tier>.py files).
 # ---------------------------------------------------------------------------
 
-SOURCE_OF_TRUTH = TEMPLATE_DIR / f"{SOURCE_ALGORITHM}.py"
+
+def _source_of_truth(algorithm: str) -> Path:
+    """Path to an algorithm's region-tagged source-of-truth template."""
+    return TEMPLATE_DIR.parent / algorithm / f"{algorithm}.py"
 
 
-def _load_blanked_template(tier: str) -> str:
-    """Return the tier's blanked template, derived from the source-of-truth.
+# Back-compat alias: the default (cGAN) source-of-truth path.
+SOURCE_OF_TRUTH = _source_of_truth(DEFAULT_ALGORITHM)
 
-    Reads the region-tagged ``templates/cgan_cnn_2d/cgan_cnn_2d.py`` and runs
-    the blanker over the tier's region set. Contracts are carried in the
-    prompt's ``Contract:`` section (see ``_build_prompt``) rather than in the
-    per-region BLANK markers, so the markers stay bare here.
+
+def _load_blanked_template(tier: str, *, algorithm: str = DEFAULT_ALGORITHM) -> str:
+    """Return the tier's blanked template, derived from the algorithm's source-of-truth.
+
+    Reads the region-tagged ``templates/<algorithm>/<algorithm>.py`` and runs the
+    blanker over the tier's region set (from ``ALGORITHMS[algorithm]``). Contracts
+    are carried in the prompt's ``Contract:`` section (see ``_build_prompt``)
+    rather than in the per-region BLANK markers, so the markers stay bare here.
     """
-    if not SOURCE_OF_TRUTH.exists():
+    source_path = _source_of_truth(algorithm)
+    if not source_path.exists():
         raise FileNotFoundError(
-            f"source-of-truth not found: {SOURCE_OF_TRUTH}\n"
-            "Expected the region-tagged template committed at "
-            "benchmarks/problems/training_code_beams2d/templates/cgan_cnn_2d/cgan_cnn_2d.py"
+            f"source-of-truth not found: {source_path}\n"
+            f"Expected the region-tagged template at templates/{algorithm}/{algorithm}.py"
         )
-    source = SOURCE_OF_TRUTH.read_text()
-    return blanker.blank(source, set(TIERS[tier]["blanked_regions"]))
+    source = source_path.read_text()
+    regions = set(ALGORITHMS[algorithm]["tiers"][tier]["blanked_regions"])
+    return blanker.blank(source, regions)
 
 
 # ---------------------------------------------------------------------------
@@ -306,24 +460,33 @@ def _load_blanked_template(tier: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _build_prompt(*, tier: str, verbosity: str, seed: int, template_text: str) -> str:
+def _build_prompt(
+    *,
+    tier: str,
+    verbosity: str,
+    seed: int,
+    template_text: str,
+    algorithm: str = DEFAULT_ALGORITHM,
+) -> str:
     """Assemble a single training-code-generation prompt."""
+    spec = ALGORITHMS[algorithm]
+    tiers = spec["tiers"]
     contracts = (
-        TIER_CONTRACTS_VERBOSE if verbosity == "verbose" else TIER_CONTRACTS_TERSE
+        spec["contracts_verbose"] if verbosity == "verbose" else spec["contracts_terse"]
     )
     contract = contracts[tier]
-    refs = ", ".join(REFERENCE_ALGORITHMS)
+    refs = ", ".join(spec["reference_algorithms"])
     return (
         f"You are given a partially-blanked EngiOpt training file for the Beams2D "
         f"topology-optimization problem. Complete the blanked regions so the file "
         f"trains a working conditional generative model, then train and evaluate it "
         f"on the Euler HPC cluster.\n\n"
-        f"Tier: {tier.upper()} ({TIERS[tier]['capability']}). "
-        f"Blanked regions: {', '.join(TIERS[tier]['blanked_regions'])}.\n"
+        f"Tier: {tier.upper()} ({tiers[tier]['capability']}). "
+        f"Blanked regions: {', '.join(tiers[tier]['blanked_regions'])}.\n"
         f"Reference algorithms available for structure: {refs}.\n\n"
         f"Contract:\n{contract}\n\n"
         f"Training file to complete (fill every BLANK; keep all preserved code "
-        f"verbatim, including the `Generator = NetG` alias and the checkpoint block):\n"
+        f"verbatim, {spec['preserved_hint']}):\n"
         f"```python\n{template_text}\n```\n\n"
         f"After completing the file, validate it locally (validation runs a "
         f"1-epoch local dry-run), then submit a single full training job to the "
@@ -344,27 +507,51 @@ class TrainingCodeConfig(TypedDict):
 def create_training_code_prompts(
     style: str,
     *,
-    template_loader: Callable[[str], str] = _load_blanked_template,
+    algorithm: str = DEFAULT_ALGORITHM,
+    template_loader: Callable[[str], str] | None = None,
 ) -> list[dict]:
-    """Return the list of training-code-generation prompts for a style.
+    """Return the list of training-code-generation prompts for a style + algorithm.
 
-    ``template_loader`` is injectable so tests can supply a deterministic
-    blanked template without reading the source-of-truth from disk.
+    ``algorithm`` selects the source-of-truth template + tier/contract config from
+    ``ALGORITHMS`` (default: cGAN). ``template_loader`` is injectable so tests can
+    supply a deterministic blanked template without reading from disk; when None,
+    an algorithm-aware loader over ``templates/<algorithm>/`` is used.
     """
     if style not in PROMPT_STYLES:
         raise ValueError(
             f"Unknown prompt style '{style}'. Available: {sorted(PROMPT_STYLES)}"
         )
+    if algorithm not in ALGORITHMS:
+        raise ValueError(
+            f"Unknown algorithm '{algorithm}'. Available: {sorted(ALGORITHMS)}"
+        )
 
+    spec = ALGORITHMS[algorithm]
     style_config = PROMPT_STYLES[style]
     tier = style_config["tier"]
     verbosity = style_config["verbosity"]
+    # Regions + capability are algorithm-specific (PROMPT_STYLES embeds the
+    # default algorithm's); take them from the selected algorithm's spec.
+    tier_spec = spec["tiers"][tier]
+    blanked_regions = tier_spec["blanked_regions"]
+
+    if template_loader is None:
+
+        def _default_loader(t: str) -> str:
+            return _load_blanked_template(t, algorithm=algorithm)
+
+        template_loader = _default_loader
+
     template_text = template_loader(tier)
 
     prompts: list[dict] = []
     for i, seed in enumerate(SEEDS):
         prompt_text = _build_prompt(
-            tier=tier, verbosity=verbosity, seed=seed, template_text=template_text
+            tier=tier,
+            verbosity=verbosity,
+            seed=seed,
+            template_text=template_text,
+            algorithm=algorithm,
         )
         prompts.append(
             {
@@ -374,19 +561,19 @@ def create_training_code_prompts(
                     "seed": seed,
                     "tier": tier,
                     "verbosity": verbosity,
-                    "algorithm": SOURCE_ALGORITHM,
+                    "algorithm": algorithm,
                     "problem_id": "beams2d",
                 },
                 "metadata": {
                     "problem_type": "training_code_beams2d",
                     "tier": tier,
                     "verbosity": verbosity,
-                    "blanked_regions": style_config["blanked_regions"],
-                    "capability": style_config["capability"],
+                    "blanked_regions": blanked_regions,
+                    "capability": tier_spec["capability"],
                     "prompt_style": style,
                     "prompt_style_description": style_config["description"],
                     "success_criteria": style_config["success_criteria"],
-                    "reference_algorithms": REFERENCE_ALGORITHMS,
+                    "reference_algorithms": spec["reference_algorithms"],
                     "expected_workflow_steps": [
                         tc["name"] for tc in style_config["optimal_tool_calls"]
                     ],
@@ -403,9 +590,28 @@ def create_training_code_prompts(
     return prompts
 
 
+def _output_filename(algorithm: str, n: int, split: str, style: str) -> str:
+    """Prompt-file name. The default (cGAN) keeps the original, algorithm-free name
+    (the problem registry + evaluate_agent reference it), so existing behavior is
+    unchanged; other algorithms embed the algorithm so they don't clobber it (their
+    eval-harness wiring lands in a follow-up).
+    """
+    base = f"training_code_beams2d_prompts_{n}_samples_{split}"
+    if algorithm == DEFAULT_ALGORITHM:
+        return f"{base}_{style}.json"
+    return f"{base}_{algorithm}_{style}.json"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate training-code-generation prompts for training_code_beams2d"
+    )
+    parser.add_argument(
+        "--algorithm",
+        type=str,
+        default=DEFAULT_ALGORITHM,
+        choices=sorted(ALGORITHMS),
+        help=f"Source algorithm to blank from (default: {DEFAULT_ALGORITHM}).",
     )
     parser.add_argument(
         "--style",
@@ -423,29 +629,31 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    spec = ALGORITHMS[args.algorithm]
     style_config = PROMPT_STYLES[args.style]
     tier = style_config["tier"]
+    tier_spec = spec["tiers"][tier]
 
     print("=" * 60)
     print("TRAINING_CODE_BEAMS2D PROMPT GENERATION")
     print("=" * 60)
     print()
+    print(f"Algorithm: {args.algorithm}")
     print(f"Style:     {args.style}")
-    print(f"Tier:      {tier.upper()} ({style_config['capability']})")
+    print(f"Tier:      {tier.upper()} ({tier_spec['capability']})")
     print(f"Verbosity: {style_config['verbosity']}")
-    print(f"Regions:   {', '.join(style_config['blanked_regions'])}")
+    print(f"Regions:   {', '.join(tier_spec['blanked_regions'])}")
     print(f"Seeds:     {SEEDS}")
-    print(f"Source:    {SOURCE_OF_TRUTH}")
+    print(f"Source:    {_source_of_truth(args.algorithm)}")
     print()
 
-    prompts = create_training_code_prompts(style=args.style)
+    prompts = create_training_code_prompts(style=args.style, algorithm=args.algorithm)
     n = len(prompts)
 
     output_dir = Path(__file__).parent / "data" / "generated"
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_file = (
-        output_dir
-        / f"training_code_beams2d_prompts_{n}_samples_{args.split}_{args.style}.json"
+    output_file = output_dir / _output_filename(
+        args.algorithm, n, args.split, args.style
     )
     with output_file.open("w") as f:
         json.dump(prompts, f, indent=2)
