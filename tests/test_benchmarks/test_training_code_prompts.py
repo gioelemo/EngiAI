@@ -69,6 +69,19 @@ def test_each_style_generates_one_prompt_per_seed(style: str) -> None:
 
 @pytest.mark.unit
 @pytest.mark.parametrize("style", sorted(PROMPT_STYLES))
+def test_prompt_requires_evaluate_model_tool(style: str) -> None:
+    """The prose must require the ``evaluate_model`` tool and forbid a DIY
+    evaluation. Without this the agent computes its own metrics and the scorer's
+    ``model_quality`` (0.55) reads False even when training succeeded."""
+    text = create_training_code_prompts(style, template_loader=_dummy_loader)[0][
+        "prompt"
+    ]
+    assert "evaluate_model" in text
+    assert "do NOT compute your own metrics" in text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", sorted(PROMPT_STYLES))
 def test_optimal_tool_calls_are_the_hpc_training_workflow(style: str) -> None:
     """The optimal sequence is the HPC training-code workflow, never the default.
 
