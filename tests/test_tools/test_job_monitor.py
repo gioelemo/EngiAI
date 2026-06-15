@@ -185,7 +185,8 @@ def test_monitor_job_reports_failed_state(mock_hpc_connection):
 
 @pytest.mark.unit
 def test_monitor_job_sacct_lag_retries(mock_hpc_connection):
-    """An empty sacct result (accounting lag) is retried once before deciding."""
+    """An empty sacct result (accounting lag) is retried before deciding; the
+    retry loop stops as soon as a state resolves."""
     mock_hpc_connection.get_job_status.return_value = "Job not found"
     # First sacct query returns nothing (lag), retry resolves to COMPLETED.
     mock_hpc_connection.get_job_final_state.side_effect = [
@@ -204,7 +205,33 @@ def test_monitor_job_sacct_lag_retries(mock_hpc_connection):
         )
 
     assert result["status"] == "completed"
+    # Stopped after the resolving retry: 1 initial + 1 retry.
     assert mock_hpc_connection.get_job_final_state.call_count == 2
+
+
+@pytest.mark.unit
+def test_monitor_job_unverified_state_defaults_to_completed(mock_hpc_connection):
+    """When sacct never confirms a state (down / lagging beyond all retries), the
+    job defaults to completed, NOT failed -- model_quality still gates on the
+    trained artifact downstream, so false-failing a successful job (and skipping
+    evaluation) is the worse error. See _resolve_finished_job's docstring."""
+    mock_hpc_connection.get_job_status.return_value = "Job not found"
+    mock_hpc_connection.get_job_final_state.return_value = ("", "")
+
+    with (
+        patch("src.tools.job_monitor.time.sleep"),
+        patch("src.tools.job_monitor.download_job_outputs") as mock_download,
+    ):
+        mock_download.invoke.return_value = {"status": "success"}
+
+        result = monitor_job_until_complete.invoke(
+            {"job_id": "12345", "auto_download": False}
+        )
+
+    assert result["status"] == "completed"
+    assert result["job_state"] == "UNKNOWN"
+    # 1 initial query + _SACCT_MAX_RETRIES (3) retries, then give up.
+    assert mock_hpc_connection.get_job_final_state.call_count == 4
 
 
 @pytest.mark.unit
