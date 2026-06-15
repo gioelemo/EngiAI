@@ -518,4 +518,5 @@ if __name__ == "__main__":
 
                         wandb.log_artifact(artifact_model, aliases=[f"seed_{args.seed}"])
 
-    wandb.finish()
+    if args.track:
+        wandb.finish()
