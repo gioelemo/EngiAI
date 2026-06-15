@@ -23,6 +23,93 @@ logger = logging.getLogger(__name__)
 # Global job status cache for tracking changes
 _job_status_cache: dict[str, dict[str, Any]] = {}
 
+# sacct terminal states that mean the job did NOT succeed.
+_FAILED_JOB_STATES = frozenset(
+    {
+        "FAILED",
+        "TIMEOUT",
+        "OUT_OF_MEMORY",
+        "CANCELLED",
+        "NODE_FAIL",
+        "BOOT_FAIL",
+        "DEADLINE",
+        "PREEMPTED",
+    }
+)
+
+# sacct accounting can lag a few seconds behind squeue; retry a handful of times
+# (short backoff) so we almost always resolve a confident terminal state.
+_SACCT_MAX_RETRIES = 3
+_SACCT_RETRY_SLEEP_S = 2
+
+
+def _resolve_finished_job(
+    hpc: Any,
+    job_id: str,
+    check_interval: int,
+    elapsed: float,
+    checks_performed: int,
+) -> dict[str, Any]:
+    """Build the monitor result for a job that has left the queue.
+
+    ``squeue`` can't tell success from failure -- a finished job of either kind
+    just disappears from it. The real terminal state comes from ``sacct``
+    (:meth:`HPCConnection.get_job_final_state`, retried for accounting lag), so a
+    crashed run reports ``status="failed"`` (with a ``❌ JOB FAILED`` marker)
+    instead of being silently treated as completed. That is what lets the agent
+    diagnose the ``.err`` log and regenerate the script before resubmitting.
+
+    Residual ambiguity (sacct still blank after all retries -- it's down, or it
+    returned an unrecognised state) defaults to ``"completed"``, NOT ``"failed"``,
+    on purpose. The two error directions are asymmetric: a genuinely crashed job
+    has no trained artifact, so ``evaluate_model`` fails downstream and
+    ``model_quality`` (0.55) self-corrects regardless -- the over-credit is bounded
+    to ``job_completed`` (0.10). Defaulting to ``"failed"`` instead would make the
+    agent skip evaluation on a *successful* job whose sacct merely lagged, losing
+    that 0.55 -- a bigger error on the more common case. The residual case is rare
+    (hence the retries) and logged loudly so it is auditable, not silent.
+    """
+    final_state, exit_code = hpc.get_job_final_state(job_id)
+    retries = 0
+    while not final_state and retries < _SACCT_MAX_RETRIES:
+        retries += 1
+        time.sleep(min(check_interval, _SACCT_RETRY_SLEEP_S * retries))
+        final_state, exit_code = hpc.get_job_final_state(job_id)
+
+    job_failed = final_state in _FAILED_JOB_STATES
+    if final_state == "COMPLETED":
+        logger.info(
+            f"✅ JOB COMPLETED: job {job_id} (exit={exit_code}, {elapsed:.0f}s)"
+        )
+    elif job_failed:
+        logger.warning(
+            f"❌ JOB FAILED: job {job_id} ended state={final_state} "
+            f"exit={exit_code} after {elapsed:.0f}s -- diagnose the .err log "
+            f"and regenerate the script before resubmitting."
+        )
+    else:
+        # sacct couldn't confirm a terminal state after retries (down / unknown).
+        # Default to completed but loudly -- see the docstring for the rationale.
+        logger.warning(
+            f"⚠️ Job {job_id} left the queue but sacct state is "
+            f"{final_state or 'unavailable'} after {retries} retries "
+            f"({elapsed:.0f}s) -- treating as completed (UNVERIFIED); "
+            f"model_quality still gates on the trained artifact."
+        )
+
+    return {
+        "status": "failed" if job_failed else "completed",
+        "job_id": job_id,
+        "job_state": final_state or "UNKNOWN",
+        "exit_code": exit_code,
+        "message": (
+            f"Job {job_id} ended with state {final_state or 'UNKNOWN'} "
+            f"after {elapsed:.0f}s"
+        ),
+        "monitoring_time_seconds": elapsed,
+        "checks_performed": checks_performed,
+    }
+
 
 @tool
 def monitor_job_until_complete(
@@ -91,18 +178,9 @@ def monitor_job_until_complete(
                     is_completed = True
 
             if is_completed:
-                logger.info(f"Job {job_id} has completed!")
-                logger.debug(
-                    f"Total monitoring time: {elapsed:.0f}s ({checks_performed} checks)"
+                result = _resolve_finished_job(
+                    hpc, job_id, check_interval, elapsed, checks_performed
                 )
-
-                result = {
-                    "status": "completed",
-                    "job_id": job_id,
-                    "message": f"Job {job_id} completed after {elapsed:.0f}s",
-                    "monitoring_time_seconds": elapsed,
-                    "checks_performed": checks_performed,
-                }
 
                 # Auto-download outputs if requested
                 if auto_download:

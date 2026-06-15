@@ -225,11 +225,17 @@ _CORE_WORKFLOW = [
     {"name": "validate_training_script", "count": 1},
     {"name": "generate_training_slurm", "count": 1},
     {"name": "validate_slurm_script", "count": 1},
-    {"name": "dryrun_training_script", "count": 1},
     {"name": "submit_slurm_job", "count": 1},
     {"name": "monitor_job_until_complete", "count": 1},
     {"name": "evaluate_model", "count": 1},
 ]
+# NOTE: the cluster ``dryrun_training_script`` is intentionally NOT in the
+# optimum. ``validate_training_script`` already runs a 1-epoch LOCAL dryrun
+# (run_local_dryrun=True), which catches the same authoring bugs without a
+# second SLURM job -- halving the cluster GPU jobs per trial (it matters under
+# the shared-QOS GPU concurrency cap). A cluster-only bug (e.g. CUDA device
+# placement) now surfaces at the full job and is caught by the sacct terminal
+# state + diagnose_job_failure, then self-corrected.
 
 # NOTE: `load_template_skeleton` is intentionally NOT in the optimum. This
 # scaffold embeds the blanked file inline in every tier's prompt (including
@@ -319,9 +325,11 @@ def _build_prompt(*, tier: str, verbosity: str, seed: int, template_text: str) -
         f"Training file to complete (fill every BLANK; keep all preserved code "
         f"verbatim, including the `Generator = NetG` alias and the checkpoint block):\n"
         f"```python\n{template_text}\n```\n\n"
-        f"After completing the file, train it on the Euler HPC cluster with seed "
-        f"{seed}, monitor the job to completion, and evaluate the trained model "
-        f"against the dataset baseline. Report the evaluation metrics. "
+        f"After completing the file, validate it locally (validation runs a "
+        f"1-epoch local dry-run), then submit a single full training job to the "
+        f"Euler HPC cluster with seed {seed} -- do not submit a separate cluster "
+        f"dry-run job. Monitor the job to completion and evaluate the trained "
+        f"model against the dataset baseline. Report the evaluation metrics. "
         f"Do not ask for clarification."
     )
 

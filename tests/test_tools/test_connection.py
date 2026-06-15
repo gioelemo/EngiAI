@@ -280,6 +280,50 @@ def test_get_job_status_completed(mock_fabric_connection):
     assert "not found" in status or status == ""
 
 
+@pytest.mark.unit
+def test_get_job_final_state_parses_sacct(mock_fabric_connection):
+    """get_job_final_state returns (State, ExitCode) parsed from sacct."""
+    mock_result = Mock()
+    mock_result.failed = False
+    mock_result.stdout = "FAILED|1:0\n"
+    mock_fabric_connection.run.return_value = mock_result
+
+    hpc = HPCConnection(host_alias="euler")
+    state, exit_code = hpc.get_job_final_state("12345")
+
+    assert state == "FAILED"
+    assert exit_code == "1:0"
+    mock_fabric_connection.run.assert_called_with(
+        "sacct -j 12345 -n -P -X --format=State,ExitCode", hide=False, warn=False
+    )
+
+
+@pytest.mark.unit
+def test_get_job_final_state_strips_cancelled_decoration(mock_fabric_connection):
+    """sacct decorates some states (e.g. 'CANCELLED by 123'); keep the first token."""
+    mock_result = Mock()
+    mock_result.failed = False
+    mock_result.stdout = "CANCELLED by 54321|0:15\n"
+    mock_fabric_connection.run.return_value = mock_result
+
+    hpc = HPCConnection(host_alias="euler")
+    state, _ = hpc.get_job_final_state("12345")
+
+    assert state == "CANCELLED"
+
+
+@pytest.mark.unit
+def test_get_job_final_state_empty_on_accounting_lag(mock_fabric_connection):
+    """An empty sacct result (record not yet written) yields ('', '')."""
+    mock_result = Mock()
+    mock_result.failed = False
+    mock_result.stdout = ""
+    mock_fabric_connection.run.return_value = mock_result
+
+    hpc = HPCConnection(host_alias="euler")
+    assert hpc.get_job_final_state("12345") == ("", "")
+
+
 # ============================================================================
 # CANCEL JOB TESTS
 # ============================================================================

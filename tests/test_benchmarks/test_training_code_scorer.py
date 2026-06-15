@@ -39,6 +39,7 @@ _FULL_SUCCESS_MESSAGES = [
                 "artifact_name": {"ok": True},
                 "family": {"ok": True},
                 "forward_pass": {"ok": True},
+                "local_dryrun": {"ok": True, "detail": "1-epoch local dryrun OK"},
             },
             "failed": [],
         },
@@ -136,6 +137,41 @@ def test_full_workflow_scores_one():
     assert result["dryrun_passed"]
     assert result["syntax_valid"]
     assert result["slurm_accepted"]
+
+
+@pytest.mark.unit
+def test_dryrun_passed_credits_local_dryrun():
+    """dryrun_passed comes from validate_training_script's local_dryrun check,
+    with no cluster dryrun_training_script call in the trace."""
+    messages = [
+        _tool_msg(
+            "validate_training_script",
+            {"success": True, "checks": {"local_dryrun": {"ok": True}}},
+        ),
+    ]
+    assert _score(messages)["dryrun_passed"]
+
+
+@pytest.mark.unit
+def test_dryrun_failed_when_local_dryrun_failed():
+    messages = [
+        _tool_msg(
+            "validate_training_script",
+            {"success": False, "checks": {"local_dryrun": {"ok": False}}},
+        ),
+    ]
+    assert not _score(messages)["dryrun_passed"]
+
+
+@pytest.mark.unit
+def test_dryrun_falls_back_to_cluster_dryrun():
+    """A candidate that still cluster-dry-runs (no local_dryrun verdict) is
+    credited via the fallback, so the change is backward compatible."""
+    messages = [
+        _tool_msg("validate_training_script", {"success": True, "checks": {}}),
+        _tool_msg("dryrun_training_script", {"success": True, "job_id": "1"}),
+    ]
+    assert _score(messages)["dryrun_passed"]
 
 
 @pytest.mark.unit
