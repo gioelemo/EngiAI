@@ -203,8 +203,9 @@ def _dryrun_passed(messages: list) -> bool:
     did NOT run -- ``run_local_dryrun=False``, or an earlier check already failed
     (the dry-run is the last, most expensive check). Those skips must NOT be
     credited as a passing dry-run, or every failing candidate would floor at +0.10.
-    Falls back to a cluster ``dryrun_training_script`` result only when there is no
-    local-dry-run verdict at all.
+    Falls back to a cluster ``dryrun_training_script`` result when there is no local
+    dry-run pass/fail verdict to credit -- i.e. ``local_dryrun`` is missing OR
+    skipped.
     """
     validate = _last_tool_result(messages, "validate_training_script")
     local = validate.get("checks", {}).get("local_dryrun")
