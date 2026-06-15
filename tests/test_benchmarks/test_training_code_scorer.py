@@ -231,6 +231,32 @@ def test_code_quality_excludes_local_dryrun():
 
 
 @pytest.mark.unit
+def test_code_quality_ignores_unlisted_checks():
+    """code_quality is the explicit _CODE_QUALITY_CHECKS set -- a new/unlisted
+    validate check (here a failing 'some_future_check') must NOT silently change
+    the dimension. Also confirms 'syntax' is not folded in (it's its own dim)."""
+    messages = [
+        _tool_msg(
+            "validate_training_script",
+            {
+                "success": False,
+                "checks": {
+                    "syntax": {"ok": False},  # its own dimension, not code_quality
+                    "symbol": {"ok": True},
+                    "signature": {"ok": True},
+                    "checkpoint": {"ok": True},
+                    "artifact_name": {"ok": True},
+                    "family": {"ok": True},
+                    "forward_pass": {"ok": True},
+                    "some_future_check": {"ok": False},  # unlisted -> ignored
+                },
+            },
+        ),
+    ]
+    assert _score(messages)["code_quality_passed"]
+
+
+@pytest.mark.unit
 def test_empty_run_scores_zero():
     result = _score()
     assert result["training_code_score"] == 0.0

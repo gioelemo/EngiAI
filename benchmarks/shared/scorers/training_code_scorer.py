@@ -68,6 +68,20 @@ _WEIGHTS: dict[str, float] = {
 # scorer extracts so the two surfaces report comparable numbers.
 _EVAL_METRIC_KEYS: tuple[str, ...] = ("IOG", "COG", "FOG", "MMD", "DPP", "viol")
 
+# The validate_training_script sub-checks that define ``code_quality``: the 4
+# section-4 contracts + family + forward_pass. Listed EXPLICITLY (not "all checks
+# except local_dryrun") so the dimension's meaning is stable -- ``syntax`` is its
+# own dimension, ``local_dryrun`` is ``dryrun``, and a future check added to the
+# validator won't silently change code_quality's definition.
+_CODE_QUALITY_CHECKS: tuple[str, ...] = (
+    "symbol",
+    "signature",
+    "checkpoint",
+    "artifact_name",
+    "family",
+    "forward_pass",
+)
+
 
 def _parse_dict(content: Any) -> dict | None:
     """Best-effort parse of a tool's serialized result into a dict.
@@ -153,24 +167,24 @@ def _code_quality_passed(messages: list) -> bool:
     """True iff the static structural checks passed: the 4 section-4 contracts
     (symbol, signature, checkpoint, artifact_name) + ``family`` + ``forward_pass``.
 
-    The 1-epoch ``local_dryrun`` check is deliberately EXCLUDED -- it is scored
-    separately as ``dryrun``. Using the tool's overall ``success`` (which folds in
-    ``local_dryrun``) would (a) zero code_quality for a structurally-correct
-    candidate that only fails at runtime, and (b) make ``dryrun`` redundant with
-    code_quality. A candidate whose contracts/family/forward are sound earns
-    code_quality regardless of whether the run then crashed. Falls back to overall
-    ``success`` only when no per-check breakdown is present.
+    Scored from the explicit ``_CODE_QUALITY_CHECKS`` set, NOT "every check except
+    local_dryrun": ``syntax`` is its own dimension and ``local_dryrun`` is
+    ``dryrun``, so a candidate whose contracts/family/forward are sound earns
+    code_quality regardless of whether the run then crashed -- and a future check
+    added to the validator won't silently change this dimension. Falls back to the
+    tool's overall ``success`` only when none of the intended checks are present
+    (e.g. validation short-circuited before running them).
     """
     validate = _last_tool_result(messages, "validate_training_script")
     checks = validate.get("checks")
     if isinstance(checks, dict):
-        static = [
-            c
-            for name, c in checks.items()
-            if name != "local_dryrun" and isinstance(c, dict)
+        present = [
+            checks[name]
+            for name in _CODE_QUALITY_CHECKS
+            if isinstance(checks.get(name), dict)
         ]
-        if static:
-            return all(_truthy(c.get("ok")) for c in static)
+        if present:
+            return all(_truthy(c.get("ok")) for c in present)
     return _truthy(validate.get("success"))
 
 
