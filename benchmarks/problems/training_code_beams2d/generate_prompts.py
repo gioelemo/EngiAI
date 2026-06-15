@@ -328,9 +328,10 @@ def _build_prompt(*, tier: str, verbosity: str, seed: int, template_text: str) -
         f"After completing the file, validate it locally (validation runs a "
         f"1-epoch local dry-run), then submit a single full training job to the "
         f"Euler HPC cluster with seed {seed} -- do not submit a separate cluster "
-        f"dry-run job. Monitor the job to completion and evaluate the trained "
-        f"model against the dataset baseline. Report the evaluation metrics. "
-        f"Do not ask for clarification."
+        f"dry-run job. Monitor the job to completion. Then evaluate the trained "
+        f"model by calling the `evaluate_model` tool (which runs the EngiBench "
+        f"metric harness) -- do NOT compute your own metrics. Report the metrics "
+        f"it returns. Do not ask for clarification."
     )
 
 
