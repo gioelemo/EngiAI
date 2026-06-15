@@ -323,6 +323,52 @@ def test_write_training_script_normalizes_filename(tmp_path, monkeypatch):
     assert written.parent == Path("outputs") / "training_scripts"
 
 
+@pytest.mark.unit
+def test_write_training_script_rejects_placeholder(tmp_path, monkeypatch):
+    """A natural-language placeholder (the agent's incremental-edit attempt) is
+    rejected with an instructive error -- no junk file is written."""
+    monkeypatch.chdir(tmp_path)
+    result = write_training_script.invoke(
+        {"code": "<the previous full script with DataLoader num_workers=0>\n"}
+    )
+    assert result["success"] is False
+    assert "placeholder" in result["error"].lower()
+    assert "verbatim" in result["error"].lower()
+    # Nothing persisted.
+    assert not list((tmp_path / "outputs" / "training_scripts").glob("**/*.py"))
+
+
+@pytest.mark.unit
+def test_write_training_script_rejects_ellipsis_stub(tmp_path, monkeypatch):
+    """A syntactically-valid skeleton with a `...`-stub body is rejected -- a
+    plain syntax check would pass it (this is the gpt-5.4-mini failure mode)."""
+    monkeypatch.chdir(tmp_path)
+    code = "import torch\n\n\nclass NetG(torch.nn.Module):\n    ...\n"
+    result = write_training_script.invoke({"code": code})
+    assert result["success"] is False
+    assert "stub body" in result["error"]
+    assert "NetG" in result["error"]
+
+
+@pytest.mark.unit
+def test_write_training_script_accepts_complete_file(tmp_path, monkeypatch):
+    """A complete file with real bodies (no placeholder, no `...` stub) is written
+    -- the guard must not false-positive on a genuine candidate."""
+    monkeypatch.chdir(tmp_path)
+    code = (
+        "import torch\n\n\n"
+        "class NetG(torch.nn.Module):\n"
+        "    def __init__(self):\n"
+        "        super().__init__()\n"
+        "        self.fc = torch.nn.Linear(10, 10)\n\n"
+        "    def forward(self, z):\n"
+        "        return self.fc(z)\n"
+    )
+    result = write_training_script.invoke({"code": code})
+    assert result["success"] is True
+    assert result["syntax_ok"] is True
+
+
 # --- validate_training_script: syntax ---------------------------------------
 
 

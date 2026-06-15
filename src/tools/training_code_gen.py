@@ -35,6 +35,8 @@ looks like, and duplicating them here would let the two copies drift.
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import datetime
 import itertools
 import logging
@@ -85,6 +87,47 @@ _SAFE_SUBDIR_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 # a free name is almost always the very next attempt; the cap guards against
 # a pathological race where many processes start in the same millisecond.
 _VERSIONED_WRITE_MAX_ATTEMPTS = 10
+
+
+def _looks_incomplete(code: str) -> str | None:
+    """Return why ``code`` is an abbreviation rather than a full script, else ``None``.
+
+    ``write_training_script`` persists ``code`` VERBATIM -- it has no diff/patch
+    affordance -- so when a model tries to save tokens by sending an abbreviation
+    instead of re-emitting the whole file, a junk file lands on disk and the agent
+    churns. Two observed forms (both gpt-5-mini and gpt-5.4-mini do this):
+
+    * a natural-language placeholder line, e.g. ``<previous script with
+      num_workers=0>`` -- the whole "file" is one ``<...>`` line.
+    * a structurally-complete file whose class/function bodies are stubbed with a
+      bare ``...`` ellipsis -- *syntactically valid*, so a syntax check misses it;
+      caught by the AST scan.
+
+    Conservative by design: neither pattern occurs in a real engiopt-derived
+    training file (no whole-line ``<...>`` placeholders, no ``...``-only bodies),
+    so a genuine candidate is not rejected -- only an abbreviation is. We do NOT
+    gate on length: that would false-positive on small valid files and the two
+    pattern checks already catch the observed failure modes.
+    """
+    for ln in code.splitlines():
+        stripped = ln.strip()
+        if re.fullmatch(r"<[^<>]{3,}>", stripped):
+            return f"line {stripped!r} is a placeholder, not code"
+    with contextlib.suppress(SyntaxError):
+        for node in ast.walk(ast.parse(code)):
+            if not isinstance(
+                node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+            ):
+                continue
+            body = node.body
+            if (
+                len(body) == 1
+                and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and body[0].value.value is Ellipsis
+            ):
+                return f"`{node.name}` has a stub body (`...`); its implementation is missing"
+    return None
 
 
 def _write_versioned_atomic(code: str, stem: str, subdir: str | None) -> Path:
@@ -532,6 +575,19 @@ def write_training_script(
         return {
             "success": False,
             "error": "Refusing to write an empty training script.",
+        }
+
+    incomplete_reason = _looks_incomplete(code)
+    if incomplete_reason:
+        return {
+            "success": False,
+            "error": (
+                f"This does not look like a complete training script: "
+                f"{incomplete_reason}. write_training_script saves the file VERBATIM "
+                "-- it has no diff/patch mode and does not expand placeholders or "
+                "`...` stubs. Re-send the ENTIRE script: every line, all preserved "
+                "code plus your filled-in blanks."
+            ),
         }
 
     if subdir is not None and not _SAFE_SUBDIR_RE.match(subdir):
