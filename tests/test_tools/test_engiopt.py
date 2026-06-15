@@ -1077,6 +1077,38 @@ def test_build_slurm_script():
 
 
 @pytest.mark.unit
+def test_build_slurm_script_propagates_training_exit_code():
+    """The job's exit code must reflect the training command, not a trailing echo.
+
+    Regression: the script used to end with a bare ``echo "Training complete!"``,
+    so a crashed training run still exited 0 and SLURM reported COMPLETED -- the
+    scorer then falsely credited ``job_completed``/``dryrun_passed`` and the agent
+    never saw the failure to self-correct. The body must capture ``$?`` right after
+    the training command and ``exit`` with it, so the echo can't mask a crash.
+    """
+    cfg = TrainingConfig(algorithm="cgan_cnn_2d", problem_id="beams2d", seed=42)
+    slurm = {
+        "ntasks": "1",
+        "cpus_per_task": "4",
+        "mem_per_cpu": "7GB",
+        "gpus": "rtx_4090:1",
+        "time": "04:00:00",
+        "email_user": "test@test.com",
+    }
+    command = "python train.py --n-epochs 200"
+
+    result = _build_slurm_script(cfg, slurm, command)
+
+    # exit code captured immediately after the training command, then propagated
+    assert f"{command}\ntraining_exit_code=$?" in result
+    assert "exit $training_exit_code" in result
+    # the echo must not be the final command (it would reset the exit status)
+    last_line = result.strip().splitlines()[-1]
+    assert last_line == "exit $training_exit_code"
+    assert not last_line.startswith("echo")
+
+
+@pytest.mark.unit
 def test_api_status_message_with_keys():
     """Test _api_status_message with API keys present."""
     result = _api_status_message("wandb_key_12345", "hf_token_67890")

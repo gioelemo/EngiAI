@@ -1742,8 +1742,9 @@ export HF_TOKEN="{keys["hf_token"]}"
 
 cd {paths["project"]}
 {command}
-
-echo "Training complete!"
+training_exit_code=$?
+echo "Training complete (exit code $training_exit_code)"
+exit $training_exit_code
 """
 
 

@@ -34,6 +34,9 @@ def mock_hpc_connection():
     """Create a mock HPC connection."""
     with patch("src.tools.job_monitor.create_hpc_connection") as mock_create:
         mock_conn = Mock()
+        # Default terminal state for a finished job: succeeded. Tests that
+        # exercise the failure path override get_job_final_state explicitly.
+        mock_conn.get_job_final_state.return_value = ("COMPLETED", "0:0")
         mock_create.return_value = mock_conn
         yield mock_conn
 
@@ -155,6 +158,53 @@ def test_monitor_job_empty_queue_output(mock_hpc_connection):
         )
 
     assert result["status"] == "completed"
+
+
+@pytest.mark.unit
+def test_monitor_job_reports_failed_state(mock_hpc_connection):
+    """A job that leaves the queue but FAILED is reported as failed, not completed.
+
+    Regression: monitoring keyed only on squeue presence, so a crashed job (gone
+    from squeue) was reported "completed" -- the agent never learned to diagnose +
+    regenerate. The terminal state now comes from sacct (get_job_final_state).
+    """
+    mock_hpc_connection.get_job_status.return_value = "Job not found"
+    mock_hpc_connection.get_job_final_state.return_value = ("FAILED", "1:0")
+
+    with patch("src.tools.job_monitor.download_job_outputs") as mock_download:
+        mock_download.invoke.return_value = {"status": "success"}
+
+        result = monitor_job_until_complete.invoke(
+            {"job_id": "12345", "auto_download": False}
+        )
+
+    assert result["status"] == "failed"
+    assert result["job_state"] == "FAILED"
+    assert result["exit_code"] == "1:0"
+
+
+@pytest.mark.unit
+def test_monitor_job_sacct_lag_retries(mock_hpc_connection):
+    """An empty sacct result (accounting lag) is retried once before deciding."""
+    mock_hpc_connection.get_job_status.return_value = "Job not found"
+    # First sacct query returns nothing (lag), retry resolves to COMPLETED.
+    mock_hpc_connection.get_job_final_state.side_effect = [
+        ("", ""),
+        ("COMPLETED", "0:0"),
+    ]
+
+    with (
+        patch("src.tools.job_monitor.time.sleep"),
+        patch("src.tools.job_monitor.download_job_outputs") as mock_download,
+    ):
+        mock_download.invoke.return_value = {"status": "success"}
+
+        result = monitor_job_until_complete.invoke(
+            {"job_id": "12345", "auto_download": False}
+        )
+
+    assert result["status"] == "completed"
+    assert mock_hpc_connection.get_job_final_state.call_count == 2
 
 
 @pytest.mark.unit

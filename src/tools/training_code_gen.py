@@ -561,6 +561,14 @@ def write_training_script(
 
     syntax_ok, syntax_detail = _compile_check(code, path)
     num_lines = code.count("\n") + 1
+    # Console marker so each (re)generation is visible in the run log -- e.g. when
+    # the agent rewrites the candidate after a failed job (greppable tag).
+    logger.info(
+        "📝 NEW TRAINING SCRIPT written: %s (%d lines, syntax %s)",
+        path,
+        num_lines,
+        "OK" if syntax_ok else f"ERROR: {syntax_detail}",
+    )
     return {
         "success": True,
         "script_path": str(path),

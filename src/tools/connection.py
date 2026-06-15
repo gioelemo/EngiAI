@@ -279,6 +279,35 @@ class HPCConnection:
                 return output
             return f"Job {job_id} not found or completed"
 
+    def get_job_final_state(self, job_id: str) -> tuple[str, str]:
+        """Return a finished job's terminal ``(state, exit_code)`` via ``sacct``.
+
+        ``squeue`` only lists pending/running jobs, so a finished job -- whether
+        it COMPLETED or FAILED -- simply vanishes from it; callers that only poll
+        ``get_job_status`` cannot tell success from failure. ``sacct`` records the
+        real final ``State`` and ``ExitCode`` (e.g. a crashed training run that
+        exits non-zero shows ``FAILED``), which is what failure detection needs.
+
+        ``state`` is ``""`` when sacct has no record yet -- accounting can lag a
+        few seconds behind ``squeue`` -- so callers should retry briefly on empty.
+        """
+        try:
+            # -n no header, -P parsable, -X main allocation only (skip .batch/.extern)
+            output = self.run_command(
+                f"sacct -j {job_id} -n -P -X --format=State,ExitCode"
+            )
+        except RuntimeError as e:
+            logger.warning(f"sacct query failed for job {job_id}: {e}")
+            return "", ""
+        line = next((ln for ln in output.strip().splitlines() if ln.strip()), "")
+        if not line:
+            return "", ""
+        parts = line.split("|")
+        # sacct decorates some states, e.g. "CANCELLED by 12345" -> keep the first token
+        state = parts[0].strip().split()[0] if parts and parts[0].strip() else ""
+        exit_code = parts[1].strip() if len(parts) > 1 else ""
+        return state, exit_code
+
     def cancel_job(self, job_id: str) -> None:
         """
         Cancel a running job.

@@ -13,8 +13,10 @@ Six binary outcome dimensions, weighted per the
                                 from a ``dryrun_...`` submit) reached a
                                 ``monitor_job_until_complete`` result with
                                 ``status == "completed"``.
-  * **dryrun**         (0.10) -- ``dryrun_training_script`` returned success
-                                (the 1-epoch smoke job was submitted).
+  * **dryrun**         (0.10) -- the 1-epoch LOCAL dry-run inside
+                                ``validate_training_script`` passed
+                                (``checks.local_dryrun``); falls back to a cluster
+                                ``dryrun_training_script`` result if present.
   * **syntax**         (0.05) -- ``write_training_script`` or
                                 ``validate_training_script`` saw a syntax-clean
                                 file.
@@ -163,11 +165,20 @@ def _slurm_accepted(messages: list) -> bool:
 
 
 def _dryrun_passed(messages: list) -> bool:
-    """True iff ``dryrun_training_script`` submitted the 1-epoch job.
+    """True iff a 1-epoch dry-run executed cleanly.
 
-    A stricter "the dryrun job actually COMPLETED" check would correlate the
-    returned ``job_id`` with a monitor result; left to a follow-up.
+    The dry-run is the LOCAL one run inside ``validate_training_script``
+    (``run_local_dryrun=True``): it executes the candidate as a subprocess for one
+    epoch against real engibench data. We credit its ``checks.local_dryrun`` verdict
+    rather than a separate cluster ``dryrun_training_script`` job -- the workflow
+    drops the redundant second SLURM job (see generate_prompts ``_CORE_WORKFLOW``).
+    Falls back to a cluster ``dryrun_training_script`` result if one is present, so
+    a candidate that still chooses to cluster-dry-run is not penalised.
     """
+    validate = _last_tool_result(messages, "validate_training_script")
+    local = validate.get("checks", {}).get("local_dryrun", {})
+    if local:
+        return _truthy(local.get("ok"))
     return _truthy(_last_tool_result(messages, "dryrun_training_script").get("success"))
 
 
