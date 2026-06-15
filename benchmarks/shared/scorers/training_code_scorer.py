@@ -5,17 +5,19 @@ Six binary outcome dimensions, weighted per the
 
   * **model_quality**  (0.55) -- ``evaluate_model`` returned success with
                                 non-empty metrics.
-  * **code_quality**   (0.15) -- ``validate_training_script`` overall success
-                                (all 4 section-4 contracts + family +
-                                forward_pass passed).
+  * **code_quality**   (0.15) -- ``validate_training_script``'s STATIC checks
+                                passed: the 4 section-4 contracts + family +
+                                forward_pass. Excludes ``local_dryrun`` (scored
+                                separately as ``dryrun``).
   * **job_completion** (0.10) -- the *full* training run (``submit_slurm_job``
                                 with a ``train_...`` SLURM file -- distinct
                                 from a ``dryrun_...`` submit) reached a
                                 ``monitor_job_until_complete`` result with
                                 ``status == "completed"``.
   * **dryrun**         (0.10) -- the 1-epoch LOCAL dry-run inside
-                                ``validate_training_script`` passed
-                                (``checks.local_dryrun``); falls back to a cluster
+                                ``validate_training_script`` actually RAN and
+                                passed (``checks.local_dryrun``, not a "skipped"
+                                verdict); falls back to a cluster
                                 ``dryrun_training_script`` result if present.
   * **syntax**         (0.05) -- ``write_training_script`` or
                                 ``validate_training_script`` saw a syntax-clean
@@ -148,15 +150,28 @@ def _syntax_valid(messages: list) -> bool:
 
 
 def _code_quality_passed(messages: list) -> bool:
-    """True iff ``validate_training_script``'s overall ``success`` is True.
+    """True iff the static structural checks passed: the 4 section-4 contracts
+    (symbol, signature, checkpoint, artifact_name) + ``family`` + ``forward_pass``.
 
-    The tool's ``success`` is True iff every check passed (the 4 section-4
-    contracts + ``family`` + ``forward_pass``) -- the right binary signal for
-    code quality.
+    The 1-epoch ``local_dryrun`` check is deliberately EXCLUDED -- it is scored
+    separately as ``dryrun``. Using the tool's overall ``success`` (which folds in
+    ``local_dryrun``) would (a) zero code_quality for a structurally-correct
+    candidate that only fails at runtime, and (b) make ``dryrun`` redundant with
+    code_quality. A candidate whose contracts/family/forward are sound earns
+    code_quality regardless of whether the run then crashed. Falls back to overall
+    ``success`` only when no per-check breakdown is present.
     """
-    return _truthy(
-        _last_tool_result(messages, "validate_training_script").get("success")
-    )
+    validate = _last_tool_result(messages, "validate_training_script")
+    checks = validate.get("checks")
+    if isinstance(checks, dict):
+        static = [
+            c
+            for name, c in checks.items()
+            if name != "local_dryrun" and isinstance(c, dict)
+        ]
+        if static:
+            return all(_truthy(c.get("ok")) for c in static)
+    return _truthy(validate.get("success"))
 
 
 def _slurm_accepted(messages: list) -> bool:
@@ -165,20 +180,24 @@ def _slurm_accepted(messages: list) -> bool:
 
 
 def _dryrun_passed(messages: list) -> bool:
-    """True iff a 1-epoch dry-run executed cleanly.
+    """True iff the 1-epoch LOCAL dry-run actually RAN and passed.
 
-    The dry-run is the LOCAL one run inside ``validate_training_script``
-    (``run_local_dryrun=True``): it executes the candidate as a subprocess for one
-    epoch against real engibench data. We credit its ``checks.local_dryrun`` verdict
-    rather than a separate cluster ``dryrun_training_script`` job -- the workflow
-    drops the redundant second SLURM job (see generate_prompts ``_CORE_WORKFLOW``).
-    Falls back to a cluster ``dryrun_training_script`` result if one is present, so
-    a candidate that still chooses to cluster-dry-run is not penalised.
+    The local dry-run lives inside ``validate_training_script``
+    (``run_local_dryrun=True``) as ``checks.local_dryrun``: it runs the candidate
+    as a subprocess for one epoch against real engibench data. Crucially, that
+    check is marked ``ok=True`` with a ``"skipped: ..."`` detail when the dry-run
+    did NOT run -- ``run_local_dryrun=False``, or an earlier check already failed
+    (the dry-run is the last, most expensive check). Those skips must NOT be
+    credited as a passing dry-run, or every failing candidate would floor at +0.10.
+    Falls back to a cluster ``dryrun_training_script`` result only when there is no
+    local-dry-run verdict at all.
     """
     validate = _last_tool_result(messages, "validate_training_script")
-    local = validate.get("checks", {}).get("local_dryrun", {})
-    if local:
-        return _truthy(local.get("ok"))
+    local = validate.get("checks", {}).get("local_dryrun")
+    if isinstance(local, dict) and local:
+        detail = str(local.get("detail", ""))
+        if not detail.startswith("skipped"):
+            return _truthy(local.get("ok"))
     return _truthy(_last_tool_result(messages, "dryrun_training_script").get("success"))
 
 

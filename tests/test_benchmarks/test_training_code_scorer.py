@@ -175,6 +175,62 @@ def test_dryrun_falls_back_to_cluster_dryrun():
 
 
 @pytest.mark.unit
+def test_dryrun_not_credited_when_local_dryrun_skipped():
+    """Regression: local_dryrun is marked ok=True but SKIPPED when an earlier
+    check fails (the dryrun is the last, most expensive check). That must NOT
+    count as a passing dryrun -- else a failing candidate floors at +0.10. This is
+    the gpt-5.4-mini case (a `...`-stub candidate fails forward_pass, so the dryrun
+    never runs)."""
+    messages = [
+        _tool_msg(
+            "validate_training_script",
+            {
+                "success": False,
+                "checks": {
+                    "forward_pass": {"ok": False, "detail": "no layers"},
+                    "local_dryrun": {
+                        "ok": True,
+                        "detail": "skipped: an earlier check already failed (forward_pass)",
+                    },
+                },
+            },
+        ),
+    ]
+    result = _score(messages)
+    assert not result["dryrun_passed"]
+    # forward_pass failed -> code_quality also False; only syntax could score.
+    assert not result["code_quality_passed"]
+
+
+@pytest.mark.unit
+def test_code_quality_excludes_local_dryrun():
+    """code_quality is the STATIC checks only. A structurally-correct candidate
+    (contracts + family + forward pass) that then fails the 1-epoch run earns
+    code_quality but NOT dryrun -- the two dimensions are decoupled."""
+    messages = [
+        _tool_msg(
+            "validate_training_script",
+            {
+                "success": False,  # overall False because local_dryrun failed
+                "checks": {
+                    "syntax": {"ok": True},
+                    "symbol": {"ok": True},
+                    "signature": {"ok": True},
+                    "checkpoint": {"ok": True},
+                    "artifact_name": {"ok": True},
+                    "family": {"ok": True},
+                    "forward_pass": {"ok": True},
+                    "local_dryrun": {"ok": False, "detail": "RuntimeError at epoch 0"},
+                },
+            },
+        ),
+    ]
+    result = _score(messages)
+    assert result["code_quality_passed"]  # static checks all passed
+    assert not result["dryrun_passed"]  # the run itself failed
+
+
+@pytest.mark.unit
 def test_empty_run_scores_zero():
     result = _score()
     assert result["training_code_score"] == 0.0
