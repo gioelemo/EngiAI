@@ -115,11 +115,12 @@ def test_generate_training_slurm_uploads_and_writes_slurm(
     assert "--seed 3" in body
     assert "--n-epochs 5" in body
     assert '--problem-id "beams2d"' in body
-    # The run executes from an isolated per-(algo, seed) dir, overriding the
-    # cd $HOME/EngiOpt the shared builder emits, so relative outputs don't
-    # pollute the clone or collide across seeds.
-    assert "engiai_training/cgan_cnn_2d_seed3" in body
-    assert "cd ${SCRATCH:-$HOME}/engiai_training/cgan_cnn_2d_seed3" in body
+    # The run executes from an isolated per-(script, seed) dir keyed on the
+    # versioned candidate stem (NOT the canonical algorithm), so concurrent runs
+    # of the same (algorithm, seed) don't race on local checkpoints/images. The
+    # artifact name (--algo above) stays canonical -- the two are decoupled.
+    assert "engiai_training/cgan_cnn_2d_candidate_seed3" in body
+    assert "cd ${SCRATCH:-$HOME}/engiai_training/cgan_cnn_2d_candidate_seed3" in body
 
 
 @pytest.mark.unit
@@ -146,8 +147,11 @@ def test_generate_training_slurm_algorithm_canonicalized_from_filename(
     assert "--algo diffusion_2d_cond" in result["command"]
     # Default epochs (200) flow into the command when not overridden.
     assert "--n-epochs 200" in result["command"]
+    # Local SLURM filename keyed on the versioned stem (isolation), while the
+    # returned algorithm / --algo stay canonical (artifact identity).
     assert (
-        Path(result["slurm_file"]).name == "train_diffusion_2d_cond_beams2d_seed1.slurm"
+        Path(result["slurm_file"]).name
+        == "train_diffusion_2d_cond_candidate_beams2d_seed1.slurm"
     )
 
 
@@ -213,11 +217,12 @@ def test_versioned_write_stem_canonicalizes_to_algorithm_and_slurm_file(
     # {problem_id}_cgan_cnn_2d_<type> -- what evaluate_model downloads).
     assert gen_result["algorithm"] == "cgan_cnn_2d"
     assert "--algo cgan_cnn_2d" in gen_result["command"]
-    # Canonical id flows into the local SLURM filename.
+    # The versioned stem (NOT the canonical id) keys the local SLURM filename and
+    # the remote run path, so iterations stay distinct on disk / on the cluster.
     assert (
-        Path(gen_result["slurm_file"]).name == "train_cgan_cnn_2d_beams2d_seed1.slurm"
+        Path(gen_result["slurm_file"]).name
+        == f"train_{versioned_stem}_beams2d_seed1.slurm"
     )
-    # The uploaded file keeps its versioned name (iterations stay distinct on disk).
     assert gen_result["remote_script"] == f"$HOME/training_scripts/{versioned_stem}.py"
 
 
@@ -481,10 +486,14 @@ def test_dryrun_training_script_builds_one_epoch_and_submits(
 
     assert result["success"] is True
     assert result["job_id"] == "54321"
-    # The dryrun is one epoch and uses a distinct local filename (canonical algo).
+    # The dryrun is one epoch; --algo is canonical, the local filename uses the
+    # versioned stem (here the plain candidate stem) for isolation.
     assert "--n-epochs 1" in result["command"]
     assert "--algo cgan_cnn_2d" in result["command"]
-    assert Path(result["slurm_file"]).name == "dryrun_cgan_cnn_2d_beams2d_seed2.slurm"
+    assert (
+        Path(result["slurm_file"]).name
+        == "dryrun_cgan_cnn_2d_candidate_beams2d_seed2.slurm"
+    )
     mock_conn.submit_job.assert_called_once_with(result["slurm_file"])
     # Upload and submit share one SSH connection (no second handshake).
     factory.assert_called_once()

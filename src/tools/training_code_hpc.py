@@ -198,13 +198,18 @@ def _prepare_training_slurm(  # noqa: PLR0913
             ),
         }, None
 
-    # The wandb artifact name (and thus what evaluate_model can resolve) is the
-    # *canonical* engiopt algorithm, not the timestamped candidate stem. Derive it
-    # here and pin it via --algo so the trained artifact is the one that gets
-    # scored. Fail loudly if the candidate isn't named after a supported algorithm
-    # rather than train an artifact evaluate_model will never find.
-    algorithm = _canonical_algorithm(local_path.stem)
-    if algorithm is None:
+    # Two distinct identities here, deliberately decoupled:
+    #   * canonical_algorithm -- the engiopt algorithm id. Pins the wandb artifact
+    #     (via --algo) to {problem_id}_{canonical}_<type>, the exact name
+    #     evaluate_model downloads. Fail loudly if the candidate isn't named after
+    #     a supported algorithm rather than train an artifact eval can never find.
+    #   * script_stem -- the *versioned* candidate stem (unique per
+    #     write_training_script call). Keys the per-run cluster working dir and the
+    #     local SLURM filename so concurrent runs of the same (algorithm, seed)
+    #     don't race on local checkpoints/images or clobber each other's SLURM
+    #     file (whose body embeds this run's versioned remote script path).
+    canonical_algorithm = _canonical_algorithm(local_path.stem)
+    if canonical_algorithm is None:
         return {
             "success": False,
             "error": (
@@ -216,24 +221,27 @@ def _prepare_training_slurm(  # noqa: PLR0913
                 f"({problem_id}_<algo>_<type>) matches what evaluate_model downloads."
             ),
         }, None
+    script_stem = local_path.stem
     # put_file expands a leading ~ against the remote home; the SLURM body uses
     # $HOME (bash-expanded at run time) so the command is cwd-independent.
     remote_upload = f"{_REMOTE_SCRIPT_DIR}/{remote_name}"
     remote_run = f"$HOME/training_scripts/{remote_name}"
 
     cfg = TrainingConfig(
-        algorithm=algorithm,
+        algorithm=canonical_algorithm,
         problem_id=problem_id,  # type: ignore[arg-type]  # tool takes a free-form str
         epochs=n_epochs,
         seed=seed,
     )
     slurm = _resolve_slurm_config(cfg)
-    # Run from an isolated per-(algo, seed) dir under scratch (falling back to
-    # $HOME if $SCRATCH is unset) so relative checkpoint/image writes don't
-    # pollute the EngiOpt clone or collide with concurrent seeds.
-    run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{algorithm}_seed{seed}"
+    # Run from an isolated per-(script, seed) dir under scratch (falling back to
+    # $HOME if $SCRATCH is unset) so relative checkpoint/image writes don't pollute
+    # the EngiOpt clone or collide across concurrent runs. Keyed on the versioned
+    # script_stem (not the canonical algorithm) so two runs of the same
+    # (algorithm, seed) get separate working dirs.
+    run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{script_stem}_seed{seed}"
     command = _training_command(
-        remote_run, run_dir, problem_id, seed, n_epochs, algorithm
+        remote_run, run_dir, problem_id, seed, n_epochs, canonical_algorithm
     )
     slurm_script = _build_slurm_script(cfg, slurm, command)
 
@@ -252,8 +260,10 @@ def _prepare_training_slurm(  # noqa: PLR0913
     # Persist the SLURM job locally, only after a successful upload.
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
+    # Local SLURM filename keyed on the versioned script_stem so concurrent
+    # same-(algorithm, seed) generations don't overwrite each other's file.
     slurm_file = (
-        output_dir / f"{slurm_prefix}_{algorithm}_{problem_id}_seed{seed}.slurm"
+        output_dir / f"{slurm_prefix}_{script_stem}_{problem_id}_seed{seed}.slurm"
     )
     slurm_file.write_text(slurm_script, encoding="utf-8")
 
@@ -261,7 +271,9 @@ def _prepare_training_slurm(  # noqa: PLR0913
         "success": True,
         "slurm_file": str(slurm_file),
         "remote_script": remote_run,
-        "algorithm": algorithm,
+        # Canonical id -- the agent passes this to evaluate_model, which resolves
+        # the {problem_id}_{canonical}_<type> artifact this run trained.
+        "algorithm": canonical_algorithm,
         "command": command,
         "host_alias": host_alias,
     }, hpc
