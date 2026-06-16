@@ -319,6 +319,12 @@ class AlgorithmSpec(TypedDict):
     reference_algorithms: list[str]
     # Tail of the "keep all preserved code verbatim, ..." prompt sentence.
     preserved_hint: str
+    # Explicit instruction telling the agent to thread this algorithm through
+    # the workflow tools (whose params all default to cGAN). Empty for the
+    # default algorithm, whose tool defaults already match -- so the cGAN prompt
+    # text is unchanged. Non-default algorithms set it so a forgotten param
+    # can't silently route the trial through the cGAN tools/artifact.
+    tool_wiring: str
 
 
 ALGORITHMS: dict[str, AlgorithmSpec] = {
@@ -328,6 +334,9 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
         "contracts_verbose": TIER_CONTRACTS_VERBOSE,
         "reference_algorithms": REFERENCE_ALGORITHMS,
         "preserved_hint": "including the `Generator = NetG` alias and the checkpoint block",
+        # cGAN is every tool's default -- no extra wiring instruction needed, and
+        # an empty string keeps the historical cGAN prompt text byte-identical.
+        "tool_wiring": "",
     },
     "diffusion_2d_cond": {
         "tiers": _DIFFUSION_TIERS,
@@ -337,6 +346,15 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
         "preserved_hint": (
             "including the checkpoint block (the `model` state_dict saved to "
             "model.pth and logged as the `_model` wandb artifact)"
+        ),
+        "tool_wiring": (
+            "This task targets the `diffusion_2d_cond` algorithm. The workflow "
+            "tools default to cGAN, so you MUST thread the algorithm through "
+            "them: save your completed file with a matching stem via "
+            '`write_training_script(filename="diffusion_2d_cond_candidate.py")`, '
+            'pass `algorithm_id="diffusion_2d_cond"` to '
+            '`validate_training_script`, and pass `algorithm="diffusion_2d_cond"` '
+            "to `evaluate_model`."
         ),
     },
 }
@@ -476,6 +494,9 @@ def _build_prompt(
     )
     contract = contracts[tier]
     refs = ", ".join(spec["reference_algorithms"])
+    # Additive, only present for non-default algorithms (cGAN's is "") so the
+    # cGAN prompt stays byte-identical.
+    wiring_block = f"{spec['tool_wiring']}\n\n" if spec["tool_wiring"] else ""
     return (
         f"You are given a partially-blanked EngiOpt training file for the Beams2D "
         f"topology-optimization problem. Complete the blanked regions so the file "
@@ -484,6 +505,7 @@ def _build_prompt(
         f"Tier: {tier.upper()} ({tiers[tier]['capability']}). "
         f"Blanked regions: {', '.join(tiers[tier]['blanked_regions'])}.\n"
         f"Reference algorithms available for structure: {refs}.\n\n"
+        f"{wiring_block}"
         f"Contract:\n{contract}\n\n"
         f"Training file to complete (fill every BLANK; keep all preserved code "
         f"verbatim, {spec['preserved_hint']}):\n"

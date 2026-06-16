@@ -76,8 +76,50 @@ from benchmarks.shared.scorers import (  # noqa: E402
 )
 from config import config  # noqa: E402
 from src.agents.supervisor_agent import SupervisorAgent  # noqa: E402
+from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 from src.tools.engibench import clear_session_state, set_session_id  # noqa: E402
 from src.utils.weave_integration import init_weave  # noqa: E402
+
+# The training-code benchmark's default algorithm. Its workflow-tool params all
+# default to this, so default-algorithm runs need no prompt-file/results-path
+# changes -- preserving the established cgan_cnn_2d layout. A non-default
+# algorithm (e.g. diffusion_2d_cond) embeds its name in the prompt filename and
+# results path so it neither misses its prompts nor clobbers cGAN's results.
+TRAINING_CODE_DEFAULT_ALGORITHM = "cgan_cnn_2d"
+
+
+def _algorithm_path_parts(problem: str, algorithm: str) -> list[str]:
+    """Extra results-path segment for a non-default training-code algorithm.
+
+    Empty for non-training-code problems and for the default algorithm (so the
+    historical ``model/problem/style/rag`` layout is unchanged); otherwise
+    ``[algorithm]`` so a second algorithm's results land in their own subtree.
+    """
+    if (
+        problem.startswith("training_code_")
+        and algorithm != TRAINING_CODE_DEFAULT_ALGORITHM
+    ):
+        return [algorithm]
+    return []
+
+
+def _resolve_training_code_prompt_file(
+    prompt_file: str, problem: str, algorithm: str, prompt_style: str
+) -> str:
+    """Insert the algorithm segment into a training-code prompt filename.
+
+    The default algorithm keeps the algorithm-free name; a non-default algorithm
+    gets ``_{algorithm}`` inserted just before the style (matching
+    ``generate_prompts._output_filename``). No-op for other problems.
+    """
+    if (
+        not problem.startswith("training_code_")
+        or algorithm == TRAINING_CODE_DEFAULT_ALGORITHM
+    ):
+        return prompt_file
+    return prompt_file.replace(
+        f"_{prompt_style}.json", f"_{algorithm}_{prompt_style}.json"
+    )
 
 
 class ProblemConfig(TypedDict):
@@ -407,6 +449,18 @@ def parse_arguments() -> argparse.Namespace:
         ],
         help="Prompt style to use (default: full). Determines optimal tool sequence expectations.",
     )
+    parser.add_argument(
+        "--algorithm",
+        type=str,
+        default=TRAINING_CODE_DEFAULT_ALGORITHM,
+        choices=ALGORITHM_IDS,
+        help=(
+            "Source algorithm for training_code_* problems (default: "
+            f"{TRAINING_CODE_DEFAULT_ALGORITHM}). Selects the algorithm-specific "
+            "prompt file and keeps its results in a separate subtree. Ignored by "
+            "other problems."
+        ),
+    )
     rag_group = parser.add_mutually_exclusive_group()
     rag_group.add_argument(
         "--mmore",
@@ -613,11 +667,13 @@ async def main() -> None:  # noqa: PLR0915, PLR0912
     )
     rag_dir_env = _get_rag_dir(args.rag_mode)
     eval_results_dir = str(
-        RESULTS_BASE_DIR
-        / model_safe_env
-        / args.problem
-        / args.prompt_style
-        / rag_dir_env
+        RESULTS_BASE_DIR.joinpath(
+            model_safe_env,
+            args.problem,
+            *_algorithm_path_parts(args.problem, args.algorithm),
+            args.prompt_style,
+            rag_dir_env,
+        )
     )
     os.environ["EVAL_RESULTS_DIR"] = eval_results_dir
 
@@ -750,6 +806,11 @@ async def main() -> None:  # noqa: PLR0915, PLR0912
         n_samples=args.samples,
         seed=args.seed if args.seed is not None else 0,
     )
+    # Non-default training-code algorithms (e.g. diffusion_2d_cond) embed the
+    # algorithm in the prompt filename; the default keeps the original name.
+    prompt_file = _resolve_training_code_prompt_file(
+        prompt_file, args.problem, args.algorithm, args.prompt_style
+    )
 
     # Load prompts
     prompts = load_prompts(args.problem, prompt_file)
@@ -834,8 +895,12 @@ async def main() -> None:  # noqa: PLR0915, PLR0912
     # Save per-design metrics to CSV
     model_safe = model_name.replace("/", "_").replace(":", "_")
     rag_dir = _get_rag_dir(args.rag_mode)
-    results_dir = (
-        RESULTS_BASE_DIR / model_safe / args.problem / args.prompt_style / rag_dir
+    results_dir = RESULTS_BASE_DIR.joinpath(
+        model_safe,
+        args.problem,
+        *_algorithm_path_parts(args.problem, args.algorithm),
+        args.prompt_style,
+        rag_dir,
     )
     results_dir.mkdir(parents=True, exist_ok=True)
 
