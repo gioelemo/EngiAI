@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.tools import tool
 
 from config import config
+from src.tools.algorithms import SUPPORTED_ALGORITHMS
 from src.tools.engiopt import (
     TrainingConfig,
     _build_slurm_script,
@@ -73,8 +74,40 @@ _SAFE_SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.py$")
 _SAFE_PROBLEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
-def _training_command(
-    remote_script: str, run_dir: str, problem_id: str, seed: int, n_epochs: int
+def _canonical_algorithm(script_stem: str) -> str | None:
+    """Map a candidate script's filename stem to its canonical engiopt algorithm.
+
+    ``write_training_script`` versions filenames (``<algo>_candidate_<timestamp>_…``),
+    so the stem is not itself a valid engiopt algorithm id. The training file sets
+    ``algo = basename(__file__)``, which without intervention makes the wandb
+    artifact ``{problem_id}_{timestamped_stem}_<type>`` -- but ``evaluate_model``
+    and the engiopt eval companion resolve the *canonical*
+    ``{problem_id}_{algo}_<type>`` (the companion hard-codes the canonical name and
+    ``evaluate_model`` guards on ``SUPPORTED_ALGORITHMS``). Passing
+    ``--algo <canonical>`` to the run reconciles the two, so the artifact the agent
+    actually trains is the one ``evaluate_model`` downloads and scores -- otherwise
+    ``model_quality`` silently measures a pre-existing canonical baseline artifact
+    instead of the agent's model.
+
+    The prompt instructs the agent to name candidates ``<algo>_candidate.py``, so
+    the canonical id is the ``SUPPORTED_ALGORITHMS`` entry the stem starts with.
+    Returns ``None`` when no supported algorithm matches (the caller turns that
+    into a clear, actionable error rather than training an unevaluatable artifact).
+    """
+    # Longest-first so a shorter id can't shadow a longer one that shares a prefix.
+    for algo in sorted(SUPPORTED_ALGORITHMS, key=len, reverse=True):
+        if script_stem == algo or script_stem.startswith(f"{algo}_"):
+            return algo
+    return None
+
+
+def _training_command(  # noqa: PLR0913
+    remote_script: str,
+    run_dir: str,
+    problem_id: str,
+    seed: int,
+    n_epochs: int,
+    algorithm: str,
 ) -> str:
     """Build the ``python <remote_script> ...`` invocation for the SLURM body.
 
@@ -88,15 +121,23 @@ def _training_command(
     its own ``seed_{seed}`` alias). The venv (not cwd) provides engibench/engiopt,
     so running from elsewhere is safe.
 
+    ``--algo <algorithm>`` pins the run's ``args.algo`` to the *canonical*
+    algorithm rather than letting it default to ``basename(__file__)`` (the
+    timestamped candidate stem). The training file logs its wandb artifact as
+    ``{problem_id}_{args.algo}_<type>``, and the eval companion downloads the
+    canonical ``{problem_id}_{algorithm}_<type>:seed_{seed}`` -- without this
+    override the two names diverge and ``evaluate_model`` scores a stale baseline
+    artifact instead of the model this run trained.
+
     ``--track`` + ``--save-model`` are mandatory: the eval companion resolves the
-    trained model from the ``{problem_id}_{algo}_generator:seed_{seed}`` wandb
-    artifact, which only exists if training both tracked the run and saved the
-    model. WANDB_ENTITY/WANDB_PROJECT/WANDB_API_KEY are exported by the SLURM
-    preamble (``_build_slurm_script``), so they don't need to be on the command.
+    trained model from that wandb artifact, which only exists if training both
+    tracked the run and saved the model. WANDB_ENTITY/WANDB_PROJECT/WANDB_API_KEY
+    are exported by the SLURM preamble (``_build_slurm_script``), so they don't
+    need to be on the command.
     """
     return (
         f"mkdir -p {run_dir} && cd {run_dir} && "
-        f'python {remote_script} --problem-id "{problem_id}" '
+        f'python {remote_script} --problem-id "{problem_id}" --algo {algorithm} '
         f"--track --save-model --n-epochs {n_epochs} --seed {seed}"
     )
 
@@ -157,7 +198,24 @@ def _prepare_training_slurm(  # noqa: PLR0913
             ),
         }, None
 
-    algorithm = local_path.stem
+    # The wandb artifact name (and thus what evaluate_model can resolve) is the
+    # *canonical* engiopt algorithm, not the timestamped candidate stem. Derive it
+    # here and pin it via --algo so the trained artifact is the one that gets
+    # scored. Fail loudly if the candidate isn't named after a supported algorithm
+    # rather than train an artifact evaluate_model will never find.
+    algorithm = _canonical_algorithm(local_path.stem)
+    if algorithm is None:
+        return {
+            "success": False,
+            "error": (
+                f"Cannot derive a canonical engiopt algorithm from training-script "
+                f"stem '{local_path.stem}'. Name the candidate "
+                f"'<algo>_candidate.py' where <algo> is one of "
+                f"{sorted(SUPPORTED_ALGORITHMS)} (e.g. 'cgan_cnn_2d_candidate.py' or "
+                f"'diffusion_2d_cond_candidate.py') so its wandb artifact "
+                f"({problem_id}_<algo>_<type>) matches what evaluate_model downloads."
+            ),
+        }, None
     # put_file expands a leading ~ against the remote home; the SLURM body uses
     # $HOME (bash-expanded at run time) so the command is cwd-independent.
     remote_upload = f"{_REMOTE_SCRIPT_DIR}/{remote_name}"
@@ -174,7 +232,9 @@ def _prepare_training_slurm(  # noqa: PLR0913
     # $HOME if $SCRATCH is unset) so relative checkpoint/image writes don't
     # pollute the EngiOpt clone or collide with concurrent seeds.
     run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{algorithm}_seed{seed}"
-    command = _training_command(remote_run, run_dir, problem_id, seed, n_epochs)
+    command = _training_command(
+        remote_run, run_dir, problem_id, seed, n_epochs, algorithm
+    )
     slurm_script = _build_slurm_script(cfg, slurm, command)
 
     # Upload the candidate to the cluster.
@@ -234,10 +294,14 @@ def generate_training_slurm(
     it. The training run is tracked and the model saved so that ``evaluate_model``
     can later download the ``..._generator`` artifact for the same seed.
 
-    The ``algorithm`` name is derived from the script's filename stem (the
-    training file sets ``algo = basename(__file__)``, and the wandb artifact is
-    ``{problem_id}_{algo}_generator``). Pass the returned ``algorithm`` to
-    ``evaluate_model`` so it resolves the right artifact.
+    The returned ``algorithm`` is the *canonical* engiopt algorithm inferred from
+    the candidate's filename stem (e.g. ``cgan_cnn_2d_candidate_<ts>.py`` ->
+    ``cgan_cnn_2d``). The run is launched with ``--algo <canonical>`` so its wandb
+    artifact is ``{problem_id}_{canonical}_<type>`` -- the exact name
+    ``evaluate_model`` downloads. Pass the returned ``algorithm`` to
+    ``evaluate_model`` so it resolves the artifact this run trained. A candidate
+    not named after a supported algorithm is rejected here (rather than training an
+    artifact ``evaluate_model`` could never find).
 
     Args:
         script_path: Path to the local candidate training ``.py`` (typically from

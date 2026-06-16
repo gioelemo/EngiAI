@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.tools.training_code_hpc import (
+    _canonical_algorithm,
     _diagnose_logs,
     _slurm_sanity,
     diagnose_job_failure,
@@ -21,6 +22,27 @@ from src.tools.training_code_hpc import (
     generate_training_slurm,
     validate_slurm_script,
 )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("stem", "expected"),
+    [
+        ("cgan_cnn_2d", "cgan_cnn_2d"),
+        ("cgan_cnn_2d_candidate", "cgan_cnn_2d"),
+        # write_training_script's versioned stem.
+        ("cgan_cnn_2d_candidate_20260616_120000_123_0", "cgan_cnn_2d"),
+        ("diffusion_2d_cond_candidate_20260616_120000_123_0", "diffusion_2d_cond"),
+        # Unknown / unsupported stems get no canonical id (caller rejects).
+        ("my_run_v2", None),
+        ("train", None),
+        # A bare 'cgan' must NOT match the longer 'cgan_cnn_2d'.
+        ("cgan", None),
+    ],
+)
+def test_canonical_algorithm(stem: str, expected: str | None) -> None:
+    assert _canonical_algorithm(stem) == expected
+
 
 _VALID_SLURM = (
     "#!/bin/bash\n"
@@ -66,7 +88,10 @@ def test_generate_training_slurm_uploads_and_writes_slurm(
         )
 
     assert result["success"] is True
-    assert result["algorithm"] == "cgan_cnn_2d_candidate"
+    # algorithm is the *canonical* engiopt id (not the literal stem), so the
+    # wandb artifact matches what evaluate_model downloads.
+    assert result["algorithm"] == "cgan_cnn_2d"
+    # The uploaded file keeps its real (candidate) name; only --algo is canonical.
     assert result["remote_script"] == "$HOME/training_scripts/cgan_cnn_2d_candidate.py"
 
     # The candidate was uploaded to the remote scripts dir.
@@ -82,6 +107,9 @@ def test_generate_training_slurm_uploads_and_writes_slurm(
     assert slurm_path.parent == Path("outputs")
     body = slurm_path.read_text()
     assert "$HOME/training_scripts/cgan_cnn_2d_candidate.py" in body
+    # --algo pins args.algo to the canonical id so the trained artifact is the
+    # one evaluate_model scores (not a stale baseline).
+    assert "--algo cgan_cnn_2d" in body
     assert "--track" in body
     assert "--save-model" in body
     assert "--seed 3" in body
@@ -90,15 +118,47 @@ def test_generate_training_slurm_uploads_and_writes_slurm(
     # The run executes from an isolated per-(algo, seed) dir, overriding the
     # cd $HOME/EngiOpt the shared builder emits, so relative outputs don't
     # pollute the clone or collide across seeds.
-    assert "engiai_training/cgan_cnn_2d_candidate_seed3" in body
-    assert "cd ${SCRATCH:-$HOME}/engiai_training/cgan_cnn_2d_candidate_seed3" in body
+    assert "engiai_training/cgan_cnn_2d_seed3" in body
+    assert "cd ${SCRATCH:-$HOME}/engiai_training/cgan_cnn_2d_seed3" in body
 
 
 @pytest.mark.unit
-def test_generate_training_slurm_algorithm_derived_from_filename(
+def test_generate_training_slurm_algorithm_canonicalized_from_filename(
     tmp_path, monkeypatch, mock_conn
 ):
-    """The algorithm name is the filename stem -- it drives the wandb artifact."""
+    """The returned algorithm is the canonical engiopt id, inferred from the stem.
+
+    A ``diffusion_2d_cond_candidate.py`` candidate resolves to ``diffusion_2d_cond``
+    (the SUPPORTED_ALGORITHMS prefix), which drives ``--algo``, the wandb artifact,
+    and the local SLURM filename.
+    """
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path, name="diffusion_2d_cond_candidate.py")
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ):
+        result = generate_training_slurm.invoke(
+            {"script_path": str(candidate), "host_alias": "euler"}
+        )
+
+    assert result["algorithm"] == "diffusion_2d_cond"
+    assert "--algo diffusion_2d_cond" in result["command"]
+    # Default epochs (200) flow into the command when not overridden.
+    assert "--n-epochs 200" in result["command"]
+    assert (
+        Path(result["slurm_file"]).name == "train_diffusion_2d_cond_beams2d_seed1.slurm"
+    )
+
+
+@pytest.mark.unit
+def test_generate_training_slurm_rejects_non_canonical_filename(
+    tmp_path, monkeypatch, mock_conn
+):
+    """A candidate not named after a supported algorithm is rejected -- training it
+    would upload an artifact evaluate_model could never resolve (the bug this fix
+    closes). The error names the expected ``<algo>_candidate.py`` convention and
+    nothing is uploaded."""
     monkeypatch.chdir(tmp_path)
     candidate = _write_candidate(tmp_path, name="my_run_v2.py")
 
@@ -109,36 +169,37 @@ def test_generate_training_slurm_algorithm_derived_from_filename(
             {"script_path": str(candidate), "host_alias": "euler"}
         )
 
-    assert result["algorithm"] == "my_run_v2"
-    # Default epochs (200) flow into the command when not overridden.
-    assert "--n-epochs 200" in result["command"]
-    assert Path(result["slurm_file"]).name == "train_my_run_v2_beams2d_seed1.slurm"
+    assert result["success"] is False
+    assert "canonical engiopt algorithm" in result["error"]
+    assert "<algo>_candidate.py" in result["error"]
+    mock_conn.put_file.assert_not_called()
 
 
 @pytest.mark.unit
-def test_versioned_write_stem_propagates_to_algorithm_and_slurm_file(
+def test_versioned_write_stem_canonicalizes_to_algorithm_and_slurm_file(
     tmp_path, monkeypatch, mock_conn
 ):
-    """write_training_script's versioned stem becomes generate_training_slurm's algorithm.
+    """write_training_script's versioned stem canonicalizes to the algorithm id.
 
-    Locks in the handoff the PR description claims: the timestamped stem from
-    write_training_script flows through generate_training_slurm to the
-    algorithm name (which then drives the wandb artifact and the local SLURM
-    filename). If a future refactor changes either side's path handling, this
-    test catches the drift.
+    write_training_script timestamps the filename
+    (``cgan_cnn_2d_candidate_<ts>.py``); generate_training_slurm canonicalizes that
+    to ``cgan_cnn_2d`` for --algo / the wandb artifact / the local SLURM filename,
+    while the *uploaded file* keeps its versioned name (so iterations stay distinct
+    on disk for audit). This is the handoff that makes evaluate_model score the
+    artifact this run trained rather than a stale baseline.
     """
     from src.tools.training_code_gen import write_training_script
 
     monkeypatch.chdir(tmp_path)
 
     write_result = write_training_script.invoke(
-        {"code": "print('x')\n", "filename": "my_candidate.py"}
+        {"code": "print('x')\n", "filename": "cgan_cnn_2d_candidate.py"}
     )
     script_path = write_result["script_path"]
-    expected_stem = Path(script_path).stem
+    versioned_stem = Path(script_path).stem
     # Sanity: write actually versioned the stem.
-    assert expected_stem.startswith("my_candidate_")
-    assert expected_stem != "my_candidate"
+    assert versioned_stem.startswith("cgan_cnn_2d_candidate_")
+    assert versioned_stem != "cgan_cnn_2d_candidate"
 
     with patch(
         "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
@@ -148,16 +209,16 @@ def test_versioned_write_stem_propagates_to_algorithm_and_slurm_file(
         )
 
     assert gen_result["success"] is True
-    # The handoff: algorithm == versioned stem from write_training_script.
-    assert gen_result["algorithm"] == expected_stem
-    # Same stem flows into the local SLURM filename.
+    # The handoff: algorithm is the canonical id (the wandb artifact is
+    # {problem_id}_cgan_cnn_2d_<type> -- what evaluate_model downloads).
+    assert gen_result["algorithm"] == "cgan_cnn_2d"
+    assert "--algo cgan_cnn_2d" in gen_result["command"]
+    # Canonical id flows into the local SLURM filename.
     assert (
-        Path(gen_result["slurm_file"]).name
-        == f"train_{expected_stem}_beams2d_seed1.slurm"
+        Path(gen_result["slurm_file"]).name == "train_cgan_cnn_2d_beams2d_seed1.slurm"
     )
-    # And into the remote run path (so the wandb artifact ID is unique per
-    # iteration -- no overwrite collision on the cluster).
-    assert gen_result["remote_script"] == f"$HOME/training_scripts/{expected_stem}.py"
+    # The uploaded file keeps its versioned name (iterations stay distinct on disk).
+    assert gen_result["remote_script"] == f"$HOME/training_scripts/{versioned_stem}.py"
 
 
 @pytest.mark.unit
@@ -420,12 +481,10 @@ def test_dryrun_training_script_builds_one_epoch_and_submits(
 
     assert result["success"] is True
     assert result["job_id"] == "54321"
-    # The dryrun is one epoch and uses a distinct local filename.
+    # The dryrun is one epoch and uses a distinct local filename (canonical algo).
     assert "--n-epochs 1" in result["command"]
-    assert (
-        Path(result["slurm_file"]).name
-        == "dryrun_cgan_cnn_2d_candidate_beams2d_seed2.slurm"
-    )
+    assert "--algo cgan_cnn_2d" in result["command"]
+    assert Path(result["slurm_file"]).name == "dryrun_cgan_cnn_2d_beams2d_seed2.slurm"
     mock_conn.submit_job.assert_called_once_with(result["slurm_file"])
     # Upload and submit share one SSH connection (no second handshake).
     factory.assert_called_once()
