@@ -363,3 +363,53 @@ class TestEvaluationWorkflow:
             assert 0.0 <= score["score"] <= 1.0
             assert "design_found" in score
             assert score["design_found"] is True
+
+
+# --- training-code algorithm routing (PR2: diffusion_2d_cond) ----------------
+
+
+@pytest.mark.unit
+def test_training_code_prompt_file_resolution() -> None:
+    """The default algorithm keeps the algorithm-free prompt name; a non-default
+    algorithm inserts ``_{algorithm}`` before the style (matching
+    ``generate_prompts._output_filename``); other problems are untouched."""
+    from benchmarks.evaluations.evaluate_agent import (
+        _resolve_training_code_prompt_file,
+    )
+
+    base = "training_code_beams2d_prompts_5_samples_test_t2-terse.json"
+    # Default algorithm: unchanged.
+    assert (
+        _resolve_training_code_prompt_file(
+            base, "training_code_beams2d", "cgan_cnn_2d", "t2-terse"
+        )
+        == base
+    )
+    # Non-default algorithm: algorithm segment inserted before the style.
+    assert (
+        _resolve_training_code_prompt_file(
+            base, "training_code_beams2d", "diffusion_2d_cond", "t2-terse"
+        )
+        == "training_code_beams2d_prompts_5_samples_test_diffusion_2d_cond_t2-terse.json"
+    )
+    # Non-training-code problem: no-op even with a non-default algorithm.
+    other = "beams2d_prompts_5_samples_test_full.json"
+    assert (
+        _resolve_training_code_prompt_file(
+            other, "beams2d", "diffusion_2d_cond", "full"
+        )
+        == other
+    )
+
+
+@pytest.mark.unit
+def test_algorithm_results_path_parts() -> None:
+    """Non-default training-code algorithms get their own results subtree; the
+    default and non-training-code problems keep the historical flat layout."""
+    from benchmarks.evaluations.evaluate_agent import _algorithm_path_parts
+
+    assert _algorithm_path_parts("training_code_beams2d", "cgan_cnn_2d") == []
+    assert _algorithm_path_parts("training_code_beams2d", "diffusion_2d_cond") == [
+        "diffusion_2d_cond"
+    ]
+    assert _algorithm_path_parts("beams2d", "diffusion_2d_cond") == []

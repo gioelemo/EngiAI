@@ -235,3 +235,30 @@ def test_diffusion_t4_blanks_the_noiseprocess_class() -> None:
 def test_unknown_algorithm_raises() -> None:
     with pytest.raises(ValueError, match="Unknown algorithm"):
         create_training_code_prompts("t2-terse", algorithm="nonexistent_algo")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", sorted(PROMPT_STYLES))
+def test_diffusion_prompt_threads_algorithm_through_tools(style: str) -> None:
+    """The diffusion prompt must tell the agent to pass ``diffusion_2d_cond`` to
+    the workflow tools, whose params all default to cGAN. Without this a forgotten
+    param silently routes the trial through the cGAN tools/artifact."""
+    text = create_training_code_prompts(style, algorithm="diffusion_2d_cond")[0][
+        "prompt"
+    ]
+    assert 'filename="diffusion_2d_cond_candidate.py"' in text
+    assert 'algorithm_id="diffusion_2d_cond"' in text  # validate_training_script
+    assert 'algorithm="diffusion_2d_cond"' in text  # evaluate_model
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", sorted(PROMPT_STYLES))
+def test_cgan_prompt_has_no_tool_wiring_block(style: str) -> None:
+    """cGAN is every tool's default, so its prompt carries no wiring instruction
+    -- the ``tool_wiring`` field is additive and cGAN's is empty, keeping the
+    historical cGAN prompt text unchanged."""
+    text = create_training_code_prompts(style, template_loader=_dummy_loader)[0][
+        "prompt"
+    ]
+    assert "MUST thread the algorithm" not in text
+    assert "algorithm_id=" not in text
