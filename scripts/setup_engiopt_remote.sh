@@ -25,9 +25,9 @@ set -euo pipefail
 
 # --- Pinned versions (keep in sync with pyproject.toml) ----------------------
 ENGIBENCH_REPO="${ENGIBENCH_REPO:-https://github.com/IDEALLab/EngiBench.git}"
-ENGIBENCH_COMMIT="${ENGIBENCH_COMMIT:-5983750dd498cc01e926dc7199f455d928f338ec}"
+ENGIBENCH_COMMIT="${ENGIBENCH_COMMIT:-221605876556e23bb97ae3c73d58c74fa7338473}"
 ENGIOPT_REPO="${ENGIOPT_REPO:-https://github.com/IDEALLab/EngiOpt.git}"
-ENGIOPT_COMMIT="${ENGIOPT_COMMIT:-127a0469c98886f35e20a54a809278d864369cb5}"
+ENGIOPT_COMMIT="${ENGIOPT_COMMIT:-fb8fb12cfd0945bea0d335f06f8147af700e3ba0}"
 
 # --- Target locations (defaults match the Settings UI) -----------------------
 ENGIOPT_DIR="${ENGIOPT_DIR:-$HOME/EngiOpt}"
@@ -153,9 +153,13 @@ install_deps() {
   python -m pip install --quiet --upgrade pip
 
   # Install engibench at the pin first so the editable engiopt install below
-  # finds it already satisfied and does not pull a different version.
-  log "Installing engibench @ $ENGIBENCH_COMMIT"
-  pip install "engibench @ git+${ENGIBENCH_REPO}@${ENGIBENCH_COMMIT}"
+  # finds it already satisfied and does not pull a different version. The [all]
+  # extra is required (mirrors pyproject.toml): engibench's problem
+  # auto-discovery imports every problem module unconditionally, and
+  # thermoelastic3d has a top-level `import napari`, so napari/mmapy/pyamg must
+  # be present even though the benchmark excludes that problem.
+  log "Installing engibench[all] @ $ENGIBENCH_COMMIT"
+  pip install "engibench[all] @ git+${ENGIBENCH_REPO}@${ENGIBENCH_COMMIT}"
 
   log "Installing engiopt (editable) from $ENGIOPT_DIR"
   pip install -e "$ENGIOPT_DIR"
