@@ -4,7 +4,10 @@ Six binary outcome dimensions, weighted per the
 ``problem_registry.PROBLEMS["training_code_beams2d"].score_categories`` entry:
 
   * **model_quality**  (0.55) -- ``evaluate_model`` returned success with
-                                non-empty metrics.
+                                non-empty metrics, *and* the full job completed
+                                (the gate stops a failed run from scoring against
+                                a stale canonical artifact left by an earlier
+                                run).
   * **code_quality**   (0.15) -- ``validate_training_script``'s STATIC checks
                                 passed: the 4 section-4 contracts + family +
                                 forward_pass. Excludes ``local_dryrun`` (scored
@@ -216,55 +219,69 @@ def _dryrun_passed(messages: list) -> bool:
     return _truthy(_last_tool_result(messages, "dryrun_training_script").get("success"))
 
 
-def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> bool:
-    """True iff the *full* training run was submitted and a monitor saw COMPLETED.
+def _full_run_job_ids(messages: list) -> list[str]:
+    """Job ids of every *full-run* ``submit_slurm_job`` RESULT (non-dryrun file).
 
-    The dryrun is distinguished from the full run by the SLURM filename prefix:
-    ``generate_training_slurm`` writes ``train_<algo>_..._seed{seed}.slurm``;
-    ``dryrun_training_script`` writes ``dryrun_...``. So a ``submit_slurm_job``
-    call whose ``slurm_file`` is NOT a ``dryrun_`` file is the full run.
+    The submit result echoes the SLURM file it shipped as ``remote_file``
+    (``<remote_dir>/<basename>.slurm``), so each result self-classifies -- no
+    fragile pairing with its originating tool CALL. A basename starting with
+    ``dryrun_`` is the cluster dryrun and is excluded, so its job can never be
+    mistaken for the training run; in real traces the dryrun bypasses this @tool
+    entirely anyway. A result with no ``remote_file`` (older / non-success shape)
+    is treated as a full run, since only full runs reach this @tool. Returns
+    *every* full-run job id, so a trace that (re)submits the full job more than
+    once contributes all of them -- the older "last submit only" heuristic
+    credited False when a second submit's job_id shadowed the monitored one.
     """
-    full_run_submitted = False
+    job_ids: list[str] = []
+    for result in _iter_tool_results(messages, "submit_slurm_job"):
+        remote_file = result.get("remote_file", "")
+        if remote_file and Path(remote_file).name.startswith("dryrun_"):
+            continue
+        jid = result.get("job_id")
+        if jid:
+            job_ids.append(str(jid))
+    return job_ids
+
+
+def _full_run_submitted(tool_calls_info: list[dict[str, Any]]) -> bool:
+    """True iff at least one full-run ``submit_slurm_job`` call exists.
+
+    Independent of whether the job_id could be recovered, so a trace that
+    submitted the full run but whose submit result was unparsable still counts
+    (the permissive completion fallback then applies). A dryrun-only trace is
+    False.
+    """
     for tc in tool_calls_info:
         if tc.get("name") != "submit_slurm_job":
             continue
         slurm_file = tc.get("args", {}).get("slurm_file", "")
-        # An empty / missing slurm_file is a malformed submit, not evidence of a
-        # full run. Skip it before the dryrun check (which would otherwise let
-        # the empty string through and falsely credit job_completion).
-        # Anchor the dryrun match to the file's basename so an algorithm name
-        # that happens to contain "dryrun_" (e.g. train_my_dryrun_algo_*) is
-        # NOT excluded -- only files whose basename actually starts with
-        # `dryrun_` are the dryrun's SLURM file.
-        if not slurm_file or Path(slurm_file).name.startswith("dryrun_"):
-            continue
-        full_run_submitted = True
-        break
-    if not full_run_submitted:
+        if slurm_file and not Path(slurm_file).name.startswith("dryrun_"):
+            return True
+    return False
+
+
+def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> bool:
+    """True iff a *full* training run was submitted and a monitor saw it COMPLETED.
+
+    Correlates the completed monitor to a full-run job_id so a permissive "any
+    monitor completed" can't credit completion off the *dryrun*'s monitor. The
+    agent may submit the full run more than once (messy but it happens), so we
+    match the monitor against the set of *all* full-run job ids -- not just the
+    last submit's -- and fall back to the permissive check only when no full-run
+    job_id is recoverable at all.
+    """
+    if not _full_run_submitted(tool_calls_info):
         return False
 
-    # Correlate the completed monitor to the *full run*'s job_id when we can
-    # recover it. A real training_code trace has a dryrun monitor (for the
-    # dryrun job) AND a full-run monitor (for the train_ submit's job); if the
-    # full run fails, a permissive "any monitor completed" would credit
-    # completion off the dryrun's success. The full-run submit_slurm_job tool
-    # result carries the canonical job_id -- in practice the only
-    # submit_slurm_job @tool call in the trace, since dryrun_training_script
-    # bypasses the @tool via the HPCConnection. Fall back to the permissive
-    # check only when the job_id can't be recovered (tool result unparsable,
-    # absent, or no job_id field).
-    submit_result = _last_tool_result(messages, "submit_slurm_job")
-    full_job_id = submit_result.get("job_id")
-    if full_job_id:
-        target = str(full_job_id)
+    monitors = list(_iter_tool_results(messages, "monitor_job_until_complete"))
+    job_ids = set(_full_run_job_ids(messages))
+    if job_ids:
         return any(
-            result.get("status") == "completed" and str(result.get("job_id")) == target
-            for result in _iter_tool_results(messages, "monitor_job_until_complete")
+            m.get("status") == "completed" and str(m.get("job_id")) in job_ids
+            for m in monitors
         )
-    return any(
-        result.get("status") == "completed"
-        for result in _iter_tool_results(messages, "monitor_job_until_complete")
-    )
+    return any(m.get("status") == "completed" for m in monitors)
 
 
 def _evaluate_model_metrics(messages: list) -> dict[str, float]:
@@ -313,13 +330,28 @@ def _evaluate_model_metrics(messages: list) -> dict[str, float]:
     return out
 
 
-def _model_quality_passed(messages: list, eval_metrics: dict[str, float]) -> bool:
-    """True iff ``evaluate_model`` reported success AND >=1 metric was extracted.
+def _model_quality_passed(
+    messages: list, eval_metrics: dict[str, float], *, job_completed: bool
+) -> bool:
+    """True iff THIS run's full job COMPLETED *and* ``evaluate_model`` reported
+    success with >=1 metric.
 
     The v1 binary distinguishes "model is loadable + scoreable" from "model
     didn't train, or the eval companion couldn't load it." Calibration of the
     metric *values* against a ``baseline_metrics.json`` is a follow-up.
+
+    The ``job_completed`` gate is a scoring-integrity safeguard, not cosmetic:
+    ``evaluate_model`` downloads the canonical
+    ``{problem_id}_{algo}_<type>:seed_{seed}`` artifact, and if this run's
+    training never uploaded one (crashed / timed out), that name can resolve to
+    a *stale* artifact from an earlier run -- so a trial whose training failed
+    would otherwise pocket the full 0.55 off someone else's model. The artifact
+    name is canonical by design (so a successful run scores its own freshly
+    trained model); requiring the job to have completed is what keeps a failed
+    run from being scored against a leftover one.
     """
+    if not job_completed:
+        return False
     result = _last_tool_result(messages, "evaluate_model")
     return _truthy(result.get("success")) and bool(eval_metrics)
 
@@ -351,7 +383,9 @@ def score_training_code(
     dryrun_passed = _dryrun_passed(messages)
     job_completed = _job_completed(tool_calls_info, messages)
     eval_metrics = _evaluate_model_metrics(messages)
-    model_quality_passed = _model_quality_passed(messages, eval_metrics)
+    model_quality_passed = _model_quality_passed(
+        messages, eval_metrics, job_completed=job_completed
+    )
 
     composite = (
         _WEIGHTS["model_quality"] * float(model_quality_passed)
