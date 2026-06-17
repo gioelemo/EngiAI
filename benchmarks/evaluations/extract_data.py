@@ -53,6 +53,59 @@ HPC_WORKFLOW_OUTPUT_FIELDS = [
     "config_score",
 ]
 
+# Training-code-generation scorer (training_code_beams2d) output fields to
+# extract. The nested ``eval_metrics`` dict is intentionally excluded (its values
+# are surfaced as the flat ``eval_*`` fields the scorer also emits); ``eval_metrics``
+# as a dict-valued cell would pollute column dtypes. ``training_code_score`` is the
+# registry-weighted composite and is also mapped to ``combined_overall_score``.
+TRAINING_CODE_OUTPUT_FIELDS = [
+    "training_code_score",
+    "model_quality_score",
+    "code_quality_score",
+    "job_completion_score",
+    "dryrun_score",
+    "syntax_score",
+    "slurm_accepted_score",
+    "model_quality_passed",
+    "code_quality_passed",
+    "job_completed",
+    "dryrun_passed",
+    "syntax_valid",
+    "slurm_accepted",
+    "eval_metrics_count",
+    "eval_IOG",
+    "eval_COG",
+    "eval_FOG",
+    "eval_MMD",
+    "eval_DPP",
+    "eval_viol",
+]
+
+
+def _example_conditions(example) -> dict:
+    """Return the per-example ``conditions`` dict from a Weave example, or ``{}``.
+
+    For training-code experiments the per-trial optimization seed and the cell
+    dimensions (tier, verbosity, algorithm) live in ``example.conditions`` rather
+    than the shared evaluation metadata (``metadata.seed`` is the global ``--seed``,
+    identical for every sample in a run). Mirrors the multi-variant access in
+    :func:`_extract_metadata_from_example` so it works across Weave SDK versions.
+    """
+    if hasattr(example, "get"):
+        with contextlib.suppress(KeyError, TypeError):
+            cond = example.get("conditions")
+            if isinstance(cond, dict):
+                return cond
+    if isinstance(example, dict):
+        cond = example.get("conditions")
+        if isinstance(cond, dict):
+            return cond
+    if hasattr(example, "_val") and isinstance(getattr(example, "_val", None), dict):
+        cond = example._val.get("conditions")
+        if isinstance(cond, dict):
+            return cond
+    return {}
+
 
 def _extract_metadata_from_example(
     example,
@@ -175,6 +228,18 @@ def _compute_combined_overall_score(  # noqa: PLR0912
     Returns:
         Combined weighted score [0.0, 1.0], or None if insufficient data
     """
+    # Training-code problems: the scorer already emits a registry-weighted
+    # composite (training_code_score) built from the SAME score_categories weights
+    # this function would apply, so use it directly. Its per-dimension category
+    # names (model_quality, code_quality, ...) don't overlap the generic
+    # design_quality/tool_efficiency/task_completion mapping below, which would
+    # otherwise compute a meaningless 0.0 for every training-code trial.
+    if isinstance(output_quality, dict):
+        tc_score = output_quality.get("training_code_score")
+        if tc_score is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                return float(tc_score)
+
     # Derive category weights from the problem registry (single source of truth).
     # Falls back to beams2d from the registry itself — no hardcoded copies.
     try:
@@ -551,6 +616,7 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
         tool_use = scores.get("tool_use", {})
         rag_evaluation = scores.get("rag_evaluation", {})
         hpc_workflow = scores.get("hpc_workflow", {})
+        training_code = scores.get("training_code", {})
 
         if (
             not output_quality
@@ -558,6 +624,7 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
             and not tool_use
             and not rag_evaluation
             and not hpc_workflow
+            and not training_code
         ):
             return None
 
@@ -617,6 +684,8 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
             primary_scorer_output.update(rag_evaluation)
         if isinstance(hpc_workflow, dict) and hpc_workflow:
             primary_scorer_output.update(hpc_workflow)
+        if isinstance(training_code, dict) and training_code:
+            primary_scorer_output.update(training_code)
 
         # Extract all metrics from scorers (pass problem_type for weight derivation)
         metrics = _extract_metrics_from_scorers(
@@ -635,6 +704,29 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
             for field in HPC_WORKFLOW_OUTPUT_FIELDS:
                 if field in hpc_workflow:
                     result[field] = hpc_workflow[field]
+
+        # Extract training-code-generation metrics (training_code_beams2d problems)
+        if isinstance(training_code, dict) and training_code:
+            for field in TRAINING_CODE_OUTPUT_FIELDS:
+                if field in training_code:
+                    result[field] = training_code[field]
+
+            # The per-trial optimization seed and the experimental-cell dimensions
+            # (tier, verbosity, algorithm) live in example.conditions, not in the
+            # shared eval metadata (metadata.seed is the global --seed, identical
+            # for every sample). Surface them so the 5 seed-replicates per cell are
+            # distinguishable and seed-matched cross-cell analysis is possible.
+            conditions = _example_conditions(example)
+            trial_seed = conditions.get("seed")
+            if trial_seed is not None:
+                result["trial_seed"] = trial_seed
+                # metadata.seed is usually None here; prefer the real per-trial
+                # seed as the record's seed for analysis and dedup keying.
+                if result.get("seed") is None:
+                    result["seed"] = trial_seed
+            for dim in ("tier", "verbosity", "algorithm"):
+                if conditions.get(dim) is not None:
+                    result[dim] = conditions[dim]
 
         # Extract complete data from output_quality scorer for global metrics
         if isinstance(output_quality, dict):
