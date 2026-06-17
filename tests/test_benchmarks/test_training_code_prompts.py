@@ -285,7 +285,16 @@ def test_cli_accepts_ignored_seed_and_samples_flags() -> None:
         / "generate_prompts.py"
     )
     result = subprocess.run(
-        [sys.executable, str(script), "--style", "t2-terse", "--seed", "7", "--samples", "3"],
+        [
+            sys.executable,
+            str(script),
+            "--style",
+            "t2-terse",
+            "--seed",
+            "7",
+            "--samples",
+            "3",
+        ],
         capture_output=True,
         text=True,
         timeout=120,
