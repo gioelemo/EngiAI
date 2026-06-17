@@ -28,6 +28,7 @@ import logging  # noqa: E402
 import os  # noqa: E402
 import sys  # noqa: E402
 import uuid  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any, TypedDict  # noqa: E402
 
@@ -74,7 +75,7 @@ from benchmarks.shared.scorers import (  # noqa: E402
     score_tool_use,
     score_training_code,
 )
-from config import config  # noqa: E402
+from config import config, get_setting_from_db  # noqa: E402
 from src.agents.supervisor_agent import SupervisorAgent  # noqa: E402
 from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 from src.tools.engibench import clear_session_state, set_session_id  # noqa: E402
@@ -120,6 +121,86 @@ def _resolve_training_code_prompt_file(
     return prompt_file.replace(
         f"_{prompt_style}.json", f"_{algorithm}_{prompt_style}.json"
     )
+
+
+def _preflight_training_run(model_name: str) -> bool:
+    """Fail-fast credential / wandb-routing checks for training-code + HPC runs.
+
+    These runs bake the LOCAL ``WANDB_API_KEY`` / ``HF_TOKEN`` into the submitted
+    SLURM script (``src/tools/engiopt.py``) and afterwards download the trained
+    artifact locally with ``evaluate_model``. None of these preconditions error
+    loudly when missing — instead the cluster job can't authenticate, no artifact
+    is uploaded, and ``model_quality`` (0.55 of the composite) silently reads 0.0
+    on *every* trial. Surfacing them here stops a whole grid from quietly scoring
+    against nothing.
+
+    Returns ``True`` if the run may proceed, ``False`` if a hard precondition is
+    missing (caller should abort).
+    """
+    errors: list[str] = []
+    warns: list[str] = []
+
+    # 1. LLM API key for the selected provider.
+    provider = model_name.split(":", 1)[0] if ":" in model_name else ""
+    if provider == "openai" and not config.openai_api_key:
+        errors.append("OPENAI_API_KEY is empty (required for openai:* models).")
+    elif provider in ("google_genai", "google", "gemini") and not config.google_api_key:
+        errors.append("GOOGLE_API_KEY is empty (required for google_genai:* models).")
+
+    # 2 + 3. Credentials baked into the SLURM script from the LOCAL env at submit
+    # time — empty here means the cluster job can't authenticate.
+    if not os.getenv("WANDB_API_KEY"):
+        errors.append(
+            "WANDB_API_KEY is empty — the SLURM job can't authenticate to wandb, so "
+            "no model artifact is uploaded and model_quality reads 0.0 every trial."
+        )
+    if not os.getenv("HF_TOKEN"):
+        errors.append(
+            "HF_TOKEN is empty — engibench dataset download on the cluster will fail."
+        )
+
+    # 4. wandb entity: the SLURM job uploads the trained artifact and
+    # ``evaluate_model`` downloads it locally; both resolve the entity from
+    # WANDB_ENTITY (the job via the exported ``slurm_wandb_entity``), so it must be
+    # set or the download can't locate the run.
+    #
+    # The *project* deliberately gets no check: training pins
+    # ``wandb.init(project=args.wandb_project)`` with ``wandb_project="engiopt"`` and
+    # the run command passes no ``--wandb-project``, while ``evaluate_model`` defaults
+    # ``wandb_project="engiopt"`` — so both ends are hardcoded to the same project. The
+    # ``slurm_wandb_project`` setting only sets an exported ``WANDB_PROJECT`` that the
+    # explicit ``init(project=...)`` arg ignores, so it can't actually create a
+    # mismatch. (Comparing it on both sides would just compare it to itself.)
+    try:
+        entity = get_setting_from_db(
+            "slurm_wandb_entity", os.getenv("WANDB_ENTITY", "")
+        )
+    except Exception as exc:  # pragma: no cover - settings DB is optional
+        entity = os.getenv("WANDB_ENTITY", "")
+        warns.append(f"Could not read wandb settings DB ({exc}); used env fallback.")
+
+    if not entity:
+        errors.append(
+            "wandb entity is empty (set WANDB_ENTITY or the slurm_wandb_entity setting) "
+            "— evaluate_model won't know which entity to download the artifact from."
+        )
+
+    print("🔒 Preflight (training-run credentials + wandb routing):")
+    print(f"    model provider: {provider or '(none)'}")
+    print(f"    wandb entity:   {entity or '(EMPTY)'}")
+    print("    wandb project:  engiopt (fixed — training + evaluate_model both pin it)")
+    print(f"    WANDB_API_KEY:  {'set' if os.getenv('WANDB_API_KEY') else 'MISSING'}")
+    print(f"    HF_TOKEN:       {'set' if os.getenv('HF_TOKEN') else 'MISSING'}")
+    for w in warns:
+        print(f"    ⚠️  {w}")
+    if errors:
+        print("❌ Preflight failed — fix before launching a grid:")
+        for e in errors:
+            print(f"    • {e}")
+        print("    (bypass with --skip-preflight if you know what you're doing)")
+        return False
+    print("✅ Preflight passed.")
+    return True
 
 
 class ProblemConfig(TypedDict):
@@ -484,6 +565,15 @@ def parse_arguments() -> argparse.Namespace:
         help="RAG tools available but index is empty (control condition)",
     )
     parser.set_defaults(rag_mode="no_rag")
+    parser.add_argument(
+        "--skip-preflight",
+        action="store_true",
+        help=(
+            "Skip the training-run credential/wandb preflight check. The preflight "
+            "guards against a silently-unscoreable grid (missing WANDB_API_KEY/HF_TOKEN, "
+            "provider LLM key, or empty wandb entity); only bypass it deliberately."
+        ),
+    )
     args = parser.parse_args()
 
     # --run = tracking identifier (1, 2, 3, …) with a fixed optimization seed.
@@ -633,7 +723,7 @@ def print_evaluation_summary(evaluation_results: Any, scorers: list[Any]) -> Non
         print("✅ Evaluation complete! View detailed results in Weave dashboard.")
 
 
-async def main() -> None:  # noqa: PLR0915, PLR0912
+async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
     """Main execution function."""
     args = parse_arguments()
 
@@ -734,6 +824,11 @@ async def main() -> None:  # noqa: PLR0915, PLR0912
     # HPC training requires WandB for model download after training
     if args.problem.startswith(("hpc_train_", "training_code_")):
         os.environ["USE_WANDB"] = "True"
+        # Fail fast on missing credentials / wandb routing before burning a grid
+        # that would silently score model_quality=0 on every trial.
+        if not args.skip_preflight and not _preflight_training_run(model_name):
+            return
+        print()
 
     # Wrap scorers with evaluation context for better trace naming in Weave UI
     scorers = [
@@ -878,6 +973,52 @@ async def main() -> None:  # noqa: PLR0915, PLR0912
         run_suffix = "run" if args.run is not None else "seed"
         eval_run_name += f"_{run_suffix}_{args.run_id}"
 
+    # Results dir + run manifest, written BEFORE launching the evaluation so the
+    # INTENDED trials/seeds are recorded even if evaluate() hard-crashes mid-run —
+    # that's the drop-out case the manifest exists to make recoverable. A crashed
+    # trial leaves no Weave score row, so offline aggregation otherwise can't tell a
+    # cell that lost 2/5 trials from one that genuinely ran 3/3 (drop-out =
+    # intended minus extracted).
+    model_safe = model_name.replace("/", "_").replace(":", "_")
+    rag_dir = _get_rag_dir(args.rag_mode)
+    results_dir = RESULTS_BASE_DIR.joinpath(
+        model_safe,
+        args.problem,
+        *_algorithm_path_parts(args.problem, args.algorithm),
+        args.prompt_style,
+        rag_dir,
+    )
+    results_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        _sample_prompts = prompts[:n_eval]
+        manifest_record = {
+            "timestamp_utc": datetime.now(UTC).isoformat(),
+            "problem": args.problem,
+            "model": model_name,
+            "prompt_style": args.prompt_style,
+            "algorithm": getattr(args, "algorithm", None),
+            "rag_mode": args.rag_mode,
+            "scorers": args.scorers,
+            "intended_trials": n_eval,
+            "seeds": [p.get("conditions", {}).get("seed") for p in _sample_prompts],
+            "example_ids": [
+                p.get("example_id", i) for i, p in enumerate(_sample_prompts)
+            ],
+            "llm_seed": llm_seed,
+            "temperature": temperature,
+            "weave_eval_run_name": eval_run_name,
+            "weave_dataset_name": dataset_name,
+        }
+        manifest_path = results_dir / "run_manifest.jsonl"
+        with manifest_path.open("a") as _mf:
+            _mf.write(json.dumps(manifest_record) + "\n")
+        print(
+            f"📝 Run manifest: {manifest_path} "
+            f"(intended trials: {n_eval}, seeds: {manifest_record['seeds']})"
+        )
+    except Exception as _exc:  # pragma: no cover - manifest is best-effort
+        logger.warning("Could not write run manifest: %s", _exc)
+
     # Wrap evaluation.evaluate() in a named weave op for custom trace naming
     @weave.op(name=eval_run_name)
     async def run_evaluation(eval_obj: Any, agent_obj: Any) -> Any:
@@ -891,18 +1032,6 @@ async def main() -> None:  # noqa: PLR0915, PLR0912
     print_evaluation_summary(results, scorers)
 
     await asyncio.sleep(30)  # Wait for Weave to sync evaluation results
-
-    # Save per-design metrics to CSV
-    model_safe = model_name.replace("/", "_").replace(":", "_")
-    rag_dir = _get_rag_dir(args.rag_mode)
-    results_dir = RESULTS_BASE_DIR.joinpath(
-        model_safe,
-        args.problem,
-        *_algorithm_path_parts(args.problem, args.algorithm),
-        args.prompt_style,
-        rag_dir,
-    )
-    results_dir.mkdir(parents=True, exist_ok=True)
 
     # HPC training evaluation — no HuggingFace ground-truth, design quality scored offline.
     if args.problem.startswith(("hpc_train_", "training_code_")):
