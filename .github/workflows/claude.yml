@@ -41,7 +41,6 @@ jobs:
             actions: read
 
           claude_args: |
-            --max-turns 10
             --model claude-opus-4-8
 
           # Optional: Give a custom prompt to Claude. If this is not specified, Claude will perform the instructions specified in the comment that tagged it.
