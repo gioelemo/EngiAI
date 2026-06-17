@@ -138,9 +138,8 @@ VERBOSITIES = ("terse", "verbose")
 # ---------------------------------------------------------------------------
 # Tier contracts (terse = one line; verbose = full scope/shape spec)
 #
-# Placeholder-but-real: refined alongside the AST blanker in Week 3. The
-# verbose variants intentionally spell out tensor shapes and scope variables;
-# the terse variants give a single sentence per tier.
+# The verbose variants intentionally spell out tensor shapes and scope
+# variables; the terse variants give a single sentence per tier.
 # ---------------------------------------------------------------------------
 
 _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
@@ -401,9 +400,9 @@ _CORE_WORKFLOW = [
 # T5's skeleton), so the agent never needs to fetch it -- adding the tool to
 # the optimum would penalize an agent for correctly skipping a redundant
 # fetch. The report (section 5/8) envisions T5 fetching reference *contents*
-# via `load_template_skeleton` instead of inlining; when the Week-3 tool-based
-# delivery lands, the prompt delivery and this optimum will be updated
-# together. Until then the optimal sequence is uniform across tiers.
+# via `load_template_skeleton` instead of inlining; if prompt delivery ever
+# switches to that tool-based fetch, the prompt delivery and this optimum will
+# be updated together. Today the optimal sequence is uniform across tiers.
 
 
 # ---------------------------------------------------------------------------

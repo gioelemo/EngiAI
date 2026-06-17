@@ -113,7 +113,7 @@ def test_optimal_tool_calls_are_the_hpc_training_workflow(style: str) -> None:
         assert "render_design" not in names
         # The scaffold embeds the blanked file inline for every tier, so no
         # tier's optimum includes a (redundant) load_template_skeleton fetch.
-        # That tool re-enters when Week-3 switches T5 to tool-based delivery.
+        # That tool would re-enter only if T5 switched to tool-based delivery.
         assert "load_template_skeleton" not in names
         # metadata.expected_workflow_steps mirrors the tool-call names.
         assert p["metadata"]["expected_workflow_steps"] == names
