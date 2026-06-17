@@ -78,9 +78,9 @@ from benchmarks.problems.training_code_beams2d import blanker  # noqa: E402
 # Tier + region configuration (extension_report.pdf sections 2-3)
 # ---------------------------------------------------------------------------
 
-# The canonical source-of-truth file the tiers blank from.
-SOURCE_ALGORITHM = "cgan_cnn_2d"
-TEMPLATE_DIR = Path(__file__).parent / "templates" / SOURCE_ALGORITHM
+# Directory holding each algorithm's region-tagged source-of-truth template,
+# at templates/<algorithm>/<algorithm>.py.
+_TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 SEEDS = list(range(1, 6))  # 1..5 — report's minimum publishable scope
 
@@ -215,7 +215,7 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
 # additive. ALGORITHMS bundles each algorithm's tier map + contracts per algo.
 # ---------------------------------------------------------------------------
 
-DEFAULT_ALGORITHM = SOURCE_ALGORITHM  # "cgan_cnn_2d"
+DEFAULT_ALGORITHM = "cgan_cnn_2d"
 
 # diffusion_2d_cond region map (verified against templates/diffusion_2d_cond/).
 # The UNet is a diffusers import (B1c), so T4 ("architecture") blanks the authored
@@ -445,11 +445,7 @@ PROMPT_STYLES: dict[str, dict] = _build_prompt_styles()
 
 def _source_of_truth(algorithm: str) -> Path:
     """Path to an algorithm's region-tagged source-of-truth template."""
-    return TEMPLATE_DIR.parent / algorithm / f"{algorithm}.py"
-
-
-# Back-compat alias: the default (cGAN) source-of-truth path.
-SOURCE_OF_TRUTH = _source_of_truth(DEFAULT_ALGORITHM)
+    return _TEMPLATES_DIR / algorithm / f"{algorithm}.py"
 
 
 def _load_blanked_template(tier: str, *, algorithm: str = DEFAULT_ALGORITHM) -> str:
