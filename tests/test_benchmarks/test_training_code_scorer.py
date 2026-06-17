@@ -271,14 +271,30 @@ def test_weights_sum_to_one():
 
 @pytest.mark.unit
 def test_each_dimension_contributes_only_its_weight():
-    """Only model_quality passes -> composite == that weight, etc."""
-    # Only evaluate_model passes -> 0.55.
-    only_eval = [
+    """A dimension passing in isolation contributes exactly its weight.
+
+    model_quality is the exception: it is *gated* on job_completion (a failed
+    run must not score off a stale artifact), so it cannot pass alone -- the
+    minimal model_quality-crediting trace also completes the job, contributing
+    model_quality + job_completion. That coupling is asserted here and pinned
+    down further in the dedicated gate tests below.
+    """
+    # evaluate_model success + a completed full run -> 0.55 (model) + 0.10 (job).
+    eval_and_job = [
+        _tool_msg("submit_slurm_job", {"status": "success", "job_id": "7"}),
+        _tool_msg("monitor_job_until_complete", {"status": "completed", "job_id": "7"}),
         _tool_msg("evaluate_model", {"success": True, "metrics": {"IOG": 0.4}}),
     ]
-    assert _score(only_eval)["training_code_score"] == pytest.approx(
-        _WEIGHTS["model_quality"]
-    )
+    eval_and_job_calls = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    expected_mj = _WEIGHTS["model_quality"] + _WEIGHTS["job_completion"]
+    assert _score(eval_and_job, eval_and_job_calls)[
+        "training_code_score"
+    ] == pytest.approx(expected_mj)
 
     # Only validate_training_script passes -> 0.05 (syntax) + 0.15 (code_quality) = 0.20.
     only_validate = [
@@ -289,6 +305,70 @@ def test_each_dimension_contributes_only_its_weight():
     ]
     expected = _WEIGHTS["syntax"] + _WEIGHTS["code_quality"]
     assert _score(only_validate)["training_code_score"] == pytest.approx(expected)
+
+
+@pytest.mark.unit
+def test_model_quality_gated_on_job_completion():
+    """A successful evaluate_model whose job did NOT complete must score model=0.
+
+    Guards the #5 integrity hole: evaluate_model downloads the canonical
+    ``{problem_id}_{algo}_<type>:seed_{seed}`` artifact, so a trial whose
+    training failed could otherwise pocket the full 0.55 off a *stale* artifact
+    left by an earlier run. With no completed full-run job, model_quality must
+    read False.
+    """
+    eval_no_job = [
+        _tool_msg("evaluate_model", {"success": True, "metrics": {"IOG": 0.4}}),
+    ]
+    result = _score(eval_no_job)
+    assert not result["model_quality_passed"]
+    assert result["training_code_score"] == pytest.approx(0.0)
+
+    # Even with a submitted full run, a FAILED job (no completed monitor) gates it.
+    eval_failed_job = [
+        _tool_msg("submit_slurm_job", {"status": "success", "job_id": "5"}),
+        _tool_msg("monitor_job_until_complete", {"status": "failed", "job_id": "5"}),
+        _tool_msg("evaluate_model", {"success": True, "metrics": {"IOG": 0.4}}),
+    ]
+    failed_calls = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    assert not _score(eval_failed_job, failed_calls)["model_quality_passed"]
+
+
+@pytest.mark.unit
+def test_job_completion_credits_completion_when_full_run_resubmitted():
+    """A re-submitted full run credits completion off the MONITORED job, not the last submit.
+
+    Guards the #4 multi-submit bug: the agent submits the full job twice (jobs
+    33333 then 44444) but monitors+completes the FIRST (33333). The older "last
+    submit's job_id" heuristic matched the monitor against 44444 and read False;
+    matching against the set of all full-run job ids credits completion.
+    """
+    msgs = [
+        _tool_msg("submit_slurm_job", {"status": "success", "job_id": "33333"}),
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": "33333"},
+        ),
+        # A second full-run submit follows the monitored one (e.g. an
+        # accidental resubmit); its job_id must not shadow 33333's completion.
+        _tool_msg("submit_slurm_job", {"status": "success", "job_id": "44444"}),
+    ]
+    calls = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": "outputs/train_x_beams2d_seed1.slurm"},
+        },
+    ]
+    assert _score(msgs, calls)["job_completed"]
 
 
 # --- per-dimension semantics ------------------------------------------------
