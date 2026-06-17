@@ -639,6 +639,22 @@ def main() -> None:
         choices=["train", "val", "test"],
         help="Dataset split label used in the output filename (default: test)",
     )
+    # --seed / --samples are accepted but ignored: these prompts are handcrafted
+    # with a fixed SEEDS set, not sampled. Kept for CLI parity with the sibling
+    # fixed-prompt problems (hpc_train_beams2d, rag_beams2d) so a uniform
+    # prompt-generation script can pass them to any problem without erroring.
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Seed (ignored — prompts are fixed; kept for CLI compatibility)",
+    )
+    parser.add_argument(
+        "--samples",
+        type=int,
+        default=None,
+        help="Number of samples (ignored — all prompts are always generated)",
+    )
     args = parser.parse_args()
 
     spec = ALGORITHMS[args.algorithm]

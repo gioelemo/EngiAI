@@ -61,6 +61,7 @@ from benchmarks.shared.contract_validator import (
 )
 from benchmarks.shared.family_handlers import get_handler
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
+from src.tools.algorithms import canonical_algorithm
 
 logger = logging.getLogger(__name__)
 
@@ -648,7 +649,7 @@ def validate_training_script(  # noqa: PLR0912
     script_path: str,
     run_local_dryrun: bool = True,
     problem_id: str = "beams2d",
-    algorithm_id: str = "cgan_cnn_2d",
+    algorithm_id: str | None = None,
 ) -> dict[str, Any]:
     """Validate an engiopt training script locally before submitting it to HPC.
 
@@ -684,9 +685,10 @@ def validate_training_script(  # noqa: PLR0912
     :data:`PROBLEM_MANIFEST[problem_id]`; the class name + checkpoint key +
     artifact convention come from :data:`ALGORITHM_MANIFEST[algorithm_id]`;
     the construction + forward + family-check rules come from the
-    :class:`FamilyHandler` dispatched on the algorithm. Defaults
-    (``beams2d`` + ``cgan_cnn_2d``) preserve the historical behaviour;
-    pass a different pair to validate other (problem, algorithm) combos.
+    :class:`FamilyHandler` dispatched on the algorithm. ``problem_id`` defaults
+    to ``beams2d``; ``algorithm_id`` defaults to the algorithm inferred from the
+    candidate's filename stem (``cgan_cnn_2d`` for an unrecognized stem) -- pass
+    it explicitly to override.
 
     Args:
         script_path: Path to a candidate training ``.py`` file (e.g. the
@@ -699,7 +701,10 @@ def validate_training_script(  # noqa: PLR0912
         problem_id: Key into :data:`PROBLEM_MANIFEST` -- supplies ``n_conds``
             and ``design_shape``. Defaults to ``"beams2d"``.
         algorithm_id: Key into :data:`ALGORITHM_MANIFEST` -- supplies the
-            class name, model_type, and family. Defaults to ``"cgan_cnn_2d"``.
+            class name, model_type, and family. Defaults to ``None``, which
+            infers the algorithm from the candidate's filename stem (matching
+            ``generate_training_slurm``); an unrecognized stem falls back to
+            ``"cgan_cnn_2d"``. Pass explicitly to override.
 
     Returns:
         Always the same shape:
@@ -730,6 +735,16 @@ def validate_training_script(  # noqa: PLR0912
             "failed": ["file_found"],
             "message": f"Training script not found: {script_path}",
         }
+
+    # Derive the algorithm from the candidate's filename stem when not given, so
+    # validation matches generate_training_slurm's stem-based --algo derivation
+    # (the agent names candidates ``<algo>_candidate.py``). This makes the stem
+    # the single source of truth for the algorithm across write -> validate ->
+    # submit -- otherwise a diffusion candidate validated without an explicit
+    # algorithm_id would be checked against the cGAN contract. Falls back to the
+    # cGAN default for an unrecognized stem, preserving historical behaviour.
+    if algorithm_id is None:
+        algorithm_id = canonical_algorithm(path.stem) or "cgan_cnn_2d"
 
     # Resolve the (problem, algorithm) pair before doing any work. A bad id
     # is reported as a single ``problem_lookup`` / ``algorithm_lookup`` check

@@ -8,6 +8,10 @@ A separate test exercises the real blanker-backed default loader.
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from benchmarks.problems.training_code_beams2d.generate_prompts import (
@@ -266,3 +270,27 @@ def test_cgan_prompt_has_no_tool_wiring_block(style: str) -> None:
     ]
     assert "MUST thread the algorithm" not in text
     assert "algorithm_id=" not in text
+
+
+@pytest.mark.unit
+def test_cli_accepts_ignored_seed_and_samples_flags() -> None:
+    """generate_prompts.py accepts --seed/--samples (ignored) for CLI parity with
+    the sibling fixed-prompt problems (hpc_train_beams2d, rag_beams2d), so a
+    uniform prompt-generation script can pass them to any problem without error."""
+    script = (
+        Path(__file__).resolve().parents[2]
+        / "benchmarks"
+        / "problems"
+        / "training_code_beams2d"
+        / "generate_prompts.py"
+    )
+    result = subprocess.run(
+        [sys.executable, str(script), "--style", "t2-terse", "--seed", "7", "--samples", "3"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    # The flags are inert -- output is the full fixed prompt set regardless.
+    assert "unrecognized arguments" not in result.stderr

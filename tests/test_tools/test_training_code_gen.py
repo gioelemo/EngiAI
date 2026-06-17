@@ -431,6 +431,58 @@ def test_validate_unknown_algorithm_id_short_circuits(tmp_path):
 
 
 @pytest.mark.unit
+def test_validate_derives_algorithm_from_filename_stem(tmp_path):
+    """With no explicit algorithm_id, the algorithm is inferred from the
+    candidate's filename stem -- so a diffusion-named candidate is checked
+    against the diffusion contract, not the cGAN default. Matches
+    generate_training_slurm's stem-based --algo derivation, so the filename stem
+    is the single source of truth across write -> validate -> submit.
+
+    The symbol check's detail names the contract's expected primary class, which
+    reveals which algorithm contract was selected.
+    """
+    diff = _write(tmp_path, "diffusion_2d_cond_candidate.py", "x = 1\n")
+    res_diff = validate_training_script.invoke(
+        {"script_path": str(diff), "run_local_dryrun": False}
+    )
+    # Diffusion contract selected from the stem -> looks for UNet2DConditionModel.
+    assert "UNet2DConditionModel" in res_diff["checks"]["symbol"]["detail"]
+
+    cgan = _write(tmp_path, "cgan_cnn_2d_candidate.py", "x = 1\n")
+    res_cgan = validate_training_script.invoke(
+        {"script_path": str(cgan), "run_local_dryrun": False}
+    )
+    # cGAN contract -> looks for Generator.
+    assert "Generator" in res_cgan["checks"]["symbol"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_unrecognized_stem_falls_back_to_cgan(tmp_path):
+    """A candidate whose stem isn't a supported-algorithm prefix falls back to
+    the cGAN default (preserving historical behaviour)."""
+    path = _write(tmp_path, "my_run_v2.py", "x = 1\n")
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": False}
+    )
+    assert "Generator" in result["checks"]["symbol"]["detail"]
+
+
+@pytest.mark.unit
+def test_validate_explicit_algorithm_id_overrides_stem(tmp_path):
+    """An explicit algorithm_id wins over the filename-stem inference."""
+    # diffusion-named file, but explicitly validated as cGAN.
+    path = _write(tmp_path, "diffusion_2d_cond_candidate.py", "x = 1\n")
+    result = validate_training_script.invoke(
+        {
+            "script_path": str(path),
+            "algorithm_id": "cgan_cnn_2d",
+            "run_local_dryrun": False,
+        }
+    )
+    assert "Generator" in result["checks"]["symbol"]["detail"]
+
+
+@pytest.mark.unit
 def test_validate_with_gan_2d_uses_gan_mlp_handler(tmp_path):
     """A pure-MLP candidate validated under ``algorithm_id="gan_2d"`` passes
     the family check (gan_2d's GanMlpHandler accepts MLPs); the same
