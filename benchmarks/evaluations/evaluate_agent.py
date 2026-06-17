@@ -81,11 +81,12 @@ from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 from src.tools.engibench import clear_session_state, set_session_id  # noqa: E402
 from src.utils.weave_integration import init_weave  # noqa: E402
 
-# The training-code benchmark's default algorithm. Its workflow-tool params all
-# default to this, so default-algorithm runs need no prompt-file/results-path
-# changes -- preserving the established cgan_cnn_2d layout. A non-default
-# algorithm (e.g. diffusion_2d_cond) embeds its name in the prompt filename and
-# results path so it neither misses its prompts nor clobbers cGAN's results.
+# The training-code benchmark's default algorithm -- the value the ``--algorithm``
+# CLI flag falls back to when unspecified (the workflow-tool params default to it
+# too). Every algorithm, including this default, embeds its name in the prompt
+# filename and gets its own results subtree (model/problem/<algorithm>/style/rag),
+# so cgan_cnn_2d and diffusion_2d_cond are symmetric; this constant only selects
+# the default and no longer affects the path/filename shape.
 TRAINING_CODE_DEFAULT_ALGORITHM = "cgan_cnn_2d"
 
 
