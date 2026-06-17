@@ -6,22 +6,35 @@ regions so the file trains a working generative model on Beams2D, then submit /
 monitor / evaluate it on the Euler HPC cluster (reusing the hpc_train_beams2d
 tool workflow).
 
-The benchmark is a capability ladder (extension_report.pdf sections 2-3). Each
-difficulty tier blanks progressively more of the canonical
-`engiopt/cgan_cnn_2d/cgan_cnn_2d.py`, mapped to 8 structural regions B1-B8:
+Multiple source algorithms are supported via the ``ALGORITHMS`` registry +
+``--algorithm`` (default ``cgan_cnn_2d``; ``diffusion_2d_cond`` -- the previous
+HPC benchmark's conditional-diffusion algorithm -- is also provided). Each
+algorithm carries its own region-tagged source-of-truth template
+(``templates/<algorithm>/<algorithm>.py``), tier->region map, and contracts.
 
-    tier  blanked regions                       capability under test
+The benchmark is a capability ladder (extension_report.pdf sections 2-3): each
+difficulty tier blanks progressively more of the selected algorithm's canonical
+training file, mapped to structural regions B1-B8. Every algorithm exposes the
+same four tiers -- testing the same capability at each rung -- though the exact
+regions/symbols differ. The region IDs below are the default cGAN instance
+(``engiopt/cgan_cnn_2d/cgan_cnn_2d.py``):
+
+    tier  blanked regions (cGAN)                capability under test
     ----  ------------------------------------  ---------------------------------
     t2    B2, B6, B7                            plumbing: dataloader, sampling, logging
-    t3    B4a, B4b, B5                          training loop: loss, optimizers, G/D step
-    t4    B3.{G,D}.{init,forward}               architecture: NetG / NetD class bodies
+    t3    B4a, B4b, B5                          training loop: loss, optimizers, inner step
+    t4    B3.{G,D}.{init,forward}               architecture: model class bodies
     t5    B1c, B2, B3.*, B4a, B4b, B5, B6, B7   whole module from a skeleton (stretch tier)
 
-B3 is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
+Other algorithms keep these tiers but supply their own region map -- e.g.
+``diffusion_2d_cond``'s T4 blanks the authored ``NoiseProcess`` class (its UNet
+is a ``diffusers`` import) where cGAN's blanks the NetG/NetD bodies. For cGAN, B3
+is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
 B3.D.forward) so T4 keeps the class + method signatures and shape-contract
 docstrings and blanks only the bodies (section 7.3). B1a (imports/Args) and B8
-(checkpoint) are never blanked. The authoritative region sets live in
-``_CGAN_CNN_TIERS`` below; this table is the human-readable summary.
+(checkpoint) are never blanked. The authoritative region sets live in each
+algorithm's tier map (``_CGAN_CNN_TIERS`` / ``_DIFFUSION_TIERS`` below); the
+table is the human-readable summary of the default.
 
 Each tier is generated in two contract verbosities (extension_report.pdf
 section 5):
@@ -33,22 +46,14 @@ section 5):
                   t4-terse, t4-verbose, t5-terse, t5-verbose
   Seeds:          1..5 (matches the report's minimum publishable scope)
 
-Multiple source algorithms are supported via the ``ALGORITHMS`` registry +
-``--algorithm`` (default ``cgan_cnn_2d``). Each algorithm carries its own
-region-tagged template (``templates/<algorithm>/``), tier->region map, and
-contracts; the tables above describe the default (cGAN). ``diffusion_2d_cond``
-(the previous HPC benchmark's conditional-diffusion algorithm) is also provided
--- its T4 ("architecture") tier blanks the authored ``NoiseProcess`` diffusion
-class (the UNet is a diffusers import).
-
 Usage:
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t2-terse
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t3-verbose
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --algorithm diffusion_2d_cond --style t4-terse
 
 Each tier's blanked template is produced on the fly by the AST blanker
-(``blanker.py``) from the single region-tagged source-of-truth
-``templates/cgan_cnn_2d/cgan_cnn_2d.py`` -- no committed per-tier blanked
+(``blanker.py``) from the selected algorithm's region-tagged source-of-truth
+``templates/<algorithm>/<algorithm>.py`` -- no committed per-tier blanked
 files. The contract for each tier/verbosity is carried in the prompt's
 ``Contract:`` section; the embedded code's ``# BLANK <id>`` markers show where
 to fill.
