@@ -115,6 +115,7 @@ class TestTrainingCodeExtraction:
             seen_models=set(),
             problem_type_filter="training_code_beams2d",
         )
+        assert result is not None
         assert result["combined_overall_score"] == pytest.approx(0.85)
 
     def test_per_trial_seed_and_cell_dims_from_conditions(self):
@@ -126,6 +127,7 @@ class TestTrainingCodeExtraction:
             seen_models=set(),
             problem_type_filter="training_code_beams2d",
         )
+        assert result is not None
         assert result["trial_seed"] == 4
         assert result["seed"] == 4  # global metadata.seed was None -> use trial seed
         assert result["tier"] == "t2"
@@ -145,6 +147,7 @@ class TestTrainingCodeExtraction:
                 seen_models=set(),
                 problem_type_filter="training_code_beams2d",
             )
+            assert result is not None
             seeds.append(result["seed"])
         assert seeds == [1, 2, 3, 4, 5]
 

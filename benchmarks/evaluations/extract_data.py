@@ -91,17 +91,16 @@ def _example_conditions(example) -> dict:
     identical for every sample in a run). Mirrors the multi-variant access in
     :func:`_extract_metadata_from_example` so it works across Weave SDK versions.
     """
+    # dict / WeaveDict access (covers both plain dicts and dict-like rows).
     if hasattr(example, "get"):
         with contextlib.suppress(KeyError, TypeError):
             cond = example.get("conditions")
             if isinstance(cond, dict):
                 return cond
-    if isinstance(example, dict):
-        cond = example.get("conditions")
-        if isinstance(cond, dict):
-            return cond
-    if hasattr(example, "_val") and isinstance(getattr(example, "_val", None), dict):
-        cond = example._val.get("conditions")
+    # Weave object exposing the row via a ``_val`` dict.
+    val = getattr(example, "_val", None)
+    if isinstance(val, dict):
+        cond = val.get("conditions")
         if isinstance(cond, dict):
             return cond
     return {}
@@ -716,8 +715,8 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
             # shared eval metadata (metadata.seed is the global --seed, identical
             # for every sample). Surface them so the 5 seed-replicates per cell are
             # distinguishable and seed-matched cross-cell analysis is possible.
-            conditions = _example_conditions(example)
-            trial_seed = conditions.get("seed")
+            tc_conditions = _example_conditions(example)
+            trial_seed = tc_conditions.get("seed")
             if trial_seed is not None:
                 result["trial_seed"] = trial_seed
                 # metadata.seed is usually None here; prefer the real per-trial
@@ -725,8 +724,8 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
                 if result.get("seed") is None:
                     result["seed"] = trial_seed
             for dim in ("tier", "verbosity", "algorithm"):
-                if conditions.get(dim) is not None:
-                    result[dim] = conditions[dim]
+                if tc_conditions.get(dim) is not None:
+                    result[dim] = tc_conditions[dim]
 
         # Extract complete data from output_quality scorer for global metrics
         if isinstance(output_quality, dict):
