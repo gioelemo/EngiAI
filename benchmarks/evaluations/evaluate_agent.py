@@ -159,42 +159,36 @@ def _preflight_training_run(model_name: str) -> bool:
             "HF_TOKEN is empty — engibench dataset download on the cluster will fail."
         )
 
-    # 4 + 5. wandb routing: artifacts are uploaded by the SLURM job and downloaded
-    # by evaluate_model; the entity must be set and the upload/download project
-    # must match or the download silently misses the freshly trained model.
+    # 4. wandb entity: the SLURM job uploads the trained artifact and
+    # ``evaluate_model`` downloads it locally; both resolve the entity from
+    # WANDB_ENTITY (the job via the exported ``slurm_wandb_entity``), so it must be
+    # set or the download can't locate the run.
+    #
+    # The *project* deliberately gets no check: training pins
+    # ``wandb.init(project=args.wandb_project)`` with ``wandb_project="engiopt"`` and
+    # the run command passes no ``--wandb-project``, while ``evaluate_model`` defaults
+    # ``wandb_project="engiopt"`` — so both ends are hardcoded to the same project. The
+    # ``slurm_wandb_project`` setting only sets an exported ``WANDB_PROJECT`` that the
+    # explicit ``init(project=...)`` arg ignores, so it can't actually create a
+    # mismatch. (Comparing it on both sides would just compare it to itself.)
     try:
         entity = get_setting_from_db(
             "slurm_wandb_entity", os.getenv("WANDB_ENTITY", "")
         )
-        upload_project = get_setting_from_db("slurm_wandb_project", "engiopt")
-        download_project = get_setting_from_db(
-            "slurm_wandb_project", os.getenv("WANDB_PROJECT", "")
-        )
     except Exception as exc:  # pragma: no cover - settings DB is optional
         entity = os.getenv("WANDB_ENTITY", "")
-        upload_project = "engiopt"
-        download_project = os.getenv("WANDB_PROJECT", "")
-        warns.append(f"Could not read wandb settings DB ({exc}); used env fallbacks.")
+        warns.append(f"Could not read wandb settings DB ({exc}); used env fallback.")
 
     if not entity:
         errors.append(
             "wandb entity is empty (set WANDB_ENTITY or the slurm_wandb_entity setting) "
             "— evaluate_model won't know which entity to download the artifact from."
         )
-    if upload_project and download_project and upload_project != download_project:
-        warns.append(
-            f"wandb project mismatch: SLURM uploads to '{upload_project}' but "
-            f"evaluate_model downloads from '{download_project}'. Align the "
-            "slurm_wandb_project setting (or WANDB_PROJECT) or model_quality reads 0.0."
-        )
 
     print("🔒 Preflight (training-run credentials + wandb routing):")
     print(f"    model provider: {provider or '(none)'}")
     print(f"    wandb entity:   {entity or '(EMPTY)'}")
-    print(
-        f"    wandb project:  upload='{upload_project or '(empty)'}' "
-        f"download='{download_project or '(empty)'}'"
-    )
+    print("    wandb project:  engiopt (fixed — training + evaluate_model both pin it)")
     print(f"    WANDB_API_KEY:  {'set' if os.getenv('WANDB_API_KEY') else 'MISSING'}")
     print(f"    HF_TOKEN:       {'set' if os.getenv('HF_TOKEN') else 'MISSING'}")
     for w in warns:
@@ -577,7 +571,7 @@ def parse_arguments() -> argparse.Namespace:
         help=(
             "Skip the training-run credential/wandb preflight check. The preflight "
             "guards against a silently-unscoreable grid (missing WANDB_API_KEY/HF_TOKEN, "
-            "empty entity, mismatched project); only bypass it deliberately."
+            "provider LLM key, or empty wandb entity); only bypass it deliberately."
         ),
     )
     args = parser.parse_args()

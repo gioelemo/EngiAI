@@ -66,10 +66,10 @@ class TestPreflight:
             ea._preflight_training_run("google_genai:gemini-3-flash-preview") is False
         )
 
-    def test_project_mismatch_is_warning_not_failure(self, ea, monkeypatch):
-        """A wandb upload/download project mismatch warns but does not hard-fail."""
+    def test_nondefault_slurm_project_does_not_fail(self, ea, monkeypatch):
+        """slurm_wandb_project is not checked: training + evaluate_model both pin
+        'engiopt' regardless, so a non-default WANDB_PROJECT must not block the run."""
         _set_full_env(monkeypatch)
-        # upload default is 'engiopt'; download follows WANDB_PROJECT -> divergent.
         monkeypatch.setenv("WANDB_PROJECT", "some_other_project")
         monkeypatch.setattr(ea.config, "openai_api_key", "sk-x")
         assert ea._preflight_training_run("openai:gpt-5-mini") is True
