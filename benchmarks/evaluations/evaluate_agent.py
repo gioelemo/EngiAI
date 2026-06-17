@@ -973,21 +973,12 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
         run_suffix = "run" if args.run is not None else "seed"
         eval_run_name += f"_{run_suffix}_{args.run_id}"
 
-    # Wrap evaluation.evaluate() in a named weave op for custom trace naming
-    @weave.op(name=eval_run_name)
-    async def run_evaluation(eval_obj: Any, agent_obj: Any) -> Any:
-        """Run evaluation with custom trace name."""
-        return await eval_obj.evaluate(agent_obj)
-
-    # Run evaluation (async) with custom trace name
-    results = await run_evaluation(evaluation, agent)
-
-    # Print summary
-    print_evaluation_summary(results, scorers)
-
-    await asyncio.sleep(30)  # Wait for Weave to sync evaluation results
-
-    # Save per-design metrics to CSV
+    # Results dir + run manifest, written BEFORE launching the evaluation so the
+    # INTENDED trials/seeds are recorded even if evaluate() hard-crashes mid-run —
+    # that's the drop-out case the manifest exists to make recoverable. A crashed
+    # trial leaves no Weave score row, so offline aggregation otherwise can't tell a
+    # cell that lost 2/5 trials from one that genuinely ran 3/3 (drop-out =
+    # intended minus extracted).
     model_safe = model_name.replace("/", "_").replace(":", "_")
     rag_dir = _get_rag_dir(args.rag_mode)
     results_dir = RESULTS_BASE_DIR.joinpath(
@@ -998,11 +989,6 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
         rag_dir,
     )
     results_dir.mkdir(parents=True, exist_ok=True)
-
-    # Append a run manifest recording the INTENDED trials for this cell. A trial
-    # that crashes leaves no Weave score row, so offline aggregation otherwise
-    # can't tell a cell that lost 2/5 trials from one that genuinely ran 3/3.
-    # Recording the intended seeds makes drop-out (intended minus extracted) recoverable.
     try:
         _sample_prompts = prompts[:n_eval]
         manifest_record = {
@@ -1032,6 +1018,20 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
         )
     except Exception as _exc:  # pragma: no cover - manifest is best-effort
         logger.warning("Could not write run manifest: %s", _exc)
+
+    # Wrap evaluation.evaluate() in a named weave op for custom trace naming
+    @weave.op(name=eval_run_name)
+    async def run_evaluation(eval_obj: Any, agent_obj: Any) -> Any:
+        """Run evaluation with custom trace name."""
+        return await eval_obj.evaluate(agent_obj)
+
+    # Run evaluation (async) with custom trace name
+    results = await run_evaluation(evaluation, agent)
+
+    # Print summary
+    print_evaluation_summary(results, scorers)
+
+    await asyncio.sleep(30)  # Wait for Weave to sync evaluation results
 
     # HPC training evaluation — no HuggingFace ground-truth, design quality scored offline.
     if args.problem.startswith(("hpc_train_", "training_code_")):
