@@ -15,10 +15,14 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (
     DEFAULT_ALGORITHM,
     PROMPT_STYLES,
     SEEDS,
-    TIERS,
     VERBOSITIES,
     create_training_code_prompts,
 )
+
+# The default algorithm's tier->region map (also the canonical tier-key set,
+# shared across algorithms). The per-algorithm maps are private
+# (``_CGAN_CNN_TIERS`` / ``_DIFFUSION_TIERS``); reach the default via the registry.
+TIERS = ALGORITHMS[DEFAULT_ALGORITHM]["tiers"]
 
 _DUMMY_TEMPLATE = "# dummy blanked template\n<FILL HERE>\n"
 

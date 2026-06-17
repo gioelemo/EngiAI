@@ -20,8 +20,8 @@ difficulty tier blanks progressively more of the canonical
 B3 is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
 B3.D.forward) so T4 keeps the class + method signatures and shape-contract
 docstrings and blanks only the bodies (section 7.3). B1a (imports/Args) and B8
-(checkpoint) are never blanked. The authoritative region sets live in ``TIERS``
-below; this table is the human-readable summary.
+(checkpoint) are never blanked. The authoritative region sets live in
+``_CGAN_CNN_TIERS`` below; this table is the human-readable summary.
 
 Each tier is generated in two contract verbosities (extension_report.pdf
 section 5):
@@ -86,7 +86,7 @@ class TierSpec(TypedDict):
     description: str
 
 
-TIERS: dict[str, TierSpec] = {
+_CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t2": {
         "blanked_regions": ["B2", "B6", "B7"],
         "capability": "plumbing",
@@ -138,7 +138,7 @@ VERBOSITIES = ("terse", "verbose")
 # the terse variants give a single sentence per tier.
 # ---------------------------------------------------------------------------
 
-TIER_CONTRACTS_TERSE: dict[str, str] = {
+_CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
     "t2": (
         "Fill the blanked plumbing (dataloader, sampling helper, logging) so the "
         "training loop runs end-to-end on Beams2D."
@@ -157,7 +157,7 @@ TIER_CONTRACTS_TERSE: dict[str, str] = {
     ),
 }
 
-TIER_CONTRACTS_VERBOSE: dict[str, str] = {
+_CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
     "t2": (
         "Fill the blanked plumbing regions:\n"
         "  - B2 dataloader: build a torch DataLoader over Beams2D's optimal_design "
@@ -204,10 +204,10 @@ TIER_CONTRACTS_VERBOSE: dict[str, str] = {
 # Per-algorithm config registry.
 #
 # The source-of-truth template, tier->region map, and contracts are
-# algorithm-specific. cGAN (above) is the default; diffusion_2d_cond -- the same
+# algorithm-specific, named with a per-algorithm prefix (``_CGAN_CNN_*`` /
+# ``_DIFFUSION_*``). cGAN (above) is the default; diffusion_2d_cond -- the same
 # conditional-diffusion algorithm the previous HPC benchmark trained -- is
-# additive. The cGAN globals (TIERS / TIER_CONTRACTS_*) stay module-level for
-# backward compatibility; ALGORITHMS bundles them per algo.
+# additive. ALGORITHMS bundles each algorithm's tier map + contracts per algo.
 # ---------------------------------------------------------------------------
 
 DEFAULT_ALGORITHM = SOURCE_ALGORITHM  # "cgan_cnn_2d"
@@ -321,9 +321,9 @@ class AlgorithmSpec(TypedDict):
 
 ALGORITHMS: dict[str, AlgorithmSpec] = {
     "cgan_cnn_2d": {
-        "tiers": TIERS,
-        "contracts_terse": TIER_CONTRACTS_TERSE,
-        "contracts_verbose": TIER_CONTRACTS_VERBOSE,
+        "tiers": _CGAN_CNN_TIERS,
+        "contracts_terse": _CGAN_CNN_CONTRACTS_TERSE,
+        "contracts_verbose": _CGAN_CNN_CONTRACTS_VERBOSE,
         "preserved_hint": "including the `Generator = NetG` alias and the checkpoint block",
         # cGAN is every tool's default -- no extra wiring instruction needed, and
         # an empty string keeps the historical cGAN prompt text byte-identical.
@@ -408,7 +408,10 @@ _CORE_WORKFLOW = [
 
 def _build_prompt_styles() -> dict[str, dict]:
     styles: dict[str, dict] = {}
-    for tier, spec in TIERS.items():
+    # Tier KEYS are shared across algorithms, so the default (cGAN) tier map
+    # defines the style set; create_training_code_prompts overrides the
+    # per-tier regions with the selected algorithm's own map.
+    for tier, spec in _CGAN_CNN_TIERS.items():
         for verbosity in VERBOSITIES:
             tool_calls = _CORE_WORKFLOW
             styles[f"{tier}-{verbosity}"] = {
