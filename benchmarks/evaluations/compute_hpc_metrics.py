@@ -206,6 +206,15 @@ def main() -> None:  # noqa: PLR0912, PLR0915
         help="Problem type (default: hpc_train_beams2d)",
     )
     parser.add_argument(
+        "--algorithm",
+        default="cgan_cnn_2d",
+        help=(
+            "Training-code algorithm (default: cgan_cnn_2d). Selects the per-algorithm "
+            "results subtree (model/problem/<algorithm>/style/rag) for training_code_* "
+            "problems, matching evaluate_agent + extract_data; ignored otherwise."
+        ),
+    )
+    parser.add_argument(
         "--prompt-style",
         type=str,
         default="hpc-train-cgan",
@@ -214,8 +223,17 @@ def main() -> None:  # noqa: PLR0912, PLR0915
             "hpc-train-diff",
             "hpc-train-natural-cgan",
             "hpc-train-natural-diff",
+            # training_code_beams2d tier x verbosity styles
+            "t2-terse",
+            "t2-verbose",
+            "t3-terse",
+            "t3-verbose",
+            "t4-terse",
+            "t4-verbose",
+            "t5-terse",
+            "t5-verbose",
         ],
-        help="Prompt style used (default: hpc-train)",
+        help="Prompt style used (default: hpc-train-cgan)",
     )
     parser.add_argument(
         "--rag-status",
@@ -246,9 +264,16 @@ def main() -> None:  # noqa: PLR0912, PLR0915
         search_dir = Path(args.csv_dir)
     else:
         model_dir = model.replace("/", "_").replace(":", "_")
+        # training_code_* results live under a per-algorithm subtree
+        # (model/problem/<algorithm>/style/rag), matching evaluate_agent's
+        # _algorithm_path_parts + extract_data. Other problems (incl. hpc_train_*)
+        # keep the flat layout.
+        algo_seg = (
+            f"{args.algorithm}/" if args.problem.startswith("training_code_") else ""
+        )
         search_dir = Path(
             f"benchmarks/evaluations/results/models/{model_dir}/"
-            f"{args.problem}/{args.prompt_style}/{args.rag_status}"
+            f"{args.problem}/{algo_seg}{args.prompt_style}/{args.rag_status}"
         )
 
     baseline_dir = (
