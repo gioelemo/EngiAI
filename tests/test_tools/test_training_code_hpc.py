@@ -13,8 +13,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.tools.algorithms import canonical_algorithm
 from src.tools.training_code_hpc import (
-    _canonical_algorithm,
     _diagnose_logs,
     _slurm_sanity,
     diagnose_job_failure,
@@ -41,7 +41,7 @@ from src.tools.training_code_hpc import (
     ],
 )
 def test_canonical_algorithm(stem: str, expected: str | None) -> None:
-    assert _canonical_algorithm(stem) == expected
+    assert canonical_algorithm(stem) == expected
 
 
 _VALID_SLURM = (

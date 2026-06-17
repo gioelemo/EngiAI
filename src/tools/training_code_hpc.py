@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING, Any
 from langchain_core.tools import tool
 
 from config import config
-from src.tools.algorithms import SUPPORTED_ALGORITHMS
+from src.tools.algorithms import SUPPORTED_ALGORITHMS, canonical_algorithm
 from src.tools.engiopt import (
     TrainingConfig,
     _build_slurm_script,
@@ -72,33 +72,6 @@ _REMOTE_SCRIPT_DIR = "~/training_scripts"
 # validate_hostname/validate_username guards in hpc.py.
 _SAFE_SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.py$")
 _SAFE_PROBLEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-
-
-def _canonical_algorithm(script_stem: str) -> str | None:
-    """Map a candidate script's filename stem to its canonical engiopt algorithm.
-
-    ``write_training_script`` versions filenames (``<algo>_candidate_<timestamp>_…``),
-    so the stem is not itself a valid engiopt algorithm id. The training file sets
-    ``algo = basename(__file__)``, which without intervention makes the wandb
-    artifact ``{problem_id}_{timestamped_stem}_<type>`` -- but ``evaluate_model``
-    and the engiopt eval companion resolve the *canonical*
-    ``{problem_id}_{algo}_<type>`` (the companion hard-codes the canonical name and
-    ``evaluate_model`` guards on ``SUPPORTED_ALGORITHMS``). Passing
-    ``--algo <canonical>`` to the run reconciles the two, so the artifact the agent
-    actually trains is the one ``evaluate_model`` downloads and scores -- otherwise
-    ``model_quality`` silently measures a pre-existing canonical baseline artifact
-    instead of the agent's model.
-
-    The prompt instructs the agent to name candidates ``<algo>_candidate.py``, so
-    the canonical id is the ``SUPPORTED_ALGORITHMS`` entry the stem starts with.
-    Returns ``None`` when no supported algorithm matches (the caller turns that
-    into a clear, actionable error rather than training an unevaluatable artifact).
-    """
-    # Longest-first so a shorter id can't shadow a longer one that shares a prefix.
-    for algo in sorted(SUPPORTED_ALGORITHMS, key=len, reverse=True):
-        if script_stem == algo or script_stem.startswith(f"{algo}_"):
-            return algo
-    return None
 
 
 def _training_command(  # noqa: PLR0913
@@ -199,7 +172,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
         }, None
 
     # Two distinct identities here, deliberately decoupled:
-    #   * canonical_algorithm -- the engiopt algorithm id. Pins the wandb artifact
+    #   * algorithm -- the canonical engiopt algorithm id. Pins the wandb artifact
     #     (via --algo) to {problem_id}_{canonical}_<type>, the exact name
     #     evaluate_model downloads. Fail loudly if the candidate isn't named after
     #     a supported algorithm rather than train an artifact eval can never find.
@@ -208,8 +181,8 @@ def _prepare_training_slurm(  # noqa: PLR0913
     #     local SLURM filename so concurrent runs of the same (algorithm, seed)
     #     don't race on local checkpoints/images or clobber each other's SLURM
     #     file (whose body embeds this run's versioned remote script path).
-    canonical_algorithm = _canonical_algorithm(local_path.stem)
-    if canonical_algorithm is None:
+    algorithm = canonical_algorithm(local_path.stem)
+    if algorithm is None:
         return {
             "success": False,
             "error": (
@@ -228,7 +201,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
     remote_run = f"$HOME/training_scripts/{remote_name}"
 
     cfg = TrainingConfig(
-        algorithm=canonical_algorithm,
+        algorithm=algorithm,
         problem_id=problem_id,  # type: ignore[arg-type]  # tool takes a free-form str
         epochs=n_epochs,
         seed=seed,
@@ -241,7 +214,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
     # (algorithm, seed) get separate working dirs.
     run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{script_stem}_seed{seed}"
     command = _training_command(
-        remote_run, run_dir, problem_id, seed, n_epochs, canonical_algorithm
+        remote_run, run_dir, problem_id, seed, n_epochs, algorithm
     )
     slurm_script = _build_slurm_script(cfg, slurm, command)
 
@@ -273,7 +246,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
         "remote_script": remote_run,
         # Canonical id -- the agent passes this to evaluate_model, which resolves
         # the {problem_id}_{canonical}_<type> artifact this run trained.
-        "algorithm": canonical_algorithm,
+        "algorithm": algorithm,
         "command": command,
         "host_alias": host_alias,
     }, hpc

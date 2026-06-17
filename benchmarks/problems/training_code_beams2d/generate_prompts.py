@@ -138,9 +138,8 @@ VERBOSITIES = ("terse", "verbose")
 # ---------------------------------------------------------------------------
 # Tier contracts (terse = one line; verbose = full scope/shape spec)
 #
-# Placeholder-but-real: refined alongside the AST blanker in Week 3. The
-# verbose variants intentionally spell out tensor shapes and scope variables;
-# the terse variants give a single sentence per tier.
+# The verbose variants intentionally spell out tensor shapes and scope
+# variables; the terse variants give a single sentence per tier.
 # ---------------------------------------------------------------------------
 
 _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
@@ -401,9 +400,9 @@ _CORE_WORKFLOW = [
 # T5's skeleton), so the agent never needs to fetch it -- adding the tool to
 # the optimum would penalize an agent for correctly skipping a redundant
 # fetch. The report (section 5/8) envisions T5 fetching reference *contents*
-# via `load_template_skeleton` instead of inlining; when the Week-3 tool-based
-# delivery lands, the prompt delivery and this optimum will be updated
-# together. Until then the optimal sequence is uniform across tiers.
+# via `load_template_skeleton` instead of inlining; if prompt delivery ever
+# switches to that tool-based fetch, the prompt delivery and this optimum will
+# be updated together. Today the optimal sequence is uniform across tiers.
 
 
 # ---------------------------------------------------------------------------
@@ -638,6 +637,22 @@ def main() -> None:
         default="test",
         choices=["train", "val", "test"],
         help="Dataset split label used in the output filename (default: test)",
+    )
+    # --seed / --samples are accepted but ignored: these prompts are handcrafted
+    # with a fixed SEEDS set, not sampled. Kept for CLI parity with the sibling
+    # fixed-prompt problems (hpc_train_beams2d, rag_beams2d) so a uniform
+    # prompt-generation script can pass them to any problem without erroring.
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Seed (ignored — prompts are fixed; kept for CLI compatibility)",
+    )
+    parser.add_argument(
+        "--samples",
+        type=int,
+        default=None,
+        help="Number of samples (ignored — all prompts are always generated)",
     )
     args = parser.parse_args()
 

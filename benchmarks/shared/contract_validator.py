@@ -109,8 +109,8 @@ except KeyError as _missing_problem_exc:  # pragma: no cover - misconfig guard
 # falsely reject a candidate that specialised its generator for the
 # eval companion's 32-dim latent space. This could later move to an
 # ``AlgorithmContract.default_latent_dim`` field so each engiopt
-# algorithm carries its own canonical probe value; for now 32 is the
-# right default for every algorithm we validate today.
+# algorithm carries its own canonical probe value; 32 is the right
+# default for every algorithm currently validated.
 PROBE_LATENT_DIM = 32
 
 # The default :class:`AlgorithmContract` every check is parameterised
