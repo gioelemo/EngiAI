@@ -1091,6 +1091,15 @@ def main():
     )
     parser.add_argument("--problem", required=True, help="Problem (beams2d)")
     parser.add_argument(
+        "--algorithm",
+        default="cgan_cnn_2d",
+        help=(
+            "Training-code algorithm (default: cgan_cnn_2d). Selects the per-algorithm "
+            "results subtree (model/problem/<algorithm>/style/rag) for training_code_* "
+            "problems, matching evaluate_agent; ignored by other problems."
+        ),
+    )
+    parser.add_argument(
         "--prompt-style",
         type=str,
         default="full",
@@ -1181,10 +1190,16 @@ def main():
 
     print_summary(data)
 
-    # Default output path for complete design data (JSON format)
+    # Default output path for complete design data (JSON format).
+    # training_code_* problems store results under a per-algorithm subtree
+    # (model/problem/<algorithm>/style/rag), matching evaluate_agent's
+    # _algorithm_path_parts so design_data.json co-locates with the run manifest
+    # and eval CSVs. Other problems keep the flat model/problem/style/rag layout.
+    safe_model = model.replace("/", "_").replace(":", "_")
+    algo_seg = f"{args.algorithm}/" if args.problem.startswith("training_code_") else ""
     output_path = (
         args.output
-        or f"benchmarks/evaluations/results/models/{model.replace('/', '_').replace(':', '_')}/{args.problem}/{args.prompt_style}/{args.rag_status}/design_data.json"
+        or f"benchmarks/evaluations/results/models/{safe_model}/{args.problem}/{algo_seg}{args.prompt_style}/{args.rag_status}/design_data.json"
     )
 
     save_complete_design_data_json(data, output_path)

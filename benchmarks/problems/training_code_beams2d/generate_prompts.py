@@ -602,14 +602,12 @@ def create_training_code_prompts(
 
 
 def _output_filename(algorithm: str, n: int, split: str, style: str) -> str:
-    """Prompt-file name. The default (cGAN) keeps the original, algorithm-free name
-    (the problem registry + evaluate_agent reference it), so existing behavior is
-    unchanged; other algorithms embed the algorithm so they don't clobber it (their
-    eval-harness wiring lands in a follow-up).
+    """Prompt-file name. Every algorithm embeds its name before the style
+    (``..._{algorithm}_{style}.json``) so ``cgan_cnn_2d`` and ``diffusion_2d_cond``
+    are named symmetrically and never clobber each other. ``evaluate_agent``'s
+    ``_resolve_training_code_prompt_file`` reconstructs the same name.
     """
     base = f"training_code_beams2d_prompts_{n}_samples_{split}"
-    if algorithm == DEFAULT_ALGORITHM:
-        return f"{base}_{style}.json"
     return f"{base}_{algorithm}_{style}.json"
 
 
