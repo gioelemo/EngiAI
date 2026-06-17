@@ -6,22 +6,35 @@ regions so the file trains a working generative model on Beams2D, then submit /
 monitor / evaluate it on the Euler HPC cluster (reusing the hpc_train_beams2d
 tool workflow).
 
-The benchmark is a capability ladder (extension_report.pdf sections 2-3). Each
-difficulty tier blanks progressively more of the canonical
-`engiopt/cgan_cnn_2d/cgan_cnn_2d.py`, mapped to 8 structural regions B1-B8:
+Multiple source algorithms are supported via the ``ALGORITHMS`` registry +
+``--algorithm`` (default ``cgan_cnn_2d``; ``diffusion_2d_cond`` -- the previous
+HPC benchmark's conditional-diffusion algorithm -- is also provided). Each
+algorithm carries its own region-tagged source-of-truth template
+(``templates/<algorithm>/<algorithm>.py``), tier->region map, and contracts.
 
-    tier  blanked regions                       capability under test
+The benchmark is a capability ladder (extension_report.pdf sections 2-3): each
+difficulty tier blanks progressively more of the selected algorithm's canonical
+training file, mapped to structural regions B1-B8. Every algorithm exposes the
+same four tiers -- testing the same capability at each rung -- though the exact
+regions/symbols differ. The region IDs below are the default cGAN instance
+(``engiopt/cgan_cnn_2d/cgan_cnn_2d.py``):
+
+    tier  blanked regions (cGAN)                capability under test
     ----  ------------------------------------  ---------------------------------
     t2    B2, B6, B7                            plumbing: dataloader, sampling, logging
-    t3    B4a, B4b, B5                          training loop: loss, optimizers, G/D step
-    t4    B3.{G,D}.{init,forward}               architecture: NetG / NetD class bodies
+    t3    B4a, B4b, B5                          training loop: loss, optimizers, inner step
+    t4    B3.{G,D}.{init,forward}               architecture: model class bodies
     t5    B1c, B2, B3.*, B4a, B4b, B5, B6, B7   whole module from a skeleton (stretch tier)
 
-B3 is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
+Other algorithms keep these tiers but supply their own region map -- e.g.
+``diffusion_2d_cond``'s T4 blanks the authored ``NoiseProcess`` class (its UNet
+is a ``diffusers`` import) where cGAN's blanks the NetG/NetD bodies. For cGAN, B3
+is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
 B3.D.forward) so T4 keeps the class + method signatures and shape-contract
 docstrings and blanks only the bodies (section 7.3). B1a (imports/Args) and B8
-(checkpoint) are never blanked. The authoritative region sets live in ``TIERS``
-below; this table is the human-readable summary.
+(checkpoint) are never blanked. The authoritative region sets live in each
+algorithm's tier map (``_CGAN_CNN_TIERS`` / ``_DIFFUSION_TIERS`` below); the
+table is the human-readable summary of the default.
 
 Each tier is generated in two contract verbosities (extension_report.pdf
 section 5):
@@ -33,22 +46,14 @@ section 5):
                   t4-terse, t4-verbose, t5-terse, t5-verbose
   Seeds:          1..5 (matches the report's minimum publishable scope)
 
-Multiple source algorithms are supported via the ``ALGORITHMS`` registry +
-``--algorithm`` (default ``cgan_cnn_2d``). Each algorithm carries its own
-region-tagged template (``templates/<algorithm>/``), tier->region map, and
-contracts; the tables above describe the default (cGAN). ``diffusion_2d_cond``
-(the previous HPC benchmark's conditional-diffusion algorithm) is also provided
--- its T4 ("architecture") tier blanks the authored ``NoiseProcess`` diffusion
-class (the UNet is a diffusers import).
-
 Usage:
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t2-terse
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t3-verbose
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --algorithm diffusion_2d_cond --style t4-terse
 
 Each tier's blanked template is produced on the fly by the AST blanker
-(``blanker.py``) from the single region-tagged source-of-truth
-``templates/cgan_cnn_2d/cgan_cnn_2d.py`` -- no committed per-tier blanked
+(``blanker.py``) from the selected algorithm's region-tagged source-of-truth
+``templates/<algorithm>/<algorithm>.py`` -- no committed per-tier blanked
 files. The contract for each tier/verbosity is carried in the prompt's
 ``Contract:`` section; the embedded code's ``# BLANK <id>`` markers show where
 to fill.
@@ -73,9 +78,9 @@ from benchmarks.problems.training_code_beams2d import blanker  # noqa: E402
 # Tier + region configuration (extension_report.pdf sections 2-3)
 # ---------------------------------------------------------------------------
 
-# The canonical source-of-truth file the tiers blank from.
-SOURCE_ALGORITHM = "cgan_cnn_2d"
-TEMPLATE_DIR = Path(__file__).parent / "templates" / SOURCE_ALGORITHM
+# Directory holding each algorithm's region-tagged source-of-truth template,
+# at templates/<algorithm>/<algorithm>.py.
+_TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 SEEDS = list(range(1, 6))  # 1..5 — report's minimum publishable scope
 
@@ -86,7 +91,7 @@ class TierSpec(TypedDict):
     description: str
 
 
-TIERS: dict[str, TierSpec] = {
+_CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t2": {
         "blanked_regions": ["B2", "B6", "B7"],
         "capability": "plumbing",
@@ -138,7 +143,7 @@ VERBOSITIES = ("terse", "verbose")
 # the terse variants give a single sentence per tier.
 # ---------------------------------------------------------------------------
 
-TIER_CONTRACTS_TERSE: dict[str, str] = {
+_CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
     "t2": (
         "Fill the blanked plumbing (dataloader, sampling helper, logging) so the "
         "training loop runs end-to-end on Beams2D."
@@ -153,11 +158,11 @@ TIER_CONTRACTS_TERSE: dict[str, str] = {
     ),
     "t5": (
         "Complete the whole module from the skeleton into a working conditional "
-        "CNN-GAN; use the listed reference algorithms for structure."
+        "CNN-GAN."
     ),
 }
 
-TIER_CONTRACTS_VERBOSE: dict[str, str] = {
+_CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
     "t2": (
         "Fill the blanked plumbing regions:\n"
         "  - B2 dataloader: build a torch DataLoader over Beams2D's optimal_design "
@@ -196,25 +201,21 @@ TIER_CONTRACTS_VERBOSE: dict[str, str] = {
         "  - Build the dataloader, BCE loss, paired Adam optimizers, the alternating "
         "G/D training step, the draw_batch sampler, and wandb logging.\n"
         "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
-        "between them is yours to write.\n"
-        "Reference algorithms are available to study structure (see the prompt header)."
+        "between them is yours to write."
     ),
 }
-
-# Reference algorithm files surfaced to the agent (T5 leans on these most).
-REFERENCE_ALGORITHMS = ["cgan_cnn_2d", "gan_2d", "cgan_cnn_3d"]
 
 # ---------------------------------------------------------------------------
 # Per-algorithm config registry.
 #
-# The source-of-truth template, tier->region map, contracts, and reference files
-# are algorithm-specific. cGAN (above) is the default; diffusion_2d_cond -- the
-# same conditional-diffusion algorithm the previous HPC benchmark trained -- is
-# additive. The cGAN globals (TIERS / TIER_CONTRACTS_* / REFERENCE_ALGORITHMS)
-# stay module-level for backward compatibility; ALGORITHMS bundles them per algo.
+# The source-of-truth template, tier->region map, and contracts are
+# algorithm-specific, named with a per-algorithm prefix (``_CGAN_CNN_*`` /
+# ``_DIFFUSION_*``). cGAN (above) is the default; diffusion_2d_cond -- the same
+# conditional-diffusion algorithm the previous HPC benchmark trained -- is
+# additive. ALGORITHMS bundles each algorithm's tier map + contracts per algo.
 # ---------------------------------------------------------------------------
 
-DEFAULT_ALGORITHM = SOURCE_ALGORITHM  # "cgan_cnn_2d"
+DEFAULT_ALGORITHM = "cgan_cnn_2d"
 
 # diffusion_2d_cond region map (verified against templates/diffusion_2d_cond/).
 # The UNet is a diffusers import (B1c), so T4 ("architecture") blanks the authored
@@ -259,7 +260,7 @@ _DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
     ),
     "t5": (
         "Complete the whole module from the skeleton into a working conditional "
-        "diffusion model on Beams2D; use the listed reference algorithms for structure."
+        "diffusion model on Beams2D."
     ),
 }
 
@@ -304,19 +305,15 @@ _DIFFUSION_CONTRACTS_VERBOSE: dict[str, str] = {
         "[-1, 1]), the MSE noise-loss, the AdamW + schedule setup, the noise-prediction "
         "step, the draw_designs denoiser, and wandb logging.\n"
         "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
-        "between them is yours to write.\n"
-        "Reference algorithms are available to study structure (see the prompt header)."
+        "between them is yours to write."
     ),
 }
-
-_DIFFUSION_REFERENCE_ALGORITHMS = ["diffusion_2d_cond", "diffusion_1d", "cgan_cnn_2d"]
 
 
 class AlgorithmSpec(TypedDict):
     tiers: dict[str, TierSpec]
     contracts_terse: dict[str, str]
     contracts_verbose: dict[str, str]
-    reference_algorithms: list[str]
     # Tail of the "keep all preserved code verbatim, ..." prompt sentence.
     preserved_hint: str
     # Explicit instruction telling the agent to thread this algorithm through
@@ -329,10 +326,9 @@ class AlgorithmSpec(TypedDict):
 
 ALGORITHMS: dict[str, AlgorithmSpec] = {
     "cgan_cnn_2d": {
-        "tiers": TIERS,
-        "contracts_terse": TIER_CONTRACTS_TERSE,
-        "contracts_verbose": TIER_CONTRACTS_VERBOSE,
-        "reference_algorithms": REFERENCE_ALGORITHMS,
+        "tiers": _CGAN_CNN_TIERS,
+        "contracts_terse": _CGAN_CNN_CONTRACTS_TERSE,
+        "contracts_verbose": _CGAN_CNN_CONTRACTS_VERBOSE,
         "preserved_hint": "including the `Generator = NetG` alias and the checkpoint block",
         # cGAN is every tool's default -- no extra wiring instruction needed, and
         # an empty string keeps the historical cGAN prompt text byte-identical.
@@ -342,7 +338,6 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
         "tiers": _DIFFUSION_TIERS,
         "contracts_terse": _DIFFUSION_CONTRACTS_TERSE,
         "contracts_verbose": _DIFFUSION_CONTRACTS_VERBOSE,
-        "reference_algorithms": _DIFFUSION_REFERENCE_ALGORITHMS,
         "preserved_hint": (
             "including the checkpoint block (the `model` state_dict saved to "
             "model.pth and logged as the `_model` wandb artifact)"
@@ -418,7 +413,10 @@ _CORE_WORKFLOW = [
 
 def _build_prompt_styles() -> dict[str, dict]:
     styles: dict[str, dict] = {}
-    for tier, spec in TIERS.items():
+    # Tier KEYS are shared across algorithms, so the default (cGAN) tier map
+    # defines the style set; create_training_code_prompts overrides the
+    # per-tier regions with the selected algorithm's own map.
+    for tier, spec in _CGAN_CNN_TIERS.items():
         for verbosity in VERBOSITIES:
             tool_calls = _CORE_WORKFLOW
             styles[f"{tier}-{verbosity}"] = {
@@ -447,11 +445,7 @@ PROMPT_STYLES: dict[str, dict] = _build_prompt_styles()
 
 def _source_of_truth(algorithm: str) -> Path:
     """Path to an algorithm's region-tagged source-of-truth template."""
-    return TEMPLATE_DIR.parent / algorithm / f"{algorithm}.py"
-
-
-# Back-compat alias: the default (cGAN) source-of-truth path.
-SOURCE_OF_TRUTH = _source_of_truth(DEFAULT_ALGORITHM)
+    return _TEMPLATES_DIR / algorithm / f"{algorithm}.py"
 
 
 def _load_blanked_template(tier: str, *, algorithm: str = DEFAULT_ALGORITHM) -> str:
@@ -493,9 +487,7 @@ def _build_prompt(
         spec["contracts_verbose"] if verbosity == "verbose" else spec["contracts_terse"]
     )
     contract = contracts[tier]
-    refs = ", ".join(spec["reference_algorithms"])
-    # Additive, only present for non-default algorithms (cGAN's is "") so the
-    # cGAN prompt stays byte-identical.
+    # Additive, only present for non-default algorithms (cGAN's is "").
     wiring_block = f"{spec['tool_wiring']}\n\n" if spec["tool_wiring"] else ""
     return (
         f"You are given a partially-blanked EngiOpt training file for the Beams2D "
@@ -503,8 +495,7 @@ def _build_prompt(
         f"trains a working conditional generative model, then train and evaluate it "
         f"on the Euler HPC cluster.\n\n"
         f"Tier: {tier.upper()} ({tiers[tier]['capability']}). "
-        f"Blanked regions: {', '.join(tiers[tier]['blanked_regions'])}.\n"
-        f"Reference algorithms available for structure: {refs}.\n\n"
+        f"Blanked regions: {', '.join(tiers[tier]['blanked_regions'])}.\n\n"
         f"{wiring_block}"
         f"Contract:\n{contract}\n\n"
         f"Training file to complete (fill every BLANK; keep all preserved code "
@@ -595,7 +586,6 @@ def create_training_code_prompts(
                     "prompt_style": style,
                     "prompt_style_description": style_config["description"],
                     "success_criteria": style_config["success_criteria"],
-                    "reference_algorithms": spec["reference_algorithms"],
                     "expected_workflow_steps": [
                         tc["name"] for tc in style_config["optimal_tool_calls"]
                     ],
