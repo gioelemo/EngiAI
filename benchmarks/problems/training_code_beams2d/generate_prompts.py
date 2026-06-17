@@ -153,7 +153,7 @@ TIER_CONTRACTS_TERSE: dict[str, str] = {
     ),
     "t5": (
         "Complete the whole module from the skeleton into a working conditional "
-        "CNN-GAN; use the listed reference algorithms for structure."
+        "CNN-GAN."
     ),
 }
 
@@ -196,22 +196,18 @@ TIER_CONTRACTS_VERBOSE: dict[str, str] = {
         "  - Build the dataloader, BCE loss, paired Adam optimizers, the alternating "
         "G/D training step, the draw_batch sampler, and wandb logging.\n"
         "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
-        "between them is yours to write.\n"
-        "Reference algorithms are available to study structure (see the prompt header)."
+        "between them is yours to write."
     ),
 }
-
-# Reference algorithm files surfaced to the agent (T5 leans on these most).
-REFERENCE_ALGORITHMS = ["cgan_cnn_2d", "gan_2d", "cgan_cnn_3d"]
 
 # ---------------------------------------------------------------------------
 # Per-algorithm config registry.
 #
-# The source-of-truth template, tier->region map, contracts, and reference files
-# are algorithm-specific. cGAN (above) is the default; diffusion_2d_cond -- the
-# same conditional-diffusion algorithm the previous HPC benchmark trained -- is
-# additive. The cGAN globals (TIERS / TIER_CONTRACTS_* / REFERENCE_ALGORITHMS)
-# stay module-level for backward compatibility; ALGORITHMS bundles them per algo.
+# The source-of-truth template, tier->region map, and contracts are
+# algorithm-specific. cGAN (above) is the default; diffusion_2d_cond -- the same
+# conditional-diffusion algorithm the previous HPC benchmark trained -- is
+# additive. The cGAN globals (TIERS / TIER_CONTRACTS_*) stay module-level for
+# backward compatibility; ALGORITHMS bundles them per algo.
 # ---------------------------------------------------------------------------
 
 DEFAULT_ALGORITHM = SOURCE_ALGORITHM  # "cgan_cnn_2d"
@@ -259,7 +255,7 @@ _DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
     ),
     "t5": (
         "Complete the whole module from the skeleton into a working conditional "
-        "diffusion model on Beams2D; use the listed reference algorithms for structure."
+        "diffusion model on Beams2D."
     ),
 }
 
@@ -304,19 +300,15 @@ _DIFFUSION_CONTRACTS_VERBOSE: dict[str, str] = {
         "[-1, 1]), the MSE noise-loss, the AdamW + schedule setup, the noise-prediction "
         "step, the draw_designs denoiser, and wandb logging.\n"
         "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
-        "between them is yours to write.\n"
-        "Reference algorithms are available to study structure (see the prompt header)."
+        "between them is yours to write."
     ),
 }
-
-_DIFFUSION_REFERENCE_ALGORITHMS = ["diffusion_2d_cond", "diffusion_1d", "cgan_cnn_2d"]
 
 
 class AlgorithmSpec(TypedDict):
     tiers: dict[str, TierSpec]
     contracts_terse: dict[str, str]
     contracts_verbose: dict[str, str]
-    reference_algorithms: list[str]
     # Tail of the "keep all preserved code verbatim, ..." prompt sentence.
     preserved_hint: str
     # Explicit instruction telling the agent to thread this algorithm through
@@ -332,7 +324,6 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
         "tiers": TIERS,
         "contracts_terse": TIER_CONTRACTS_TERSE,
         "contracts_verbose": TIER_CONTRACTS_VERBOSE,
-        "reference_algorithms": REFERENCE_ALGORITHMS,
         "preserved_hint": "including the `Generator = NetG` alias and the checkpoint block",
         # cGAN is every tool's default -- no extra wiring instruction needed, and
         # an empty string keeps the historical cGAN prompt text byte-identical.
@@ -342,7 +333,6 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
         "tiers": _DIFFUSION_TIERS,
         "contracts_terse": _DIFFUSION_CONTRACTS_TERSE,
         "contracts_verbose": _DIFFUSION_CONTRACTS_VERBOSE,
-        "reference_algorithms": _DIFFUSION_REFERENCE_ALGORITHMS,
         "preserved_hint": (
             "including the checkpoint block (the `model` state_dict saved to "
             "model.pth and logged as the `_model` wandb artifact)"
@@ -493,9 +483,7 @@ def _build_prompt(
         spec["contracts_verbose"] if verbosity == "verbose" else spec["contracts_terse"]
     )
     contract = contracts[tier]
-    refs = ", ".join(spec["reference_algorithms"])
-    # Additive, only present for non-default algorithms (cGAN's is "") so the
-    # cGAN prompt stays byte-identical.
+    # Additive, only present for non-default algorithms (cGAN's is "").
     wiring_block = f"{spec['tool_wiring']}\n\n" if spec["tool_wiring"] else ""
     return (
         f"You are given a partially-blanked EngiOpt training file for the Beams2D "
@@ -503,8 +491,7 @@ def _build_prompt(
         f"trains a working conditional generative model, then train and evaluate it "
         f"on the Euler HPC cluster.\n\n"
         f"Tier: {tier.upper()} ({tiers[tier]['capability']}). "
-        f"Blanked regions: {', '.join(tiers[tier]['blanked_regions'])}.\n"
-        f"Reference algorithms available for structure: {refs}.\n\n"
+        f"Blanked regions: {', '.join(tiers[tier]['blanked_regions'])}.\n\n"
         f"{wiring_block}"
         f"Contract:\n{contract}\n\n"
         f"Training file to complete (fill every BLANK; keep all preserved code "
@@ -595,7 +582,6 @@ def create_training_code_prompts(
                     "prompt_style": style,
                     "prompt_style_description": style_config["description"],
                     "success_criteria": style_config["success_criteria"],
-                    "reference_algorithms": spec["reference_algorithms"],
                     "expected_workflow_steps": [
                         tc["name"] for tc in style_config["optimal_tool_calls"]
                     ],
