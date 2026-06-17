@@ -370,20 +370,20 @@ class TestEvaluationWorkflow:
 
 @pytest.mark.unit
 def test_training_code_prompt_file_resolution() -> None:
-    """The default algorithm keeps the algorithm-free prompt name; a non-default
-    algorithm inserts ``_{algorithm}`` before the style (matching
-    ``generate_prompts._output_filename``); other problems are untouched."""
+    """Every training-code algorithm inserts ``_{algorithm}`` before the style
+    (matching ``generate_prompts._output_filename``) so cgan_cnn_2d and
+    diffusion_2d_cond are named symmetrically; other problems are untouched."""
     from benchmarks.evaluations.evaluate_agent import (
         _resolve_training_code_prompt_file,
     )
 
     base = "training_code_beams2d_prompts_5_samples_test_t2-terse.json"
-    # Default algorithm: unchanged.
+    # Default algorithm: now also embeds its name (symmetric with diffusion).
     assert (
         _resolve_training_code_prompt_file(
             base, "training_code_beams2d", "cgan_cnn_2d", "t2-terse"
         )
-        == base
+        == "training_code_beams2d_prompts_5_samples_test_cgan_cnn_2d_t2-terse.json"
     )
     # Non-default algorithm: algorithm segment inserted before the style.
     assert (
@@ -404,11 +404,13 @@ def test_training_code_prompt_file_resolution() -> None:
 
 @pytest.mark.unit
 def test_algorithm_results_path_parts() -> None:
-    """Non-default training-code algorithms get their own results subtree; the
-    default and non-training-code problems keep the historical flat layout."""
+    """Every training-code algorithm gets its own results subtree (cgan_cnn_2d and
+    diffusion_2d_cond are symmetric); non-training-code problems keep the flat layout."""
     from benchmarks.evaluations.evaluate_agent import _algorithm_path_parts
 
-    assert _algorithm_path_parts("training_code_beams2d", "cgan_cnn_2d") == []
+    assert _algorithm_path_parts("training_code_beams2d", "cgan_cnn_2d") == [
+        "cgan_cnn_2d"
+    ]
     assert _algorithm_path_parts("training_code_beams2d", "diffusion_2d_cond") == [
         "diffusion_2d_cond"
     ]

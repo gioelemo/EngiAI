@@ -81,25 +81,25 @@ from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 from src.tools.engibench import clear_session_state, set_session_id  # noqa: E402
 from src.utils.weave_integration import init_weave  # noqa: E402
 
-# The training-code benchmark's default algorithm. Its workflow-tool params all
-# default to this, so default-algorithm runs need no prompt-file/results-path
-# changes -- preserving the established cgan_cnn_2d layout. A non-default
-# algorithm (e.g. diffusion_2d_cond) embeds its name in the prompt filename and
-# results path so it neither misses its prompts nor clobbers cGAN's results.
+# The training-code benchmark's default algorithm -- the value the ``--algorithm``
+# CLI flag falls back to when unspecified (the workflow-tool params default to it
+# too). Every algorithm, including this default, embeds its name in the prompt
+# filename and gets its own results subtree (model/problem/<algorithm>/style/rag),
+# so cgan_cnn_2d and diffusion_2d_cond are symmetric; this constant only selects
+# the default and no longer affects the path/filename shape.
 TRAINING_CODE_DEFAULT_ALGORITHM = "cgan_cnn_2d"
 
 
 def _algorithm_path_parts(problem: str, algorithm: str) -> list[str]:
-    """Extra results-path segment for a non-default training-code algorithm.
+    """Results-path segment naming the training-code algorithm.
 
-    Empty for non-training-code problems and for the default algorithm (so the
-    historical ``model/problem/style/rag`` layout is unchanged); otherwise
-    ``[algorithm]`` so a second algorithm's results land in their own subtree.
+    ``[algorithm]`` for every training-code algorithm, so each lands in its own
+    ``model/problem/<algorithm>/style/rag`` subtree — ``cgan_cnn_2d`` and
+    ``diffusion_2d_cond`` are symmetric (mirroring how ``hpc_train_beams2d``
+    separates algorithms into their own folders). Empty for non-training-code
+    problems, which keep the flat ``model/problem/style/rag`` layout.
     """
-    if (
-        problem.startswith("training_code_")
-        and algorithm != TRAINING_CODE_DEFAULT_ALGORITHM
-    ):
+    if problem.startswith("training_code_"):
         return [algorithm]
     return []
 
@@ -109,14 +109,11 @@ def _resolve_training_code_prompt_file(
 ) -> str:
     """Insert the algorithm segment into a training-code prompt filename.
 
-    The default algorithm keeps the algorithm-free name; a non-default algorithm
-    gets ``_{algorithm}`` inserted just before the style (matching
-    ``generate_prompts._output_filename``). No-op for other problems.
+    Every training-code algorithm gets ``_{algorithm}`` inserted just before the
+    style (matching ``generate_prompts._output_filename``), so ``cgan_cnn_2d`` and
+    ``diffusion_2d_cond`` are named symmetrically. No-op for other problems.
     """
-    if (
-        not problem.startswith("training_code_")
-        or algorithm == TRAINING_CODE_DEFAULT_ALGORITHM
-    ):
+    if not problem.startswith("training_code_"):
         return prompt_file
     return prompt_file.replace(
         f"_{prompt_style}.json", f"_{algorithm}_{prompt_style}.json"
