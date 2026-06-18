@@ -34,7 +34,7 @@ Week-1 spike for the journal extension. The go/no-go gate from
   attempts produced under a broken first-draft skeleton that put B8 at
   module top level. None of the three could be imported. Kept as evidence
   for the skeleton-design rule recorded in
-  [`notes/journal_extension_decisions.md`](../../../notes/journal_extension_decisions.md).
+  `notes/journal_extension_decisions.md` (removed — see git history).
 - `agent_outputs/v2_detailed_skeleton/` — committed historical archive: v2
   attempts under an over-specified skeleton (~80-line BLANK contract:
   exact channel stack, BatchNorm/ReLU, BCELoss, Adam betas, print format).
@@ -47,7 +47,7 @@ Week-1 spike for the journal extension. The go/no-go gate from
   Gitignored; rerun `run_spike.py` + `verify.py` to regenerate.
 
 The outcome (with v2 vs v3 comparison + supporting evidence) is written to
-[`notes/journal_extension_decisions.md`](../../../notes/journal_extension_decisions.md).
+`notes/journal_extension_decisions.md` (removed — see git history).
 
 ## How to run
 
