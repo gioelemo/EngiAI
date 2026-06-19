@@ -410,6 +410,7 @@ def score_task_completion(  # noqa: PLR0912, PLR0915 - Complex scoring logic
     is_workflow_conditional = prompt_style == "workflow-conditional"
     is_workflow_multi_export = prompt_style == "workflow-multi-export"
     is_hpc_train = prompt_style.startswith("hpc-train") if prompt_style else False
+    is_training_code = str(metadata.get("problem_type", "")).startswith("training_code")
     is_clarification = metadata.get("success_criteria") == "clarification_requested"
     success_criteria = "stl_export" if is_workflow else "render_design"
     if (
@@ -476,8 +477,13 @@ def score_task_completion(  # noqa: PLR0912, PLR0915 - Complex scoring logic
             "example_id": example_id,
         }
 
-    # --- HPC training path: check workflow steps instead of STL/render tools ---
-    if is_hpc_train:
+    # --- Workflow-steps path: the HPC-training and training-code-generation
+    # workflows complete by executing a tool pipeline (write -> validate ->
+    # slurm -> submit -> monitor -> evaluate), not by calling render/STL tools.
+    # Both share the same all-or-nothing "did the agent run every expected step"
+    # check; the per-step keys are prefixed by workflow so they stay distinct.
+    if is_hpc_train or is_training_code:
+        step_prefix = "training_code" if is_training_code else "hpc"
         expected_steps = metadata.get("expected_workflow_steps", HPC_WORKFLOW_STEPS)
         # Reuse hpc_workflow_scorer helpers (single source of truth)
         tool_calls_info = output.get("tool_calls_info", [])
@@ -497,8 +503,9 @@ def score_task_completion(  # noqa: PLR0912, PLR0915 - Complex scoring logic
         success_rate = 1.0 if task_completed else 0.0
 
         logger.info(
-            "Example %s (hpc-train): %d/%d workflow steps completed",
+            "Example %s (%s): %d/%d workflow steps completed",
             example_id,
+            step_prefix,
             completed_count,
             total_steps,
         )
@@ -507,10 +514,10 @@ def score_task_completion(  # noqa: PLR0912, PLR0915 - Complex scoring logic
             "success_rate": success_rate,
             "workflow_complete": task_completed,
             "prompt_style": prompt_style,
-            "success_criteria": "hpc_workflow_steps",
-            "hpc_steps_completed": completed_count,
-            "hpc_steps_total": total_steps,
-            **{f"hpc_step_{k}": v for k, v in steps_completed.items()},
+            "success_criteria": f"{step_prefix}_workflow_steps",
+            f"{step_prefix}_steps_completed": completed_count,
+            f"{step_prefix}_steps_total": total_steps,
+            **{f"{step_prefix}_step_{k}": v for k, v in steps_completed.items()},
             # Zero-out inapplicable fields so Weave doesn't show misleading data
             "render_called": False,
             "render_success": False,

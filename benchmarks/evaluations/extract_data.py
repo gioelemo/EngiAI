@@ -476,16 +476,21 @@ def _extract_metrics_from_scorers(  # noqa: PLR0912, PLR0915
                 except (KeyError, TypeError):
                     continue
 
-        # Extract HPC training workflow step completion metrics (hpc-train prompts)
+        # Extract workflow step-completion metrics (hpc-train + training-code prompts)
         for k in list(task_completion.keys()):
-            if k.startswith("hpc_step_"):
+            if k.startswith(("hpc_step_", "training_code_step_")):
                 try:
                     v = task_completion[k]
                     if isinstance(v, (int, float, bool)):
                         result[k] = v
                 except (KeyError, TypeError):
                     continue
-        for field in ("hpc_steps_completed", "hpc_steps_total"):
+        for field in (
+            "hpc_steps_completed",
+            "hpc_steps_total",
+            "training_code_steps_completed",
+            "training_code_steps_total",
+        ):
             if field in task_completion:
                 result[field] = task_completion[field]
 
