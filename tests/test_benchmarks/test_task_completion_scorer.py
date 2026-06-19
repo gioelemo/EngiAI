@@ -833,3 +833,79 @@ def test_rag_eval_zeroes_inapplicable_fields():
     assert result["stl_called"] is False
     assert result["stl_success"] is False
     assert result["clarification_called"] is False
+
+
+# --- training-code-generation: same workflow-steps check as hpc-train, detected
+# by problem_type (the prompt_style is a tier label like "t2-terse"). ----------
+
+_TRAINING_CODE_METADATA = {
+    "example_id": 0,
+    "prompt_style": "t2-terse",
+    "problem_type": "training_code_beams2d",
+    "expected_workflow_steps": [
+        "write_training_script",
+        "validate_training_script",
+        "generate_training_slurm",
+        "validate_slurm_script",
+        "submit_slurm_job",
+        "monitor_job_until_complete",
+        "evaluate_model",
+    ],
+}
+
+
+@pytest.mark.unit
+def test_training_code_all_steps_complete():
+    """training_code: every workflow tool called -> success_rate = 1.0."""
+    output = _make_hpc_output(_TRAINING_CODE_METADATA["expected_workflow_steps"])
+    result = score_task_completion(output, {}, _TRAINING_CODE_METADATA)
+
+    assert result["success_rate"] == 1.0
+    assert result["workflow_complete"] is True
+    assert result["success_criteria"] == "training_code_workflow_steps"
+    assert result["training_code_steps_completed"] == 7
+    assert result["training_code_steps_total"] == 7
+    assert result["training_code_step_write_training_script"] is True
+    assert result["training_code_step_evaluate_model"] is True
+
+
+@pytest.mark.unit
+def test_training_code_partial_steps_fails():
+    """training_code: stopping before evaluate_model -> success_rate = 0.0."""
+    output = _make_hpc_output(
+        [
+            "write_training_script",
+            "validate_training_script",
+            "generate_training_slurm",
+            "validate_slurm_script",
+            "submit_slurm_job",
+            "monitor_job_until_complete",
+        ]
+    )
+    result = score_task_completion(output, {}, _TRAINING_CODE_METADATA)
+
+    assert result["success_rate"] == 0.0
+    assert result["workflow_complete"] is False
+    assert result["training_code_steps_completed"] == 6
+    assert result["training_code_step_evaluate_model"] is False
+    # render/STL fields zeroed out (workflow path)
+    assert result["render_called"] is False
+    assert result["stl_called"] is False
+
+
+@pytest.mark.unit
+def test_training_code_no_steps():
+    """training_code: no tools called -> success_rate = 0.0."""
+    result = score_task_completion(_make_hpc_output([]), {}, _TRAINING_CODE_METADATA)
+    assert result["success_rate"] == 0.0
+    assert result["training_code_steps_completed"] == 0
+
+
+@pytest.mark.unit
+def test_hpc_train_output_unchanged_by_training_code_branch():
+    """Regression: hpc-train keeps its own prefix/criteria (not training_code)."""
+    output = _make_hpc_output(_HPC_METADATA["expected_workflow_steps"])
+    result = score_task_completion(output, {}, _HPC_METADATA)
+    assert result["success_criteria"] == "hpc_workflow_steps"
+    assert "hpc_steps_completed" in result
+    assert "training_code_steps_completed" not in result
