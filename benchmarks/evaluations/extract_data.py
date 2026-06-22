@@ -727,9 +727,16 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
             # Self-heal the self-correction budget columns for cells scored before
             # PR #277 added them. submit_slurm_job only ever fires for full runs (the
             # cluster dryrun uses dryrun_training_script), so the submit-call count
-            # tool_submit_slurm_job equals the scorer's submit_count, and
-            # model_quality_passed is already present. Only fills when the native
-            # field is absent, so freshly-scored cells keep their exact scorer values.
+            # tool_submit_slurm_job ~= the scorer's submit_count: exactly equal except
+            # on a rare trace where a full-run submit errored before returning a
+            # job_id (native _full_run_job_ids drops those via `if jid:`, the
+            # call-count breakdown keeps them, so the heal can read one higher).
+            # model_quality_passed (absent -> conservatively treated as unresolved) is
+            # already present. NB these columns are INTERPRETIVE for historical cells:
+            # no budget was enforced at run time, so submitted_within_budget /
+            # resolved_at_k are read retrospectively against the default k=3. Only
+            # fills when the native field is absent, so freshly-scored cells keep
+            # their exact scorer values.
             if result.get("submit_count") is None:
                 _sc = int(result.get("tool_submit_slurm_job", 0) or 0)
                 _mq = bool(result.get("model_quality_passed"))

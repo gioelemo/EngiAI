@@ -178,9 +178,10 @@ class TestCombinedScoreShortCircuit:
 
 class TestSelfCorrectionBudgetBackfill:
     """extract_data self-heals the PR#277 budget columns for cells scored before
-    they existed: submit_count is derived from tool_submit_slurm_job (== the
-    scorer's full-run submit count, since submit_slurm_job only fires for full
-    runs) and resolved@k from model_quality_passed. Only fills when absent."""
+    they existed: submit_count is derived from tool_submit_slurm_job (~= the
+    scorer's full-run submit count -- equal except a rare full-run submit that
+    errored with no job_id) and resolved@k from model_quality_passed. Only fills
+    when absent."""
 
     @staticmethod
     def _old_scores(*, submit_calls: int, mq: bool) -> dict:
@@ -256,3 +257,20 @@ class TestSelfCorrectionBudgetBackfill:
         r = self._extract(scores)
         assert r["submit_count"] == 1  # native kept, NOT 9 from the breakdown
         assert r["resolved_at_1"] == 1.0
+
+    def test_zero_submissions(self):
+        """No full-run submit. The realistic case (mq=False, never submitted) is
+        unresolved. The degenerate (mq=True, 0 submits) cannot occur in a real
+        trace -- model_quality implies a completed job implies >=1 submit -- but the
+        formula yields resolved@1=1.0, matching the native _resolved_within rather
+        than special-casing zero; pinned here so the behavior is intentional."""
+        r = self._extract(self._old_scores(submit_calls=0, mq=False))
+        assert r["submit_count"] == 0
+        assert r["self_correction_rounds"] == 0  # max(0, 0 - 1)
+        assert r["resolved_at_1"] == 0.0
+        assert r["resolved_at_k"] == 0.0
+        assert r["submitted_within_budget"] is True  # 0 <= 3
+
+        r2 = self._extract(self._old_scores(submit_calls=0, mq=True))
+        assert r2["submit_count"] == 0
+        assert r2["resolved_at_1"] == 1.0  # degenerate; == native formula output
