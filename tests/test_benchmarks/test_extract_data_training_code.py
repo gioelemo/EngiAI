@@ -174,3 +174,85 @@ class TestCombinedScoreShortCircuit:
         # No training_code_score -> not short-circuited; a real number is computed.
         assert out is not None
         assert out != pytest.approx(0.72)
+
+
+class TestSelfCorrectionBudgetBackfill:
+    """extract_data self-heals the PR#277 budget columns for cells scored before
+    they existed: submit_count is derived from tool_submit_slurm_job (== the
+    scorer's full-run submit count, since submit_slurm_job only fires for full
+    runs) and resolved@k from model_quality_passed. Only fills when absent."""
+
+    @staticmethod
+    def _old_scores(*, submit_calls: int, mq: bool) -> dict:
+        """A pre-#277 training_code scorer output: NO budget columns."""
+        return {
+            "training_code": {
+                "training_code_score": 0.85 if mq else 0.30,
+                "model_quality_passed": mq,
+                "model_quality_score": 1.0 if mq else 0.0,
+                "job_completed": True,
+                "example_id": 2,
+                # predates the budget feature: no submit_count / resolved_at_*
+            },
+            "task_completion": {"success_rate": 1.0},
+            "tool_use": {
+                "efficiency_ratio": 0.9,
+                "actual_call_count": 8,
+                "tool_call_breakdown": {"submit_slurm_job": submit_calls},
+            },
+        }
+
+    def _extract(self, scores: dict) -> dict:
+        call = _FakeScoreCall(_training_code_example(), scores)
+        result = _process_score_call_for_complete_data(
+            call,
+            model_filter=None,
+            seen_models=set(),
+            problem_type_filter="training_code_beams2d",
+        )
+        assert result is not None
+        return result
+
+    def test_backfills_resolved_curve_for_two_submits(self):
+        r = self._extract(self._old_scores(submit_calls=2, mq=True))
+        assert r["submit_count"] == 2
+        assert r["self_correction_rounds"] == 1
+        assert r["resolved_at_1"] == 0.0  # took >1 submit to reach a scorable model
+        assert r["resolved_at_2"] == 1.0
+        assert r["resolved_at_3"] == 1.0
+        assert r["resolved_at_k"] == 1.0  # default k=3
+        assert r["submitted_within_budget"] is True
+
+    def test_over_default_budget_is_unresolved_and_over_budget(self):
+        r = self._extract(self._old_scores(submit_calls=5, mq=True))
+        assert r["submit_count"] == 5
+        assert r["self_correction_rounds"] == 4
+        assert r["resolved_at_3"] == 0.0  # 5 > 3
+        assert r["resolved_at_k"] == 0.0
+        assert r["submitted_within_budget"] is False
+
+    def test_unresolved_when_model_quality_failed(self):
+        r = self._extract(self._old_scores(submit_calls=1, mq=False))
+        assert r["submit_count"] == 1
+        assert r["resolved_at_1"] == 0.0  # model_quality failed -> never resolved
+        assert r["resolved_at_k"] == 0.0
+        assert r["submitted_within_budget"] is True  # within budget, just unresolved
+
+    def test_does_not_overwrite_native_scorer_values(self):
+        """A freshly-scored cell already carries submit_count -> backfill skips it."""
+        scores = self._old_scores(submit_calls=9, mq=True)  # breakdown says 9
+        scores["training_code"].update(
+            {
+                "submit_count": 1,  # native scorer value (differs from breakdown)
+                "self_correction_rounds": 0,
+                "submitted_within_budget": True,
+                "max_submit_jobs": 3,
+                "resolved_at_k": 1.0,
+                "resolved_at_1": 1.0,
+                "resolved_at_2": 1.0,
+                "resolved_at_3": 1.0,
+            }
+        )
+        r = self._extract(scores)
+        assert r["submit_count"] == 1  # native kept, NOT 9 from the breakdown
+        assert r["resolved_at_1"] == 1.0
