@@ -724,6 +724,31 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
                 if field in training_code:
                     result[field] = training_code[field]
 
+            # Self-heal the self-correction budget columns for cells scored before
+            # PR #277 added them. submit_slurm_job only ever fires for full runs (the
+            # cluster dryrun uses dryrun_training_script), so the submit-call count
+            # tool_submit_slurm_job ~= the scorer's submit_count: exactly equal except
+            # on a rare trace where a full-run submit errored before returning a
+            # job_id (native _full_run_job_ids drops those via `if jid:`, the
+            # call-count breakdown keeps them, so the heal can read one higher).
+            # model_quality_passed (absent -> conservatively treated as unresolved) is
+            # already present. NB these columns are INTERPRETIVE for historical cells:
+            # no budget was enforced at run time, so submitted_within_budget /
+            # resolved_at_k are read retrospectively against the default k=3. Only
+            # fills when the native field is absent, so freshly-scored cells keep
+            # their exact scorer values.
+            if result.get("submit_count") is None:
+                _sc = int(result.get("tool_submit_slurm_job", 0) or 0)
+                _mq = bool(result.get("model_quality_passed"))
+                _k = int(result.get("max_submit_jobs") or 3)
+                result["submit_count"] = _sc
+                result["self_correction_rounds"] = max(0, _sc - 1)
+                result["submitted_within_budget"] = _sc <= _k
+                result["max_submit_jobs"] = _k
+                result["resolved_at_k"] = 1.0 if (_mq and _sc <= _k) else 0.0
+                for _n in (1, 2, 3):
+                    result[f"resolved_at_{_n}"] = 1.0 if (_mq and _sc <= _n) else 0.0
+
             # The per-trial optimization seed and the experimental-cell dimensions
             # (tier, verbosity, algorithm) live in example.conditions, not in the
             # shared eval metadata (metadata.seed is the global --seed, identical
