@@ -387,6 +387,24 @@ def score_training_code(
         messages, eval_metrics, job_completed=job_completed
     )
 
+    # Self-correction budget metrics (diagnostic; NOT part of the composite, so the
+    # weighted training_code_score stays comparable to runs predating the budget).
+    # submit_count = TOTAL full-run jobs submitted in the trace (dryrun excluded, same
+    # as the job-completion path). resolved_at_n therefore means "produced a scorable
+    # model (model_quality) using <= n submits TOTAL" -- not strictly "scorable by the
+    # n-th submit": only the FINAL model is evaluated (evaluate_model loads the wandb
+    # `:seed_N` alias, which moves to the last upload), so per-submit resolution is not
+    # observable. For a well-behaved agent that stops once resolved, the two coincide.
+    # NB under enforcement at budget k, submit_count <= k always, so resolved_at_k
+    # collapses to model_quality -- the discrimination is in resolved_at_1/2.
+    submit_count = len(_full_run_job_ids(messages))
+    self_correction_rounds = max(0, submit_count - 1)
+    max_submit_jobs = int(metadata.get("max_submit_jobs", 3))
+    submitted_within_budget = submit_count <= max_submit_jobs
+
+    def _resolved_within(n: int) -> float:
+        return 1.0 if (model_quality_passed and submit_count <= n) else 0.0
+
     composite = (
         _WEIGHTS["model_quality"] * float(model_quality_passed)
         + _WEIGHTS["code_quality"] * float(code_quality_passed)
@@ -430,5 +448,17 @@ def score_training_code(
         "eval_metrics": eval_metrics,
         "eval_metrics_count": len(eval_metrics),
         **{f"eval_{k}": v for k, v in eval_metrics.items()},
+        # Self-correction budget / resolved@k (diagnostic; NOT in the composite).
+        # resolved_at_k follows the configured --max-submit-jobs; resolved_at_1/2/3
+        # are the fixed curve for the default k=3 grid (stable columns even when k
+        # differs -- a run at k>3 still emits only the 1..3 points explicitly).
+        "submit_count": submit_count,
+        "self_correction_rounds": self_correction_rounds,
+        "max_submit_jobs": max_submit_jobs,
+        "submitted_within_budget": submitted_within_budget,
+        "resolved_at_k": _resolved_within(max_submit_jobs),
+        "resolved_at_1": _resolved_within(1),
+        "resolved_at_2": _resolved_within(2),
+        "resolved_at_3": _resolved_within(3),
         "example_id": example_id,
     }

@@ -18,6 +18,7 @@ from langchain_core.tools import tool
 
 from config import config
 from src.tools.connection import HPCConnection
+from src.tools.engibench import get_current_session_id
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,16 @@ _current_session_id: str | None = None
 
 # Progress callback - set by Streamlit UI to receive progress updates
 _progress_callback: Any | None = None
+
+# Per-trial cap on full training-job submissions (self-correction budget for the
+# training_code_* benchmark). ``None`` disables the cap, so interactive use and all
+# non-training_code problems are unaffected. ``_submit_counts`` tracks successful
+# full-run submits keyed by session id (the eval harness sets a unique session id
+# per trial); the local 1-epoch dryrun and the cluster ``dryrun_*`` job never count.
+# The session id is engibench's harness-set contextvar (get_current_session_id), NOT
+# the local _current_session_id below (SSH-credential isolation for the Streamlit UI).
+_submit_budget: int | None = None
+_submit_counts: dict[str, int] = {}
 
 # Credential expiration time in seconds (20 minutes for security)
 CREDENTIAL_EXPIRATION_SECONDS = 1200
@@ -67,6 +78,31 @@ def set_current_session_id(session_id: str | None) -> None:
     """
     global _current_session_id  # noqa: PLW0603
     _current_session_id = session_id
+
+
+def set_submit_budget(k: int | None) -> None:
+    """Set the per-trial cap on full training-job submissions (``None`` disables).
+
+    Called once by the evaluation harness for ``training_code_*`` runs; the cap is
+    a cost guardrail enforced inside ``submit_slurm_job``. Dryrun submissions (the
+    cluster ``dryrun_*`` job) are never counted.
+    """
+    global _submit_budget  # noqa: PLW0603
+    _submit_budget = k
+
+
+def reset_submit_count(session_id: str) -> None:
+    """Reset (and free) the submitted-jobs counter for a session.
+
+    The harness calls this at trial start and teardown so each trial gets a fresh
+    budget and ``_submit_counts`` does not grow across a long grid run.
+    """
+    _submit_counts.pop(session_id, None)
+
+
+def get_submit_count(session_id: str) -> int:
+    """Number of full training jobs successfully submitted in ``session_id``."""
+    return _submit_counts.get(session_id, 0)
 
 
 def set_hpc_progress_callback(callback: Any | None) -> None:
@@ -389,6 +425,23 @@ def submit_slurm_job(
             "message": f"SLURM file not found: {slurm_file}",
         }
 
+    # Per-trial submission budget (training_code_* cost guardrail). The cluster
+    # dryrun_* job is excluded -- same definition the scorer's _full_run_job_ids
+    # uses -- so only real full training runs count against the budget.
+    budget = _submit_budget
+    is_full_run = not slurm_path.name.startswith("dryrun_")
+    sid = get_current_session_id() if (budget is not None and is_full_run) else ""
+    if budget is not None and is_full_run and _submit_counts.get(sid, 0) >= budget:
+        return {
+            "status": "failed",
+            "message": (
+                f"Submission budget exhausted: {_submit_counts.get(sid, 0)}/{budget} "
+                "full training jobs already submitted for this task. Do NOT submit "
+                "again -- finalize by calling evaluate_model on your best completed "
+                "job."
+            ),
+        }
+
     try:
         hpc = create_hpc_connection(host_alias)
         job_id = hpc.submit_job(slurm_file, remote_dir=remote_dir)
@@ -399,6 +452,8 @@ def submit_slurm_job(
             "error": str(e),
         }
     else:
+        if budget is not None and is_full_run:
+            _submit_counts[sid] = _submit_counts.get(sid, 0) + 1
         return {
             "status": "success",
             "message": "Job submitted successfully",

@@ -79,6 +79,15 @@ TRAINING_CODE_OUTPUT_FIELDS = [
     "eval_MMD",
     "eval_DPP",
     "eval_viol",
+    # Self-correction budget / resolved@k (diagnostic; not part of the composite).
+    "submit_count",
+    "self_correction_rounds",
+    "max_submit_jobs",
+    "submitted_within_budget",
+    "resolved_at_k",
+    "resolved_at_1",
+    "resolved_at_2",
+    "resolved_at_3",
 ]
 
 
