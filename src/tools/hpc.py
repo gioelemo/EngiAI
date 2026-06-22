@@ -36,6 +36,8 @@ _progress_callback: Any | None = None
 # non-training_code problems are unaffected. ``_submit_counts`` tracks successful
 # full-run submits keyed by session id (the eval harness sets a unique session id
 # per trial); the local 1-epoch dryrun and the cluster ``dryrun_*`` job never count.
+# The session id is engibench's harness-set contextvar (get_current_session_id), NOT
+# the local _current_session_id below (SSH-credential isolation for the Streamlit UI).
 _submit_budget: int | None = None
 _submit_counts: dict[str, int] = {}
 
