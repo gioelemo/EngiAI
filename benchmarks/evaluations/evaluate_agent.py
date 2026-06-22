@@ -79,6 +79,7 @@ from config import config, get_setting_from_db  # noqa: E402
 from src.agents.supervisor_agent import SupervisorAgent  # noqa: E402
 from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 from src.tools.engibench import clear_session_state, set_session_id  # noqa: E402
+from src.tools.hpc import reset_submit_count, set_submit_budget  # noqa: E402
 from src.utils.weave_integration import init_weave  # noqa: E402
 
 # The training-code benchmark's default algorithm -- the value the ``--algorithm``
@@ -254,6 +255,8 @@ class EngineeringAgent(weave.Model):
 
         # Set session ID for state isolation - prevents data corruption in batch evaluations
         set_session_id(thread_id)
+        # Fresh per-trial submission budget (no-op unless a budget was set).
+        reset_submit_count(thread_id)
 
         try:
             # Initialize the supervisor agent with the configured model
@@ -359,6 +362,7 @@ class EngineeringAgent(weave.Model):
         finally:
             # Clean up session state to prevent memory leaks in batch evaluations
             clear_session_state(thread_id)
+            reset_submit_count(thread_id)
 
 
 def prepare_evaluation_dataset(
@@ -537,6 +541,16 @@ def parse_arguments() -> argparse.Namespace:
             f"{TRAINING_CODE_DEFAULT_ALGORITHM}). Selects the algorithm-specific "
             "prompt file and keeps its results in a separate subtree. Ignored by "
             "other problems."
+        ),
+    )
+    parser.add_argument(
+        "--max-submit-jobs",
+        type=int,
+        default=3,
+        help=(
+            "Per-trial cap on full training-job submissions for training_code_* "
+            "problems (self-correction budget; default: 3). The local dryrun and "
+            "the cluster dryrun job are not counted. Ignored by other problems."
         ),
     )
     rag_group = parser.add_mutually_exclusive_group()
@@ -927,7 +941,13 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
         "model_name": model_name,
         "temperature": temperature,
         "llm_seed": llm_seed,
+        "max_submit_jobs": args.max_submit_jobs,
     }
+    # Activate the per-trial submission budget for training_code_* runs only
+    # (None elsewhere = no cap, no behavior change). Enforced in submit_slurm_job.
+    set_submit_budget(
+        args.max_submit_jobs if args.problem.startswith("training_code_") else None
+    )
     eval_dataset = prepare_evaluation_dataset(prompts, args.samples, eval_metadata)
 
     # Get or create Weave dataset (include sample count to avoid conflicts)

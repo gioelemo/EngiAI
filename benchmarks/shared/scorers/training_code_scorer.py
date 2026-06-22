@@ -387,6 +387,19 @@ def score_training_code(
         messages, eval_metrics, job_completed=job_completed
     )
 
+    # Self-correction budget metrics (diagnostic; NOT part of the composite, so the
+    # weighted training_code_score stays comparable to runs predating the budget).
+    # submit_count = full-run jobs actually submitted (dryrun excluded, same as the
+    # job-completion path). resolved_at_n = reached a contract-valid, scorable model
+    # (model_quality) within n submitted jobs -- the "success vs. budget" curve.
+    submit_count = len(_full_run_job_ids(messages))
+    self_correction_rounds = max(0, submit_count - 1)
+    max_submit_jobs = int(metadata.get("max_submit_jobs", 3))
+    submitted_within_budget = submit_count <= max_submit_jobs
+
+    def _resolved_within(n: int) -> float:
+        return 1.0 if (model_quality_passed and submit_count <= n) else 0.0
+
     composite = (
         _WEIGHTS["model_quality"] * float(model_quality_passed)
         + _WEIGHTS["code_quality"] * float(code_quality_passed)
@@ -430,5 +443,14 @@ def score_training_code(
         "eval_metrics": eval_metrics,
         "eval_metrics_count": len(eval_metrics),
         **{f"eval_{k}": v for k, v in eval_metrics.items()},
+        # Self-correction budget / resolved@k (diagnostic; NOT in the composite).
+        "submit_count": submit_count,
+        "self_correction_rounds": self_correction_rounds,
+        "max_submit_jobs": max_submit_jobs,
+        "submitted_within_budget": submitted_within_budget,
+        "resolved_at_k": _resolved_within(max_submit_jobs),
+        "resolved_at_1": _resolved_within(1),
+        "resolved_at_2": _resolved_within(2),
+        "resolved_at_3": _resolved_within(3),
         "example_id": example_id,
     }

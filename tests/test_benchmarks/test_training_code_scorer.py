@@ -631,3 +631,113 @@ def test_parse_dict_accepts_python_repr_and_json():
     assert _parse_dict('{"success": true, "n": 1}') == {"success": True, "n": 1}
     assert _parse_dict("not a dict") is None
     assert _parse_dict({"already": "dict"}) == {"already": "dict"}
+
+
+# --- self-correction budget / resolved@k ------------------------------------
+
+
+def _trace_with_n_submits(n: int, *, eval_success: bool = True):
+    """A (messages, tool_calls) trace with ``n`` full-run submits.
+
+    The last submitted job is monitored to completion and evaluated, so a fully
+    successful trace credits model_quality; ``submit_count`` reflects all ``n``
+    full-run submit results.
+    """
+    job_ids = [str(20000 + i) for i in range(n)]
+    msgs = [
+        _tool_msg("submit_slurm_job", {"status": "success", "job_id": j})
+        for j in job_ids
+    ]
+    msgs.append(
+        _tool_msg(
+            "monitor_job_until_complete",
+            {"status": "completed", "job_id": job_ids[-1]},
+        )
+    )
+    msgs.append(
+        _tool_msg(
+            "evaluate_model",
+            {"success": eval_success, "metrics": {"MMD": 0.1} if eval_success else {}},
+        )
+    )
+    calls = [
+        {
+            "name": "submit_slurm_job",
+            "args": {"slurm_file": f"outputs/train_x_beams2d_seed1_{j}.slurm"},
+        }
+        for j in job_ids
+    ]
+    return msgs, calls
+
+
+def _score_budget(messages, tool_calls, max_submit_jobs=3):
+    return score_training_code(
+        {"messages": messages, "tool_calls_info": tool_calls, "response": ""},
+        target={},
+        metadata={"example_id": 0, "max_submit_jobs": max_submit_jobs},
+    )
+
+
+@pytest.mark.unit
+def test_resolved_at_k_single_submit():
+    """One submit that yields a scorable model resolves at every budget level."""
+    msgs, calls = _trace_with_n_submits(1)
+    r = _score_budget(msgs, calls, max_submit_jobs=3)
+    assert r["model_quality_passed"]
+    assert r["submit_count"] == 1
+    assert r["self_correction_rounds"] == 0
+    assert r["resolved_at_1"] == 1.0
+    assert r["resolved_at_2"] == 1.0
+    assert r["resolved_at_3"] == 1.0
+    assert r["resolved_at_k"] == 1.0
+    assert r["submitted_within_budget"] is True
+
+
+@pytest.mark.unit
+def test_resolved_at_k_two_submits_needs_budget_two():
+    """Resolving on the 2nd submit fails resolved@1 but passes resolved@2/@3."""
+    msgs, calls = _trace_with_n_submits(2)
+    r = _score_budget(msgs, calls, max_submit_jobs=3)
+    assert r["model_quality_passed"]
+    assert r["submit_count"] == 2
+    assert r["self_correction_rounds"] == 1
+    assert r["resolved_at_1"] == 0.0
+    assert r["resolved_at_2"] == 1.0
+    assert r["resolved_at_3"] == 1.0
+    assert r["resolved_at_k"] == 1.0  # configured k=3
+
+
+@pytest.mark.unit
+def test_resolved_at_k_zero_when_over_budget():
+    """A model resolved only after exceeding the budget is not resolved@k."""
+    msgs, calls = _trace_with_n_submits(3)
+    r = _score_budget(msgs, calls, max_submit_jobs=2)
+    assert r["model_quality_passed"]
+    assert r["submit_count"] == 3
+    assert r["self_correction_rounds"] == 2
+    assert r["submitted_within_budget"] is False
+    assert r["resolved_at_k"] == 0.0  # k=2, took 3 submits
+    assert r["resolved_at_2"] == 0.0
+    assert r["resolved_at_3"] == 1.0
+
+
+@pytest.mark.unit
+def test_within_budget_but_unresolved_when_model_quality_fails():
+    """submitted_within_budget tracks cost; resolved@k needs a scorable model."""
+    msgs, calls = _trace_with_n_submits(1, eval_success=False)
+    r = _score_budget(msgs, calls, max_submit_jobs=3)
+    assert not r["model_quality_passed"]
+    assert r["submit_count"] == 1
+    assert r["submitted_within_budget"] is True  # one submit <= 3
+    assert r["resolved_at_1"] == 0.0
+    assert r["resolved_at_k"] == 0.0
+
+
+@pytest.mark.unit
+def test_budget_metrics_do_not_change_composite():
+    """The diagnostic fields must not perturb the weighted composite."""
+    result = _score(_FULL_SUCCESS_MESSAGES, _FULL_TOOL_CALLS)
+    assert result["training_code_score"] == pytest.approx(1.0)
+    # The curve is present on the standard full-success trace (1 full-run submit).
+    assert result["submit_count"] == 1
+    assert result["resolved_at_k"] == 1.0
