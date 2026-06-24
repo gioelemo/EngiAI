@@ -14,6 +14,7 @@ from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import MemorySaver
 
 from src.agents.cli_agent import CLIAgent
+from src.agents.hpc_agent import HPCAgent
 
 
 class FakeLLMWithTools(BaseChatModel):
@@ -84,3 +85,12 @@ def make_cli_agent() -> CLIAgent:
         mock_llm.bind_tools = Mock(return_value=mock_llm)
         mock_init.return_value = mock_llm
         return CLIAgent()
+
+
+def make_hpc_agent() -> HPCAgent:
+    """Return an HPCAgent with a mocked LLM (real tools + graph)."""
+    with patch("src.agents.base_agent.init_chat_model") as mock_init:
+        mock_llm = Mock()
+        mock_llm.bind_tools = Mock(return_value=mock_llm)
+        mock_init.return_value = mock_llm
+        return HPCAgent()

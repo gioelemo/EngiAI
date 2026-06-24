@@ -14,6 +14,8 @@ import pytest
 from src.tools.engibench import set_session_id
 from src.tools.hpc import (
     _submit_counts,
+    _submit_job_ids,
+    cancel_session_jobs,
     get_submit_count,
     reset_submit_count,
     set_submit_budget,
@@ -25,10 +27,12 @@ from src.tools.hpc import (
 def _isolate_budget_state():
     """Module-global budget state is reset around every test for isolation."""
     _submit_counts.clear()
+    _submit_job_ids.clear()
     set_submit_budget(None)
     set_session_id("budget_test")
     yield
     _submit_counts.clear()
+    _submit_job_ids.clear()
     set_submit_budget(None)
 
 
@@ -169,3 +173,90 @@ def test_reset_submit_count_clears_session(full_slurm):
     reset_submit_count("s1")
     assert get_submit_count("s1") == 0
     assert submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "success"
+
+
+# ---------------------------------------------------------------------------
+# Orphan-job cleanup: cancel_session_jobs scancels a trial's in-flight jobs at
+# teardown so a dead/aborted trial leaves nothing PENDING on the cluster.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_submit_records_job_ids_for_cleanup(full_slurm):
+    """Each successful full-run submit records its job id under the session."""
+    set_submit_budget(3)
+    set_session_id("s1")
+    with patch("src.tools.hpc.HPCConnection") as mock_conn_class:
+        mock_conn = Mock()
+        mock_conn.submit_job.side_effect = ["111", "222"]
+        mock_conn_class.return_value = mock_conn
+        submit_slurm_job.invoke({"slurm_file": full_slurm})
+        submit_slurm_job.invoke({"slurm_file": full_slurm})
+    assert _submit_job_ids["s1"] == ["111", "222"]
+
+
+@pytest.mark.unit
+def test_cancel_session_jobs_scancels_all_in_one_call(full_slurm):
+    """cancel_session_jobs batch-scancels every recorded id in a single SSH call."""
+    set_submit_budget(3)
+    set_session_id("s1")
+    with patch("src.tools.hpc.HPCConnection") as mock_conn_class:
+        mock_conn = Mock()
+        mock_conn.submit_job.side_effect = ["111", "222"]
+        mock_conn_class.return_value = mock_conn
+        submit_slurm_job.invoke({"slurm_file": full_slurm})
+        submit_slurm_job.invoke({"slurm_file": full_slurm})
+
+        cancelled = cancel_session_jobs("s1")
+
+    assert cancelled == ["111", "222"]
+    mock_conn.run_command.assert_called_once_with("scancel 111 222")
+
+
+@pytest.mark.unit
+def test_cancel_session_jobs_noop_without_jobs():
+    """No recorded jobs -> no connection opened, no scancel, returns empty."""
+    with patch("src.tools.hpc.HPCConnection") as mock_conn_class:
+        result = cancel_session_jobs("never_submitted")
+    assert result == []
+    mock_conn_class.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_hpc_connection")
+def test_dryrun_submit_not_recorded_for_cleanup(dryrun_slurm):
+    """A dryrun submit is not a real GPU job -> not tracked for cancellation."""
+    set_submit_budget(3)
+    set_session_id("s1")
+    submit_slurm_job.invoke({"slurm_file": dryrun_slurm})
+    assert "s1" not in _submit_job_ids
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_hpc_connection")
+def test_reset_submit_count_clears_job_ids(full_slurm):
+    """reset_submit_count (per-trial teardown) frees the recorded job ids too."""
+    set_submit_budget(3)
+    set_session_id("s1")
+    submit_slurm_job.invoke({"slurm_file": full_slurm})
+    assert _submit_job_ids.get("s1")
+
+    reset_submit_count("s1")
+    assert "s1" not in _submit_job_ids
+
+
+@pytest.mark.unit
+def test_cancel_session_jobs_best_effort_swallows_errors(full_slurm):
+    """An SSH failure during teardown must not raise (teardown stays safe)."""
+    set_submit_budget(3)
+    set_session_id("s1")
+    with patch("src.tools.hpc.HPCConnection") as mock_conn_class:
+        mock_conn = Mock()
+        mock_conn.submit_job.return_value = "111"
+        mock_conn_class.return_value = mock_conn
+        submit_slurm_job.invoke({"slurm_file": full_slurm})
+
+        mock_conn.run_command.side_effect = RuntimeError("ssh down")
+        # Must not raise despite the SSH error.
+        cancelled = cancel_session_jobs("s1")
+    assert cancelled == ["111"]

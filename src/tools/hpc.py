@@ -38,8 +38,18 @@ _progress_callback: Any | None = None
 # per trial); the local 1-epoch dryrun and the cluster ``dryrun_*`` job never count.
 # The session id is engibench's harness-set contextvar (get_current_session_id), NOT
 # the local _current_session_id below (SSH-credential isolation for the Streamlit UI).
+# ``_submit_job_ids`` records the job ids of those full-run submits (same keying) so
+# the harness can scancel a dead trial's in-flight jobs at teardown -- see
+# ``cancel_session_jobs`` (a trial that hits the agent recursion limit must not leave
+# PENDING/RUNNING SLURM jobs running unwatched on the cluster).
 _submit_budget: int | None = None
 _submit_counts: dict[str, int] = {}
+_submit_job_ids: dict[str, list[str]] = {}
+
+# Prefix of the message ``submit_slurm_job`` returns once the per-trial cap is hit.
+# ``HPCAgent._should_force_end`` greps the agent's tool messages for this marker to
+# stop the loop churning past the budget -- keep the two in sync (single source).
+SUBMISSION_BUDGET_EXHAUSTED_MARKER = "Submission budget exhausted"
 
 # Credential expiration time in seconds (20 minutes for security)
 CREDENTIAL_EXPIRATION_SECONDS = 1200
@@ -92,17 +102,57 @@ def set_submit_budget(k: int | None) -> None:
 
 
 def reset_submit_count(session_id: str) -> None:
-    """Reset (and free) the submitted-jobs counter for a session.
+    """Reset (and free) the submitted-jobs counter and job-id list for a session.
 
     The harness calls this at trial start and teardown so each trial gets a fresh
-    budget and ``_submit_counts`` does not grow across a long grid run.
+    budget and ``_submit_counts`` / ``_submit_job_ids`` do not grow across a long grid
+    run. Call ``cancel_session_jobs`` *before* this if a dead trial's jobs need
+    cancelling -- this clears the recorded ids.
     """
     _submit_counts.pop(session_id, None)
+    _submit_job_ids.pop(session_id, None)
 
 
 def get_submit_count(session_id: str) -> int:
     """Number of full training jobs successfully submitted in ``session_id``."""
     return _submit_counts.get(session_id, 0)
+
+
+def cancel_session_jobs(session_id: str, host_alias: str | None = None) -> list[str]:
+    """Best-effort ``scancel`` of every full-run job submitted in ``session_id``.
+
+    Called by the eval harness at trial teardown: a trial that died (e.g. hit the
+    agent recursion limit) must not leave PENDING/RUNNING SLURM jobs running
+    unwatched on the cluster, wasting GPU and clobbering the moving ``seed_N`` wandb
+    alias. ``scancel`` on an already-finished job is a harmless no-op, so this is
+    safe to call after *every* trial. Never raises -- a teardown must not be
+    derailed by an SSH hiccup.
+
+    Returns the list of job ids it attempted to cancel (for logging / tests).
+    """
+    job_ids = _submit_job_ids.get(session_id, [])
+    if not job_ids:
+        return []
+    if host_alias is None:
+        host_alias = config.hpc_host_alias
+    try:
+        hpc = create_hpc_connection(host_alias)
+        # scancel accepts multiple ids -> cancel the whole trial in one SSH round-trip.
+        hpc.run_command("scancel " + " ".join(job_ids))
+        logger.info(
+            "cancel_session_jobs: scancelled %d in-flight job(s) for session %s: %s",
+            len(job_ids),
+            session_id,
+            ", ".join(job_ids),
+        )
+    except Exception as e:  # best-effort teardown, must never raise
+        logger.warning(
+            "cancel_session_jobs: failed to scancel %s for session %s: %s",
+            job_ids,
+            session_id,
+            e,
+        )
+    return job_ids
 
 
 def set_hpc_progress_callback(callback: Any | None) -> None:
@@ -435,10 +485,10 @@ def submit_slurm_job(
         return {
             "status": "failed",
             "message": (
-                f"Submission budget exhausted: {_submit_counts.get(sid, 0)}/{budget} "
-                "full training jobs already submitted for this task. Do NOT submit "
-                "again -- finalize by calling evaluate_model on your best completed "
-                "job."
+                f"{SUBMISSION_BUDGET_EXHAUSTED_MARKER}: "
+                f"{_submit_counts.get(sid, 0)}/{budget} full training jobs already "
+                "submitted for this task. Do NOT submit again -- finalize by calling "
+                "evaluate_model on your best completed job."
             ),
         }
 
@@ -454,6 +504,10 @@ def submit_slurm_job(
     else:
         if budget is not None and is_full_run:
             _submit_counts[sid] = _submit_counts.get(sid, 0) + 1
+            if job_id:
+                # Record for teardown cleanup (cancel_session_jobs) -- same keying
+                # and full-run gating as the budget counter above.
+                _submit_job_ids.setdefault(sid, []).append(job_id)
         return {
             "status": "success",
             "message": "Job submitted successfully",
