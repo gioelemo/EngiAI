@@ -14,7 +14,7 @@ import sys
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from src.agents.supervisor_agent import RouteDecision, SupervisorAgent, SupervisorState
 
@@ -719,6 +719,61 @@ def test_hpc_node(_mock_agents):
 
     state = SupervisorState(messages=[HumanMessage(content="test")], next="")
     result = agent._hpc_node(state)
+
+    assert "messages" in result
+    assert result["next"] == ""
+
+
+@pytest.mark.unit
+def test_hpc_node_salvages_partial_trace_on_recursion_limit(_mock_agents):
+    """If the HPC agent hits its recursion limit, _hpc_node recovers the partial
+    conversation from the checkpointer (get_state) instead of letting the trial die."""
+    from langgraph.errors import GraphRecursionError
+
+    agent = SupervisorAgent()
+    agent.hpc_agent = MagicMock()
+    agent.hpc_agent.invoke.side_effect = GraphRecursionError("recursion limit")
+    # The checkpointer still holds the accumulated trace (input + the agent's work).
+    snapshot = MagicMock()
+    snapshot.values = {
+        "messages": [
+            HumanMessage(content="train"),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "s", "name": "submit_slurm_job", "args": {}}],
+            ),
+            ToolMessage(
+                content="{'status': 'success', 'job_id': '1'}",
+                tool_call_id="s",
+                name="submit_slurm_job",
+            ),
+        ]
+    }
+    agent.hpc_agent.agent.get_state.return_value = snapshot
+
+    state = SupervisorState(messages=[HumanMessage(content="train")], next="")
+    result = agent._hpc_node(state)  # must not raise
+
+    # The salvaged work (everything past the 1 input message) is surfaced.
+    names = [getattr(m, "name", None) for m in result["messages"]]
+    assert "submit_slurm_job" in names
+    assert result["next"] == ""
+    agent.hpc_agent.agent.get_state.assert_called_once()
+
+
+@pytest.mark.unit
+def test_hpc_node_recursion_salvage_falls_back_when_get_state_fails(_mock_agents):
+    """If even the checkpointer read fails, _hpc_node falls back to the input messages
+    (no new work) rather than raising and losing the trial."""
+    from langgraph.errors import GraphRecursionError
+
+    agent = SupervisorAgent()
+    agent.hpc_agent = MagicMock()
+    agent.hpc_agent.invoke.side_effect = GraphRecursionError("recursion limit")
+    agent.hpc_agent.agent.get_state.side_effect = RuntimeError("checkpointer gone")
+
+    state = SupervisorState(messages=[HumanMessage(content="train")], next="")
+    result = agent._hpc_node(state)  # must not raise
 
     assert "messages" in result
     assert result["next"] == ""

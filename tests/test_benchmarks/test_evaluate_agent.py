@@ -478,6 +478,8 @@ def test_build_predict_output_salvage_path_preserves_tool_calls() -> None:
     assert out["response"] == "[recursion limit reached]"
     assert [tc["name"] for tc in out["tool_calls_info"]] == ["submit_slurm_job"]
     assert out["messages"] is messages
+    # Salvage has no real response -> length 0 (not the synthetic marker's length).
+    assert out["response_length"] == 0
 
 
 @pytest.mark.unit

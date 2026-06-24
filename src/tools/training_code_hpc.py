@@ -307,7 +307,17 @@ def generate_training_slurm(
     # Smoke/CI lever: cap the full-run epoch count without editing the prompt or the
     # agent's choice. Unset -> the agent-provided n_epochs (engiopt default 200). The
     # 1-epoch dryrun path (which calls _prepare_training_slurm directly) is unaffected.
-    n_epochs = int(os.getenv("TRAINING_CODE_EPOCHS", str(n_epochs)))
+    # A malformed value is ignored (warn + keep n_epochs) rather than crashing mid-run.
+    _epoch_override = os.getenv("TRAINING_CODE_EPOCHS")
+    if _epoch_override is not None:
+        try:
+            n_epochs = int(_epoch_override)
+        except ValueError:
+            logger.warning(
+                "Ignoring non-integer TRAINING_CODE_EPOCHS=%r; using n_epochs=%d",
+                _epoch_override,
+                n_epochs,
+            )
     result, _ = _prepare_training_slurm(
         script_path, seed, n_epochs, problem_id, host_alias, slurm_prefix="train"
     )

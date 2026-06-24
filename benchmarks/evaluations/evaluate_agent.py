@@ -418,12 +418,16 @@ class EngineeringAgent(weave.Model):
                         "NO CONFIG - agent is not passing configuration parameters!"
                     )
 
+        # On the salvage path there is no real agent response, so report length 0 --
+        # the synthetic marker would otherwise read like a tiny genuine reply.
+        response_length = 0 if response_override is not None else len(response_content)
+
         return {
             "response": response_content,
             "model": self.model_name,
             "temperature": self.temperature,
             "llm_seed": self.llm_seed,
-            "response_length": len(response_content),
+            "response_length": response_length,
             "agent_type": getattr(final_message, "name", "unknown"),
             # Full message history for design extraction
             "messages": messages,
