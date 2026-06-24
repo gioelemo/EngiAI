@@ -266,6 +266,71 @@ def fig_dimension_heatmap(df: pd.DataFrame, outdir: Path) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Figure 2b -- simplified eval: two tracks (pipeline vs model quality) x cells
+# --------------------------------------------------------------------------- #
+def fig_eval_two_track(df: pd.DataFrame, outdir: Path) -> None:
+    """Collapse the 6-dimension heatmap to two tracks.
+
+    The five code/pipeline dimensions almost always pass, so they fold into one
+    "Pipeline" row; the contrast with the "Model quality" row is the whole story.
+    """
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    code_dims = [
+        "code_quality_passed",
+        "job_completed",
+        "dryrun_passed",
+        "syntax_valid",
+        "slurm_accepted",
+    ]
+    rows: list[list[float]] = []
+    labels: list[str] = []
+    for m in models:
+        short = "GPT" if "gpt" in m.lower() else "Gem"
+        for t in TIERS:
+            for v in VERBOSITIES:
+                g = df[(df["model"] == m) & (df["tier"] == t) & (df["verbosity"] == v)]
+                if g.empty:
+                    continue
+                pipeline = float(np.mean([g[c].mean() for c in code_dims]))
+                rows.append([pipeline, float(g["model_quality_passed"].mean())])
+                labels.append(f"{short}\n{t.upper()}-{v[0]}")
+    if not rows:
+        return
+    mat = np.array(rows).T  # 2 x N
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH, 2.0))
+    im = ax.imshow(mat, cmap="RdYlGn", vmin=0.0, vmax=1.0, aspect="auto")
+    ax.set_yticks([0, 1])
+    ax.set_yticklabels(
+        ["Pipeline\n(code runs)", "Model quality\n(usable)"], fontsize=6.5
+    )
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, fontsize=5)
+    for i in range(mat.shape[0]):
+        for j in range(mat.shape[1]):
+            ax.text(
+                j,
+                i,
+                f"{mat[i, j]:.1f}",
+                ha="center",
+                va="center",
+                fontsize=5,
+                color="black" if _TXT_LO < mat[i, j] < _TXT_HI else "white",
+            )
+    ax.axvline(len(labels) / 2 - 0.5, color="white", lw=2.5)  # split the two models
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02)
+    cb.set_label("pass rate (n=5)", fontsize=6)
+    cb.ax.tick_params(labelsize=5)
+    ax.set_title(
+        "Code runs almost everywhere; model quality is the bottleneck (red at T4)",
+        fontsize=PLOT_STYLE["font_sizes"]["axes_title"],
+    )
+    fig.tight_layout()
+    save_figure(fig, "tc_eval_two_track.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
 # Figure 3 -- self-correction: submit_count + resolved@k
 # --------------------------------------------------------------------------- #
 def fig_self_correction(df: pd.DataFrame, outdir: Path) -> None:
@@ -664,6 +729,7 @@ def main() -> None:
     fig_tier_explainer(outdir, with_t5=True)  # + T5 (stretch tier)
     fig_score_grid(df, outdir)
     fig_dimension_heatmap(df, outdir)
+    fig_eval_two_track(df, outdir)
     fig_mmd_baseline(cells, outdir)
     fig_self_correction(df, outdir)
     fig_mmd_variance(cells, outdir)
