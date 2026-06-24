@@ -224,9 +224,7 @@ def fig_dimension_heatmap(df: pd.DataFrame, outdir: Path) -> None:
     for m in models:
         for t in TIERS:
             for v in VERBOSITIES:
-                g = df[
-                    (df["model"] == m) & (df["tier"] == t) & (df["verbosity"] == v)
-                ]
+                g = df[(df["model"] == m) & (df["tier"] == t) & (df["verbosity"] == v)]
                 if g.empty:
                     continue
                 labels.append(f"{m}  {t.upper()}-{v}")
@@ -270,9 +268,7 @@ def fig_self_correction(df: pd.DataFrame, outdir: Path) -> None:
     setup_style()
     models = _model_order(df["model"].unique().tolist())
     colors = _model_colors(models)
-    fig, axes = plt.subplots(
-        1, 2, figsize=PLOT_STYLE["figsize_full_width"]
-    )
+    fig, axes = plt.subplots(1, 2, figsize=PLOT_STYLE["figsize_full_width"])
 
     # Panel A: mean submit_count per (model x tier) -- persistence.
     ax = axes[0]
@@ -299,9 +295,7 @@ def fig_self_correction(df: pd.DataFrame, outdir: Path) -> None:
         if g.empty:
             continue
         ys = [g[f"resolved_at_{k}"].mean() for k in ks]
-        ax.plot(
-            ks, ys, marker="o", label=m, color=colors[m], lw=1.2, markersize=4
-        )
+        ax.plot(ks, ys, marker="o", label=m, color=colors[m], lw=1.2, markersize=4)
     ax.set_xticks(ks)
     ax.set_xlabel("budget $k$ (full submits)")
     ax.set_ylabel("resolved@$k$ (T4)")
@@ -342,7 +336,10 @@ def fig_mmd_baseline(cells: dict[tuple[str, str], dict], outdir: Path) -> None:
     x = np.arange(len(labels))
     w = 0.38
     fig, ax = plt.subplots(
-        figsize=(max(FULL_WIDTH, 0.7 * len(labels)), PLOT_STYLE["figsize_full_width"][1])
+        figsize=(
+            max(FULL_WIDTH, 0.7 * len(labels)),
+            PLOT_STYLE["figsize_full_width"][1],
+        )
     )
     ax.bar(
         x - w / 2,
@@ -397,7 +394,10 @@ def fig_mmd_variance(cells: dict[tuple[str, str], dict], outdir: Path) -> None:
     if not series:
         return
     fig, ax = plt.subplots(
-        figsize=(max(FULL_WIDTH, 0.7 * len(labels)), PLOT_STYLE["figsize_full_width"][1])
+        figsize=(
+            max(FULL_WIDTH, 0.7 * len(labels)),
+            PLOT_STYLE["figsize_full_width"][1],
+        )
     )
     bp = ax.boxplot(series, patch_artist=True, widths=0.6)
     for patch in bp["boxes"]:
@@ -446,17 +446,13 @@ def fig_tool_use(df: pd.DataFrame, outdir: Path) -> None:
         plt.close(fig)
         return
     for i, m in enumerate(models):
-        means = [
-            df[(df["model"] == m) & (df["tier"] == t)][col].mean() for t in TIERS
-        ]
+        means = [df[(df["model"] == m) & (df["tier"] == t)][col].mean() for t in TIERS]
         ax.bar(x + i * width, means, width, label=m, color=colors[m], alpha=0.9)
     ax.set_xticks(x + width * (len(models) - 1) / 2)
     ax.set_xticklabels([t.upper() for t in TIERS])
     ax.set_xlabel("Tier")
     ax.set_ylabel("mean total tool calls")
-    ax.set_title(
-        "Tool-use effort", fontsize=PLOT_STYLE["font_sizes"]["axes_title"]
-    )
+    ax.set_title("Tool-use effort", fontsize=PLOT_STYLE["font_sizes"]["axes_title"])
     ax.legend(loc="upper left", frameon=True)
     fig.tight_layout()
     save_figure(fig, "tc_tool_use.png", outdir)
@@ -466,7 +462,9 @@ def fig_tool_use(df: pd.DataFrame, outdir: Path) -> None:
 # --------------------------------------------------------------------------- #
 # Table 6 -- per-cell summary + failure-mode (CSV + LaTeX)
 # --------------------------------------------------------------------------- #
-def _failure_class(model_q_rate: float, mmd: float | None, baseline_mmd: float | None) -> str:
+def _failure_class(
+    model_q_rate: float, mmd: float | None, baseline_mmd: float | None
+) -> str:
     if model_q_rate >= _FULL_PASS:
         if (
             mmd is not None
@@ -567,10 +565,23 @@ def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
     for c, (tcode, tlabel, blanked) in enumerate(tiers):
         x0 = c * (col_w + gap)
         color = COLOR_PALETTE[c]
-        ax.text(x0 + col_w / 2, n * row_h + 0.55, tcode, ha="center",
-                fontsize=11, fontweight="bold", color=color)
-        ax.text(x0 + col_w / 2, n * row_h + 0.18, tlabel, ha="center",
-                fontsize=7.5, color=color)
+        ax.text(
+            x0 + col_w / 2,
+            n * row_h + 0.55,
+            tcode,
+            ha="center",
+            fontsize=11,
+            fontweight="bold",
+            color=color,
+        )
+        ax.text(
+            x0 + col_w / 2,
+            n * row_h + 0.18,
+            tlabel,
+            ha="center",
+            fontsize=7.5,
+            color=color,
+        )
         for r, blk in enumerate(blocks):
             y = (n - 1 - r) * row_h
             on = blk in blanked
