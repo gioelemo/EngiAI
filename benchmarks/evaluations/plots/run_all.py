@@ -54,6 +54,9 @@ from benchmarks.evaluations.plots.plot_tool_usage import (
     plot_tool_usage_frequency,
     plot_tool_usage_vs_performance,
 )
+from benchmarks.evaluations.plots.plot_training_code import (
+    main as plot_training_code_main,
+)
 from benchmarks.evaluations.plots.utils import (
     filter_by_problem,
     filter_by_prompt_style,
@@ -403,9 +406,16 @@ def _detect_rag_statuses_with_data(combined_global, combined_design, combined_to
     return rag_statuses
 
 
-def main():  # noqa: PLR0912, PLR0915
+def main():  # noqa: PLR0911, PLR0912, PLR0915
     """Generate all visualizations."""
     args = _parse_args()
+
+    # training_code_beams2d ships its own self-contained plotter: the generic
+    # data-loader cannot discover its results (extra <algorithm> directory level +
+    # styles outside KNOWN_PROMPT_STYLES). Dispatch early and return.
+    if args.problem == "training_code_beams2d":
+        plot_training_code_main()
+        return
 
     print("=" * 60)
     print("Diversity vs Quality Analysis")

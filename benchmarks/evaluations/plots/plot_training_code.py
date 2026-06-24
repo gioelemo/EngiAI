@@ -1,0 +1,745 @@
+"""Figures for the ``training_code_beams2d`` benchmark grid.
+
+The generic plot suite (``utils.load_data`` + ``run_all``) cannot discover
+training-code cells: its directory walker expects
+``models/<model>/<problem>/<style>/<rag>`` but training-code adds an extra
+``<algorithm>`` level (``.../training_code_beams2d/cgan_cnn_2d/<style>/no_rag/``)
+and the styles (``t2-terse`` ...) are not in ``KNOWN_PROMPT_STYLES``. So this
+module loads the grid itself and reuses ``utils`` only for styling
+(``setup_style`` / ``save_figure`` / palette / model labels).
+
+Two data sources per cell:
+  * ``design_data.json``        -- per-trial (one row/seed): training_code_score,
+    the six ``*_passed`` dimensions, resolved_at_k / submit_count, tool_* counts.
+  * ``hpc_global_metrics.json`` -- per-cell agent+baseline MMD/DPP/viol
+    (``global_averages`` + ``per_seed_metrics``).
+
+Run standalone:
+    python benchmarks/evaluations/plots/plot_training_code.py
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")  # headless rendering
+
+import sys
+
+import matplotlib.patches as mpatches
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+_PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+from benchmarks.evaluations.plots.utils import (
+    COLOR_PALETTE,
+    COLUMN_WIDTH,
+    FULL_WIDTH,
+    OUTPUT_DIR,
+    PLOT_STYLE,
+    _get_model_label,
+    save_figure,
+    setup_style,
+)
+
+PROBLEM = "training_code_beams2d"
+ALGORITHM = "cgan_cnn_2d"
+RESULTS_MODELS = Path(__file__).parent.parent / "results" / "models"
+
+TIERS = ["t2", "t3", "t4"]  # t5 is stretch / not run
+VERBOSITIES = ["terse", "verbose"]
+
+# (column, short label) for the six weighted scorer dimensions.
+DIMENSIONS = [
+    ("model_quality_passed", "Model\nquality"),
+    ("code_quality_passed", "Code"),
+    ("job_completed", "Job"),
+    ("dryrun_passed", "Dry-run"),
+    ("syntax_valid", "Syntax"),
+    ("slurm_accepted", "SLURM"),
+]
+
+# Stable model display order + colours (agent grey reserved for baseline).
+BASELINE_COLOR = "#888888"
+
+# Thresholds (named to keep them out of inline comparisons).
+_FULL_PASS = 0.99  # model_quality pass-rate counted as "all loadable"
+_ZERO_PASS = 0.01  # ... as "none loadable" (eval-contract-violated)
+_WEAK_MMD_MARGIN = 0.1  # agent MMD this far above baseline -> "weak-MMD"
+_MIN_BOX_POINTS = 2  # min per-seed points to draw a box
+_TXT_LO, _TXT_HI = 0.25, 0.85  # heatmap cell value range that uses black text
+_RNG = np.random.default_rng(0)  # deterministic jitter for strip overlays
+
+
+def _out_dir() -> Path:
+    d = OUTPUT_DIR / PROBLEM / ALGORITHM
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _model_order(models: list[str]) -> list[str]:
+    """GPT first, Gemini second, then alphabetical -- stable across figures."""
+    return sorted(models, key=lambda m: (0 if "gpt" in m.lower() else 1, m.lower()))
+
+
+def _model_colors(models: list[str]) -> dict[str, str]:
+    return {m: COLOR_PALETTE[i % len(COLOR_PALETTE)] for i, m in enumerate(models)}
+
+
+def _parse_cell_style(style: str) -> tuple[str, str] | None:
+    """(tier, verbosity) for a canonical grid cell, else None.
+
+    Skips archived/odd dirs (e.g. ``t4-verbose_pre_rerun_n4``) -- whose design rows
+    still carry ``verbosity="verbose"`` and would otherwise leak into (tier,verbosity)
+    plots while being absent from style-keyed ones.
+    """
+    if "-" not in style:
+        return None
+    tier, verbosity = style.split("-", 1)
+    if tier not in TIERS or verbosity not in VERBOSITIES:
+        return None
+    return tier, verbosity
+
+
+# --------------------------------------------------------------------------- #
+# Data loading
+# --------------------------------------------------------------------------- #
+def load_trials() -> pd.DataFrame:
+    """One row per (model, style, seed) across every grid cell."""
+    rows: list[dict] = []
+    if not RESULTS_MODELS.exists():
+        return pd.DataFrame()
+    for model_dir in sorted(RESULTS_MODELS.iterdir()):
+        algo_dir = model_dir / PROBLEM / ALGORITHM
+        if not algo_dir.is_dir():
+            continue
+        model = _get_model_label(model_dir.name)
+        for style_dir in sorted(algo_dir.iterdir()):
+            style = style_dir.name
+            parsed = _parse_cell_style(style)
+            if parsed is None:
+                continue
+            tier, verbosity = parsed
+            dd = style_dir / "no_rag" / "design_data.json"
+            if not dd.exists():
+                continue
+            try:
+                data = json.loads(dd.read_text())
+            except (json.JSONDecodeError, OSError):
+                continue
+            for rec in data:
+                row = dict(rec)
+                row["model"] = model
+                row["style"] = style
+                row["tier"] = tier  # canonical (from dir), not row conditions
+                row["verbosity"] = verbosity
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def load_cells() -> dict[tuple[str, str], dict]:
+    """Map (model, style) -> parsed hpc_global_metrics.json (agent + baseline)."""
+    cells: dict[tuple[str, str], dict] = {}
+    if not RESULTS_MODELS.exists():
+        return cells
+    for model_dir in sorted(RESULTS_MODELS.iterdir()):
+        algo_dir = model_dir / PROBLEM / ALGORITHM
+        if not algo_dir.is_dir():
+            continue
+        model = _get_model_label(model_dir.name)
+        for style_dir in sorted(algo_dir.iterdir()):
+            style = style_dir.name
+            if _parse_cell_style(style) is None:
+                continue
+            hg = style_dir / "no_rag" / "hpc_global_metrics.json"
+            if not hg.exists():
+                continue
+            try:
+                cells[(model, style)] = json.loads(hg.read_text())
+            except (json.JSONDecodeError, OSError):
+                continue
+    return cells
+
+
+# --------------------------------------------------------------------------- #
+# Figure 1 -- headline grid: training_code_score by tier x verbosity x model
+# --------------------------------------------------------------------------- #
+def fig_score_grid(df: pd.DataFrame, outdir: Path) -> None:
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    colors = _model_colors(models)
+    # All cells on one axis (grouped by tier) so the two models sit side by side at
+    # every cell -- a direct model comparison, while tiers + terse/verbose read L->R.
+    styles = [f"{t}-{v}" for t in TIERS for v in VERBOSITIES]
+    n_v = len(VERBOSITIES)
+    x = np.arange(len(styles))
+    width = 0.8 / max(len(models), 1)
+    offset = width * (len(models) - 1) / 2
+    fig, ax = plt.subplots(figsize=PLOT_STYLE["figsize_full_width_tall"])
+    for i, m in enumerate(models):
+        means, stds = [], []
+        for s in styles:
+            vals = df[(df["model"] == m) & (df["style"] == s)][
+                "training_code_score"
+            ].dropna()
+            means.append(vals.mean() if len(vals) else np.nan)
+            stds.append(vals.std() if len(vals) > 1 else 0.0)
+        ax.bar(
+            x + i * width,
+            means,
+            width,
+            yerr=stds,
+            capsize=2,
+            label=m,
+            color=colors[m],
+            alpha=0.9,
+            error_kw={"linewidth": 0.6},
+        )
+    ax.axhline(1.0, ls=":", color="gray", lw=0.6)
+    # faint divider between tier groups
+    for k in range(1, len(TIERS)):
+        ax.axvline(k * n_v - 0.5 + offset, color="#dddddd", lw=0.8, zorder=0)
+    ax.set_xticks(x + offset)
+    ax.set_xticklabels(
+        [f"{t.upper()}\n{v}" for t in TIERS for v in VERBOSITIES], fontsize=6
+    )
+    ax.set_ylim(0, 1.08)
+    ax.set_ylabel("training\\_code\\_score")
+    ax.legend(loc="lower left", frameon=True, ncol=len(models))
+    fig.tight_layout()
+    save_figure(fig, "tc_score_grid.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 2 -- six-dimension pass-rate heatmap (composite hides model_quality)
+# --------------------------------------------------------------------------- #
+def fig_dimension_heatmap(df: pd.DataFrame, outdir: Path) -> None:
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    labels, matrix = [], []
+    for m in models:
+        for t in TIERS:
+            for v in VERBOSITIES:
+                g = df[(df["model"] == m) & (df["tier"] == t) & (df["verbosity"] == v)]
+                if g.empty:
+                    continue
+                labels.append(f"{m}  {t.upper()}-{v}")
+                matrix.append([float(g[col].mean()) for col, _ in DIMENSIONS])
+    if not matrix:
+        return
+    mat = np.array(matrix)
+    fig_h = max(2.2, 0.26 * len(labels) + 0.9)
+    fig, ax = plt.subplots(figsize=(COLUMN_WIDTH * 1.9, fig_h))
+    im = ax.imshow(mat, cmap="RdYlGn", vmin=0.0, vmax=1.0, aspect="auto")
+    ax.set_xticks(range(len(DIMENSIONS)))
+    ax.set_xticklabels([d[1] for d in DIMENSIONS], fontsize=6)
+    ax.set_yticks(range(len(labels)))
+    ax.set_yticklabels(labels, fontsize=6)
+    for i in range(mat.shape[0]):
+        for j in range(mat.shape[1]):
+            ax.text(
+                j,
+                i,
+                f"{mat[i, j]:.1f}",
+                ha="center",
+                va="center",
+                fontsize=5,
+                color="black" if _TXT_LO < mat[i, j] < _TXT_HI else "white",
+            )
+    cb = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
+    cb.set_label("pass rate (n=5)", fontsize=6)
+    cb.ax.tick_params(labelsize=5)
+    ax.set_title(
+        "Per-dimension pass rate", fontsize=PLOT_STYLE["font_sizes"]["axes_title"]
+    )
+    fig.tight_layout()
+    save_figure(fig, "tc_dimension_heatmap.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 2b -- simplified eval: two tracks (pipeline vs model quality) x cells
+# --------------------------------------------------------------------------- #
+def fig_eval_two_track(df: pd.DataFrame, outdir: Path) -> None:
+    """Collapse the 6-dimension heatmap to two tracks.
+
+    Top row = "did the training job complete" (the agent's code ran end-to-end);
+    bottom row = "is the trained model usable" (model_quality). Both are exact x/5
+    fractions, so every 1.0 cell renders the identical green -- unlike a mean of the
+    five code/pipeline dims, which yields values like 0.96 that round to "1.0" but
+    shade slightly differently.
+    """
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    rows: list[list[float]] = []
+    labels: list[str] = []
+    for m in models:
+        short = "GPT" if "gpt" in m.lower() else "Gem"
+        for t in TIERS:
+            for v in VERBOSITIES:
+                g = df[(df["model"] == m) & (df["tier"] == t) & (df["verbosity"] == v)]
+                if g.empty:
+                    continue
+                rows.append(
+                    [
+                        float(g["job_completed"].mean()),
+                        float(g["model_quality_passed"].mean()),
+                    ]
+                )
+                labels.append(f"{short}\n{t.upper()}-{v[0]}")
+    if not rows:
+        return
+    mat = np.array(rows).T  # 2 x N
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH, 2.0))
+    im = ax.imshow(mat, cmap="RdYlGn", vmin=0.0, vmax=1.0, aspect="auto")
+    ax.set_yticks([0, 1])
+    ax.set_yticklabels(
+        ["Code runs\n(job done)", "Model quality\n(usable)"], fontsize=6.5
+    )
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, fontsize=5)
+    for i in range(mat.shape[0]):
+        for j in range(mat.shape[1]):
+            ax.text(
+                j,
+                i,
+                f"{mat[i, j]:.1f}",
+                ha="center",
+                va="center",
+                fontsize=5,
+                color="black" if _TXT_LO < mat[i, j] < _TXT_HI else "white",
+            )
+    ax.axvline(len(labels) / 2 - 0.5, color="white", lw=2.5)  # split the two models
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02)
+    cb.set_label("pass rate (n=5)", fontsize=6)
+    cb.ax.tick_params(labelsize=5)
+    ax.set_title(
+        "Code runs almost everywhere; model quality is the bottleneck (red at T4)",
+        fontsize=PLOT_STYLE["font_sizes"]["axes_title"],
+    )
+    fig.tight_layout()
+    save_figure(fig, "tc_eval_two_track.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 3 -- self-correction: submit_count + resolved@k
+# --------------------------------------------------------------------------- #
+def fig_self_correction(df: pd.DataFrame, outdir: Path) -> None:
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    colors = _model_colors(models)
+    fig, axes = plt.subplots(1, 2, figsize=PLOT_STYLE["figsize_full_width"])
+
+    # Panel A: mean submit_count per (model x tier) -- persistence.
+    ax = axes[0]
+    width = 0.8 / max(len(models), 1)
+    x = np.arange(len(TIERS))
+    for i, m in enumerate(models):
+        means = [
+            df[(df["model"] == m) & (df["tier"] == t)]["submit_count"].mean()
+            for t in TIERS
+        ]
+        ax.bar(x + i * width, means, width, label=m, color=colors[m], alpha=0.9)
+    ax.set_xticks(x + width * (len(models) - 1) / 2)
+    ax.set_xticklabels([t.upper() for t in TIERS])
+    ax.set_xlabel("Tier")
+    ax.set_ylabel("mean submit count")
+    ax.set_title("Persistence", fontsize=PLOT_STYLE["font_sizes"]["axes_title"])
+    ax.legend(loc="upper left", frameon=True)
+
+    # Panel B: resolved@k curve at T4 (the discriminating tier).
+    ax = axes[1]
+    ks = [1, 2, 3]
+    for m in models:
+        g = df[(df["model"] == m) & (df["tier"] == "t4")]
+        if g.empty:
+            continue
+        ys = [g[f"resolved_at_{k}"].mean() for k in ks]
+        ax.plot(ks, ys, marker="o", label=m, color=colors[m], lw=1.2, markersize=4)
+    ax.set_xticks(ks)
+    ax.set_xlabel("budget $k$ (full submits)")
+    ax.set_ylabel("resolved@$k$ (T4)")
+    ax.set_ylim(-0.03, 1.03)
+    ax.set_title(
+        "Resolution vs budget", fontsize=PLOT_STYLE["font_sizes"]["axes_title"]
+    )
+    ax.legend(loc="upper left", frameon=True)
+    fig.tight_layout()
+    save_figure(fig, "tc_self_correction.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 4 -- MMD vs baseline (global averages, agent vs engiopt reference)
+# --------------------------------------------------------------------------- #
+def fig_mmd_baseline(cells: dict[tuple[str, str], dict], outdir: Path) -> None:
+    setup_style()
+    labels: list[str] = []
+    agent: list[float] = []
+    agent_std: list[float] = []
+    base: list[float] = []
+    base_std: list[float] = []
+    for (model, style), d in sorted(cells.items()):
+        a = (d.get("agent") or {}).get("global_averages") or {}
+        b = (d.get("baseline") or {}).get("global_averages") or {}
+        if a.get("avg_MMD") is None:
+            continue
+        labels.append(f"{model}\n{style}")
+        agent.append(float(a["avg_MMD"]))
+        agent_std.append(float(a.get("std_MMD") or 0.0))
+        base.append(
+            float(b["avg_MMD"]) if b.get("avg_MMD") is not None else float("nan")
+        )
+        base_std.append(float(b.get("std_MMD") or 0.0))
+    if not labels:
+        return
+    x = np.arange(len(labels))
+    w = 0.38
+    fig, ax = plt.subplots(
+        figsize=(
+            max(FULL_WIDTH, 0.7 * len(labels)),
+            PLOT_STYLE["figsize_full_width"][1],
+        )
+    )
+    ax.bar(
+        x - w / 2,
+        agent,
+        w,
+        yerr=agent_std,
+        capsize=2,
+        label="agent",
+        color=COLOR_PALETTE[0],
+        alpha=0.9,
+        error_kw={"linewidth": 0.6},
+    )
+    ax.bar(
+        x + w / 2,
+        base,
+        w,
+        yerr=base_std,
+        capsize=2,
+        label="baseline (engiopt)",
+        color=BASELINE_COLOR,
+        alpha=0.9,
+        error_kw={"linewidth": 0.6},
+    )
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=5)
+    ax.set_ylabel("MMD (lower = better)")
+    ax.set_title(
+        "Model quality vs baseline", fontsize=PLOT_STYLE["font_sizes"]["axes_title"]
+    )
+    ax.legend(loc="upper right", frameon=True)
+    fig.tight_layout()
+    save_figure(fig, "tc_mmd_vs_baseline.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 5 -- per-seed MMD variance box (terse high-variance vs verbose tight)
+# --------------------------------------------------------------------------- #
+def fig_mmd_variance(cells: dict[tuple[str, str], dict], outdir: Path) -> None:
+    setup_style()
+    series, labels = [], []
+    baseline_vals: list[float] = []
+    for (model, style), d in sorted(cells.items()):
+        per_seed = (d.get("agent") or {}).get("per_seed_metrics") or []
+        mmds = [s["MMD"] for s in per_seed if s.get("MMD") is not None]
+        if len(mmds) < _MIN_BOX_POINTS:
+            continue
+        series.append(mmds)
+        labels.append(f"{model}\n{style}")
+        b_seed = (d.get("baseline") or {}).get("per_seed_metrics") or []
+        baseline_vals.extend(s["MMD"] for s in b_seed if s.get("MMD") is not None)
+    if not series:
+        return
+    fig, ax = plt.subplots(
+        figsize=(
+            max(FULL_WIDTH, 0.7 * len(labels)),
+            PLOT_STYLE["figsize_full_width"][1],
+        )
+    )
+    bp = ax.boxplot(series, patch_artist=True, widths=0.6)
+    for patch in bp["boxes"]:
+        patch.set_facecolor(COLOR_PALETTE[0])
+        patch.set_alpha(0.55)
+    for s_i, vals in enumerate(series, start=1):
+        ax.scatter(
+            np.full(len(vals), s_i) + _RNG.uniform(-0.08, 0.08, len(vals)),
+            vals,
+            s=6,
+            color="black",
+            zorder=3,
+        )
+    if baseline_vals:
+        ax.axhline(
+            float(np.mean(baseline_vals)),
+            ls="--",
+            color=BASELINE_COLOR,
+            lw=0.8,
+            label="baseline mean MMD",
+        )
+        ax.legend(loc="upper right", frameon=True)
+    ax.set_xticks(range(1, len(labels) + 1))
+    ax.set_xticklabels(labels, fontsize=5)
+    ax.set_ylabel("MMD per seed")
+    ax.set_title(
+        "Model-quality variance", fontsize=PLOT_STYLE["font_sizes"]["axes_title"]
+    )
+    fig.tight_layout()
+    save_figure(fig, "tc_mmd_variance.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 7 -- tool-use churn (write/validate excess), per model x tier
+# --------------------------------------------------------------------------- #
+def fig_tool_use(df: pd.DataFrame, outdir: Path) -> None:
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    colors = _model_colors(models)
+    fig, ax = plt.subplots(figsize=PLOT_STYLE["figsize_full_width"])
+    width = 0.8 / max(len(models), 1)
+    x = np.arange(len(TIERS))
+    col = "total_tools" if "total_tools" in df.columns else None
+    if col is None:
+        plt.close(fig)
+        return
+    for i, m in enumerate(models):
+        means = [df[(df["model"] == m) & (df["tier"] == t)][col].mean() for t in TIERS]
+        ax.bar(x + i * width, means, width, label=m, color=colors[m], alpha=0.9)
+    ax.set_xticks(x + width * (len(models) - 1) / 2)
+    ax.set_xticklabels([t.upper() for t in TIERS])
+    ax.set_xlabel("Tier")
+    ax.set_ylabel("mean total tool calls")
+    ax.set_title("Tool-use effort", fontsize=PLOT_STYLE["font_sizes"]["axes_title"])
+    ax.legend(loc="upper left", frameon=True)
+    fig.tight_layout()
+    save_figure(fig, "tc_tool_use.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Table 6 -- per-cell summary + failure-mode (CSV + LaTeX)
+# --------------------------------------------------------------------------- #
+def _failure_class(
+    model_q_rate: float, mmd: float | None, baseline_mmd: float | None
+) -> str:
+    if model_q_rate >= _FULL_PASS:
+        if (
+            mmd is not None
+            and baseline_mmd is not None
+            and mmd > baseline_mmd + _WEAK_MMD_MARGIN
+        ):
+            return "weak-MMD"  # loadable but worse than baseline (verbosity-agnostic)
+        return "clean"
+    if model_q_rate <= _ZERO_PASS:
+        return "eval-contract-violated"
+    return "partial"
+
+
+def make_summary_table(
+    df: pd.DataFrame, cells: dict[tuple[str, str], dict], outdir: Path
+) -> pd.DataFrame:
+    models = _model_order(df["model"].unique().tolist())
+    rows = []
+    for m in models:
+        for t in TIERS:
+            for v in VERBOSITIES:
+                style = f"{t}-{v}"
+                g = df[(df["model"] == m) & (df["style"] == style)]
+                if g.empty:
+                    continue
+                cell = cells.get((m, style), {})
+                a = (cell.get("agent") or {}).get("global_averages") or {}
+                b = (cell.get("baseline") or {}).get("global_averages") or {}
+                mmd = a.get("avg_MMD")
+                bmmd = b.get("avg_MMD")
+                mq_rate = float(g["model_quality_passed"].mean())
+                rows.append(
+                    {
+                        "model": m,
+                        "cell": style,
+                        "tc_score": round(float(g["training_code_score"].mean()), 2),
+                        "model_q": f"{round(mq_rate * len(g))}/{len(g)}",
+                        "avg_MMD": None if mmd is None else round(mmd, 3),
+                        "base_MMD": None if bmmd is None else round(bmmd, 3),
+                        "avg_sub": round(float(g["submit_count"].mean()), 1),
+                        "resolved@3": round(float(g["resolved_at_3"].mean()), 2),
+                        "failure": _failure_class(mq_rate, mmd, bmmd),
+                    }
+                )
+    table = pd.DataFrame(rows)
+    if table.empty:
+        return table
+    csv_path = outdir / "tc_summary_table.csv"
+    table.to_csv(csv_path, index=False)
+    print(f"Saved: {csv_path}")
+    tex_path = outdir / "tc_summary_table.tex"
+    tex_path.write_text(
+        table.to_latex(index=False, na_rep="--", escape=True, column_format="llrrrrrrl")
+    )
+    print(f"Saved: {tex_path}")
+    return table
+
+
+# --------------------------------------------------------------------------- #
+# Figure 0 -- conceptual: what each difficulty tier blanks in the canonical script
+# --------------------------------------------------------------------------- #
+def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
+    """Diagram of which region of the canonical engiopt script each tier blanks.
+
+    Data-free conceptual figure for explaining the benchmark (e.g. in a talk).
+    ``with_t5`` appends the stretch "whole module" tier and saves a separate file
+    (``tc_tier_explainer_t5.png``), leaving the 3-tier version untouched.
+    """
+    setup_style(use_latex=False)  # plain text -> no LaTeX escaping of '/', '(', etc.
+    blocks = [
+        "Imports & args",
+        "Generator (NetG)",
+        "Discriminator (NetD)",
+        "Dataloader",
+        "Sampling helper",
+        "Training loop\n(loss, optimizers)",
+        "Logging / device",
+        "Checkpoint save",
+    ]
+    tiers = [
+        ("T2", "Plumbing", {"Dataloader", "Sampling helper", "Logging / device"}),
+        ("T3", "Training loop", {"Training loop\n(loss, optimizers)"}),
+        ("T4", "Architecture", {"Generator (NetG)", "Discriminator (NetD)"}),
+    ]
+    if with_t5:
+        # T5 blanks almost the whole module -- only the imports scaffold and the
+        # checkpoint-save block are kept as the skeleton the agent writes into.
+        tiers.append(
+            (
+                "T5",
+                "Whole module",
+                {b for b in blocks if b not in {"Imports & args", "Checkpoint save"}},
+            )
+        )
+    n = len(blocks)
+    row_h, col_w, gap = 1.0, 1.0, 0.35
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH * len(tiers) / 3, 4.4))
+    for c, (tcode, tlabel, blanked) in enumerate(tiers):
+        x0 = c * (col_w + gap)
+        color = COLOR_PALETTE[c]
+        ax.text(
+            x0 + col_w / 2,
+            n * row_h + 0.55,
+            tcode,
+            ha="center",
+            fontsize=11,
+            fontweight="bold",
+            color=color,
+        )
+        ax.text(
+            x0 + col_w / 2,
+            n * row_h + 0.18,
+            tlabel,
+            ha="center",
+            fontsize=7.5,
+            color=color,
+        )
+        for r, blk in enumerate(blocks):
+            y = (n - 1 - r) * row_h
+            on = blk in blanked
+            ax.add_patch(
+                mpatches.FancyBboxPatch(
+                    (x0, y + 0.08),
+                    col_w,
+                    row_h - 0.2,
+                    boxstyle="round,pad=0,rounding_size=0.05",
+                    linewidth=1.1,
+                    edgecolor=color if on else "#c8c8c8",
+                    facecolor=color if on else "#f2f2f2",
+                )
+            )
+            ax.text(
+                x0 + col_w / 2,
+                y + row_h / 2,
+                blk,
+                ha="center",
+                va="center",
+                fontsize=5.6,
+                color="white" if on else "#a0a0a0",
+                fontweight="bold" if on else "normal",
+            )
+    total_w = len(tiers) * (col_w + gap) - gap
+    caption = (
+        r"harder: mechanical  $\rightarrow$  algorithmic  $\rightarrow$  architectural"
+    )
+    if with_t5:
+        caption += r"  $\rightarrow$  synthesis"
+    ax.annotate(
+        "",
+        xy=(total_w, -0.55),
+        xytext=(0, -0.55),
+        arrowprops={"arrowstyle": "-|>", "color": "#555", "lw": 1.3},
+    )
+    ax.text(
+        total_w / 2,
+        -0.95,
+        caption,
+        ha="center",
+        fontsize=7.5,
+        style="italic",
+        color="#555",
+    )
+    ax.text(
+        total_w / 2,
+        n * row_h + 1.1,
+        "Agent fills the coloured blocks of the canonical engiopt script; "
+        "grey blocks are given.",
+        ha="center",
+        fontsize=7.5,
+    )
+    ax.set_xlim(-0.2, total_w + 0.2)
+    ax.set_ylim(-1.3, n * row_h + 1.45)
+    ax.axis("off")
+    fname = "tc_tier_explainer_t5.png" if with_t5 else "tc_tier_explainer.png"
+    save_figure(fig, fname, outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+def main() -> None:
+    df = load_trials()
+    cells = load_cells()
+    if df.empty:
+        print("No training_code grid data found under", RESULTS_MODELS)
+        return
+    outdir = _out_dir()
+    print(
+        f"Loaded {len(df)} trials across "
+        f"{df.groupby(['model', 'style']).ngroups} cells; "
+        f"{len(cells)} cells with hpc_global_metrics."
+    )
+    fig_tier_explainer(outdir)  # T2/T3/T4
+    fig_tier_explainer(outdir, with_t5=True)  # + T5 (stretch tier)
+    fig_score_grid(df, outdir)
+    fig_dimension_heatmap(df, outdir)
+    fig_eval_two_track(df, outdir)
+    fig_mmd_baseline(cells, outdir)
+    fig_self_correction(df, outdir)
+    fig_mmd_variance(cells, outdir)
+    fig_tool_use(df, outdir)
+    table = make_summary_table(df, cells, outdir)
+    if not table.empty:
+        print("\n=== summary ===")
+        print(table.to_string(index=False))
+    print(f"\nFigures written to {outdir}")
+
+
+if __name__ == "__main__":
+    main()
