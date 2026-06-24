@@ -175,40 +175,44 @@ def fig_score_grid(df: pd.DataFrame, outdir: Path) -> None:
     setup_style()
     models = _model_order(df["model"].unique().tolist())
     colors = _model_colors(models)
-    fig, axes = plt.subplots(
-        1, 2, figsize=PLOT_STYLE["figsize_full_width"], sharey=True
-    )
+    # All cells on one axis (grouped by tier) so the two models sit side by side at
+    # every cell -- a direct model comparison, while tiers + terse/verbose read L->R.
+    styles = [f"{t}-{v}" for t in TIERS for v in VERBOSITIES]
+    n_v = len(VERBOSITIES)
+    x = np.arange(len(styles))
     width = 0.8 / max(len(models), 1)
-    x = np.arange(len(TIERS))
-    for ax, verb in zip(axes, VERBOSITIES, strict=False):
-        sub = df[df["verbosity"] == verb]
-        for i, m in enumerate(models):
-            means, stds = [], []
-            for t in TIERS:
-                vals = sub[(sub["model"] == m) & (sub["tier"] == t)][
-                    "training_code_score"
-                ].dropna()
-                means.append(vals.mean() if len(vals) else np.nan)
-                stds.append(vals.std() if len(vals) > 1 else 0.0)
-            ax.bar(
-                x + i * width,
-                means,
-                width,
-                yerr=stds,
-                capsize=2,
-                label=m,
-                color=colors[m],
-                alpha=0.9,
-                error_kw={"linewidth": 0.6},
-            )
-        ax.axhline(1.0, ls=":", color="gray", lw=0.6)
-        ax.set_xticks(x + width * (len(models) - 1) / 2)
-        ax.set_xticklabels([t.upper() for t in TIERS])
-        ax.set_title(verb, fontsize=PLOT_STYLE["font_sizes"]["axes_title"])
-        ax.set_ylim(0, 1.08)
-        ax.set_xlabel("Tier")
-    axes[0].set_ylabel("training\\_code\\_score")
-    axes[0].legend(loc="lower left", frameon=True)
+    offset = width * (len(models) - 1) / 2
+    fig, ax = plt.subplots(figsize=PLOT_STYLE["figsize_full_width_tall"])
+    for i, m in enumerate(models):
+        means, stds = [], []
+        for s in styles:
+            vals = df[(df["model"] == m) & (df["style"] == s)][
+                "training_code_score"
+            ].dropna()
+            means.append(vals.mean() if len(vals) else np.nan)
+            stds.append(vals.std() if len(vals) > 1 else 0.0)
+        ax.bar(
+            x + i * width,
+            means,
+            width,
+            yerr=stds,
+            capsize=2,
+            label=m,
+            color=colors[m],
+            alpha=0.9,
+            error_kw={"linewidth": 0.6},
+        )
+    ax.axhline(1.0, ls=":", color="gray", lw=0.6)
+    # faint divider between tier groups
+    for k in range(1, len(TIERS)):
+        ax.axvline(k * n_v - 0.5 + offset, color="#dddddd", lw=0.8, zorder=0)
+    ax.set_xticks(x + offset)
+    ax.set_xticklabels(
+        [f"{t.upper()}\n{v}" for t in TIERS for v in VERBOSITIES], fontsize=6
+    )
+    ax.set_ylim(0, 1.08)
+    ax.set_ylabel("training\\_code\\_score")
+    ax.legend(loc="lower left", frameon=True, ncol=len(models))
     fig.tight_layout()
     save_figure(fig, "tc_score_grid.png", outdir)
     plt.close(fig)
