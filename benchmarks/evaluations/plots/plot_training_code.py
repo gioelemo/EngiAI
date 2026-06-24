@@ -528,10 +528,12 @@ def make_summary_table(
 # --------------------------------------------------------------------------- #
 # Figure 0 -- conceptual: what each difficulty tier blanks in the canonical script
 # --------------------------------------------------------------------------- #
-def fig_tier_explainer(outdir: Path) -> None:
+def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
     """Diagram of which region of the canonical engiopt script each tier blanks.
 
     Data-free conceptual figure for explaining the benchmark (e.g. in a talk).
+    ``with_t5`` appends the stretch "whole module" tier and saves a separate file
+    (``tc_tier_explainer_t5.png``), leaving the 3-tier version untouched.
     """
     setup_style(use_latex=False)  # plain text -> no LaTeX escaping of '/', '(', etc.
     blocks = [
@@ -549,9 +551,19 @@ def fig_tier_explainer(outdir: Path) -> None:
         ("T3", "Training loop", {"Training loop\n(loss, optimizers)"}),
         ("T4", "Architecture", {"Generator (NetG)", "Discriminator (NetD)"}),
     ]
+    if with_t5:
+        # T5 blanks almost the whole module -- only the imports scaffold and the
+        # checkpoint-save block are kept as the skeleton the agent writes into.
+        tiers.append(
+            (
+                "T5",
+                "Whole module",
+                {b for b in blocks if b not in {"Imports & args", "Checkpoint save"}},
+            )
+        )
     n = len(blocks)
     row_h, col_w, gap = 1.0, 1.0, 0.35
-    fig, ax = plt.subplots(figsize=(FULL_WIDTH, 4.4))
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH * len(tiers) / 3, 4.4))
     for c, (tcode, tlabel, blanked) in enumerate(tiers):
         x0 = c * (col_w + gap)
         color = COLOR_PALETTE[c]
@@ -584,6 +596,11 @@ def fig_tier_explainer(outdir: Path) -> None:
                 fontweight="bold" if on else "normal",
             )
     total_w = len(tiers) * (col_w + gap) - gap
+    caption = (
+        r"harder: mechanical  $\rightarrow$  algorithmic  $\rightarrow$  architectural"
+    )
+    if with_t5:
+        caption += r"  $\rightarrow$  synthesis"
     ax.annotate(
         "",
         xy=(total_w, -0.55),
@@ -593,7 +610,7 @@ def fig_tier_explainer(outdir: Path) -> None:
     ax.text(
         total_w / 2,
         -0.95,
-        r"harder: mechanical  $\rightarrow$  algorithmic  $\rightarrow$  architectural",
+        caption,
         ha="center",
         fontsize=7.5,
         style="italic",
@@ -610,7 +627,8 @@ def fig_tier_explainer(outdir: Path) -> None:
     ax.set_xlim(-0.2, total_w + 0.2)
     ax.set_ylim(-1.3, n * row_h + 1.45)
     ax.axis("off")
-    save_figure(fig, "tc_tier_explainer.png", outdir)
+    fname = "tc_tier_explainer_t5.png" if with_t5 else "tc_tier_explainer.png"
+    save_figure(fig, fname, outdir)
     plt.close(fig)
 
 
@@ -627,7 +645,8 @@ def main() -> None:
         f"{df.groupby(['model', 'style']).ngroups} cells; "
         f"{len(cells)} cells with hpc_global_metrics."
     )
-    fig_tier_explainer(outdir)
+    fig_tier_explainer(outdir)  # T2/T3/T4
+    fig_tier_explainer(outdir, with_t5=True)  # + T5 (stretch tier)
     fig_score_grid(df, outdir)
     fig_dimension_heatmap(df, outdir)
     fig_mmd_baseline(cells, outdir)
