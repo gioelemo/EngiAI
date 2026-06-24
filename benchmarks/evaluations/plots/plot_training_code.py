@@ -595,15 +595,22 @@ def make_summary_table(
 # --------------------------------------------------------------------------- #
 # Figure 0 -- conceptual: what each difficulty tier blanks in the canonical script
 # --------------------------------------------------------------------------- #
-def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
+def fig_tier_explainer(  # noqa: PLR0915
+    outdir: Path,
+    with_t1: bool = False,
+    with_t5: bool = False,
+    with_t6: bool = False,
+) -> None:
     """Diagram of which region of the canonical engiopt script each tier blanks.
 
     Data-free conceptual figure for explaining the benchmark (e.g. in a talk).
-    ``with_t5`` appends the stretch "whole module" tier and saves a separate file
-    (``tc_tier_explainer_t5.png``), leaving the 3-tier version untouched.
+    ``with_t1`` prepends T1 -- the IDETC HPC-train benchmark, where the script is
+    given and the agent only writes the launch command. ``with_t5`` appends the
+    stretch "whole module" tier. ``with_t6`` appends a preview "open synthesis" tier
+    (a novel algorithm, no engiopt skeleton). Each flag combo saves its own file.
     """
     setup_style(use_latex=False)  # plain text -> no LaTeX escaping of '/', '(', etc.
-    blocks = [
+    script_blocks = [
         "Imports & args",
         "Generator (NetG)",
         "Discriminator (NetD)",
@@ -613,27 +620,52 @@ def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
         "Logging / device",
         "Checkpoint save",
     ]
-    tiers = [
+    launch = "Launch command\n(problem, epochs, seed)"
+    blocks = [*script_blocks, launch] if with_t1 else list(script_blocks)
+    tier_colors = {
+        "T1": "#6c757d",  # muted slate -> "the prior IDETC rung"
+        "T2": COLOR_PALETTE[0],
+        "T3": COLOR_PALETTE[1],
+        "T4": COLOR_PALETTE[2],
+        "T5": COLOR_PALETTE[3],
+        "T6": COLOR_PALETTE[4],
+    }
+    tiers: list[tuple[str, str, set[str]]] = []
+    if with_t1:
+        tiers.append(("T1", "Configure & launch", {launch}))
+    tiers += [
         ("T2", "Plumbing", {"Dataloader", "Sampling helper", "Logging / device"}),
         ("T3", "Training loop", {"Training loop\n(loss, optimizers)"}),
         ("T4", "Architecture", {"Generator (NetG)", "Discriminator (NetD)"}),
     ]
     if with_t5:
-        # T5 blanks almost the whole module -- only the imports scaffold and the
-        # checkpoint-save block are kept as the skeleton the agent writes into.
+        # T5 = the whole module: every functional script block (the imports scaffold,
+        # checkpoint save, and launch stay given as the skeleton).
         tiers.append(
             (
                 "T5",
                 "Whole module",
-                {b for b in blocks if b not in {"Imports & args", "Checkpoint save"}},
+                {
+                    "Generator (NetG)",
+                    "Discriminator (NetD)",
+                    "Dataloader",
+                    "Sampling helper",
+                    "Training loop\n(loss, optimizers)",
+                    "Logging / device",
+                },
             )
         )
+    if with_t6:
+        # T6 is special-cased in the drawing loop (a preview "open synthesis" column,
+        # not a blank-set over the engiopt skeleton).
+        tiers.append(("T6", "Open synthesis", set()))
     n = len(blocks)
     row_h, col_w, gap = 1.0, 1.0, 0.35
-    fig, ax = plt.subplots(figsize=(FULL_WIDTH * len(tiers) / 3, 4.4))
+    fig_h = 4.4 + (0.6 if with_t1 else 0.0)
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH * len(tiers) / 3, fig_h))
     for c, (tcode, tlabel, blanked) in enumerate(tiers):
         x0 = c * (col_w + gap)
-        color = COLOR_PALETTE[c]
+        color = tier_colors[tcode]
         ax.text(
             x0 + col_w / 2,
             n * row_h + 0.55,
@@ -651,6 +683,34 @@ def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
             fontsize=7.5,
             color=color,
         )
+        if tcode == "T6":
+            # Preview column: no engiopt skeleton -- one open dashed block stating the
+            # only fixed contract (sample()), scored on outcome.
+            ax.add_patch(
+                mpatches.FancyBboxPatch(
+                    (x0, 0.08),
+                    col_w,
+                    n * row_h - 0.2,
+                    boxstyle="round,pad=0,rounding_size=0.03",
+                    linewidth=1.4,
+                    linestyle="--",
+                    edgecolor=color,
+                    facecolor=matplotlib.colors.to_rgba(color, 0.12),
+                )
+            )
+            ax.text(
+                x0 + col_w / 2,
+                n * row_h / 2,
+                "(preview)\n\nwrite ANY algorithm\nGAN / diffusion / novel\n\n"
+                "no engiopt skeleton --\nonly  sample(c) -> designs\n"
+                "is fixed; scored on\noutcome",
+                ha="center",
+                va="center",
+                fontsize=5.6,
+                color=color,
+                fontweight="bold",
+            )
+            continue
         for r, blk in enumerate(blocks):
             y = (n - 1 - r) * row_h
             on = blk in blanked
@@ -676,11 +736,14 @@ def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
                 fontweight="bold" if on else "normal",
             )
     total_w = len(tiers) * (col_w + gap) - gap
-    caption = (
-        r"harder: mechanical  $\rightarrow$  algorithmic  $\rightarrow$  architectural"
-    )
+    stages = ["mechanical", "algorithmic", "architectural"]
+    if with_t1:
+        stages = ["configure", *stages]
     if with_t5:
-        caption += r"  $\rightarrow$  synthesis"
+        stages = [*stages, "synthesis"]
+    if with_t6:
+        stages = [*stages, "invention"]
+    caption = "harder:  " + r"  $\rightarrow$  ".join(stages)
     ax.annotate(
         "",
         xy=(total_w, -0.55),
@@ -696,19 +759,27 @@ def fig_tier_explainer(outdir: Path, with_t5: bool = False) -> None:
         style="italic",
         color="#555",
     )
-    ax.text(
-        total_w / 2,
-        n * row_h + 1.1,
+    note = (
         "Agent fills the coloured blocks of the canonical engiopt script; "
-        "grey blocks are given.",
-        ha="center",
-        fontsize=7.5,
+        "grey blocks are given."
     )
+    if with_t1:
+        note = (
+            "Agent fills the coloured blocks; grey is given. T1 (IDETC HPC-train) "
+            "only sets the launch args for a given script; T2+ author the script."
+        )
+    if with_t6:
+        note += "  T6 (preview): a novel algorithm, no skeleton -- outcome-scored."
+    ax.text(total_w / 2, n * row_h + 1.15, note, ha="center", fontsize=7.5)
     ax.set_xlim(-0.2, total_w + 0.2)
-    ax.set_ylim(-1.3, n * row_h + 1.45)
+    ax.set_ylim(-1.3, n * row_h + 1.5)
     ax.axis("off")
-    fname = "tc_tier_explainer_t5.png" if with_t5 else "tc_tier_explainer.png"
-    save_figure(fig, fname, outdir)
+    suffix = (
+        ("_t1" if with_t1 else "")
+        + ("_t5" if with_t5 else "")
+        + ("_t6" if with_t6 else "")
+    )
+    save_figure(fig, f"tc_tier_explainer{suffix}.png", outdir)
     plt.close(fig)
 
 
@@ -727,6 +798,10 @@ def main() -> None:
     )
     fig_tier_explainer(outdir)  # T2/T3/T4
     fig_tier_explainer(outdir, with_t5=True)  # + T5 (stretch tier)
+    fig_tier_explainer(outdir, with_t1=True, with_t5=True)  # full ladder T1..T5
+    fig_tier_explainer(
+        outdir, with_t1=True, with_t5=True, with_t6=True
+    )  # + T6 open-synthesis preview
     fig_score_grid(df, outdir)
     fig_dimension_heatmap(df, outdir)
     fig_eval_two_track(df, outdir)
