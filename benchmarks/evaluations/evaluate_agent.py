@@ -34,6 +34,7 @@ from typing import Any, TypedDict  # noqa: E402
 
 import weave  # noqa: E402
 from langchain_core.messages import HumanMessage  # noqa: E402
+from langgraph.errors import GraphRecursionError  # noqa: E402
 
 # Suppress Weave serialization warnings (non-critical, caused by ModelMetaclass in LangChain)
 logging.getLogger("langchain_core.callbacks.manager").setLevel(logging.ERROR)
@@ -53,7 +54,12 @@ sys.path.insert(0, str(project_root / "services"))
 # Results directory structure:
 # benchmarks/evaluations/results/models/{model_name}/{problem}/{prompt_style}/{rag_status}/
 # where rag_status is "rag" (--mmore), "no_rag" (--no-mmore), or "empty_rag" (--empty-rag)
-RESULTS_BASE_DIR = Path("benchmarks/evaluations/results/models")
+# EVAL_RESULTS_BASE_DIR overrides the root so a throwaway / smoke run can land its
+# results (and the evaluate_model CSVs via EVAL_RESULTS_DIR) somewhere isolated
+# instead of overwriting a real grid cell. Unset -> the canonical location.
+RESULTS_BASE_DIR = Path(
+    os.getenv("EVAL_RESULTS_BASE_DIR", "benchmarks/evaluations/results/models")
+)
 
 
 def _get_rag_dir(rag_mode: str) -> str:
@@ -79,7 +85,11 @@ from config import config, get_setting_from_db  # noqa: E402
 from src.agents.supervisor_agent import SupervisorAgent  # noqa: E402
 from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 from src.tools.engibench import clear_session_state, set_session_id  # noqa: E402
-from src.tools.hpc import reset_submit_count, set_submit_budget  # noqa: E402
+from src.tools.hpc import (  # noqa: E402
+    cancel_session_jobs,
+    reset_submit_count,
+    set_submit_budget,
+)
 from src.utils.weave_integration import init_weave  # noqa: E402
 
 # The training-code benchmark's default algorithm -- the value the ``--algorithm``
@@ -285,84 +295,140 @@ class EngineeringAgent(weave.Model):
                 "recursion_limit": recursion_limit,
             }
 
-            # Invoke the supervisor agent
-            result = supervisor.invoke(state, config_dict)
-
-            # Extract the final response from messages
-            final_message = result["messages"][-1]
-            response_content = final_message.content
-            # content can be None, a list of content blocks, or a str; normalise
-            if response_content is None:
-                response_content = ""
-            elif isinstance(response_content, list):
-                response_content = " ".join(
-                    block.get("text", "") if isinstance(block, dict) else str(block)
-                    for block in response_content
+            # Invoke the supervisor agent. A training_code_* trial can exhaust its
+            # agent loop (LangGraph recursion_limit) while self-correcting; rather than
+            # drop the whole trial, salvage the partial conversation from the
+            # checkpointer so the scorer still records it (typically as a failure).
+            try:
+                result = supervisor.invoke(state, config_dict)
+                result_messages = list(result["messages"])
+                response_override: str | None = None
+            except GraphRecursionError:
+                logger.warning(
+                    "Trial %s hit the recursion limit (%d); salvaging partial trace "
+                    "for scoring instead of dropping the trial.",
+                    thread_id,
+                    recursion_limit,
                 )
+                result_messages = self._salvage_messages(supervisor, config_dict)
+                response_override = "[recursion limit reached]"
 
-            # Debug logging: Extract and log tool calls to see what config is being used
-            tool_calls_info = [
-                {
-                    "name": tool_call.get("name", "unknown"),
-                    "args": tool_call.get("args", {}),
-                }
-                for msg in result["messages"]
-                if hasattr(msg, "tool_calls") and msg.tool_calls
-                for tool_call in msg.tool_calls
-            ]
-
-            # Log optimize_design calls to see what config is being passed
-            for tc in tool_calls_info:
-                if tc["name"] == "optimize_design":
-                    args = tc["args"]
-                    # Check for config: either problem_config dict or flat parameters
-                    problem_config = args.get("problem_config", None)
-                    # Flat config params (LLM may use aliases)
-                    flat_config_keys = {
-                        "volume_fraction",
-                        "volfrac",
-                        "force_distribution",
-                        "forcedist",
-                        "rmin",
-                        "lambda1",
-                        "lambda2",
-                        "blur_radius",
-                        "weight",
-                    }
-                    has_flat_params = any(
-                        args.get(k) is not None for k in flat_config_keys
-                    )
-
-                    logger.debug(
-                        "optimize_design called with problem_config=%s, flat_params=%s",
-                        problem_config,
-                        {
-                            k: args.get(k)
-                            for k in flat_config_keys
-                            if args.get(k) is not None
-                        },
-                    )
-                    if problem_config is None and not has_flat_params:
-                        logger.warning(
-                            "NO CONFIG - agent is not passing configuration parameters!"
-                        )
-
-            return {
-                "response": response_content,
-                "model": self.model_name,
-                "temperature": self.temperature,
-                "llm_seed": self.llm_seed,
-                "response_length": len(response_content),
-                "agent_type": getattr(final_message, "name", "unknown"),
-                "messages": result[
-                    "messages"
-                ],  # Include full message history for design extraction
-                "tool_calls_info": tool_calls_info,  # Debug info
-            }
+            return self._build_predict_output(
+                result_messages, response_override=response_override
+            )
         finally:
+            # Cancel any in-flight SLURM jobs this trial submitted BEFORE clearing the
+            # recorded ids, so a dead/aborted trial leaves no orphans on the cluster.
+            cancel_session_jobs(thread_id)
             # Clean up session state to prevent memory leaks in batch evaluations
             clear_session_state(thread_id)
             reset_submit_count(thread_id)
+
+    def _salvage_messages(
+        self, supervisor: SupervisorAgent, config_dict: dict[str, Any]
+    ) -> list[Any]:
+        """Best-effort recovery of a trial's messages after a recursion-limit abort.
+
+        The agent graph is compiled with a checkpointer, so the accumulated state is
+        still readable via ``get_state(thread_id)`` even though ``invoke()`` raised.
+        Returns an empty list if the snapshot is unavailable -- the trial is then
+        scored on an empty trace (a failure), still better than dropping it entirely.
+        """
+        try:
+            snapshot = supervisor.graph.get_state(config_dict)
+            return list(snapshot.values.get("messages", []))
+        except Exception:  # salvage must never raise
+            logger.warning(
+                "Failed to salvage messages from checkpointer", exc_info=True
+            )
+            return []
+
+    def _build_predict_output(
+        self, messages: list[Any], response_override: str | None = None
+    ) -> dict[str, Any]:
+        """Assemble the predict() result dict from a message history.
+
+        Shared by the normal path and the recursion-limit salvage path so a
+        churned-out trial is still scored, not dropped. ``response_override`` supplies
+        the response text when there is no clean final AI message (salvage).
+        """
+        final_message = messages[-1] if messages else None
+
+        # Extract the final response text from messages.
+        response_content: str
+        if response_override is not None:
+            response_content = response_override
+        elif final_message is not None:
+            content = final_message.content
+            # content can be None, a list of content blocks, or a str; normalise
+            if content is None:
+                response_content = ""
+            elif isinstance(content, list):
+                response_content = " ".join(
+                    block.get("text", "") if isinstance(block, dict) else str(block)
+                    for block in content
+                )
+            else:
+                response_content = content
+        else:
+            response_content = ""
+
+        # Extract tool calls (debug info + downstream design/param extraction).
+        tool_calls_info = [
+            {
+                "name": tool_call.get("name", "unknown"),
+                "args": tool_call.get("args", {}),
+            }
+            for msg in messages
+            if hasattr(msg, "tool_calls") and msg.tool_calls
+            for tool_call in msg.tool_calls
+        ]
+
+        # Log optimize_design calls to see what config is being passed.
+        for tc in tool_calls_info:
+            if tc["name"] == "optimize_design":
+                args = tc["args"]
+                # Check for config: either problem_config dict or flat parameters
+                problem_config = args.get("problem_config", None)
+                # Flat config params (LLM may use aliases)
+                flat_config_keys = {
+                    "volume_fraction",
+                    "volfrac",
+                    "force_distribution",
+                    "forcedist",
+                    "rmin",
+                    "lambda1",
+                    "lambda2",
+                    "blur_radius",
+                    "weight",
+                }
+                has_flat_params = any(args.get(k) is not None for k in flat_config_keys)
+
+                logger.debug(
+                    "optimize_design called with problem_config=%s, flat_params=%s",
+                    problem_config,
+                    {
+                        k: args.get(k)
+                        for k in flat_config_keys
+                        if args.get(k) is not None
+                    },
+                )
+                if problem_config is None and not has_flat_params:
+                    logger.warning(
+                        "NO CONFIG - agent is not passing configuration parameters!"
+                    )
+
+        return {
+            "response": response_content,
+            "model": self.model_name,
+            "temperature": self.temperature,
+            "llm_seed": self.llm_seed,
+            "response_length": len(response_content),
+            "agent_type": getattr(final_message, "name", "unknown"),
+            # Full message history for design extraction
+            "messages": messages,
+            "tool_calls_info": tool_calls_info,  # Debug info
+        }
 
 
 def prepare_evaluation_dataset(

@@ -9,7 +9,8 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 
-from tests.test_agents.conftest import make_cli_agent
+from src.tools.hpc import SUBMISSION_BUDGET_EXHAUSTED_MARKER
+from tests.test_agents.conftest import make_cli_agent, make_hpc_agent
 
 # --- _tool_node ---
 
@@ -141,6 +142,102 @@ def test_clarification_response_missing_question_key_returns_empty():
     }
     result = agent._clarification_response(state)
     assert result == {"messages": []}
+
+
+# --- _should_force_end (budget-driven force-finalize) ---
+
+
+def _budget_exhausted_tool_message() -> ToolMessage:
+    """A ToolMessage like submit_slurm_job returns once the per-trial cap is hit."""
+    return ToolMessage(
+        content=(
+            "{'status': 'failed', 'message': '"
+            f"{SUBMISSION_BUDGET_EXHAUSTED_MARKER}: 3/3 full training jobs already "
+            "submitted for this task. Do NOT submit again ...'}"
+        ),
+        tool_call_id="tc_submit",
+        name="submit_slurm_job",
+    )
+
+
+@pytest.mark.unit
+def test_base_agent_force_end_hook_default_false():
+    """The BaseAgent hook is a no-op: a non-HPC agent never force-ends, even with a
+    budget marker present -> normal routing to tool_node."""
+    agent = make_cli_agent()
+    state = {
+        "messages": [
+            HumanMessage(content="go"),
+            _budget_exhausted_tool_message(),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "t", "name": "run_command", "args": {}}],
+            ),
+        ]
+    }
+    assert agent._should_force_end(state) is False
+    assert agent._should_continue(state) == "tool_node"
+
+
+@pytest.mark.unit
+def test_hpc_force_end_false_without_budget_marker():
+    """No budget-exhausted marker in history -> never force-ends."""
+    agent = make_hpc_agent()
+    state = {
+        "messages": [
+            HumanMessage(content="train a model"),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "t", "name": "write_training_script", "args": {}}],
+            ),
+        ]
+    }
+    assert agent._should_force_end(state) is False
+
+
+@pytest.mark.unit
+def test_hpc_force_end_false_within_grace_turns():
+    """Budget exhausted but the agent is still within its finalize grace window
+    (fewer than _POST_BUDGET_TURNS turns) -> let it keep going (e.g. evaluate_model)."""
+    agent = make_hpc_agent()
+    assert agent._POST_BUDGET_TURNS == 3
+    state = {
+        "messages": [
+            HumanMessage(content="train"),
+            _budget_exhausted_tool_message(),
+            AIMessage(content="let me evaluate the best job"),  # turn 1 after marker
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "e", "name": "evaluate_model", "args": {}}],
+            ),  # turn 2 after marker (< 3)
+        ]
+    }
+    assert agent._should_force_end(state) is False
+
+
+@pytest.mark.unit
+def test_hpc_force_end_true_after_grace_turns():
+    """Budget exhausted and the agent kept churning past the grace window -> force
+    END, even though it is still emitting tool calls."""
+    agent = make_hpc_agent()
+    # _POST_BUDGET_TURNS AIMessages after the marker, still trying to churn.
+    churn = [
+        AIMessage(
+            content="",
+            tool_calls=[{"id": "w", "name": "write_training_script", "args": {}}],
+        )
+        for _ in range(agent._POST_BUDGET_TURNS)
+    ]
+    state = {
+        "messages": [
+            HumanMessage(content="train"),
+            _budget_exhausted_tool_message(),
+            *churn,
+        ]
+    }
+    assert agent._should_force_end(state) is True
+    # _should_continue honors the hook: END despite the pending tool call.
+    assert agent._should_continue(state) == "__end__"
 
 
 @pytest.mark.unit

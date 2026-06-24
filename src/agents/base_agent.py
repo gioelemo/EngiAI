@@ -176,6 +176,17 @@ class BaseAgent(ABC):
 
         return {"messages": result}
 
+    def _should_force_end(self, state: MessagesState) -> bool:  # noqa: ARG002
+        """Hook: force the agent loop to END regardless of any pending tool calls.
+
+        Returns ``False`` by default (no forced termination). Subclasses override it
+        to add an agent-specific stop condition -- e.g. ``HPCAgent`` ends the loop a
+        few turns after the per-trial submission budget is exhausted, so a
+        self-correcting agent stops churning instead of running until the recursion
+        limit (which would otherwise kill the whole trial).
+        """
+        return False
+
     def _should_continue(self, state: MessagesState) -> Literal["tool_node", "__end__"]:
         """Decide whether to continue to tool execution or end.
 
@@ -187,6 +198,11 @@ class BaseAgent(ABC):
         """
         messages = state["messages"]
         last_message = messages[-1]
+
+        # Agent-specific hard stop (default no-op). Lets a subclass terminate a
+        # runaway loop -- e.g. churning after the submission budget is exhausted.
+        if self._should_force_end(state):
+            return "__end__"
 
         # If the LLM makes a tool call, then perform an action
         if isinstance(last_message, AIMessage) and last_message.tool_calls:

@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 # Add project root to path before importing project modules
 project_root = Path(__file__).parent.parent.parent
@@ -415,3 +415,98 @@ def test_algorithm_results_path_parts() -> None:
         "diffusion_2d_cond"
     ]
     assert _algorithm_path_parts("beams2d", "diffusion_2d_cond") == []
+
+
+# --- _build_predict_output: shared by the normal path and the recursion-limit
+#     salvage path, so a churned-out trial is still scored instead of dropped. ---
+
+
+@pytest.mark.unit
+def test_build_predict_output_normal_path_uses_final_message() -> None:
+    """Normal path: response from the final message, every tool call surfaced."""
+    from benchmarks.evaluations.evaluate_agent import EngineeringAgent
+
+    agent = EngineeringAgent(
+        model_name="openai:gpt-5-mini", temperature=0.0, llm_seed=1
+    )
+    messages = [
+        HumanMessage(content="train a model"),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "t1", "name": "submit_slurm_job", "args": {"slurm_file": "x"}}
+            ],
+        ),
+        ToolMessage(
+            content="{'status': 'success', 'job_id': '42'}",
+            tool_call_id="t1",
+            name="submit_slurm_job",
+        ),
+        AIMessage(content="All done -- model trained."),
+    ]
+    out = agent._build_predict_output(messages)
+    assert out["response"] == "All done -- model trained."
+    assert out["messages"] is messages
+    assert [tc["name"] for tc in out["tool_calls_info"]] == ["submit_slurm_job"]
+    assert out["tool_calls_info"][0]["args"] == {"slurm_file": "x"}
+    assert out["model"] == "openai:gpt-5-mini"
+    assert out["response_length"] == len("All done -- model trained.")
+
+
+@pytest.mark.unit
+def test_build_predict_output_salvage_path_preserves_tool_calls() -> None:
+    """Salvage path: no clean final AI message, but the partial trace's tool calls
+    are still surfaced so the scorer can credit job_completed / model_quality."""
+    from benchmarks.evaluations.evaluate_agent import EngineeringAgent
+
+    agent = EngineeringAgent(model_name="openai:gpt-5-mini")
+    messages = [
+        HumanMessage(content="train"),
+        AIMessage(
+            content="",
+            tool_calls=[{"id": "t1", "name": "submit_slurm_job", "args": {}}],
+        ),
+        ToolMessage(
+            content="{'status': 'success', 'job_id': '42'}",
+            tool_call_id="t1",
+            name="submit_slurm_job",
+        ),
+    ]
+    out = agent._build_predict_output(
+        messages, response_override="[recursion limit reached]"
+    )
+    assert out["response"] == "[recursion limit reached]"
+    assert [tc["name"] for tc in out["tool_calls_info"]] == ["submit_slurm_job"]
+    assert out["messages"] is messages
+
+
+@pytest.mark.unit
+def test_build_predict_output_empty_messages_is_safe() -> None:
+    """Salvage with an unavailable snapshot (empty messages) must not raise."""
+    from benchmarks.evaluations.evaluate_agent import EngineeringAgent
+
+    agent = EngineeringAgent(model_name="openai:gpt-5-mini")
+    out = agent._build_predict_output([], response_override="[recursion limit reached]")
+    assert out["response"] == "[recursion limit reached]"
+    assert out["tool_calls_info"] == []
+    assert out["messages"] == []
+    assert out["agent_type"] == "unknown"
+
+
+@pytest.mark.unit
+def test_build_predict_output_list_content_is_joined() -> None:
+    """A list-of-content-blocks final message is normalised to a joined string."""
+    from benchmarks.evaluations.evaluate_agent import EngineeringAgent
+
+    agent = EngineeringAgent(model_name="openai:gpt-5-mini")
+    messages = [
+        HumanMessage(content="hi"),
+        AIMessage(
+            content=[
+                {"type": "text", "text": "part one"},
+                {"type": "text", "text": "part two"},
+            ]
+        ),
+    ]
+    out = agent._build_predict_output(messages)
+    assert out["response"] == "part one part two"

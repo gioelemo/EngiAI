@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -303,6 +304,10 @@ def generate_training_slurm(
         command, host_alias, message}``. On failure (missing file or SSH/upload
         error): ``{success: False, error, ...}``.
     """
+    # Smoke/CI lever: cap the full-run epoch count without editing the prompt or the
+    # agent's choice. Unset -> the agent-provided n_epochs (engiopt default 200). The
+    # 1-epoch dryrun path (which calls _prepare_training_slurm directly) is unaffected.
+    n_epochs = int(os.getenv("TRAINING_CODE_EPOCHS", str(n_epochs)))
     result, _ = _prepare_training_slurm(
         script_path, seed, n_epochs, problem_id, host_alias, slurm_prefix="train"
     )

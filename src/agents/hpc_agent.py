@@ -13,9 +13,13 @@ see the note there -- because they pull in the benchmark ``contract_validator``
 and we don't want unrelated agents to drag that in via the tools package init).
 """
 
+from langchain_core.messages import AIMessage, ToolMessage
+
 from src.agents.base_agent import BaseAgent
+from src.models.state import MessagesState
 from src.tools.engiopt import evaluate_model
 from src.tools.hpc import (
+    SUBMISSION_BUDGET_EXHAUSTED_MARKER,
     cancel_slurm_job,
     download_job_outputs,
     get_slurm_job_status,
@@ -95,3 +99,35 @@ class HPCAgent(BaseAgent):
             System prompt string
         """
         return get_hpc_agent_system_prompt()
+
+    # Agent turns allowed after the submission budget is exhausted, so the agent can
+    # still finalize (call evaluate_model / write its report) before the hard stop.
+    _POST_BUDGET_TURNS = 3
+
+    def _should_force_end(self, state: MessagesState) -> bool:
+        """End the loop once the submission budget is exhausted and the agent has had
+        a few turns to finalize.
+
+        ``submit_slurm_job`` returns a ToolMessage containing
+        ``SUBMISSION_BUDGET_EXHAUSTED_MARKER`` once the per-trial cap is hit. Without
+        this stop a self-correcting agent keeps churning (rewrite -> validate ->
+        blocked submit -> diagnose ...) until the LangGraph recursion limit kills the
+        whole trial. Give it ``_POST_BUDGET_TURNS`` agent turns (AIMessages) after the
+        first such marker to wrap up, then force END.
+        """
+        messages = state["messages"]
+        budget_hit_index: int | None = None
+        for i, msg in enumerate(messages):
+            if (
+                isinstance(msg, ToolMessage)
+                and isinstance(msg.content, str)
+                and SUBMISSION_BUDGET_EXHAUSTED_MARKER in msg.content
+            ):
+                budget_hit_index = i
+                break
+        if budget_hit_index is None:
+            return False
+        ai_turns_after = sum(
+            1 for msg in messages[budget_hit_index + 1 :] if isinstance(msg, AIMessage)
+        )
+        return ai_turns_after >= self._POST_BUDGET_TURNS

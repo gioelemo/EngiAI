@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal, cast
 
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
@@ -396,10 +397,24 @@ class SupervisorAgent:
         """Delegate to HPC agent."""
 
         agent_state = cast(MessagesState, {"messages": state["messages"]})
-        result = self.hpc_agent.invoke(
-            agent_state,
-            {"configurable": {"thread_id": f"hpc_{uuid.uuid4().hex[:8]}"}},
-        )
+        # Stable config so the partial conversation can be recovered from the
+        # checkpointer if the HPC agent exhausts its recursion limit while
+        # self-correcting -- otherwise the entire trial would be lost (see the
+        # _build_predict_output salvage in evaluate_agent.py for the outer backstop).
+        inner_config = {"configurable": {"thread_id": f"hpc_{uuid.uuid4().hex[:8]}"}}
+        try:
+            result = self.hpc_agent.invoke(agent_state, inner_config)
+        except GraphRecursionError:
+            logger.warning(
+                "HPC agent hit its recursion limit; salvaging partial trace."
+            )
+            try:
+                snapshot = self.hpc_agent.agent.get_state(inner_config)
+                salvaged = list(snapshot.values.get("messages", []))
+            except Exception:  # salvage must never raise
+                logger.warning("Failed to salvage HPC partial trace", exc_info=True)
+                salvaged = list(state["messages"])
+            result = cast(MessagesState, {"messages": salvaged})
         return self._extract_agent_result(state, result)
 
     def _search_node(self, state: SupervisorState):
