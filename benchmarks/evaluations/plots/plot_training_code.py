@@ -271,18 +271,14 @@ def fig_dimension_heatmap(df: pd.DataFrame, outdir: Path) -> None:
 def fig_eval_two_track(df: pd.DataFrame, outdir: Path) -> None:
     """Collapse the 6-dimension heatmap to two tracks.
 
-    The five code/pipeline dimensions almost always pass, so they fold into one
-    "Pipeline" row; the contrast with the "Model quality" row is the whole story.
+    Top row = "did the training job complete" (the agent's code ran end-to-end);
+    bottom row = "is the trained model usable" (model_quality). Both are exact x/5
+    fractions, so every 1.0 cell renders the identical green -- unlike a mean of the
+    five code/pipeline dims, which yields values like 0.96 that round to "1.0" but
+    shade slightly differently.
     """
     setup_style()
     models = _model_order(df["model"].unique().tolist())
-    code_dims = [
-        "code_quality_passed",
-        "job_completed",
-        "dryrun_passed",
-        "syntax_valid",
-        "slurm_accepted",
-    ]
     rows: list[list[float]] = []
     labels: list[str] = []
     for m in models:
@@ -292,8 +288,12 @@ def fig_eval_two_track(df: pd.DataFrame, outdir: Path) -> None:
                 g = df[(df["model"] == m) & (df["tier"] == t) & (df["verbosity"] == v)]
                 if g.empty:
                     continue
-                pipeline = float(np.mean([g[c].mean() for c in code_dims]))
-                rows.append([pipeline, float(g["model_quality_passed"].mean())])
+                rows.append(
+                    [
+                        float(g["job_completed"].mean()),
+                        float(g["model_quality_passed"].mean()),
+                    ]
+                )
                 labels.append(f"{short}\n{t.upper()}-{v[0]}")
     if not rows:
         return
@@ -302,7 +302,7 @@ def fig_eval_two_track(df: pd.DataFrame, outdir: Path) -> None:
     im = ax.imshow(mat, cmap="RdYlGn", vmin=0.0, vmax=1.0, aspect="auto")
     ax.set_yticks([0, 1])
     ax.set_yticklabels(
-        ["Pipeline\n(code runs)", "Model quality\n(usable)"], fontsize=6.5
+        ["Code runs\n(job done)", "Model quality\n(usable)"], fontsize=6.5
     )
     ax.set_xticks(range(len(labels)))
     ax.set_xticklabels(labels, fontsize=5)
