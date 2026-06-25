@@ -330,11 +330,22 @@ def _evaluate_model_metrics(messages: list) -> dict[str, float]:
     return out
 
 
+def _eval_integrity(messages: list) -> dict[str, Any]:
+    """Return the functional-eval ``integrity`` block from ``evaluate_model``.
+
+    Only the functional track (``eval_mode="functional"``) attaches it; the
+    canonical track has none, so this is ``{}`` there (no behaviour change).
+    """
+    result = _last_tool_result(messages, "evaluate_model")
+    integrity = result.get("integrity")
+    return integrity if isinstance(integrity, dict) else {}
+
+
 def _model_quality_passed(
     messages: list, eval_metrics: dict[str, float], *, job_completed: bool
 ) -> bool:
-    """True iff THIS run's full job COMPLETED *and* ``evaluate_model`` reported
-    success with >=1 metric.
+    """True iff THIS run's full job COMPLETED, ``evaluate_model`` reported success
+    with >=1 metric, and (functional track) the sampler is not degenerate.
 
     The v1 binary distinguishes "model is loadable + scoreable" from "model
     didn't train, or the eval companion couldn't load it." Calibration of the
@@ -349,11 +360,20 @@ def _model_quality_passed(
     name is canonical by design (so a successful run scores its own freshly
     trained model); requiring the job to have completed is what keeps a failed
     run from being scored against a leftover one.
+
+    Anti-cheat (functional track only): a sampler whose output is near-constant
+    AND blind to its conditions (``integrity.degenerate``) can game MMD with a
+    memorized/constant design, so it is denied model_quality even if the metrics
+    look good. The flag is conservative (both signals required) so a healthy
+    conditional model is never gated; see ``functional_eval._degenerate``.
     """
     if not job_completed:
         return False
     result = _last_tool_result(messages, "evaluate_model")
-    return _truthy(result.get("success")) and bool(eval_metrics)
+    if not (_truthy(result.get("success")) and bool(eval_metrics)):
+        return False
+    integrity = result.get("integrity")
+    return not (isinstance(integrity, dict) and bool(integrity.get("degenerate")))
 
 
 def score_training_code(
@@ -386,6 +406,8 @@ def score_training_code(
     model_quality_passed = _model_quality_passed(
         messages, eval_metrics, job_completed=job_completed
     )
+    # Functional-track anti-cheat diagnostics (empty dict on the canonical track).
+    integrity = _eval_integrity(messages)
 
     # Self-correction budget metrics (diagnostic; NOT part of the composite, so the
     # weighted training_code_score stays comparable to runs predating the budget).
@@ -460,5 +482,9 @@ def score_training_code(
         "resolved_at_1": _resolved_within(1),
         "resolved_at_2": _resolved_within(2),
         "resolved_at_3": _resolved_within(3),
+        # Functional-track anti-cheat diagnostics (None on the canonical track).
+        "sampler_degenerate": bool(integrity.get("degenerate", False)),
+        "eval_output_std": integrity.get("output_std"),
+        "eval_conditioning_response": integrity.get("conditioning_response"),
         "example_id": example_id,
     }

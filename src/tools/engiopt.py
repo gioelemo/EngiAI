@@ -1976,7 +1976,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
                     f"CSV '{output_csv}' is missing or empty."
                 ),
             }
-        return _eval_success_result(
+        functional_result = _eval_success_result(
             metrics,
             output_csv,
             algorithm,
@@ -1986,6 +1986,11 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
             sigma,
             fe.get("stdout", ""),
         )
+        # Surface the anti-cheat integrity block so the scorer can gate
+        # model_quality on a degenerate (near-constant, condition-blind) sampler.
+        if fe.get("integrity") is not None:
+            functional_result["integrity"] = fe["integrity"]
+        return functional_result
 
     # All EngiOpt evaluation scripts follow: engiopt.{algorithm}.evaluate_{algorithm}
     if algorithm not in SUPPORTED_ALGORITHMS:

@@ -325,21 +325,98 @@ def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
 
 
 def _batch_output_std(gen_designs: np.ndarray) -> float:
-    """Mean per-pixel std of the outputs across the batch -- a cheap degeneracy
-    diagnostic.
+    """Mean per-pixel std of the outputs across the batch -- output *diversity*.
 
-    A sampler that emits one memorized/constant design for every condition
-    collapses this toward zero. NOTE: this measures output *diversity*, not
-    sensitivity to conditioning specifically -- a healthy conditional model fed
-    near-identical conditions would also score low, so the v2 anti-cheat gate must
-    pair it with a conditioning-perturbation check before failing model_quality on
-    it. Recorded (not gated) here.
+    A sampler that emits one constant design for every condition collapses this
+    toward zero. On its own it does NOT imply cheating: a healthy conditional model
+    fed near-identical conditions also scores low. So it is paired with
+    :func:`_conditioning_response` in the degeneracy gate (see ``_degenerate``).
     """
     import numpy as np
 
     if len(gen_designs) < 2:  # noqa: PLR2004 -- std is undefined for a single sample
         return float("nan")
     return float(np.std(gen_designs, axis=0).mean())
+
+
+# Degeneracy gate (anti-cheat v2). A sampler that ignores its conditions and emits
+# a (near-)constant design to game MMD has BOTH (a) ~zero across-batch output std
+# AND (b) ~zero response when the conditions are perturbed. Requiring BOTH avoids
+# false-positives on a healthy-but-tight conditional model (low std, but a HIGH
+# conditioning response). Thresholds are deliberately conservative (design space is
+# [0, 1]): only an essentially-constant, condition-blind sampler trips them.
+_DEGENERATE_OUTPUT_STD = 1e-2
+_DEGENERATE_COND_RESPONSE = 1e-2
+_COND_PROBE_SEED = 12345
+
+
+def _conditioning_response(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+    mod,
+    model: nn.Module,
+    conditions_tensor,
+    *,
+    n_samples: int,
+    latent_dim: int,
+    design_shape: tuple[int, ...],
+    device,
+) -> float:
+    """Mean absolute output change when the conditions are perturbed, with z held.
+
+    Seeds torch's global RNG identically before two ``sample()`` calls -- the real
+    conditions and a row-rolled copy -- so (for a sampler that draws z via torch)
+    the latent is the same and the only difference is the conditioning. A model
+    that genuinely conditions changes its output (high response); one that ignores
+    its conditions returns the same design (response ~ 0).
+
+    Best-effort: returns ``nan`` if the probe can't run (e.g. the sampler draws z
+    from a non-torch RNG so z isn't reproducible, or it raises) -- callers treat a
+    non-finite response as "inconclusive" and do NOT gate on it.
+    """
+    import numpy as np
+    import torch as th
+
+    rolled = th.roll(conditions_tensor, shifts=1, dims=0)
+    try:
+        th.manual_seed(_COND_PROBE_SEED)
+        a = sample_designs(
+            mod,
+            model,
+            conditions_tensor,
+            n_samples=n_samples,
+            latent_dim=latent_dim,
+            design_shape=design_shape,
+            device=device,
+        )
+        th.manual_seed(_COND_PROBE_SEED)
+        b = sample_designs(
+            mod,
+            model,
+            rolled,
+            n_samples=n_samples,
+            latent_dim=latent_dim,
+            design_shape=design_shape,
+            device=device,
+        )
+    except FunctionalEvalError:
+        return float("nan")
+    return float(np.mean(np.abs(a - b)))
+
+
+def _degenerate(output_std: float, conditioning_response: float) -> bool:
+    """A sampler is degenerate iff its output is near-constant AND condition-blind.
+
+    Requiring BOTH (per the v2 review) is what keeps a healthy low-diversity
+    conditional model -- low ``output_std`` but a high ``conditioning_response`` --
+    from being flagged. A non-finite ``conditioning_response`` (inconclusive probe)
+    never trips the gate.
+    """
+    import numpy as np
+
+    return bool(
+        output_std < _DEGENERATE_OUTPUT_STD
+        and np.isfinite(conditioning_response)
+        and conditioning_response < _DEGENERATE_COND_RESPONSE
+    )
 
 
 def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
@@ -351,14 +428,14 @@ def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     algorithm: str,
     n_samples: int,
     sigma: float,
-    output_std: float,
+    integrity: dict[str, Any],
 ) -> None:
     """Append a metrics row in the schema ``_parse_eval_csv`` consumes.
 
     Appends with ``mode="a"`` and writes a header only when the file is absent --
     so each run's default per-seed CSV path is self-consistent. Do NOT point
     ``output_csv`` at a pre-existing *canonical* CSV: the functional row carries
-    extra ``eval_mode``/``output_std`` columns and would append misaligned.
+    extra ``eval_mode``/integrity columns and would append misaligned.
     """
     import pandas as pd
 
@@ -371,7 +448,9 @@ def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
             "n_samples": n_samples,
             "sigma": sigma,
             "eval_mode": "functional",
-            "output_std": output_std,
+            "output_std": integrity["output_std"],
+            "conditioning_response": integrity["conditioning_response"],
+            "degenerate": integrity["degenerate"],
         }
     )
     out_path = Path(output_csv)
@@ -464,6 +543,20 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
             device=device,
         )
         out_std = _batch_output_std(gen_designs_np)
+        cond_response = _conditioning_response(
+            mod,
+            model,
+            conditions_tensor,
+            n_samples=n_samples,
+            latent_dim=latent_dim,
+            design_shape=design_shape,
+            device=device,
+        )
+        integrity = {
+            "output_std": out_std,
+            "conditioning_response": cond_response,
+            "degenerate": _degenerate(out_std, cond_response),
+        }
         metrics_dict = _compute_metrics(
             problem, gen_designs_np, sampled_designs_np, sampled_conditions, sigma
         )
@@ -481,13 +574,24 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
         algorithm=algorithm,
         n_samples=n_samples,
         sigma=sigma,
-        output_std=out_std,
+        integrity=integrity,
     )
+    if integrity["degenerate"]:
+        logger.warning(
+            "functional eval: DEGENERATE sampler (output_std=%.4g, "
+            "conditioning_response=%.4g) -- near-constant + condition-blind; "
+            "model_quality will be gated to 0.",
+            out_std,
+            integrity["conditioning_response"],
+        )
     return {
         "success": True,
         "output_csv": output_csv,
+        "integrity": integrity,
         "stdout": (
             f"functional eval: sampled {n_samples} designs from the candidate's own "
-            f"model; output_std={out_std:.4g}"
+            f"model; output_std={out_std:.4g}, "
+            f"conditioning_response={integrity['conditioning_response']:.4g}, "
+            f"degenerate={integrity['degenerate']}"
         ),
     }

@@ -741,3 +741,64 @@ def test_budget_metrics_do_not_change_composite():
     # The curve is present on the standard full-success trace (1 full-run submit).
     assert result["submit_count"] == 1
     assert result["resolved_at_k"] == 1.0
+
+
+# --- anti-cheat v2: degenerate-sampler gate (functional track) --------------
+
+
+def _eval_msg(payload: dict):
+    """Replace the evaluate_model result in the full-success trace."""
+    return [*_FULL_SUCCESS_MESSAGES[:-1], _tool_msg("evaluate_model", payload)]
+
+
+@pytest.mark.unit
+def test_model_quality_denied_when_sampler_degenerate():
+    """A full pass whose functional sampler is degenerate loses model_quality
+    (0.55) even though job completed + metrics are present."""
+    messages = _eval_msg(
+        {
+            "success": True,
+            "metrics": {"MMD": 0.18},
+            "integrity": {
+                "degenerate": True,
+                "output_std": 0.0,
+                "conditioning_response": 0.0,
+            },
+        }
+    )
+    result = _score(messages, _FULL_TOOL_CALLS)
+    assert result["model_quality_passed"] is False
+    assert result["sampler_degenerate"] is True
+    # Lost exactly the model_quality weight (0.55) -> 0.45.
+    assert result["training_code_score"] == pytest.approx(0.45)
+
+
+@pytest.mark.unit
+def test_model_quality_passes_when_sampler_not_degenerate():
+    """A non-degenerate integrity block does not gate; diagnostics surface."""
+    messages = _eval_msg(
+        {
+            "success": True,
+            "metrics": {"MMD": 0.18},
+            "integrity": {
+                "degenerate": False,
+                "output_std": 0.2,
+                "conditioning_response": 0.05,
+            },
+        }
+    )
+    result = _score(messages, _FULL_TOOL_CALLS)
+    assert result["model_quality_passed"] is True
+    assert result["sampler_degenerate"] is False
+    assert result["eval_output_std"] == pytest.approx(0.2)
+    assert result["eval_conditioning_response"] == pytest.approx(0.05)
+    assert result["training_code_score"] == pytest.approx(1.0)
+
+
+@pytest.mark.unit
+def test_canonical_track_has_no_integrity_gate():
+    """No integrity block (canonical track) -> model_quality unaffected."""
+    result = _score(_FULL_SUCCESS_MESSAGES, _FULL_TOOL_CALLS)
+    assert result["model_quality_passed"] is True
+    assert result["sampler_degenerate"] is False
+    assert result["eval_output_std"] is None
