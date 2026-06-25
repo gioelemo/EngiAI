@@ -645,11 +645,12 @@ def write_training_script(
 
 
 @tool
-def validate_training_script(  # noqa: PLR0912
+def validate_training_script(  # noqa: PLR0912, PLR0915
     script_path: str,
     run_local_dryrun: bool = True,
     problem_id: str = "beams2d",
     algorithm_id: str | None = None,
+    require_sample: bool = False,
 ) -> dict[str, Any]:
     """Validate an engiopt training script locally before submitting it to HPC.
 
@@ -671,6 +672,11 @@ def validate_training_script(  # noqa: PLR0912
                           problem's tensor shapes and returns an output the eval
                           companion can reshape (catches a model that constructs
                           but crashes or produces the wrong size at call time).
+      4b. sample       -- (functional track only, when ``require_sample=True``)
+                          the agent-authored top-level ``sample()`` returns
+                          designs of shape ``(n, *design_shape)`` in ``[0, 1]``.
+                          A few-millisecond CPU check; omitted entirely on the
+                          canonical track.
       5. local_dryrun  -- runs the candidate as a subprocess (``--n-epochs 1
                           --batch-size 4``, wandb offline) against the real
                           engibench dataset. Catches the dataloader / sampler /
@@ -705,6 +711,11 @@ def validate_training_script(  # noqa: PLR0912
             infers the algorithm from the candidate's filename stem (matching
             ``generate_training_slurm``); an unrecognized stem falls back to
             ``"cgan_cnn_2d"``. Pass explicitly to override.
+        require_sample: If True, additionally run the functional-track ``sample``
+            check -- the candidate must expose a top-level ``sample()`` returning
+            designs of shape ``(n, *design_shape)`` in ``[0, 1]``. Default False
+            (canonical track); set True for the ``*-func`` tiers where the agent
+            authors the sampler.
 
     Returns:
         Always the same shape:
@@ -713,7 +724,8 @@ def validate_training_script(  # noqa: PLR0912
         - checks: dict mapping a check name to ``{"ok": bool, "detail": str, ...}``.
           A full run reports all eight (``syntax``, ``symbol``, ``signature``,
           ``checkpoint``, ``artifact_name``, ``family``, ``forward_pass``,
-          ``local_dryrun``), but validation short-circuits on a precondition: a
+          ``local_dryrun``) -- plus ``sample`` when ``require_sample=True`` --
+          but validation short-circuits on a precondition: a
           missing file reports only ``file_found``, a syntax error reports
           only ``syntax``, and an unknown ``problem_id`` / ``algorithm_id``
           reports only the matching lookup error. Iterate ``checks`` /
@@ -843,6 +855,30 @@ def validate_training_script(  # noqa: PLR0912
             family, forward = dict(blocked), dict(blocked)
         checks["family"] = family
         checks["forward_pass"] = forward
+
+    # 4b. (functional track only) the agent-authored sample() adapter produces
+    # designs of the right shape/space. A few-millisecond CPU check, run before
+    # the dryrun gate so a bad sampler short-circuits the subprocess. Gated on
+    # require_sample so the canonical track's `checks` set is byte-identical.
+    if require_sample:
+        if mod is None:
+            checks["sample"] = {
+                "ok": False,
+                "detail": "skipped: candidate failed to import (see contract details)",
+            }
+        else:
+            try:
+                sample_result = contract_validator.check_sample(
+                    mod, problem=problem, contract=contract
+                )
+                checks["sample"] = {
+                    "ok": sample_result.ok,
+                    "detail": sample_result.detail,
+                }
+            except (
+                Exception
+            ) as e:  # pragma: no cover - backstop: tool must return a dict
+                checks["sample"] = {"ok": False, "detail": f"{type(e).__name__}: {e}"}
 
     # 5. Local 1-epoch dryrun. The most expensive check, gated:
     #   * Skip on opt-out (caller wants fast iteration).
