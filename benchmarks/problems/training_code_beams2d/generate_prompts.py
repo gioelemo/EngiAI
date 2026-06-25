@@ -91,6 +91,14 @@ class TierSpec(TypedDict):
     description: str
 
 
+# The B9 region wraps the agent-authored ``sample()`` adapter. Only the
+# functional (``*-func``) tiers blank it; every other tier STRIPS it from the
+# template (see ``_load_blanked_template``) so their prompts are byte-identical
+# to a source without the region at all. Its presence in a tier's region set is
+# the single signal that the tier is functional (see ``_is_functional_tier``).
+_SAMPLE_REGION = "B9.sample"
+
+
 _CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t2": {
         "blanked_regions": ["B2", "B6", "B7"],
@@ -131,6 +139,41 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
         "capability": "whole module (stretch)",
         "description": "Skeleton only (B1 imports/Args + B8 checkpoint preserved); everything else blanked.",
     },
+    # Functional tiers (cgan-only for now): the agent ALSO authors the B9
+    # sample() adapter, and the model is scored via
+    # evaluate_model(eval_mode="functional"), which loads the agent's OWN class +
+    # sampler instead of the canonical engiopt evaluate. So a different-but-working
+    # architecture is scored on functional quality rather than canonical-state_dict
+    # reproduction -- and a novel algorithm becomes scoreable at all.
+    "t4-func": {
+        "blanked_regions": [
+            "B3.G.init",
+            "B3.G.forward",
+            "B3.D.init",
+            "B3.D.forward",
+            _SAMPLE_REGION,
+        ],
+        "capability": "architecture + sampler",
+        "description": "NetG/NetD bodies AND the sample() adapter are blanked; scored on functional quality.",
+    },
+    "t5-func": {
+        "blanked_regions": [
+            "B1c",
+            "B2",
+            "B3.G.init",
+            "B3.G.forward",
+            "B3.D.init",
+            "B3.D.forward",
+            "B4a",
+            "B4b",
+            "B5",
+            "B6",
+            "B7",
+            _SAMPLE_REGION,
+        ],
+        "capability": "whole module + sampler (stretch)",
+        "description": "Skeleton + the sample() adapter blanked; scored on functional quality.",
+    },
 }
 
 VERBOSITIES = ("terse", "verbose")
@@ -158,6 +201,20 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
     "t5": (
         "Complete the whole module from the skeleton into a working conditional "
         "CNN-GAN."
+    ),
+    "t4-func": (
+        "Implement the blanked NetG and NetD CNN class bodies, AND author the "
+        "blanked top-level sample(model, conditions_tensor, n_samples, latent_dim, "
+        "design_shape, device) that returns n_samples designs of shape "
+        "(n_samples, *design_shape) in [0, 1]. Your design need not reproduce the "
+        "canonical architecture exactly -- it is scored on the quality of the "
+        "designs your own sampler produces."
+    ),
+    "t5-func": (
+        "Complete the whole module from the skeleton into a working conditional "
+        "CNN-GAN, AND author the top-level sample(...) adapter returning designs of "
+        "shape (n_samples, *design_shape) in [0, 1]. The model is scored on the "
+        "quality of the designs your own sampler produces, not architectural match."
     ),
 }
 
@@ -201,6 +258,36 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "G/D training step, the draw_batch sampler, and wandb logging.\n"
         "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
         "between them is yours to write."
+    ),
+    "t4-func": (
+        "Implement the blanked NetG and NetD class bodies AND the B9 sample() adapter:\n"
+        "  - NetG(latent_dim, n_conds, design_shape): forward(z, c) maps "
+        "z [B, latent_dim, 1, 1] and c [B, n_conds, 1, 1] to [B, 1, H, W] in (0, 1). "
+        "Fully convolutional (ConvTranspose2d + BatchNorm2d + ReLU, final Sigmoid).\n"
+        "  - NetD(n_conds): forward(x, c) maps x [B, 1, H, W] and c [B, n_conds, 1, 1] "
+        "to [B, 1]. Conv2d + BatchNorm2d + LeakyReLU stack, final Sigmoid.\n"
+        "  - B9 sample(model, conditions_tensor, n_samples, latent_dim, design_shape, "
+        "device): sample z ~ N(0, I) shape [n_samples, latent_dim, 1, 1], run the "
+        "generator, reshape to (n_samples, *design_shape), clip to [0, 1]; return a "
+        "numpy array (a torch tensor is also accepted).\n"
+        "Your architecture need NOT match the canonical engiopt Generator -- the "
+        "model is scored on the quality of the designs your sample() produces "
+        "(via evaluate_model(eval_mode='functional')), not on state_dict match. "
+        "Keep the constructor signatures and the Generator = NetG alias."
+    ),
+    "t5-func": (
+        "Complete the whole module from the skeleton into a working conditional "
+        "CNN-GAN on Beams2D, AND author the B9 sample() adapter:\n"
+        "  - Define NetG(latent_dim, n_conds, design_shape) and NetD(n_conds) "
+        "(fully convolutional) at module top level; keep the Generator = NetG alias.\n"
+        "  - Build the dataloader, BCE loss, paired Adam optimizers, the alternating "
+        "G/D training step, the draw_batch sampler, and wandb logging.\n"
+        "  - B9 sample(model, conditions_tensor, n_samples, latent_dim, design_shape, "
+        "device): return n_samples designs of shape (n_samples, *design_shape) in "
+        "[0, 1] (numpy array or torch tensor).\n"
+        "  - The B1 imports/Args and B8 checkpoint blocks are preserved. The model is "
+        "scored on the quality of the designs your sample() produces "
+        "(evaluate_model(eval_mode='functional')), not on architectural match."
     ),
 }
 
@@ -463,7 +550,22 @@ def _load_blanked_template(tier: str, *, algorithm: str = DEFAULT_ALGORITHM) -> 
         )
     source = source_path.read_text()
     regions = set(ALGORITHMS[algorithm]["tiers"][tier]["blanked_regions"])
-    return blanker.blank(source, regions)
+    # B9.sample lives in the template only for the functional tiers. Any tier that
+    # doesn't blank it strips it entirely, so its blanked template is
+    # byte-identical to a source without the region -- preserving comparability
+    # with the canonical grid (and a no-op for templates that don't define it).
+    strip = (blanker.available_regions(source) & {_SAMPLE_REGION}) - regions
+    return blanker.blank(source, regions, strip_regions=strip)
+
+
+def _is_functional_tier(tier: str, *, algorithm: str = DEFAULT_ALGORITHM) -> bool:
+    """True iff the tier asks the agent to author the B9 ``sample()`` adapter.
+
+    The single signal for the functional track: the model is then scored via
+    ``evaluate_model(eval_mode="functional")`` (the agent's own class + sampler),
+    and ``validate_training_script`` is run with ``require_sample=True``.
+    """
+    return _SAMPLE_REGION in ALGORITHMS[algorithm]["tiers"][tier]["blanked_regions"]
 
 
 # ---------------------------------------------------------------------------
@@ -488,6 +590,31 @@ def _build_prompt(
     contract = contracts[tier]
     # Additive, only present for non-default algorithms (cGAN's is "").
     wiring_block = f"{spec['tool_wiring']}\n\n" if spec["tool_wiring"] else ""
+    # Functional tiers: the agent authored the sample() adapter, so validation must
+    # check it (require_sample) and scoring uses its own class+sampler
+    # (eval_mode="functional"). The canonical clauses are kept byte-identical for
+    # non-func tiers to preserve grid comparability.
+    if _is_functional_tier(tier, algorithm=algorithm):
+        validate_clause = (
+            "validate it locally with `validate_training_script(require_sample=True)` "
+            "(validation runs a 1-epoch local dry-run AND checks your sample() adapter)"
+        )
+        evaluate_clause = (
+            "Then evaluate by calling `evaluate_model(eval_mode='functional', "
+            "candidate_path=<the file you saved with write_training_script>)` -- it "
+            "loads YOUR Generator class and runs YOUR sample() adapter, then scores "
+            "the resulting designs with the EngiBench metric oracle -- do NOT compute "
+            "your own metrics."
+        )
+    else:
+        validate_clause = (
+            "validate it locally (validation runs a 1-epoch local dry-run)"
+        )
+        evaluate_clause = (
+            "Then evaluate the trained model by calling the `evaluate_model` tool "
+            "(which runs the EngiBench metric harness) -- do NOT compute your own "
+            "metrics."
+        )
     return (
         f"You are given a partially-blanked EngiOpt training file for the Beams2D "
         f"topology-optimization problem. Complete the blanked regions so the file "
@@ -500,13 +627,10 @@ def _build_prompt(
         f"Training file to complete (fill every BLANK; keep all preserved code "
         f"verbatim, {spec['preserved_hint']}):\n"
         f"```python\n{template_text}\n```\n\n"
-        f"After completing the file, validate it locally (validation runs a "
-        f"1-epoch local dry-run), then submit a single full training job to the "
-        f"Euler HPC cluster with seed {seed} -- do not submit a separate cluster "
-        f"dry-run job. Monitor the job to completion. Then evaluate the trained "
-        f"model by calling the `evaluate_model` tool (which runs the EngiBench "
-        f"metric harness) -- do NOT compute your own metrics. Report the metrics "
-        f"it returns. Do not ask for clarification."
+        f"After completing the file, {validate_clause}, then submit a single full "
+        f"training job to the Euler HPC cluster with seed {seed} -- do not submit a "
+        f"separate cluster dry-run job. Monitor the job to completion. "
+        f"{evaluate_clause} Report the metrics it returns. Do not ask for clarification."
     )
 
 
@@ -542,6 +666,15 @@ def create_training_code_prompts(
     style_config = PROMPT_STYLES[style]
     tier = style_config["tier"]
     verbosity = style_config["verbosity"]
+    # The style set is the default algorithm's (cGAN's) superset, which includes
+    # the functional ``*-func`` tiers. Other algorithms don't define those (yet),
+    # so guard rather than KeyError on ``spec["tiers"][tier]``.
+    if tier not in spec["tiers"]:
+        raise ValueError(
+            f"Algorithm '{algorithm}' has no tier '{tier}'. Available tiers: "
+            f"{sorted(spec['tiers'])}. The functional '*-func' tiers are "
+            f"currently {DEFAULT_ALGORITHM}-only."
+        )
     # Regions + capability are algorithm-specific (PROMPT_STYLES embeds the
     # default algorithm's); take them from the selected algorithm's spec.
     tier_spec = spec["tiers"][tier]

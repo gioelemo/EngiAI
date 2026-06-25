@@ -233,3 +233,60 @@ def test_contract_multiline_is_commented() -> None:
     lines = out.splitlines()
     blank_idx = next(i for i, ln in enumerate(lines) if ln.strip() == "# line one")
     assert lines[blank_idx + 1].strip() == "#"
+
+
+# --- strip_regions: remove a region entirely (functional B9.sample) ----------
+
+
+def test_strip_region_removes_content_and_markers() -> None:
+    """A stripped region leaves nothing -- not its code, not its markers."""
+    out = blank(_TAGGED, set(), strip_regions={"B2"})
+    assert "# REGION B2" not in out
+    assert "# END B2" not in out
+    assert "# BLANK B2" not in out
+    assert "loader = make_loader(seed)" not in out
+    # Other regions are untouched (kept, markers stripped).
+    assert "self.layer = torch.nn.Linear(2, 2)" in out
+
+
+def test_strip_region_is_byte_identical_to_source_without_it() -> None:
+    """Stripping a region yields the same blanked output as a source that never
+    had the region -- the property the canonical tiers rely on for B9.sample."""
+    without_extra = textwrap.dedent(
+        '''\
+        """M."""
+
+        x = 1
+        # REGION KEEP
+        y = 2
+        # END KEEP
+        z = 3
+        '''
+    )
+    with_extra = textwrap.dedent(
+        '''\
+        """M."""
+
+        x = 1
+        # REGION KEEP
+        y = 2
+        # END KEEP
+        z = 3
+        # REGION EXTRA
+        extra = 99
+        # END EXTRA
+        '''
+    )
+    stripped = blank(with_extra, {"KEEP"}, strip_regions={"EXTRA"})
+    baseline = blank(without_extra, {"KEEP"})
+    assert stripped == baseline
+
+
+def test_strip_and_blank_overlap_raises() -> None:
+    with pytest.raises(BlankerError, match="both regions_to_blank and strip_regions"):
+        blank(_TAGGED, {"B2"}, strip_regions={"B2"})
+
+
+def test_strip_unknown_region_raises() -> None:
+    with pytest.raises(BlankerError, match="unknown region"):
+        blank(_TAGGED, set(), strip_regions={"B99"})
