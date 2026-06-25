@@ -21,6 +21,12 @@ The agent never computes a metric and never sees the held-out reference designs,
 so the score stays honest; and because we score the *output designs* rather than
 the *weights*, a novel algorithm with no canonical class becomes scoreable.
 
+Scope note: the *scoring* is genuinely algorithm-agnostic (any designs -> metrics),
+but the *input contract* is currently cGAN-shaped -- conditioning is delivered to
+``sample()`` in the ``(B, n_conds, 1, 1)`` layout and a ``latent_dim`` is read from
+the wandb run config. Generalizing the conditioning/latent contract to non-cGAN
+families (the full T6 story) is future work; today only the cGAN family ships.
+
 The expensive part (``problem.optimize`` / ``problem.simulate`` per sample inside
 ``metrics.metrics``) is identical to the canonical path, which already runs
 in-process on the tool host after the training job completes -- so no new cluster
@@ -90,7 +96,11 @@ def _build_problem(problem_id: str, seed: int):  # type: ignore[no-untyped-def]
     problem = BUILTIN_PROBLEMS[problem_id]()
     problem.reset(seed=seed)
     th.manual_seed(seed)
-    np.random.default_rng(seed)
+    # Seed numpy's legacy global RNG too, so any ``np.random.*`` used by the
+    # agent's sampler or the metrics oracle is reproducible. ``default_rng(seed)``
+    # would only seed a discarded local Generator -- a no-op (the canonical
+    # scripts have the same latent bug).
+    np.random.seed(seed)  # noqa: NPY002
     return problem
 
 
@@ -292,7 +302,15 @@ def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
         msg = f"Candidate `sample()` raised: {exc}"
         raise FunctionalEvalError(msg) from exc
 
-    gen_np = np.asarray(gen, dtype=float)
+    # Tolerate a torch tensor return (possibly on GPU / requiring grad) so a
+    # sampler that forgets the .cpu().numpy() dance still "just works".
+    if hasattr(gen, "detach"):
+        gen = gen.detach().cpu().numpy()
+    try:
+        gen_np = np.asarray(gen, dtype=float)
+    except (TypeError, ValueError) as exc:
+        msg = f"Candidate `sample()` did not return an array-like of designs: {exc}"
+        raise FunctionalEvalError(msg) from exc
     expected = (n_samples, *tuple(design_shape))
     if gen_np.shape != expected:
         msg = (
@@ -306,12 +324,16 @@ def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     return gen_np
 
 
-def _conditioning_std(gen_designs: np.ndarray) -> float:
-    """Mean per-pixel std across the batch -- a cheap degeneracy diagnostic.
+def _batch_output_std(gen_designs: np.ndarray) -> float:
+    """Mean per-pixel std of the outputs across the batch -- a cheap degeneracy
+    diagnostic.
 
-    A sampler that ignores its conditions and emits one memorized design collapses
-    this toward zero. Recorded (not gated) here; the v2 anti-cheat pass turns it
-    into a ``model_quality`` gate.
+    A sampler that emits one memorized/constant design for every condition
+    collapses this toward zero. NOTE: this measures output *diversity*, not
+    sensitivity to conditioning specifically -- a healthy conditional model fed
+    near-identical conditions would also score low, so the v2 anti-cheat gate must
+    pair it with a conditioning-perturbation check before failing model_quality on
+    it. Recorded (not gated) here.
     """
     import numpy as np
 
@@ -329,9 +351,15 @@ def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     algorithm: str,
     n_samples: int,
     sigma: float,
-    conditioning_std: float,
+    output_std: float,
 ) -> None:
-    """Append a metrics row in the schema ``_parse_eval_csv`` consumes."""
+    """Append a metrics row in the schema ``_parse_eval_csv`` consumes.
+
+    Appends with ``mode="a"`` and writes a header only when the file is absent --
+    so each run's default per-seed CSV path is self-consistent. Do NOT point
+    ``output_csv`` at a pre-existing *canonical* CSV: the functional row carries
+    extra ``eval_mode``/``output_std`` columns and would append misaligned.
+    """
     import pandas as pd
 
     row = dict(metrics_dict)
@@ -343,7 +371,7 @@ def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
             "n_samples": n_samples,
             "sigma": sigma,
             "eval_mode": "functional",
-            "conditioning_std": conditioning_std,
+            "output_std": output_std,
         }
     )
     out_path = Path(output_csv)
@@ -435,7 +463,7 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
             design_shape=design_shape,
             device=device,
         )
-        cond_std = _conditioning_std(gen_designs_np)
+        out_std = _batch_output_std(gen_designs_np)
         metrics_dict = _compute_metrics(
             problem, gen_designs_np, sampled_designs_np, sampled_conditions, sigma
         )
@@ -453,13 +481,13 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
         algorithm=algorithm,
         n_samples=n_samples,
         sigma=sigma,
-        conditioning_std=cond_std,
+        output_std=out_std,
     )
     return {
         "success": True,
         "output_csv": output_csv,
         "stdout": (
             f"functional eval: sampled {n_samples} designs from the candidate's own "
-            f"model; conditioning_std={cond_std:.4g}"
+            f"model; output_std={out_std:.4g}"
         ),
     }

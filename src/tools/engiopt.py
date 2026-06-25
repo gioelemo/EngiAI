@@ -1927,6 +1927,12 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
     import subprocess
     import sys
 
+    if eval_mode not in {"canonical", "functional"}:
+        return {
+            "success": False,
+            "error": f"Unknown eval_mode {eval_mode!r}; expected 'canonical' or 'functional'.",
+        }
+
     if output_csv is None:
         results_dir = Path(
             os.environ.get("EVAL_RESULTS_DIR", "benchmarks/evaluations/results")
