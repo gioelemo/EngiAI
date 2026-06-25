@@ -598,6 +598,12 @@ def parse_arguments() -> argparse.Namespace:
             "t4-verbose",
             "t5-terse",
             "t5-verbose",
+            # Functional tiers (cgan-only): the agent also authors the sample()
+            # adapter and the model is scored via eval_mode="functional".
+            "t4-func-terse",
+            "t4-func-verbose",
+            "t5-func-terse",
+            "t5-func-verbose",
         ],
         help="Prompt style to use (default: full). Determines optimal tool sequence expectations.",
     )
