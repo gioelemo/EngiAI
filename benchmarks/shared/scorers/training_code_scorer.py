@@ -372,8 +372,9 @@ def _model_quality_passed(
     result = _last_tool_result(messages, "evaluate_model")
     if not (_truthy(result.get("success")) and bool(eval_metrics)):
         return False
-    integrity = result.get("integrity")
-    return not (isinstance(integrity, dict) and bool(integrity.get("degenerate")))
+    # Functional track only: deny a degenerate sampler. _eval_integrity is the
+    # single source of truth for reading the block (canonical track -> {}).
+    return not bool(_eval_integrity(messages).get("degenerate"))
 
 
 def score_training_code(

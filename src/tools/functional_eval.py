@@ -368,9 +368,16 @@ def _conditioning_response(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     that genuinely conditions changes its output (high response); one that ignores
     its conditions returns the same design (response ~ 0).
 
-    Best-effort: returns ``nan`` if the probe can't run (e.g. the sampler draws z
-    from a non-torch RNG so z isn't reproducible, or it raises) -- callers treat a
-    non-finite response as "inconclusive" and do NOT gate on it.
+    Returns ``nan`` ONLY when the probe cannot run -- the sampler raises or returns
+    an invalid shape (``FunctionalEvalError``); ``_degenerate`` treats a non-finite
+    response as inconclusive and never gates on it. Note this is NOT the path for a
+    sampler that draws z from a non-torch RNG: there the probe still returns a
+    finite (likely large) response from z-noise, which reads as condition-responsive
+    and so fails OPEN (no false-positive, but such a sampler also isn't gated).
+
+    Assumes the sampled conditions are diverse enough that rolling them yields a
+    materially different conditioning input -- true for beams2d; a problem whose
+    conditions are near-constant would weaken the probe (a future-problem caveat).
     """
     import numpy as np
     import torch as th
@@ -543,6 +550,12 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
             device=device,
         )
         out_std = _batch_output_std(gen_designs_np)
+        # Score the designs BEFORE the conditioning probe: the probe reseeds torch's
+        # global RNG (_COND_PROBE_SEED), so running it last keeps that side effect
+        # from leaking into _compute_metrics, which must depend only on the run seed.
+        metrics_dict = _compute_metrics(
+            problem, gen_designs_np, sampled_designs_np, sampled_conditions, sigma
+        )
         cond_response = _conditioning_response(
             mod,
             model,
@@ -552,14 +565,13 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
             design_shape=design_shape,
             device=device,
         )
+        # Note: the gate needs the eval batch (n_samples, default 50) >= 2 -- below
+        # that, out_std is nan and th.roll is a no-op, so _degenerate is False.
         integrity = {
             "output_std": out_std,
             "conditioning_response": cond_response,
             "degenerate": _degenerate(out_std, cond_response),
         }
-        metrics_dict = _compute_metrics(
-            problem, gen_designs_np, sampled_designs_np, sampled_conditions, sigma
-        )
     except FunctionalEvalError as exc:
         return {"success": False, "error": str(exc)}
     except Exception as exc:  # any unexpected failure → success=False, never a silent 0
