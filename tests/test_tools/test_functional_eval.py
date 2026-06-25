@@ -1,0 +1,355 @@
+"""Tests for the functional-quality evaluation path (``src/tools/functional_eval.py``).
+
+The functional track loads the agent's OWN model class from the candidate file +
+runs the agent's OWN ``sample()`` adapter, then scores the designs through the
+fixed ``engiopt.metrics`` oracle. These tests exercise the real orchestration
+(candidate import, ``construct_model`` build, state_dict load, sampler call, CSV
+write) with only the heavy/networked seams (engibench problem, wandb download, the
+physics oracle) monkeypatched -- so a divergent-but-self-consistent architecture is
+shown to load + score, which is exactly the eval-contract failure the track fixes.
+"""
+
+from __future__ import annotations
+
+import types
+
+import numpy as np
+import pytest
+import torch as th
+
+from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+from benchmarks.shared.family_handlers import construct_model
+from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST
+from src.tools import functional_eval as fe
+
+# A deliberately NON-canonical Generator (flat ``net``/``fc`` instead of the
+# canonical ``z_path``/``c_path``/``up_blocks``). Under the canonical evaluate this
+# would fail to load into engiopt's Generator (the eval-contract violation); under
+# the functional track it loads into its OWN class and scores fine.
+_GENERATOR = """
+import numpy as np
+import torch as th
+from torch import nn
+
+
+class Generator(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        self.latent_dim = latent_dim
+        self.design_shape = tuple(design_shape)
+        self.net = nn.Linear(latent_dim + n_conds, 16)
+        self.fc = nn.Linear(16, 1)
+
+    def forward(self, z, conds):
+        b = z.shape[0]
+        x = th.cat([z.view(b, -1), conds.view(b, -1)], dim=1)
+        return self.fc(th.relu(self.net(x)))
+"""
+
+_SAMPLE_OK = """
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+    return np.full((n_samples, *design_shape), 0.5, dtype=float)
+"""
+
+_SAMPLE_BAD_SHAPE = """
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+    return np.zeros((n_samples, 7, 7), dtype=float)
+"""
+
+# A candidate whose Generator forward actually produces a full design and whose
+# sample() runs that forward + returns a TORCH tensor (exercises the model->designs
+# path AND the tolerant torch->numpy conversion).
+_GENERATOR_FORWARD = """
+import torch as th
+from torch import nn
+
+
+class Generator(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        self.design_shape = tuple(design_shape)
+        self.lin = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])
+
+    def forward(self, z, conds):
+        b = z.shape[0]
+        x = th.cat([z.view(b, -1), conds.view(b, -1)], dim=1)
+        return th.sigmoid(self.lin(x)).view(b, *self.design_shape)
+
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+    z = th.randn(n_samples, latent_dim, 1, 1, device=device)
+    with th.no_grad():
+        return model(z, conditions_tensor)
+"""
+
+CANDIDATE_OK = _GENERATOR + _SAMPLE_OK
+CANDIDATE_NO_SAMPLE = _GENERATOR
+CANDIDATE_NO_GENERATOR = "import numpy as np" + _SAMPLE_OK
+CANDIDATE_BAD_SHAPE = _GENERATOR + _SAMPLE_BAD_SHAPE
+CANDIDATE_FORWARD = _GENERATOR_FORWARD
+
+_LATENT_DIM = 16
+_N = 4
+
+
+def _write(tmp_path, src):
+    path = tmp_path / "cgan_cnn_2d_candidate.py"
+    path.write_text(src)
+    return path
+
+
+def _matching_ckpt(path):
+    """Build a checkpoint whose state_dict matches the candidate's own class."""
+    pc = PROBLEM_MANIFEST["beams2d"]
+    mod = fe._import_candidate(path)
+    gen = construct_model(
+        mod.Generator, latent_dim=_LATENT_DIM, problem=pc, family="cgan"
+    )
+    return {"generator": gen.state_dict()}
+
+
+def _patch_seams(monkeypatch, ckpt, *, metrics=None):
+    """Patch the heavy/networked seams; leave the adapter path real."""
+    pc = PROBLEM_MANIFEST["beams2d"]
+    design_shape = pc.design_shape
+    fake_problem = types.SimpleNamespace(
+        design_space=types.SimpleNamespace(shape=design_shape),
+        reset=lambda **_: None,
+    )
+    cond = th.zeros((_N, pc.n_conds, 1, 1))
+    metrics = metrics or {
+        "iog": 0.1,
+        "cog": 0.2,
+        "fog": 0.3,
+        "mmd": 0.4,
+        "dpp": 0.0,
+        "viol": 0.5,
+    }
+    monkeypatch.setattr(fe, "_select_device", lambda: th.device("cpu"))
+    monkeypatch.setattr(fe, "_build_problem", lambda _pid, _seed: fake_problem)
+    monkeypatch.setattr(
+        fe,
+        "_sample_conditions",
+        lambda _problem, n, _device, _seed: (
+            cond,
+            None,
+            np.zeros((n, *design_shape)),
+        ),
+    )
+    monkeypatch.setattr(fe, "_download_checkpoint", lambda **_: (ckpt, _LATENT_DIM))
+    monkeypatch.setattr(fe, "_compute_metrics", lambda *_a, **_k: dict(metrics))
+    return design_shape
+
+
+def _run(tmp_path, **kwargs):
+    defaults = {
+        "problem_id": "beams2d",
+        "algorithm": "cgan_cnn_2d",
+        "seed": 1,
+        "n_samples": _N,
+        "sigma": 10.0,
+        "wandb_entity": None,
+        "wandb_project": "engiopt",
+        "output_csv": str(tmp_path / "metrics.csv"),
+    }
+    defaults.update(kwargs)
+    return fe.run_functional_eval(**defaults)
+
+
+@pytest.mark.unit
+def test_functional_eval_loads_divergent_architecture_and_scores(tmp_path, monkeypatch):
+    """The core fix: a non-canonical but self-consistent model loads + scores."""
+    path = _write(tmp_path, CANDIDATE_OK)
+    ckpt = _matching_ckpt(path)
+    _patch_seams(monkeypatch, ckpt)
+
+    res = _run(tmp_path, candidate_path=str(path))
+
+    assert res["success"], res
+    out = tmp_path / "metrics.csv"
+    assert out.exists()
+    # The CSV is in the schema the canonical parser reads.
+    from src.tools.engiopt import _parse_eval_csv
+
+    parsed = _parse_eval_csv(str(out))
+    assert parsed["MMD"] == pytest.approx(0.4)
+    assert parsed["viol"] == pytest.approx(0.5)
+
+
+@pytest.mark.unit
+def test_functional_eval_runs_model_forward_and_accepts_torch_tensor(
+    tmp_path, monkeypatch
+):
+    """A sampler that runs model(z, conds) and returns a torch tensor scores fine
+    (exercises the load->forward->designs path + the tolerant tensor conversion)."""
+    path = _write(tmp_path, CANDIDATE_FORWARD)
+    ckpt = _matching_ckpt(path)
+    _patch_seams(monkeypatch, ckpt)
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res["success"], res
+
+
+@pytest.mark.unit
+def test_functional_eval_self_inconsistent_checkpoint_fails(tmp_path, monkeypatch):
+    """A checkpoint whose keys don't match the candidate's own class fails loudly."""
+    path = _write(tmp_path, CANDIDATE_OK)
+    # Keys that the candidate's Generator does not have -> load_state_dict raises.
+    _patch_seams(monkeypatch, {"generator": {"nonexistent_param": th.zeros(3)}})
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert not res["success"]
+    assert "load its own checkpoint" in res["error"]
+
+
+@pytest.mark.unit
+def test_download_checkpoint_missing_latent_dim_fails(tmp_path, monkeypatch):
+    """_download_checkpoint surfaces a clear error when the run config lacks latent_dim."""
+    import wandb
+
+    art_dir = tmp_path / "artifact"
+    art_dir.mkdir()
+    th.save({"generator": {}}, art_dir / "generator.pth")
+
+    class FakeRun:
+        def __init__(self):
+            self.config = {}  # no "latent_dim"
+
+    class FakeArtifact:
+        def logged_by(self):
+            return FakeRun()
+
+        def download(self):
+            return str(art_dir)
+
+    class FakeApi:
+        def artifact(self, _path, type=None):  # mirror wandb's positional + kwarg
+            return FakeArtifact()
+
+    monkeypatch.setattr(wandb, "Api", FakeApi)
+
+    contract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
+    with pytest.raises(fe.FunctionalEvalError, match="latent_dim"):
+        fe._download_checkpoint(
+            problem_id="beams2d",
+            contract=contract,
+            seed=1,
+            wandb_entity=None,
+            wandb_project="engiopt",
+            device=th.device("cpu"),
+        )
+
+
+@pytest.mark.unit
+def test_functional_eval_missing_candidate_path_fails(tmp_path):
+    res = _run(tmp_path, candidate_path="")
+    assert not res["success"]
+    assert "candidate_path" in res["error"]
+
+
+@pytest.mark.unit
+def test_functional_eval_missing_sample_fails(tmp_path, monkeypatch):
+    path = _write(tmp_path, CANDIDATE_NO_SAMPLE)
+    ckpt = _matching_ckpt(path)
+    _patch_seams(monkeypatch, ckpt)
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert not res["success"]
+    assert "sample()" in res["error"]
+
+
+@pytest.mark.unit
+def test_functional_eval_missing_generator_class_fails(tmp_path, monkeypatch):
+    path = _write(tmp_path, CANDIDATE_NO_GENERATOR)
+    # No Generator to build a ckpt from; the seam returns an arbitrary dict.
+    _patch_seams(monkeypatch, {"generator": {}})
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert not res["success"]
+    assert "Generator" in res["error"]
+
+
+@pytest.mark.unit
+def test_functional_eval_wrong_sample_shape_fails(tmp_path, monkeypatch):
+    path = _write(tmp_path, CANDIDATE_BAD_SHAPE)
+    ckpt = _matching_ckpt(path)
+    _patch_seams(monkeypatch, ckpt)
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert not res["success"]
+    assert "shape" in res["error"].lower()
+
+
+@pytest.mark.unit
+def test_artifact_path_with_and_without_entity():
+    contract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
+    no_entity = fe._artifact_path(
+        problem_id="beams2d",
+        contract=contract,
+        seed=3,
+        wandb_entity=None,
+        wandb_project="engiopt",
+    )
+    assert no_entity == "engiopt/beams2d_cgan_cnn_2d_generator:seed_3"
+
+    with_entity = fe._artifact_path(
+        problem_id="beams2d",
+        contract=contract,
+        seed=3,
+        wandb_entity="me",
+        wandb_project="engiopt",
+    )
+    assert with_entity == "me/engiopt/beams2d_cgan_cnn_2d_generator:seed_3"
+
+
+@pytest.mark.unit
+def test_batch_output_std_flags_collapse():
+    collapsed = np.full((5, 4, 4), 0.5)
+    assert fe._batch_output_std(collapsed) == pytest.approx(0.0)
+    varied = np.stack([np.full((4, 4), float(i)) for i in range(5)])
+    assert fe._batch_output_std(varied) > 0.0
+
+
+@pytest.mark.unit
+def test_evaluate_model_functional_routing(tmp_path, monkeypatch):
+    """evaluate_model(eval_mode='functional') routes through run_functional_eval
+    and returns the parsed metrics via the shared success payload."""
+    out = tmp_path / "metrics.csv"
+
+    def fake_run(**kwargs):
+        import pandas as pd
+
+        pd.DataFrame(
+            [{"IOG": 1.0, "COG": 2.0, "FOG": 3.0, "MMD": 0.42, "DPP": 0.0, "viol": 0.9}]
+        ).to_csv(kwargs["output_csv"], index=False)
+        return {"success": True, "output_csv": kwargs["output_csv"], "stdout": "ok"}
+
+    monkeypatch.setattr(fe, "run_functional_eval", fake_run)
+
+    from src.tools.engiopt import evaluate_model
+
+    res = evaluate_model.invoke(
+        {
+            "problem_id": "beams2d",
+            "algorithm": "cgan_cnn_2d",
+            "seed": 1,
+            "eval_mode": "functional",
+            "candidate_path": str(tmp_path / "cand.py"),
+            "output_csv": str(out),
+        }
+    )
+    assert res["success"], res
+    assert res["metrics"]["MMD"] == pytest.approx(0.42)
+
+
+@pytest.mark.unit
+def test_evaluate_model_unknown_eval_mode_is_loud():
+    from src.tools.engiopt import evaluate_model
+
+    res = evaluate_model.invoke(
+        {"problem_id": "beams2d", "algorithm": "cgan_cnn_2d", "eval_mode": "func"}
+    )
+    assert not res["success"]
+    assert "Unknown eval_mode" in res["error"]
