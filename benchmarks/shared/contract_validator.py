@@ -67,6 +67,7 @@ import types
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+import numpy as np
 import torch as th
 
 from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
@@ -747,6 +748,128 @@ def check_artifact_name(
         f"found `wandb.Artifact(..._{model_type}...)` call and a matching "
         f"`log_artifact(<{model_type}>, ..., aliases=[seed_...])`",
     )
+
+
+# Probe size + numerical tolerance for the functional-track SAMPLE check. Two
+# samples is the minimum that still exercises a batched forward; the tolerance
+# absorbs a sampler whose final activation lands a hair outside [0, 1] (e.g. a
+# tanh mapped to [0, 1] with float rounding).
+_SAMPLE_PROBE_N = 2
+_SAMPLE_RANGE_TOL = 1e-3
+
+
+def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
+    mod,
+    *,
+    latent_dim: int = PROBE_LATENT_DIM,
+    problem: ProblemContract = DEFAULT_PROBLEM,
+    contract: AlgorithmContract = DEFAULT_CONTRACT,
+) -> ContractResult:
+    """Functional-track SAMPLE contract: the module exposes a usable ``sample()``.
+
+    The ``*-func`` tiers ask the agent to author the generation procedure as a
+    top-level ``sample(model, conditions_tensor, n_samples, latent_dim,
+    design_shape, device)`` that returns designs of shape ``(n, *design_shape)``
+    in the ``[0, 1]`` design space. This check builds a tiny untrained model (via
+    the family-aware :func:`construct_model`) and runs a 2-sample forward on the
+    CPU -- a few milliseconds -- so the dominant failure (wrong output shape /
+    out-of-space values) is caught *before* the 600s local-dryrun subprocess and
+    long before a cluster run. The canonical track never calls this.
+
+    A torch-tensor return is tolerated (converted via ``detach().cpu().numpy()``),
+    matching :func:`src.tools.functional_eval.sample_designs` so a candidate that
+    passes here also scores at eval time.
+    """
+    sampler = getattr(mod, "sample", None)
+    if not callable(sampler):
+        return ContractResult(
+            "sample",
+            False,
+            "no top-level callable `sample(model, conditions_tensor, n_samples, "
+            "latent_dim, design_shape, device)`. The functional tiers require it "
+            "at module scope (next to the `Generator` alias).",
+        )
+
+    class_name = contract.class_names[contract.primary_model_type]
+    model_cls = getattr(mod, class_name, None)
+    if model_cls is None:
+        return ContractResult(
+            "sample", False, f"skipped: no {class_name} symbol to sample from"
+        )
+
+    # Build the probe model in its OWN try so a model __init__ failure is reported
+    # as a construction error, not misattributed to sample(). (In the
+    # validate_training_script flow a broken constructor is already caught by the
+    # signature/forward checks; this keeps the standalone helper's message honest.)
+    try:
+        model = construct_model(
+            model_cls, latent_dim=latent_dim, problem=problem, family=contract.family
+        )
+        model.eval()
+    except Exception as e:  # construction may raise anything
+        return ContractResult(
+            "sample",
+            False,
+            f"could not construct {class_name} to probe sample(): "
+            f"{type(e).__name__}: {e}",
+        )
+
+    # Probe conditions use the cGAN 4D ``(B, n_conds, 1, 1)`` layout that
+    # ``functional_eval._sample_conditions`` feeds at eval time -- correct for the
+    # only func tier today (cgan). Revisit per-family if func tiers expand to a
+    # different sample-time conditions layout. Zeros make this a shape/space smoke
+    # test: a conditioning-DEPENDENT shape bug won't surface here (it would under
+    # the real dataset conditions at eval time) -- acceptable for a pre-flight.
+    conditions = th.zeros((_SAMPLE_PROBE_N, problem.n_conds, 1, 1))
+    try:
+        out = sampler(
+            model,
+            conditions,
+            _SAMPLE_PROBE_N,
+            latent_dim,
+            problem.design_shape,
+            th.device("cpu"),
+        )
+    except Exception as e:  # the agent's sampler may raise anything
+        return ContractResult(
+            "sample", False, f"sample() raised: {type(e).__name__}: {e}"
+        )
+
+    if hasattr(out, "detach"):  # tolerate a torch tensor (possibly on GPU / grad)
+        out = out.detach().cpu().numpy()
+    try:
+        arr = np.asarray(out, dtype=float)
+    except (TypeError, ValueError) as e:
+        return ContractResult(
+            "sample", False, f"sample() did not return an array-like of designs: {e}"
+        )
+
+    expected = (_SAMPLE_PROBE_N, *tuple(problem.design_shape))
+    if arr.shape != expected:
+        return ContractResult(
+            "sample",
+            False,
+            f"sample() returned shape {arr.shape}, expected {expected} "
+            "(n_samples, *design_shape).",
+        )
+    if not np.isfinite(arr).all():
+        return ContractResult(
+            "sample", False, "sample() returned non-finite values (nan/inf)."
+        )
+    # Deliberately STRICTER than eval (sample_designs only checks shape +
+    # finiteness): topology densities must lie in [0, 1], so we pre-flight that
+    # here. The implication is one-directional -- passing this guarantees the
+    # eval-time shape/finiteness contract, while _SAMPLE_RANGE_TOL absorbs float
+    # fuzz at a tanh->[0, 1] boundary.
+    lo, hi = float(np.min(arr)), float(np.max(arr))
+    if lo < -_SAMPLE_RANGE_TOL or hi > 1.0 + _SAMPLE_RANGE_TOL:
+        return ContractResult(
+            "sample",
+            False,
+            f"sample() outputs fall outside the [0, 1] design space "
+            f"(min={lo:.3g}, max={hi:.3g}); clip/normalize before returning.",
+        )
+    return ContractResult("sample", True, f"returned {arr.shape} in [0, 1]")
 
 
 def validate_with_module(  # noqa: PLR0913
