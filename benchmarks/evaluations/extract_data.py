@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import json
 import logging
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -24,6 +25,13 @@ from benchmarks.shared.scorers.rag_scorer import RAG_OUTPUT_FIELDS  # noqa: E402
 from config import config  # noqa: E402
 
 logger = logging.getLogger(__name__)
+
+# Results root for the design_data.json write path. EVAL_RESULTS_BASE_DIR lets a
+# throwaway / smoke run's analysis land under an isolated dir (mirrors
+# evaluate_agent); reads still come from Weave via --project / WEAVE_PROJECT.
+RESULTS_BASE_DIR = os.getenv(
+    "EVAL_RESULTS_BASE_DIR", "benchmarks/evaluations/results/models"
+)
 
 # Constants
 REF_EXTRA_MIN_LENGTH = 3
@@ -1164,6 +1172,12 @@ def main():
             "t4-verbose",
             "t5-terse",
             "t5-verbose",
+            # functional tiers (cgan-only): agent authors sample(), scored via
+            # eval_mode="functional".
+            "t4-func-terse",
+            "t4-func-verbose",
+            "t5-func-terse",
+            "t5-func-verbose",
         ],
         help="Prompt style used (default: full)",
     )
@@ -1247,7 +1261,7 @@ def main():
     algo_seg = f"{args.algorithm}/" if args.problem.startswith("training_code_") else ""
     output_path = (
         args.output
-        or f"benchmarks/evaluations/results/models/{safe_model}/{args.problem}/{algo_seg}{args.prompt_style}/{args.rag_status}/design_data.json"
+        or f"{RESULTS_BASE_DIR}/{safe_model}/{args.problem}/{algo_seg}{args.prompt_style}/{args.rag_status}/design_data.json"
     )
 
     save_complete_design_data_json(data, output_path)

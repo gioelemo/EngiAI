@@ -23,6 +23,7 @@ Usage:
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,12 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from config import config  # noqa: E402
+
+# Results root for agent eval CSVs. EVAL_RESULTS_BASE_DIR lets a throwaway / smoke
+# run (and its analysis) land under an isolated dir -- mirrors evaluate_agent.
+RESULTS_BASE_DIR = os.getenv(
+    "EVAL_RESULTS_BASE_DIR", "benchmarks/evaluations/results/models"
+)
 
 # Metrics produced by evaluate_cgan_2d.py
 EVAL_METRICS = ["IOG", "COG", "FOG", "MMD", "DPP", "viol"]
@@ -232,6 +239,12 @@ def main() -> None:  # noqa: PLR0912, PLR0915
             "t4-verbose",
             "t5-terse",
             "t5-verbose",
+            # functional tiers (cgan-only): agent authors sample(), scored via
+            # eval_mode="functional".
+            "t4-func-terse",
+            "t4-func-verbose",
+            "t5-func-terse",
+            "t5-func-verbose",
         ],
         help="Prompt style used (default: hpc-train-cgan)",
     )
@@ -272,7 +285,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915
             f"{args.algorithm}/" if args.problem.startswith("training_code_") else ""
         )
         search_dir = Path(
-            f"benchmarks/evaluations/results/models/{model_dir}/"
+            f"{RESULTS_BASE_DIR}/{model_dir}/"
             f"{args.problem}/{algo_seg}{args.prompt_style}/{args.rag_status}"
         )
 
