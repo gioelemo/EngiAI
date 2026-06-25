@@ -35,6 +35,7 @@ _SOURCE_PATH = (
     / "cgan_cnn_2d.py"
 )
 
+# The canonical regions every non-functional tier draws from (t5 = all of them).
 _EXPECTED_REGIONS = {
     "B1c",
     "B2",
@@ -49,13 +50,19 @@ _EXPECTED_REGIONS = {
     "B7",
 }
 
-# Fine-grained tier region-sets the wiring PR will put in generate_prompts.
-# (T4's "B3" expands to the four method-body regions.)
+# B9.sample is the functional-track sampler region -- present in the template but
+# authored only by the *-func tiers (every other tier strips it).
+_TAGGED_REGIONS = _EXPECTED_REGIONS | {"B9.sample"}
+
+# Tier region-sets mirroring generate_prompts._CGAN_CNN_TIERS. (T4's "B3" expands
+# to the four method-body regions; the *-func tiers add the B9.sample adapter.)
 _TIER_REGIONS = {
     "t2": {"B2", "B6", "B7"},
     "t3": {"B4a", "B4b", "B5"},
     "t4": {"B3.G.init", "B3.G.forward", "B3.D.init", "B3.D.forward"},
-    "t5": set(_EXPECTED_REGIONS),  # whole module: every tagged region
+    "t5": set(_EXPECTED_REGIONS),  # whole module: every canonical region
+    "t4-func": {"B3.G.init", "B3.G.forward", "B3.D.init", "B3.D.forward", "B9.sample"},
+    "t5-func": _EXPECTED_REGIONS | {"B9.sample"},
 }
 
 
@@ -69,7 +76,7 @@ def test_source_parses_as_python(source: str) -> None:
 
 
 def test_tagged_regions_match_expected(source: str) -> None:
-    assert available_regions(source) == _EXPECTED_REGIONS
+    assert available_regions(source) == _TAGGED_REGIONS
 
 
 def test_every_region_is_blanked_by_some_tier(source: str) -> None:

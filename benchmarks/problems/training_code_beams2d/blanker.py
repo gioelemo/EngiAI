@@ -173,31 +173,46 @@ def blank(
     contracts: dict[str, str] | None = None,
     *,
     fill_marker: str = _DEFAULT_FILL,
+    strip_regions: set[str] | frozenset[str] = frozenset(),
 ) -> str:
     """Blank the given regions in ``source`` and return the resulting text.
 
     - Regions in ``regions_to_blank`` are replaced by a ``# BLANK <id>`` marker
       block (with the region's ``contracts[id]`` text, if provided) + a
       ``fill_marker`` line, at the region's indentation.
-    - Regions left intact have their ``# REGION`` / ``# END`` marker comments
-      stripped, keeping their code.
+    - Regions in ``strip_regions`` are removed ENTIRELY (their content and their
+      ``# REGION`` / ``# END`` markers), as if they were never in the source.
+      Used for regions that exist in the source-of-truth only for *some* tiers
+      (e.g. the functional ``B9.sample`` adapter): the tiers that don't author
+      the sampler strip it so their blanked template is byte-identical to a
+      source without the region at all.
+    - Regions left intact (neither blanked nor stripped) have their
+      ``# REGION`` / ``# END`` marker comments stripped, keeping their code.
     - Lines outside any region are emitted verbatim.
 
     Raises :class:`BlankerError` if the source is invalid Python, a region's
-    content isn't statement-aligned, or ``regions_to_blank`` names a region
-    that doesn't exist.
+    content isn't statement-aligned, ``regions_to_blank``/``strip_regions`` names
+    a region that doesn't exist, or the two sets overlap (a region can't be both
+    blanked and stripped).
     """
     contracts = contracts or {}
     spans = parse_regions(source)
     _validate_source(source, spans)
 
-    unknown = set(regions_to_blank) - set(spans)
+    blank_set = set(regions_to_blank)
+    strip_set = set(strip_regions)
+    unknown = (blank_set | strip_set) - set(spans)
     if unknown:
         raise BlankerError(
-            f"unknown region(s) to blank: {sorted(unknown)}; available: {sorted(spans)}"
+            f"unknown region(s): {sorted(unknown)}; available: {sorted(spans)}"
+        )
+    overlap = blank_set & strip_set
+    if overlap:
+        raise BlankerError(
+            f"region(s) {sorted(overlap)} are in both regions_to_blank and "
+            "strip_regions; a region can be blanked or stripped, not both"
         )
 
-    blank_set = set(regions_to_blank)
     start_map = {span.start: span for span in spans.values()}
     lines = source.splitlines()
 
@@ -209,7 +224,9 @@ def blank(
             out.append(lines[i])
             i += 1
             continue
-        if span.region_id in blank_set:
+        if span.region_id in strip_set:
+            pass  # remove the region entirely (content + markers)
+        elif span.region_id in blank_set:
             out.extend(_blank_block(span, contracts.get(span.region_id), fill_marker))
         else:
             # Keep the region's code, drop its REGION/END marker comments.

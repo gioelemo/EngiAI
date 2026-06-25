@@ -476,3 +476,24 @@ if __name__ == "__main__":
 # Eval companions import ``Generator`` by name; keep this alias at module top
 # level (section-6 Option A").
 Generator = NetG
+# REGION B9.sample
+
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+    """Sample ``n_samples`` designs from the trained generator (functional eval).
+
+    Authored by the agent only in the functional (``*-func``) tiers. Contract:
+    return designs of shape ``(n_samples, *design_shape)`` in ``[0, 1]`` -- a numpy
+    array or a torch tensor. The functional-eval harness loads YOUR Generator
+    class + checkpoint, calls this to produce designs, then scores them with the
+    fixed EngiBench metric oracle.
+    """
+    z = th.randn((n_samples, latent_dim, 1, 1), device=device, dtype=th.float)
+    with th.no_grad():
+        gen = model(z, conditions_tensor)
+    gen = gen.reshape(n_samples, *design_shape)
+    # Floor at 1e-3 rather than 0 to avoid exact-zero densities, matching the
+    # canonical evaluate's np.clip(..., 1e-3, 1). Still within the [0, 1] design
+    # space the contract requires -- do NOT "fix" this to 0.0.
+    return th.clamp(gen, 1e-3, 1.0)
+# END B9.sample
