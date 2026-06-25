@@ -499,9 +499,10 @@ _CORE_WORKFLOW = [
 
 def _build_prompt_styles() -> dict[str, dict]:
     styles: dict[str, dict] = {}
-    # Tier KEYS are shared across algorithms, so the default (cGAN) tier map
-    # defines the style set; create_training_code_prompts overrides the
-    # per-tier regions with the selected algorithm's own map.
+    # cGAN's tier map is the SUPERSET (it adds the cgan-only *-func tiers), so it
+    # defines the full style set. create_training_code_prompts overrides the
+    # per-tier regions with the selected algorithm's own map and guards tiers that
+    # algorithm doesn't define (the *-func tiers are cgan-only for now).
     for tier, spec in _CGAN_CNN_TIERS.items():
         for verbosity in VERBOSITIES:
             tool_calls = _CORE_WORKFLOW

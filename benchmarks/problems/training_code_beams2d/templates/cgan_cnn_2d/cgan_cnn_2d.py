@@ -492,5 +492,8 @@ def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device
     with th.no_grad():
         gen = model(z, conditions_tensor)
     gen = gen.reshape(n_samples, *design_shape)
+    # Floor at 1e-3 rather than 0 to avoid exact-zero densities, matching the
+    # canonical evaluate's np.clip(..., 1e-3, 1). Still within the [0, 1] design
+    # space the contract requires -- do NOT "fix" this to 0.0.
     return th.clamp(gen, 1e-3, 1.0)
 # END B9.sample

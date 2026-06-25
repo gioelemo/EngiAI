@@ -336,7 +336,8 @@ def test_functional_styles_are_registered() -> None:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "style", ["t4-func-terse", "t4-func-verbose", "t5-func-verbose"]
+    "style",
+    ["t4-func-terse", "t4-func-verbose", "t5-func-terse", "t5-func-verbose"],
 )
 def test_functional_prompt_blanks_sampler_and_wires_functional_eval(style: str) -> None:
     """A real (on-disk) func prompt blanks B9.sample and wires the functional
@@ -356,7 +357,7 @@ def test_functional_prompt_blanks_sampler_and_wires_functional_eval(style: str) 
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("style", ["t4-terse", "t4-verbose", "t5-verbose"])
+@pytest.mark.parametrize("style", ["t4-terse", "t4-verbose", "t5-terse", "t5-verbose"])
 def test_canonical_prompt_has_no_sampler_or_functional_wiring(style: str) -> None:
     """Canonical tiers strip B9.sample entirely -- no sampler, no functional eval
     wiring -- so the canonical-grid prompts are unaffected by the new region."""
