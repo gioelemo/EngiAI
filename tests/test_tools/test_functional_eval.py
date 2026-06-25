@@ -353,3 +353,122 @@ def test_evaluate_model_unknown_eval_mode_is_loud():
     )
     assert not res["success"]
     assert "Unknown eval_mode" in res["error"]
+
+
+# ---------------------------------------------------------------------------
+# Anti-cheat v2: conditioning-perturbation probe + degeneracy gate
+# ---------------------------------------------------------------------------
+
+# A sampler with high output diversity (random designs) -- not degenerate even
+# though, under zero probe conditions, its conditioning response is ~0.
+_SAMPLE_DIVERSE = """
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+    rng = np.random.default_rng(0)
+    return rng.random((n_samples, *design_shape))
+"""
+
+# A Generator that IGNORES its conditions (Linear over z only).
+_GEN_IGNORES_CONDS = """
+import torch as th
+from torch import nn
+
+
+class Generator(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        self.design_shape = tuple(design_shape)
+        self.lin = nn.Linear(latent_dim, design_shape[0] * design_shape[1])
+
+    def forward(self, z, conds):
+        b = z.shape[0]
+        return th.sigmoid(self.lin(z.view(b, -1))).view(b, *self.design_shape)
+
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+    z = th.randn(n_samples, latent_dim, 1, 1, device=device)
+    with th.no_grad():
+        return model(z, conditions_tensor)
+"""
+
+CANDIDATE_DIVERSE = _GENERATOR + _SAMPLE_DIVERSE
+
+
+@pytest.mark.unit
+def test_degenerate_requires_both_signals():
+    # Near-constant AND condition-blind -> degenerate.
+    assert fe._degenerate(0.0, 0.0) is True
+    # Diverse output -> not degenerate (output_std arm).
+    assert fe._degenerate(0.2, 0.0) is False
+    # Responds to conditions -> not degenerate (conditioning arm).
+    assert fe._degenerate(0.0, 0.5) is False
+    # Inconclusive probe (nan) -> never gated.
+    assert fe._degenerate(0.0, float("nan")) is False
+
+
+@pytest.mark.unit
+def test_conditioning_response_high_when_model_uses_conditions(tmp_path):
+    path = _write(tmp_path, CANDIDATE_FORWARD)  # forward concatenates conds
+    mod = fe._import_candidate(path)
+    pc = PROBLEM_MANIFEST["beams2d"]
+    model = construct_model(
+        mod.Generator, latent_dim=_LATENT_DIM, problem=pc, family="cgan"
+    )
+    conds = th.randn(4, pc.n_conds, 1, 1)  # distinct, non-zero -> rolling changes input
+    resp = fe._conditioning_response(
+        mod,
+        model,
+        conds,
+        n_samples=4,
+        latent_dim=_LATENT_DIM,
+        design_shape=pc.design_shape,
+        device=th.device("cpu"),
+    )
+    assert resp > 0.0
+
+
+@pytest.mark.unit
+def test_conditioning_response_zero_when_model_ignores_conditions(tmp_path):
+    path = _write(tmp_path, _GEN_IGNORES_CONDS)
+    mod = fe._import_candidate(path)
+    pc = PROBLEM_MANIFEST["beams2d"]
+    model = construct_model(
+        mod.Generator, latent_dim=_LATENT_DIM, problem=pc, family="cgan"
+    )
+    conds = th.randn(4, pc.n_conds, 1, 1)
+    resp = fe._conditioning_response(
+        mod,
+        model,
+        conds,
+        n_samples=4,
+        latent_dim=_LATENT_DIM,
+        design_shape=pc.design_shape,
+        device=th.device("cpu"),
+    )
+    assert resp == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.unit
+def test_functional_eval_flags_degenerate_constant_sampler(tmp_path, monkeypatch):
+    """A constant sampler (output_std=0, conditioning_response=0) is flagged."""
+    path = _write(tmp_path, CANDIDATE_OK)  # returns np.full(0.5)
+    ckpt = _matching_ckpt(path)
+    _patch_seams(monkeypatch, ckpt)
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res["success"], res
+    assert res["integrity"]["degenerate"] is True
+    assert res["integrity"]["output_std"] == pytest.approx(0.0)
+
+
+@pytest.mark.unit
+def test_functional_eval_does_not_flag_diverse_sampler(tmp_path, monkeypatch):
+    """A high-output-diversity sampler is not flagged even if the probe is ~0."""
+    path = _write(tmp_path, CANDIDATE_DIVERSE)
+    ckpt = _matching_ckpt(path)
+    _patch_seams(monkeypatch, ckpt)
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res["success"], res
+    assert res["integrity"]["degenerate"] is False
+    assert res["integrity"]["output_std"] > 0.01
