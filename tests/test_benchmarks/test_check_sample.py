@@ -69,6 +69,20 @@ _SAMPLE_NOT_CALLABLE = """
 sample = 42
 """
 
+# Generator whose __init__ raises -- to confirm a construction failure is reported
+# as a construction error, not misattributed to sample().
+_GEN_INIT_RAISES = """
+import numpy as np
+import torch as th
+from torch import nn
+
+
+class Generator(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        raise RuntimeError("bad init")
+"""
+
 
 def _mod(tmp_path, src):
     path = tmp_path / "cgan_cnn_2d_candidate.py"
@@ -127,6 +141,17 @@ def test_check_sample_fails_when_sample_raises(tmp_path):
     assert not result.ok
     assert "raised" in result.detail
     assert "boom" in result.detail
+
+
+@pytest.mark.unit
+def test_check_sample_attributes_construction_error_to_construction(tmp_path):
+    """A model __init__ failure is reported as a construction error, not as a
+    misleading 'sample() raised'."""
+    result = _check(tmp_path, _GEN_INIT_RAISES + _SAMPLE_OK)
+    assert not result.ok
+    assert "could not construct" in result.detail
+    assert "bad init" in result.detail
+    assert "sample() raised" not in result.detail
 
 
 @pytest.mark.unit

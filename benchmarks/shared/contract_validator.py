@@ -797,12 +797,31 @@ def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
             "sample", False, f"skipped: no {class_name} symbol to sample from"
         )
 
+    # Build the probe model in its OWN try so a model __init__ failure is reported
+    # as a construction error, not misattributed to sample(). (In the
+    # validate_training_script flow a broken constructor is already caught by the
+    # signature/forward checks; this keeps the standalone helper's message honest.)
     try:
         model = construct_model(
             model_cls, latent_dim=latent_dim, problem=problem, family=contract.family
         )
         model.eval()
-        conditions = th.zeros((_SAMPLE_PROBE_N, problem.n_conds, 1, 1))
+    except Exception as e:  # construction may raise anything
+        return ContractResult(
+            "sample",
+            False,
+            f"could not construct {class_name} to probe sample(): "
+            f"{type(e).__name__}: {e}",
+        )
+
+    # Probe conditions use the cGAN 4D ``(B, n_conds, 1, 1)`` layout that
+    # ``functional_eval._sample_conditions`` feeds at eval time -- correct for the
+    # only func tier today (cgan). Revisit per-family if func tiers expand to a
+    # different sample-time conditions layout. Zeros make this a shape/space smoke
+    # test: a conditioning-DEPENDENT shape bug won't surface here (it would under
+    # the real dataset conditions at eval time) -- acceptable for a pre-flight.
+    conditions = th.zeros((_SAMPLE_PROBE_N, problem.n_conds, 1, 1))
+    try:
         out = sampler(
             model,
             conditions,
@@ -811,7 +830,7 @@ def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
             problem.design_shape,
             th.device("cpu"),
         )
-    except Exception as e:  # the agent's sampler / model may raise anything
+    except Exception as e:  # the agent's sampler may raise anything
         return ContractResult(
             "sample", False, f"sample() raised: {type(e).__name__}: {e}"
         )
@@ -837,6 +856,11 @@ def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
         return ContractResult(
             "sample", False, "sample() returned non-finite values (nan/inf)."
         )
+    # Deliberately STRICTER than eval (sample_designs only checks shape +
+    # finiteness): topology densities must lie in [0, 1], so we pre-flight that
+    # here. The implication is one-directional -- passing this guarantees the
+    # eval-time shape/finiteness contract, while _SAMPLE_RANGE_TOL absorbs float
+    # fuzz at a tanh->[0, 1] boundary.
     lo, hi = float(np.min(arr)), float(np.max(arr))
     if lo < -_SAMPLE_RANGE_TOL or hi > 1.0 + _SAMPLE_RANGE_TOL:
         return ContractResult(
