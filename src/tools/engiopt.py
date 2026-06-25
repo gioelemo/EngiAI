@@ -1845,7 +1845,7 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
 
 
 @tool
-def evaluate_model(  # noqa: PLR0913
+def evaluate_model(  # noqa: PLR0913, PLR0911
     problem_id: ProblemId = "beams2d",
     algorithm: str = "cgan_cnn_2d",
     seed: int = 1,
@@ -1854,6 +1854,8 @@ def evaluate_model(  # noqa: PLR0913
     wandb_entity: str | None = None,
     wandb_project: str = "engiopt",
     output_csv: str | None = None,
+    eval_mode: str = "canonical",
+    candidate_path: str | None = None,
 ) -> dict[str, Any]:
     """
     Evaluate a trained generative model against the dataset baseline using EngiOpt metrics.
@@ -1887,6 +1889,17 @@ def evaluate_model(  # noqa: PLR0913
         wandb_project: WandB project name (default: "engiopt")
         output_csv: Path to save metrics CSV. If None, saves to
             "evaluate_{algorithm}_{problem_id}_seed{seed}_metrics.csv"
+        eval_mode: "canonical" (default) runs the shipped engiopt
+            evaluate_{algorithm} script, which instantiates the CANONICAL model
+            class and loads your checkpoint into it. "functional" instead loads
+            YOUR OWN model class from `candidate_path` and runs YOUR OWN sample()
+            adapter, then scores the resulting designs through the same fixed
+            engiopt metrics oracle -- use this for the functional (`*-func`)
+            tiers, where a different-but-working architecture must still be
+            scoreable.
+        candidate_path: Required when eval_mode="functional" -- the path to the
+            training script you wrote (the same file passed to
+            write_training_script). Ignored in canonical mode.
 
     Returns:
         dict with:
@@ -1921,6 +1934,51 @@ def evaluate_model(  # noqa: PLR0913
         results_dir.mkdir(parents=True, exist_ok=True)
         output_csv = str(
             results_dir / f"evaluate_{algorithm}_{problem_id}_seed{seed}_metrics.csv"
+        )
+
+    # Functional track: load the agent's OWN model class + run its OWN sample()
+    # adapter, scored through the same fixed engiopt.metrics oracle. Branch BEFORE
+    # the SUPPORTED_ALGORITHMS gate so a novel (T6) algorithm with no shipped
+    # engiopt evaluate_* script is still scoreable.
+    if eval_mode == "functional":
+        from src.tools.functional_eval import run_functional_eval
+
+        fe = run_functional_eval(
+            problem_id=problem_id,
+            algorithm=algorithm,
+            seed=seed,
+            n_samples=n_samples,
+            sigma=sigma,
+            candidate_path=candidate_path or "",
+            wandb_entity=wandb_entity,
+            wandb_project=wandb_project,
+            output_csv=output_csv,
+        )
+        if not fe.get("success"):
+            return {
+                "success": False,
+                "error": fe.get("error", "functional evaluation failed"),
+            }
+        metrics = _parse_eval_csv(output_csv)
+        if not metrics:
+            return {
+                "success": False,
+                "metrics": {},
+                "output_csv": output_csv,
+                "error": (
+                    f"Functional eval ran but produced no metrics. "
+                    f"CSV '{output_csv}' is missing or empty."
+                ),
+            }
+        return _eval_success_result(
+            metrics,
+            output_csv,
+            algorithm,
+            problem_id,
+            seed,
+            n_samples,
+            sigma,
+            fe.get("stdout", ""),
         )
 
     # All EngiOpt evaluation scripts follow: engiopt.{algorithm}.evaluate_{algorithm}
@@ -1991,23 +2049,16 @@ def evaluate_model(  # noqa: PLR0913
                 ),
             }
 
-        message_parts = [
-            f"✅ Evaluation complete for {algorithm} ({problem_id}, seed={seed})",
-            f"   Samples: {n_samples}, Sigma: {sigma}",
-            f"   Results saved to: {output_csv}",
-            "\n   Metrics:",
-        ]
-        for k, v in metrics.items():
-            if isinstance(v, float):
-                message_parts.append(f"     {k}: {v:.6g}")
-
-        return {
-            "success": True,
-            "metrics": metrics,
-            "output_csv": output_csv,
-            "stdout": result.stdout,
-            "message": "\n".join(message_parts),
-        }
+        return _eval_success_result(
+            metrics,
+            output_csv,
+            algorithm,
+            problem_id,
+            seed,
+            n_samples,
+            sigma,
+            result.stdout,
+        )
 
     except subprocess.TimeoutExpired:
         return {
@@ -2019,6 +2070,35 @@ def evaluate_model(  # noqa: PLR0913
             "success": False,
             "error": f"Failed to run evaluation: {e!s}",
         }
+
+
+def _eval_success_result(  # noqa: PLR0913
+    metrics: dict[str, Any],
+    output_csv: str,
+    algorithm: str,
+    problem_id: str,
+    seed: int,
+    n_samples: int,
+    sigma: float,
+    stdout: str,
+) -> dict[str, Any]:
+    """Build the success payload shared by the canonical + functional eval paths."""
+    message_parts = [
+        f"✅ Evaluation complete for {algorithm} ({problem_id}, seed={seed})",
+        f"   Samples: {n_samples}, Sigma: {sigma}",
+        f"   Results saved to: {output_csv}",
+        "\n   Metrics:",
+    ]
+    for k, v in metrics.items():
+        if isinstance(v, float):
+            message_parts.append(f"     {k}: {v:.6g}")
+    return {
+        "success": True,
+        "metrics": metrics,
+        "output_csv": output_csv,
+        "stdout": stdout,
+        "message": "\n".join(message_parts),
+    }
 
 
 def _parse_eval_csv(csv_path: str) -> dict[str, Any]:

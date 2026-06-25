@@ -1,0 +1,465 @@
+"""Functional-quality evaluation: score the agent's OWN sampler via the fixed oracle.
+
+The canonical evaluate path (``engiopt.{algo}.evaluate_{algo}``) instantiates the
+**canonical** model class and ``load_state_dict``s the agent's checkpoint -- so an
+agent that wrote a *different-but-working* architecture (or wrapped it in
+``nn.DataParallel``, prefixing keys with ``module.``) gets ``model_quality=0`` on a
+state_dict key mismatch (the "eval-contract violation"), which conflates
+*architecture reproduction fidelity* with *model quality* and makes a novel (T6)
+algorithm unscoreable at all (no canonical class exists to load into).
+
+This module is the harness-owned half of the **functional track**. It:
+
+1. loads the agent's OWN model class from the candidate file the agent wrote,
+2. ``load_state_dict``s the agent's checkpoint into the agent's OWN class
+   (self-consistent -- no canonical mismatch),
+3. runs the agent's OWN ``sample()`` adapter to produce designs, and
+4. scores those designs through the **fixed, algorithm-agnostic oracle**
+   ``engiopt.metrics.metrics(...)``.
+
+The agent never computes a metric and never sees the held-out reference designs,
+so the score stays honest; and because we score the *output designs* rather than
+the *weights*, a novel algorithm with no canonical class becomes scoreable.
+
+The expensive part (``problem.optimize`` / ``problem.simulate`` per sample inside
+``metrics.metrics``) is identical to the canonical path, which already runs
+in-process on the tool host after the training job completes -- so no new cluster
+job is needed.
+
+Seams (``_build_problem``, ``_sample_conditions``, ``_download_checkpoint``,
+``_compute_metrics``) wrap the heavy/networked dependencies (engibench, wandb, the
+physics oracle) so the orchestration is unit-testable against a tiny fake candidate
+module + checkpoint without touching the network or running a simulation.
+"""
+
+from __future__ import annotations
+
+# Heavy/optional deps (torch, numpy, pandas, wandb, engibench, engiopt) are imported
+# lazily inside the seam functions so importing this module stays cheap and any
+# missing-dependency error surfaces at call time -- same convention as
+# ``src/tools/engiopt.py``.
+# ruff: noqa: PLC0415, I001
+
+import logging
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
+from benchmarks.shared.contract_validator import _import_candidate
+from benchmarks.shared.family_handlers import construct_model
+from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
+
+if TYPE_CHECKING:
+    import numpy as np
+    from torch import nn
+
+logger = logging.getLogger(__name__)
+
+
+class FunctionalEvalError(RuntimeError):
+    """Raised when the functional evaluation cannot be completed.
+
+    Distinct from a *low score*: this signals the evaluation could not run
+    (missing ``sample()``, un-loadable checkpoint, wrong output shape), which the
+    caller surfaces as ``success=False`` -- never as a silent zero.
+    """
+
+
+# ---------------------------------------------------------------------------
+# Seams (wrap heavy / networked dependencies so the orchestration is testable)
+# ---------------------------------------------------------------------------
+
+
+def _select_device():  # type: ignore[no-untyped-def]
+    """Pick mps > cuda > cpu, mirroring the canonical evaluate scripts."""
+    import torch as th
+
+    if th.backends.mps.is_available():
+        return th.device("mps")
+    if th.cuda.is_available():
+        return th.device("cuda")
+    return th.device("cpu")
+
+
+def _build_problem(problem_id: str, seed: int):  # type: ignore[no-untyped-def]
+    """Build + reset the real engibench problem (the oracle's reference world)."""
+    import numpy as np
+    import torch as th
+    from engibench.utils.all_problems import BUILTIN_PROBLEMS
+
+    problem = BUILTIN_PROBLEMS[problem_id]()
+    problem.reset(seed=seed)
+    th.manual_seed(seed)
+    np.random.default_rng(seed)
+    return problem
+
+
+def _sample_conditions(problem, n_samples: int, device, seed: int):  # type: ignore[no-untyped-def]
+    """Harness-owned conditions + held-out reference designs (agent never sees these)."""
+    from engiopt.dataset_sample_conditions import sample_conditions
+
+    conditions_tensor, sampled_conditions, sampled_designs_np, _ = sample_conditions(
+        problem=problem, n_samples=n_samples, device=device, seed=seed
+    )
+    # Reshape conditions to the (B, n_conds, 1, 1) layout the cGAN forward expects;
+    # this matches the canonical evaluate scripts (the agent's sample() receives
+    # exactly this tensor).
+    conditions_tensor = conditions_tensor.unsqueeze(-1).unsqueeze(-1)
+    return conditions_tensor, sampled_conditions, sampled_designs_np
+
+
+def _artifact_path(
+    *,
+    problem_id: str,
+    contract: AlgorithmContract,
+    seed: int,
+    wandb_entity: str | None,
+    wandb_project: str,
+) -> str:
+    """Resolve the wandb artifact path using the SAME convention the agent's
+    training script logged under (``{problem}_{algo}_{primary_model_type}:seed_{seed}``).
+
+    Keeping the name pinned to the contract is what lets the ``job_completed``
+    scorer gate protect against stale artifacts -- the functional track reuses the
+    canonical artifact name, so the same provenance argument applies.
+    """
+    name = contract.artifact_name(problem_id, contract.primary_model_type)
+    ref = f"{name}:seed_{seed}"
+    if wandb_entity:
+        return f"{wandb_entity}/{wandb_project}/{ref}"
+    return f"{wandb_project}/{ref}"
+
+
+def _download_checkpoint(  # noqa: PLR0913
+    *,
+    problem_id: str,
+    contract: AlgorithmContract,
+    seed: int,
+    wandb_entity: str | None,
+    wandb_project: str,
+    device,  # type: ignore[no-untyped-def]
+) -> tuple[Any, int]:
+    """Download the trained checkpoint from wandb; return ``(ckpt, latent_dim)``."""
+    import torch as th
+    import wandb
+
+    artifact_path = _artifact_path(
+        problem_id=problem_id,
+        contract=contract,
+        seed=seed,
+        wandb_entity=wandb_entity,
+        wandb_project=wandb_project,
+    )
+    api = wandb.Api()
+    artifact = api.artifact(artifact_path, type="model")
+    run = artifact.logged_by()
+    if run is None or not hasattr(run, "config"):
+        msg = f"Failed to retrieve the wandb run for artifact {artifact_path!r}."
+        raise FunctionalEvalError(msg)
+    artifact_dir = artifact.download()
+    ckpt_path = Path(artifact_dir) / contract.checkpoint_filename(
+        contract.primary_model_type
+    )
+    ckpt = th.load(ckpt_path, map_location=device)
+    try:
+        latent_dim = int(run.config["latent_dim"])
+    except (KeyError, TypeError, ValueError) as exc:
+        msg = f"wandb run config is missing a usable 'latent_dim': {exc}"
+        raise FunctionalEvalError(msg) from exc
+    return ckpt, latent_dim
+
+
+def _compute_metrics(  # type: ignore[no-untyped-def]
+    problem,
+    gen_designs,
+    dataset_designs,
+    sampled_conditions,
+    sigma: float,
+) -> dict[str, Any]:
+    """The FIXED oracle. Agent code never touches this path."""
+    from engiopt import metrics
+
+    return metrics.metrics(
+        problem,
+        gen_designs,
+        dataset_designs,
+        sampled_conditions,
+        sigma=sigma,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Adapter: load the agent's OWN model + run the agent's OWN sample()
+# ---------------------------------------------------------------------------
+
+
+def _build_and_load(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+    mod,
+    *,
+    contract: AlgorithmContract,
+    problem_contract: ProblemContract,
+    latent_dim: int,
+    ckpt: Any,
+    device,
+) -> nn.Module:
+    """Instantiate the agent's OWN primary class and load its OWN checkpoint.
+
+    This is the line that dissolves the eval-contract violation: the model class
+    comes from the candidate the agent wrote, so ``load_state_dict`` is
+    self-consistent regardless of how the architecture diverges from canonical.
+    """
+    class_name = contract.class_names[contract.primary_model_type]
+    model_cls = getattr(mod, class_name, None)
+    if model_cls is None or not isinstance(model_cls, type):
+        msg = (
+            f"Candidate module does not expose a `{class_name}` class at top level "
+            f"(needed to load the trained checkpoint)."
+        )
+        raise FunctionalEvalError(msg)
+
+    try:
+        model = construct_model(
+            model_cls,
+            latent_dim=latent_dim,
+            problem=problem_contract,
+            family=contract.family,
+        )
+    except Exception as exc:  # surface any construction failure verbatim
+        msg = f"Could not construct the candidate's `{class_name}`: {exc}"
+        raise FunctionalEvalError(msg) from exc
+
+    key = contract.effective_primary_checkpoint_key
+    if isinstance(ckpt, dict) and key in ckpt:
+        state = ckpt[key]
+    elif isinstance(ckpt, dict) and "state_dict" in ckpt:
+        state = ckpt["state_dict"]
+    else:
+        state = ckpt
+
+    try:
+        model.load_state_dict(state)
+    except Exception as exc:  # a self-consistent model should load its own ckpt cleanly
+        msg = (
+            f"Candidate's `{class_name}` failed to load its own checkpoint "
+            f"(key {key!r}): {exc}. The training script and the model class are "
+            f"not self-consistent."
+        )
+        raise FunctionalEvalError(msg) from exc
+
+    model.eval()
+    model.to(device)
+    return model
+
+
+def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+    mod,
+    model: nn.Module,
+    conditions_tensor,
+    *,
+    n_samples: int,
+    latent_dim: int,
+    design_shape: tuple[int, ...],
+    device,
+) -> np.ndarray:
+    """Call the agent's OWN ``sample()`` and validate the output is scoreable.
+
+    The harness does NOT reshape or clip -- producing designs of the right shape in
+    the design space is part of the generation procedure the agent must get right.
+    We validate shape + finiteness so a malformed sampler fails loudly instead of
+    poisoning the oracle.
+    """
+    import numpy as np
+
+    sampler = getattr(mod, "sample", None)
+    if sampler is None or not callable(sampler):
+        msg = (
+            "Candidate module does not expose a callable `sample()` at top level. "
+            "The functional track requires a sample(model, conditions_tensor, "
+            "n_samples, latent_dim, design_shape, device) adapter."
+        )
+        raise FunctionalEvalError(msg)
+
+    try:
+        gen = sampler(
+            model,
+            conditions_tensor,
+            n_samples,
+            latent_dim,
+            design_shape,
+            device,
+        )
+    except Exception as exc:  # the agent's sampler may raise anything
+        msg = f"Candidate `sample()` raised: {exc}"
+        raise FunctionalEvalError(msg) from exc
+
+    gen_np = np.asarray(gen, dtype=float)
+    expected = (n_samples, *tuple(design_shape))
+    if gen_np.shape != expected:
+        msg = (
+            f"Candidate `sample()` returned shape {gen_np.shape}, expected "
+            f"{expected} (n_samples, *design_shape)."
+        )
+        raise FunctionalEvalError(msg)
+    if not np.all(np.isfinite(gen_np)):
+        msg = "Candidate `sample()` returned non-finite values (nan/inf)."
+        raise FunctionalEvalError(msg)
+    return gen_np
+
+
+def _conditioning_std(gen_designs: np.ndarray) -> float:
+    """Mean per-pixel std across the batch -- a cheap degeneracy diagnostic.
+
+    A sampler that ignores its conditions and emits one memorized design collapses
+    this toward zero. Recorded (not gated) here; the v2 anti-cheat pass turns it
+    into a ``model_quality`` gate.
+    """
+    import numpy as np
+
+    if len(gen_designs) < 2:  # noqa: PLR2004 -- std is undefined for a single sample
+        return float("nan")
+    return float(np.std(gen_designs, axis=0).mean())
+
+
+def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+    output_csv: str,
+    metrics_dict: dict[str, Any],
+    *,
+    seed: int,
+    problem_id: str,
+    algorithm: str,
+    n_samples: int,
+    sigma: float,
+    conditioning_std: float,
+) -> None:
+    """Append a metrics row in the schema ``_parse_eval_csv`` consumes."""
+    import pandas as pd
+
+    row = dict(metrics_dict)
+    row.update(
+        {
+            "seed": seed,
+            "problem_id": problem_id,
+            "model_id": algorithm,
+            "n_samples": n_samples,
+            "sigma": sigma,
+            "eval_mode": "functional",
+            "conditioning_std": conditioning_std,
+        }
+    )
+    out_path = Path(output_csv)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    write_header = not out_path.exists()
+    pd.DataFrame([row]).to_csv(out_path, mode="a", header=write_header, index=False)
+
+
+# ---------------------------------------------------------------------------
+# Orchestrator
+# ---------------------------------------------------------------------------
+
+
+def run_functional_eval(  # noqa: PLR0913, PLR0911
+    *,
+    problem_id: str,
+    algorithm: str,
+    seed: int,
+    n_samples: int,
+    sigma: float,
+    candidate_path: str,
+    wandb_entity: str | None,
+    wandb_project: str,
+    output_csv: str,
+) -> dict[str, Any]:
+    """Score the agent's trained model through its OWN sampler + the fixed oracle.
+
+    Writes a metrics row to ``output_csv`` in the same schema the canonical path
+    produces (so ``evaluate_model`` parses both identically), and returns a small
+    status dict. Any failure to *run* the evaluation is reported as
+    ``success=False`` with an ``error`` -- never a silent zero.
+    """
+    if not candidate_path:
+        return {
+            "success": False,
+            "error": "functional eval requires `candidate_path` (the script the agent wrote).",
+        }
+    if not Path(candidate_path).exists():
+        return {
+            "success": False,
+            "error": f"candidate_path does not exist: {candidate_path}",
+        }
+    if algorithm not in ALGORITHM_MANIFEST:
+        return {
+            "success": False,
+            "error": f"no algorithm contract for {algorithm!r}.",
+        }
+    if problem_id not in PROBLEM_MANIFEST:
+        return {
+            "success": False,
+            "error": f"no problem contract for {problem_id!r}.",
+        }
+
+    contract = ALGORITHM_MANIFEST[algorithm]
+    problem_contract = PROBLEM_MANIFEST[problem_id]
+
+    try:
+        device = _select_device()
+        problem = _build_problem(problem_id, seed)
+        conditions_tensor, sampled_conditions, sampled_designs_np = _sample_conditions(
+            problem, n_samples, device, seed
+        )
+        design_shape = tuple(problem.design_space.shape)
+
+        ckpt, latent_dim = _download_checkpoint(
+            problem_id=problem_id,
+            contract=contract,
+            seed=seed,
+            wandb_entity=wandb_entity,
+            wandb_project=wandb_project,
+            device=device,
+        )
+
+        mod = _import_candidate(Path(candidate_path))
+        model = _build_and_load(
+            mod,
+            contract=contract,
+            problem_contract=problem_contract,
+            latent_dim=latent_dim,
+            ckpt=ckpt,
+            device=device,
+        )
+        gen_designs_np = sample_designs(
+            mod,
+            model,
+            conditions_tensor,
+            n_samples=n_samples,
+            latent_dim=latent_dim,
+            design_shape=design_shape,
+            device=device,
+        )
+        cond_std = _conditioning_std(gen_designs_np)
+        metrics_dict = _compute_metrics(
+            problem, gen_designs_np, sampled_designs_np, sampled_conditions, sigma
+        )
+    except FunctionalEvalError as exc:
+        return {"success": False, "error": str(exc)}
+    except Exception as exc:  # any unexpected failure → success=False, never a silent 0
+        logger.debug("functional eval failed", exc_info=True)
+        return {"success": False, "error": f"functional eval failed: {exc}"}
+
+    _write_metrics_csv(
+        output_csv,
+        metrics_dict,
+        seed=seed,
+        problem_id=problem_id,
+        algorithm=algorithm,
+        n_samples=n_samples,
+        sigma=sigma,
+        conditioning_std=cond_std,
+    )
+    return {
+        "success": True,
+        "output_csv": output_csv,
+        "stdout": (
+            f"functional eval: sampled {n_samples} designs from the candidate's own "
+            f"model; conditioning_std={cond_std:.4g}"
+        ),
+    }
