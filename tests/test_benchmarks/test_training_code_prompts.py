@@ -444,10 +444,36 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     assert "`algo_label` default in Args" in text  # instruction: set the default...
     assert "does not pass it" in text  # ...because the runner supplies no CLI flag
     assert "args.algo_label" in text  # the run name uses it
+    # Run name follows engiopt's convention {problem}__{algo}__{seed}__{ts} -- a
+    # BARE seed number (like the canonical cgan runs), not a "seedN" prefix.
+    assert "{args.problem_id}__{args.algo_label}__{args.seed}__" in text
+    assert "seed{args.seed}" not in text
     assert '"tier": "t6"' in text  # tier logged to config
     # The run NAME no longer embeds the bare family id (__{args.algo}__ was the old
     # misleading name); the artifact name still uses _{args.algo}_generator.
     assert "__{args.algo}__" not in text
     assert 'f"{args.problem_id}_{args.algo}_generator"' in text
+    # Design visualisation: a harness-provided, algorithm-agnostic grid logger drives
+    # the agent's sample() and logs to the wandb "designs" panel. It reproduces
+    # engiopt's EXACT view -- a 5x5 grid of 25 designs, each subplot titled with its
+    # condition key:value pairs -- fired once post-training + a progression hook.
+    assert "def log_design_grid(" in text  # the provided helper
+    assert "wandb.Image(" in text  # it logs an image to wandb
+    assert '"designs"' in text  # the media panel key (matches engiopt)
+    assert "log_design_grid(generator" in text  # harness calls it after training
+    assert "`log_design_grid(...)` helper" in text  # the contract mentions it
+    # Exact-engiopt-view invariants (must match templates/*/*.py's B7 logging):
+    assert "subplots(5, 5, figsize=(12, 12))" in text  # 25-design 5x5 grid, 12x12
+    assert "title.set_text(" in text  # per-subplot condition-value titles
+    assert "conditions_keys" in text  # title names + the harness call pass them
+    assert "sample_interval" in text  # the progression cadence (Args + guidance)
+    # The grid logger no-ops under the offline dryrun (WANDB_MODE=offline) so the
+    # per-batch --sample-interval 1 render can't make the CPU dryrun crawl.
+    assert 'os.environ.get("WANDB_MODE"' in text
+    # It ALWAYS logs under the single "designs" key (no `tag` param to override) so
+    # wandb renders ONE panel with a step slider -- not many per-step panels.
+    assert 'wandb.log({"designs": wandb.Image(' in text
+    assert "SLIDER" in text or "slider" in text  # guidance explains the mechanism
+    assert "per-step keys" in text  # guidance warns against fragmenting the panel
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []

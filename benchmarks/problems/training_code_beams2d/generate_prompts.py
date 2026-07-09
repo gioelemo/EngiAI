@@ -140,6 +140,8 @@ class Args:
     seed: int = 1
     n_epochs: int = 200
     batch_size: int = 32
+    sample_interval: int = 400    # log a 25-design grid every N batches (engiopt's
+                                  # progression); the harness also logs one at the end
     latent_dim: int = 32          # the functional eval reads this from the wandb config
     track: bool = False           # --track enables wandb logging
     save_model: bool = False      # --save-model writes + logs the checkpoint
@@ -167,6 +169,57 @@ class Args:
 # =====================================================================
 
 
+def log_design_grid(model, conditions_tensor, latent_dim, design_shape,
+                    conditions_keys, device):
+    \"\"\"Log engiopt's EXACT designs view to wandb: a 5x5 grid of 25 generated
+    designs, each subplot titled with its condition key:value pairs, under the
+    "designs" key. Algorithm-agnostic -- it drives YOUR top-level sample(). The
+    harness calls this once post-training; call it every args.sample_interval
+    batches inside your loop (guarded by args.track) for engiopt's progression.\"\"\"
+    # Skip when wandb is offline -- the local validation dryrun forces
+    # WANDB_MODE=offline, and an offline run has no UI to show designs in. Without
+    # this, the dryrun's --sample-interval 1 would render a grid every batch and
+    # crawl on CPU. The real cluster run is online, so designs log normally there.
+    if os.environ.get("WANDB_MODE", "").lower() == "offline":
+        return
+    import matplotlib
+
+    matplotlib.use("Agg")  # headless GPU node -- force a non-interactive backend
+    import matplotlib.pyplot as plt
+
+    n = min(25, conditions_tensor.shape[0])
+    designs = sample(model, conditions_tensor[:n], n, latent_dim, design_shape, device)
+    if hasattr(designs, "detach"):
+        designs = designs.detach().cpu().numpy()
+    designs = np.asarray(designs).reshape(n, *design_shape)
+    conds = conditions_tensor[:n]
+    if hasattr(conds, "detach"):
+        conds = conds.detach().cpu().numpy()
+    conds = np.asarray(conds).reshape(n, -1)  # [n, n_conds]
+    n_c = conds.shape[1]  # bound titles to actual columns (never IndexError)
+    fig, axes = plt.subplots(5, 5, figsize=(12, 12))
+    for j, ax in enumerate(axes.flatten()):
+        ax.set_xticks([])
+        ax.set_yticks([])
+        if j < n:
+            ax.imshow(designs[j])
+            title = "\\n ".join(
+                f"{k}: {conds[j][i]:.2f}"
+                for i, k in enumerate(conditions_keys)
+                if i < n_c
+            )
+            ax.title.set_text(title)
+    fig.tight_layout()
+    os.makedirs("images", exist_ok=True)
+    fname = "images/designs.png"
+    fig.savefig(fname)
+    plt.close(fig)
+    # ALWAYS the same "designs" key -> wandb renders ONE media panel with a step
+    # SLIDER across the run (engiopt's view). Logging per-step keys (e.g.
+    # f"progression_step_{i}") instead makes many separate panels with no slider.
+    wandb.log({"designs": wandb.Image(fname)})
+
+
 if __name__ == "__main__":
     args = tyro.cli(Args)
 
@@ -185,10 +238,11 @@ if __name__ == "__main__":
     if args.track:
         # config logs latent_dim (the functional eval reads it back) + algo_label &
         # tier so the novel run is identifiable. The run NAME uses algo_label, so it
-        # reads e.g. beams2d__lsgan__seed1__... instead of the canonical family id.
+        # reads e.g. beams2d__lsgan__1__... -- the engiopt run-name convention
+        # ({problem}__{algo}__{seed}__{ts}), just with algo_label as the algo.
         wandb.init(project=args.wandb_project, entity=args.wandb_entity,
                    config={**vars(args), "tier": "t6"}, save_code=True,
-                   name=f"{args.problem_id}__{args.algo_label}__seed{args.seed}__{int(time.time())}")
+                   name=f"{args.problem_id}__{args.algo_label}__{args.seed}__{int(time.time())}")
 
     # Training data: flattened optimal designs + the conditioning columns.
     ds = problem.dataset.with_format("torch", device=device)["train"]
@@ -200,7 +254,13 @@ if __name__ == "__main__":
 
     # ---- TRAIN your algorithm here: instantiate your Generator (defined at
     # ---- module scope above), move it to `device`, and train it on `loader`
-    # ---- for args.n_epochs. Then assign the trained instance:
+    # ---- for args.n_epochs.
+    # ---- For engiopt's TRAINING-PROGRESSION view, every args.sample_interval
+    # ---- batches (guarded by args.track) take a conditions batch `c` of shape
+    # ---- [B, n_conds, 1, 1] and call:
+    # ----   log_design_grid(generator, c, args.latent_dim, design_shape,
+    # ----                   problem.conditions_keys, device)
+    # ---- Then assign the trained instance:
     generator = ...  # <- your trained Generator instance
 
     # Checkpoint + artifact (I/O contract -- keep this verbatim):
@@ -210,6 +270,20 @@ if __name__ == "__main__":
             art = wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")
             art.add_file("generator.pth")
             wandb.log_artifact(art, aliases=[f"seed_{args.seed}"])
+
+    # Log engiopt's 25-design "designs" grid to wandb (via log_design_grid above).
+    # Best-effort AFTER the checkpoint, so a plotting hiccup can never block scoring.
+    # For engiopt's training PROGRESSION, also call log_design_grid(...) every
+    # args.sample_interval batches inside your loop (see the TRAIN section above).
+    if args.track:
+        try:
+            cond_cols = next(iter(loader))[1:]  # the conditioning columns of a batch
+            conds = th.stack([c.float() for c in cond_cols], dim=1)  # [B, n_conds]
+            conds = conds.unsqueeze(-1).unsqueeze(-1).to(device)  # [B, n_conds, 1, 1]
+            log_design_grid(generator, conds, args.latent_dim, design_shape,
+                            problem.conditions_keys, device)
+        except Exception as exc:  # noqa: BLE001 -- visualisation must never crash a run
+            print(f"[designs] grid logging skipped: {exc}")
 
     if args.track:
         wandb.finish()
@@ -364,6 +438,13 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         '(e.g. "lsgan") -- the cluster runner does not pass it, so that default '
         "names the wandb run and is logged to config (the artifact name is "
         "unaffected).\n"
+        "  - a `log_design_grid(...)` helper reproduces engiopt's designs view (a "
+        "5x5 grid of 25 designs, each titled with its condition key:value pairs), "
+        'always logged under the single "designs" key so wandb shows ONE panel '
+        "with a step SLIDER. The harness logs one grid after training; call it "
+        "every args.sample_interval batches in your loop to fill the slider with a "
+        "progression (needs --track). Do NOT log per-step keys or your own "
+        "wandb.Image -- that makes many separate panels with no slider.\n"
         "Train it on Beams2D. You are scored on the QUALITY of the designs your "
         "sampler produces (via evaluate_model), NOT on matching any reference."
     ),
@@ -476,6 +557,15 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "cluster runner does not pass it, so that default names the wandb run and is "
         "logged to the run config so the novel model is identifiable; it does NOT "
         "change the `{problem}_{algo}_generator` artifact name the eval downloads.\n"
+        "  - design visualisation: a `log_design_grid(...)` helper (algorithm-"
+        "agnostic, driven by your `sample()`) reproduces engiopt's EXACT designs "
+        "view -- a 5x5 grid of 25 generated designs, each subplot titled with its "
+        'condition key:value pairs, ALWAYS logged under the single "designs" key '
+        "so wandb shows ONE media panel with a step SLIDER (not many panels). The "
+        "harness fires it once after training; for engiopt's training PROGRESSION "
+        "call it every args.sample_interval batches inside your loop (guarded by "
+        "--track) -- do NOT use per-step keys or your own wandb.Image logging. "
+        "Purely visualisation -- it does not affect scoring.\n"
         "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
         "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "
         "-- so make it train well and condition on its inputs. Do NOT compute your own "
