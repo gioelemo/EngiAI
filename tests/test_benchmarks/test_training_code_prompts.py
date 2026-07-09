@@ -466,5 +466,10 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     # The grid logger no-ops under the offline dryrun (WANDB_MODE=offline) so the
     # per-batch --sample-interval 1 render can't make the CPU dryrun crawl.
     assert 'os.environ.get("WANDB_MODE"' in text
+    # It ALWAYS logs under the single "designs" key (no `tag` param to override) so
+    # wandb renders ONE panel with a step slider -- not many per-step panels.
+    assert 'wandb.log({"designs": wandb.Image(' in text
+    assert "SLIDER" in text or "slider" in text  # guidance explains the mechanism
+    assert "per-step keys" in text  # guidance warns against fragmenting the panel
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []

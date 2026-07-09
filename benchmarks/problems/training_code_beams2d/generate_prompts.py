@@ -170,7 +170,7 @@ class Args:
 
 
 def log_design_grid(model, conditions_tensor, latent_dim, design_shape,
-                    conditions_keys, device, *, tag="designs"):
+                    conditions_keys, device):
     \"\"\"Log engiopt's EXACT designs view to wandb: a 5x5 grid of 25 generated
     designs, each subplot titled with its condition key:value pairs, under the
     "designs" key. Algorithm-agnostic -- it drives YOUR top-level sample(). The
@@ -211,10 +211,13 @@ def log_design_grid(model, conditions_tensor, latent_dim, design_shape,
             ax.title.set_text(title)
     fig.tight_layout()
     os.makedirs("images", exist_ok=True)
-    fname = f"images/{tag}.png"
+    fname = "images/designs.png"
     fig.savefig(fname)
     plt.close(fig)
-    wandb.log({tag: wandb.Image(fname)})
+    # ALWAYS the same "designs" key -> wandb renders ONE media panel with a step
+    # SLIDER across the run (engiopt's view). Logging per-step keys (e.g.
+    # f"progression_step_{i}") instead makes many separate panels with no slider.
+    wandb.log({"designs": wandb.Image(fname)})
 
 
 if __name__ == "__main__":
@@ -435,10 +438,12 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         "names the wandb run and is logged to config (the artifact name is "
         "unaffected).\n"
         "  - a `log_design_grid(...)` helper reproduces engiopt's designs view (a "
-        "5x5 grid of 25 designs, each titled with its condition key:value pairs). "
-        "The harness logs one grid after training; call it every "
-        "args.sample_interval batches in your loop for engiopt's training "
-        "progression (needs --track).\n"
+        "5x5 grid of 25 designs, each titled with its condition key:value pairs), "
+        'always logged under the single "designs" key so wandb shows ONE panel '
+        "with a step SLIDER. The harness logs one grid after training; call it "
+        "every args.sample_interval batches in your loop to fill the slider with a "
+        "progression (needs --track). Do NOT log per-step keys or your own "
+        "wandb.Image -- that makes many separate panels with no slider.\n"
         "Train it on Beams2D. You are scored on the QUALITY of the designs your "
         "sampler produces (via evaluate_model), NOT on matching any reference."
     ),
@@ -554,10 +559,12 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "  - design visualisation: a `log_design_grid(...)` helper (algorithm-"
         "agnostic, driven by your `sample()`) reproduces engiopt's EXACT designs "
         "view -- a 5x5 grid of 25 generated designs, each subplot titled with its "
-        'condition key:value pairs, logged under "designs". The harness fires it '
-        "once after training; for engiopt's training PROGRESSION call it every "
-        "args.sample_interval batches inside your loop (guarded by --track). Purely "
-        "visualisation -- it does not affect scoring.\n"
+        'condition key:value pairs, ALWAYS logged under the single "designs" key '
+        "so wandb shows ONE media panel with a step SLIDER (not many panels). The "
+        "harness fires it once after training; for engiopt's training PROGRESSION "
+        "call it every args.sample_interval batches inside your loop (guarded by "
+        "--track) -- do NOT use per-step keys or your own wandb.Image logging. "
+        "Purely visualisation -- it does not affect scoring.\n"
         "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
         "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "
         "-- so make it train well and condition on its inputs. Do NOT compute your own "
