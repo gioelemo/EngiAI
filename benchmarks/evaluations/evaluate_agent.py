@@ -72,6 +72,9 @@ def _get_rag_dir(rag_mode: str) -> str:
 
 
 # Import output quality scorers
+from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    PROMPT_STYLES as _TRAINING_CODE_PROMPT_STYLES,
+)
 from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
 from benchmarks.shared.scorers import (  # noqa: E402
     score_hpc_workflow,
@@ -99,6 +102,12 @@ from src.utils.weave_integration import init_weave  # noqa: E402
 # so cgan_cnn_2d and diffusion_2d_cond are symmetric; this constant only selects
 # the default and no longer affects the path/filename shape.
 TRAINING_CODE_DEFAULT_ALGORITHM = "cgan_cnn_2d"
+
+# The training_code_beams2d prompt styles (tier x verbosity, incl. the functional
+# *-func tiers and t6). Derived from generate_prompts.PROMPT_STYLES so a new style
+# auto-wires into --prompt-style here (and in extract_data / compute_hpc_metrics)
+# without a hardcoded-list edit -- the gap that needed manual patching in #285/#287.
+TRAINING_CODE_STYLES = sorted(_TRAINING_CODE_PROMPT_STYLES)
 
 
 def _algorithm_path_parts(problem: str, algorithm: str) -> list[str]:
@@ -588,22 +597,9 @@ def parse_arguments() -> argparse.Namespace:
             "hpc-train-diff",
             "hpc-train-natural-cgan",
             "hpc-train-natural-diff",
-            # training_code_beams2d: tier x verbosity (see
-            # benchmarks/problems/training_code_beams2d/generate_prompts.py).
-            "t2-terse",
-            "t2-verbose",
-            "t3-terse",
-            "t3-verbose",
-            "t4-terse",
-            "t4-verbose",
-            "t5-terse",
-            "t5-verbose",
-            # Functional tiers (cgan-only): the agent also authors the sample()
-            # adapter and the model is scored via eval_mode="functional".
-            "t4-func-terse",
-            "t4-func-verbose",
-            "t5-func-terse",
-            "t5-func-verbose",
+            # training_code_beams2d tier x verbosity (incl. *-func + t6),
+            # derived from generate_prompts.PROMPT_STYLES.
+            *TRAINING_CODE_STYLES,
         ],
         help="Prompt style to use (default: full). Determines optimal tool sequence expectations.",
     )
