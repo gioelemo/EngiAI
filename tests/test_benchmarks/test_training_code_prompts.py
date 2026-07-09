@@ -437,5 +437,16 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     # cGAN body (these identifiers are cGAN-implementation-only).
     assert "ConvTranspose2d" not in text
     assert "crit_adv" not in text
+    # Run identity: an agent-owned algo_label names the wandb run + is logged to
+    # config (with tier), so the novel model isn't stored under the canonical family
+    # id. The label does NOT touch the artifact name -- that stays keyed on --algo.
+    assert "algo_label" in text  # the Args field
+    assert "`algo_label` in Args" in text  # the instruction to set it
+    assert "args.algo_label" in text  # the run name uses it
+    assert '"tier": "t6"' in text  # tier logged to config
+    # The run NAME no longer embeds the bare family id (__{args.algo}__ was the old
+    # misleading name); the artifact name still uses _{args.algo}_generator.
+    assert "__{args.algo}__" not in text
+    assert 'f"{args.problem_id}_{args.algo}_generator"' in text
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []
