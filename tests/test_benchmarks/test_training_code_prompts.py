@@ -421,9 +421,13 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     assert "candidate_path=" in text
     assert "evaluate_model" in text
     assert "do NOT compute your own metrics" in text
-    # NO template is embedded (the whole point of spec-only).
-    assert "```python" not in text
+    # NOT a fill-the-blanks template: no blanked reference is embedded.
     assert "partially-blanked" not in text
     assert "# BLANK" not in text
+    # The provided I/O harness IS included (so the agent doesn't reverse-engineer
+    # the EngiBench dataset API), but the agent authors the algorithm itself.
+    assert "BUILTIN_PROBLEMS" in text
+    assert "problem.dataset" in text
+    assert "YOUR NOVEL ALGORITHM" in text
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []

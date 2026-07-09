@@ -113,6 +113,82 @@ def _is_spec_only_tier(tier: str) -> bool:
     return tier in _SPEC_ONLY_TIERS
 
 
+# Provided I/O harness for T6: the non-algorithmic plumbing (CLI Args, EngiBench
+# dataset loading, wandb config + checkpoint) that every engiopt script shares.
+# Embedded verbatim in the T6 prompt so the agent doesn't have to reverse-engineer
+# the EngiBench dataset API -- the failure mode of the first T6 runs (one model
+# hallucinated `engibench.dataset`; another wrote ~12 probe scripts to discover it).
+# The agent still invents the model / loss / training loop, which is where the
+# novelty must be. Kept accurate to templates/cgan_cnn_2d/cgan_cnn_2d.py.
+_T6_BOILERPLATE = """\
+import dataclasses
+import os
+import time
+
+import torch as th
+import tyro
+import wandb
+from engibench.utils.all_problems import BUILTIN_PROBLEMS
+
+
+@dataclasses.dataclass
+class Args:
+    problem_id: str = "beams2d"
+    algo: str = os.path.basename(__file__)[: -len(".py")]
+    seed: int = 1
+    n_epochs: int = 200
+    batch_size: int = 32
+    latent_dim: int = 32          # the functional eval reads this from the wandb config
+    track: bool = False           # --track enables wandb logging
+    save_model: bool = False      # --save-model writes + logs the checkpoint
+    wandb_project: str = "engiopt"
+    wandb_entity: str | None = None
+    # Add your own hyperparameters (lr, betas, ...) as extra fields here.
+
+
+if __name__ == "__main__":
+    args = tyro.cli(Args)
+
+    problem = BUILTIN_PROBLEMS[args.problem_id]()
+    problem.reset(seed=args.seed)
+    design_shape = problem.design_space.shape      # e.g. (50, 100)
+    n_conds = len(problem.conditions_keys)         # e.g. 4
+
+    th.manual_seed(args.seed)
+    device = th.device("cuda" if th.cuda.is_available() else "cpu")
+
+    if args.track:
+        # config=vars(args) logs latent_dim, which the functional eval reads back.
+        wandb.init(project=args.wandb_project, entity=args.wandb_entity,
+                   config=vars(args), save_code=True,
+                   name=f"{args.problem_id}__{args.algo}__{args.seed}__{int(time.time())}")
+
+    # Training data: flattened optimal designs + the conditioning columns.
+    ds = problem.dataset.with_format("torch", device=device)["train"]
+    ds = th.utils.data.TensorDataset(
+        ds["optimal_design"][:].flatten(1),
+        *[ds[key][:] for key in problem.conditions_keys],
+    )
+    loader = th.utils.data.DataLoader(ds, batch_size=args.batch_size, shuffle=True)
+
+    # =====================================================================
+    # YOUR NOVEL ALGORITHM GOES HERE. Build your Generator (conditional,
+    # __init__(latent_dim, n_conds, design_shape)), train it on `loader` for
+    # args.n_epochs, and keep everything sample() needs inside it. Also define
+    # the top-level `Generator` alias + the `sample(...)` adapter per the spec.
+    # =====================================================================
+    generator = ...  # <- your model, on `device`, trained above
+
+    # Checkpoint + artifact (I/O contract -- keep this verbatim):
+    if args.save_model:
+        th.save({"generator": generator.state_dict()}, "generator.pth")
+        if args.track:
+            art = wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")
+            art.add_file("generator.pth")
+            wandb.log_artifact(art, aliases=[f"seed_{args.seed}"])
+"""
+
+
 _CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t2": {
         "blanked_regions": ["B2", "B6", "B7"],
@@ -716,6 +792,12 @@ def _build_prompt(
             f"{wiring_block}"
             f"Interface specification (your training module MUST satisfy this):\n"
             f"{contract}\n\n"
+            f"Provided I/O harness -- use this CLI / dataset-loading / checkpoint "
+            f"plumbing VERBATIM (it is the boilerplate every engiopt script shares; "
+            f"do NOT reinvent or reverse-engineer the EngiBench dataset API). Design "
+            f"your OWN Generator, sample(), loss, and training loop in the marked "
+            f"section -- that is where the novelty must be:\n"
+            f"```python\n{_T6_BOILERPLATE}\n```\n\n"
             f"Write the complete training script with `write_training_script`, then "
             f"{validate_clause}, then submit a single full training job to the Euler "
             f"HPC cluster with seed {seed} -- do not submit a separate cluster dry-run "
