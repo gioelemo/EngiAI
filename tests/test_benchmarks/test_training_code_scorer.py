@@ -802,3 +802,25 @@ def test_canonical_track_has_no_integrity_gate():
     assert result["model_quality_passed"] is True
     assert result["sampler_degenerate"] is False
     assert result["eval_output_std"] is None
+
+
+# --- code novelty diagnostic (T6) -------------------------------------------
+
+
+@pytest.mark.unit
+def test_code_novelty_recorded_from_script_path(tmp_path):
+    """A candidate on disk yields a recorded code_novelty in [0, 1]."""
+    cand = tmp_path / "novel_algo.py"
+    cand.write_text("import os\n\nx = [i for i in range(3)]\nprint(x, os.getpid())\n")
+    messages = [
+        _tool_msg("write_training_script", {"success": True, "script_path": str(cand)})
+    ]
+    result = _score(messages)
+    assert result["code_novelty"] is not None
+    assert 0.0 <= result["code_novelty"] <= 1.0
+
+
+@pytest.mark.unit
+def test_code_novelty_none_without_candidate():
+    """No write/validate script_path -> code_novelty is None (inconclusive)."""
+    assert _score([])["code_novelty"] is None

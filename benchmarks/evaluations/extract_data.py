@@ -99,6 +99,12 @@ TRAINING_CODE_OUTPUT_FIELDS = [
     "resolved_at_1",
     "resolved_at_2",
     "resolved_at_3",
+    # Functional-track diagnostics (None on the canonical track): anti-cheat
+    # (PR #286) + T6 structural novelty vs the engiopt cgan reference.
+    "sampler_degenerate",
+    "eval_output_std",
+    "eval_conditioning_response",
+    "code_novelty",
 ]
 
 

@@ -54,7 +54,21 @@ from typing import Any
 
 from langchain_core.messages import ToolMessage
 
+from benchmarks.shared.novelty import code_novelty
+
 logger = logging.getLogger(__name__)
+
+# The engiopt cgan reference the T6 "open synthesis" tier must NOT reproduce.
+# Structural novelty of the final candidate vs this file is a recorded diagnostic.
+_CGAN_REFERENCE_TEMPLATE = (
+    Path(__file__).resolve().parents[3]
+    / "benchmarks"
+    / "problems"
+    / "training_code_beams2d"
+    / "templates"
+    / "cgan_cnn_2d"
+    / "cgan_cnn_2d.py"
+)
 
 # Weights mirror problem_registry's score_categories for training_code_beams2d.
 # Keep in sync if those change.
@@ -284,6 +298,29 @@ def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> boo
     return any(m.get("status") == "completed" for m in monitors)
 
 
+def _code_novelty(messages: list) -> float | None:
+    """Structural novelty of the final candidate vs the engiopt cgan reference.
+
+    Best-effort recorded diagnostic (NOT a gate, NOT in the composite): reads the
+    candidate from the ``write_training_script`` / ``validate_training_script``
+    ``script_path`` on disk (present during a live eval) and the in-repo reference
+    template, and returns 1.0 (novel) .. 0.0 (structurally identical). ``None`` if
+    either can't be read/parsed (e.g. a Weave replay where the file is gone). Most
+    meaningful for the spec-only T6 tier; the fill-blank tiers score near 0.
+    """
+    path = _last_tool_result(messages, "write_training_script").get(
+        "script_path"
+    ) or _last_tool_result(messages, "validate_training_script").get("script_path")
+    if not path:
+        return None
+    try:
+        candidate_src = Path(path).read_text()
+        reference_src = _CGAN_REFERENCE_TEMPLATE.read_text()
+    except OSError:
+        return None
+    return code_novelty(candidate_src, [reference_src])
+
+
 def _evaluate_model_metrics(messages: list) -> dict[str, float]:
     """Pull metric values out of ``evaluate_model``'s result dict.
 
@@ -409,6 +446,9 @@ def score_training_code(
     )
     # Functional-track anti-cheat diagnostics (empty dict on the canonical track).
     integrity = _eval_integrity(messages)
+    # Structural novelty vs the engiopt cgan reference (diagnostic; most meaningful
+    # for T6 open synthesis -- fill-blank tiers score near 0 by design).
+    novelty = _code_novelty(messages)
 
     # Self-correction budget metrics (diagnostic; NOT part of the composite, so the
     # weighted training_code_score stays comparable to runs predating the budget).
@@ -487,5 +527,7 @@ def score_training_code(
         "sampler_degenerate": bool(integrity.get("degenerate", False)),
         "eval_output_std": integrity.get("output_std"),
         "eval_conditioning_response": integrity.get("conditioning_response"),
+        # Structural novelty vs the engiopt cgan reference (None if unavailable).
+        "code_novelty": novelty,
         "example_id": example_id,
     }
