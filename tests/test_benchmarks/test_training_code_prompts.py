@@ -410,6 +410,11 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     assert "Generator(nn.Module)" in text
     assert "sample(model" in text
     assert 'f"{args.problem_id}_{args.algo}_generator"' in text  # artifact convention
+    # Eval preconditions the agent can't infer from the reference: latent_dim must
+    # be in the wandb run config (functional_eval reads run.config["latent_dim"]),
+    # and everything sample() needs must live in the single checkpointed Generator.
+    assert "wandb run config" in text
+    assert "single `Generator`" in text
     # Functional eval wiring.
     assert "require_sample=True" in text
     assert "eval_mode='functional'" in text

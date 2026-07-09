@@ -253,6 +253,10 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         '  - save `{"generator": model.state_dict()}` to `generator.pth` and log a '
         'wandb artifact `f"{args.problem_id}_{args.algo}_generator"` with alias '
         '`f"seed_{args.seed}"`.\n'
+        "  - the eval reads `latent_dim` from the wandb run config, so log it there "
+        "(e.g. `wandb.init(config=vars(args))` with a `latent_dim` field); it is the "
+        "`latent_dim` your `sample()` receives. Everything `sample()` needs must live "
+        'in the single `Generator` you checkpoint under "generator".\n'
         "Train it on Beams2D. You are scored on the QUALITY of the designs your "
         "sampler produces (via evaluate_model), NOT on matching any reference."
     ),
@@ -334,7 +338,7 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "/ energy-based / your own) -- any method is allowed behind the fixed "
         "interface below. Do NOT reproduce engiopt's reference cGAN.\n"
         "Beams2D facts: design_shape = problem.design_space.shape (H x W, single "
-        "channel); n_conds = len(problem.conditions_keys) = 4; load the dataset via "
+        "channel); n_conds = len(problem.conditions_keys); load the dataset via "
         "EngiBench (the optimal_design field + the conditions_keys), same as any "
         "engiopt training script.\n"
         "Required interface (your module MUST satisfy ALL of it):\n"
@@ -352,7 +356,14 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         '  - checkpoint (when --save-model): `th.save({"generator": '
         'model.state_dict()}, "generator.pth")`, then (when --track) log a wandb '
         'artifact named `f"{args.problem_id}_{args.algo}_generator"` and '
-        '`wandb.log_artifact(..., aliases=[f"seed_{args.seed}"])`.\n'
+        '`wandb.log_artifact(..., aliases=[f"seed_{args.seed}"])`. Everything '
+        "`sample()` needs must live in that single `Generator` state_dict (one "
+        "nn.Module) -- a multi-module design must be packaged into it.\n"
+        "  - wandb config: the eval reads `latent_dim` from the wandb run config "
+        '(`run.config["latent_dim"]`), NOT from the checkpoint, so you MUST log it '
+        "there -- e.g. `wandb.init(config=vars(args))` with a `latent_dim` field. It "
+        "is the `latent_dim` value `sample()` receives; a model with no natural "
+        "scalar latent still declares one (the noise width its Generator consumes).\n"
         "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
         "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "
         "-- so make it train well and condition on its inputs. Do NOT compute your own "
