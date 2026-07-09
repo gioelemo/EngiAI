@@ -42,8 +42,11 @@ section 5):
     terse    one-line contract per blanked region
     verbose  full contract: tensor shapes, scope variables, expected outputs
 
-  Prompt styles:  t2-terse, t2-verbose, t3-terse, t3-verbose,
-                  t4-terse, t4-verbose, t5-terse, t5-verbose
+  Prompt styles:  t2..t5 x {terse, verbose} (canonical, all algorithms), plus the
+                  cgan-only functional tiers t4-func / t5-func (agent also authors
+                  the sample() adapter, scored via eval_mode="functional") and t6
+                  ("open synthesis": no template -- author a novel algorithm from an
+                  interface spec). See PROMPT_STYLES / _CGAN_CNN_TIERS below.
   Seeds:          1..5 (matches the report's minimum publishable scope)
 
 Usage:
@@ -97,6 +100,17 @@ class TierSpec(TypedDict):
 # to a source without the region at all. Its presence in a tier's region set is
 # the single signal that the tier is functional (see ``_is_functional_tier``).
 _SAMPLE_REGION = "B9.sample"
+
+# Spec-only tiers deliver an interface SPEC instead of a blanked template -- the
+# agent writes a complete NOVEL algorithm from scratch (T6 "open synthesis"). They
+# are functional tiers (scored via evaluate_model(eval_mode="functional")); their
+# tier ``blanked_regions`` is empty because there is no template to blank.
+_SPEC_ONLY_TIERS = frozenset({"t6"})
+
+
+def _is_spec_only_tier(tier: str) -> bool:
+    """True iff the tier delivers an interface spec instead of a blanked template."""
+    return tier in _SPEC_ONLY_TIERS
 
 
 _CGAN_CNN_TIERS: dict[str, TierSpec] = {
@@ -174,6 +188,15 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
         "capability": "whole module + sampler (stretch)",
         "description": "Skeleton + the sample() adapter blanked; scored on functional quality.",
     },
+    # T6 "open synthesis" (spec-only, cgan-only): NO template. The agent designs +
+    # implements a genuinely novel generative algorithm from an interface spec, and
+    # is scored functionally (evaluate_model(eval_mode="functional")). blanked_regions
+    # is empty -- there is nothing to blank; _is_spec_only_tier drives the behaviour.
+    "t6": {
+        "blanked_regions": [],
+        "capability": "novel algorithm (open synthesis)",
+        "description": "No template: author a novel generative algorithm from an interface spec; scored on functional quality.",
+    },
 }
 
 VERBOSITIES = ("terse", "verbose")
@@ -215,6 +238,23 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         "CNN-GAN, AND author the top-level sample(...) adapter returning designs of "
         "shape (n_samples, *design_shape) in [0, 1]. The model is scored on the "
         "quality of the designs your own sampler produces, not architectural match."
+    ),
+    "t6": (
+        "Design a NOVEL conditional generative model for Beams2D from scratch (Do NOT "
+        "reproduce engiopt's reference cGAN); any generative method is allowed behind "
+        "this fixed interface, which your module MUST satisfy:\n"
+        "  - CLI: accept --problem-id --algo --seed --n-epochs --track --save-model.\n"
+        "  - a top-level convolutional `Generator(nn.Module)` with "
+        "`__init__(latent_dim, n_conds, design_shape)` and `forward(z, c)` mapping "
+        "z [B, latent_dim, 1, 1] + c [B, n_conds, 1, 1] to [B, 1, *design_shape] in "
+        "(0, 1). If you name your class differently, add `Generator = <YourClass>`.\n"
+        "  - a top-level `sample(model, conditions_tensor, n_samples, latent_dim, "
+        "design_shape, device)` returning (n_samples, *design_shape) in [0, 1].\n"
+        '  - save `{"generator": model.state_dict()}` to `generator.pth` and log a '
+        'wandb artifact `f"{args.problem_id}_{args.algo}_generator"` with alias '
+        '`f"seed_{args.seed}"`.\n'
+        "Train it on Beams2D. You are scored on the QUALITY of the designs your "
+        "sampler produces (via evaluate_model), NOT on matching any reference."
     ),
 }
 
@@ -288,6 +328,35 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "  - The B1 imports/Args and B8 checkpoint blocks are preserved. The model is "
         "scored on the quality of the designs your sample() produces "
         "(evaluate_model(eval_mode='functional')), not on architectural match."
+    ),
+    "t6": (
+        "Design a NOVEL generative approach (GAN / VAE / normalizing flow / diffusion "
+        "/ energy-based / your own) -- any method is allowed behind the fixed "
+        "interface below. Do NOT reproduce engiopt's reference cGAN.\n"
+        "Beams2D facts: design_shape = problem.design_space.shape (H x W, single "
+        "channel); n_conds = len(problem.conditions_keys) = 4; load the dataset via "
+        "EngiBench (the optimal_design field + the conditions_keys), same as any "
+        "engiopt training script.\n"
+        "Required interface (your module MUST satisfy ALL of it):\n"
+        "  - CLI args: --problem-id (str) --algo (str) --seed (int) --n-epochs (int) "
+        "--track (flag, enables wandb) --save-model (flag). These are passed by the "
+        "cluster runner; parse them (tyro/argparse).\n"
+        "  - top-level `Generator(nn.Module)`, convolutional, "
+        "`__init__(latent_dim, n_conds, design_shape)`, "
+        "`forward(z: [B, latent_dim, 1, 1], c: [B, n_conds, 1, 1]) -> [B, 1, *design_shape]` "
+        "with values in (0, 1). Add `Generator = <YourClass>` at module top level if "
+        "your primary class has another name (the eval harness imports `Generator`).\n"
+        "  - top-level `sample(model, conditions_tensor, n_samples, latent_dim, "
+        "design_shape, device)`: draw the latent, run YOUR model, and return "
+        "(n_samples, *design_shape) designs in [0, 1] (numpy array or torch tensor).\n"
+        '  - checkpoint (when --save-model): `th.save({"generator": '
+        'model.state_dict()}, "generator.pth")`, then (when --track) log a wandb '
+        'artifact named `f"{args.problem_id}_{args.algo}_generator"` and '
+        '`wandb.log_artifact(..., aliases=[f"seed_{args.seed}"])`.\n'
+        "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
+        "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "
+        "-- so make it train well and condition on its inputs. Do NOT compute your own "
+        "metrics."
     ),
 }
 
@@ -570,8 +639,11 @@ def _is_functional_tier(tier: str, *, algorithm: str = DEFAULT_ALGORITHM) -> boo
 
     The single signal for the functional track: the model is then scored via
     ``evaluate_model(eval_mode="functional")`` (the agent's own class + sampler),
-    and ``validate_training_script`` is run with ``require_sample=True``.
+    and ``validate_training_script`` is run with ``require_sample=True``. Spec-only
+    tiers (T6) are functional too -- the agent authors its own sampler from scratch.
     """
+    if _is_spec_only_tier(tier):
+        return True
     return _SAMPLE_REGION in ALGORITHMS[algorithm]["tiers"][tier]["blanked_regions"]
 
 
@@ -621,6 +693,23 @@ def _build_prompt(
             "Then evaluate the trained model by calling the `evaluate_model` tool "
             "(which runs the EngiBench metric harness) -- do NOT compute your own "
             "metrics."
+        )
+    if _is_spec_only_tier(tier):
+        # Open synthesis: NO template -- the contract IS the interface spec, and the
+        # agent designs + writes the whole module from scratch.
+        return (
+            f"Design and implement a NOVEL generative training algorithm for the "
+            f"Beams2D topology-optimization problem, from scratch -- there is NO "
+            f"template to fill in.\n\n"
+            f"Tier: {tier.upper()} ({tiers[tier]['capability']}).\n\n"
+            f"{wiring_block}"
+            f"Interface specification (your training module MUST satisfy this):\n"
+            f"{contract}\n\n"
+            f"Write the complete training script with `write_training_script`, then "
+            f"{validate_clause}, then submit a single full training job to the Euler "
+            f"HPC cluster with seed {seed} -- do not submit a separate cluster dry-run "
+            f"job. Monitor the job to completion. {evaluate_clause} Report the metrics "
+            f"it returns. Do not ask for clarification."
         )
     return (
         f"You are given a partially-blanked EngiOpt training file for the Beams2D "
@@ -694,7 +783,9 @@ def create_training_code_prompts(
 
         template_loader = _default_loader
 
-    template_text = template_loader(tier)
+    # Spec-only tiers (T6) have no template to blank -- the prompt IS the interface
+    # spec (the tier contract); skip the loader entirely.
+    template_text = "" if _is_spec_only_tier(tier) else template_loader(tier)
 
     prompts: list[dict] = []
     for i, seed in enumerate(SEEDS):
