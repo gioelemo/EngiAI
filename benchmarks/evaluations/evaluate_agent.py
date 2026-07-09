@@ -72,6 +72,9 @@ def _get_rag_dir(rag_mode: str) -> str:
 
 
 # Import output quality scorers
+from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    TRAINING_CODE_STYLES,
+)
 from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
 from benchmarks.shared.scorers import (  # noqa: E402
     score_hpc_workflow,
@@ -588,22 +591,9 @@ def parse_arguments() -> argparse.Namespace:
             "hpc-train-diff",
             "hpc-train-natural-cgan",
             "hpc-train-natural-diff",
-            # training_code_beams2d: tier x verbosity (see
-            # benchmarks/problems/training_code_beams2d/generate_prompts.py).
-            "t2-terse",
-            "t2-verbose",
-            "t3-terse",
-            "t3-verbose",
-            "t4-terse",
-            "t4-verbose",
-            "t5-terse",
-            "t5-verbose",
-            # Functional tiers (cgan-only): the agent also authors the sample()
-            # adapter and the model is scored via eval_mode="functional".
-            "t4-func-terse",
-            "t4-func-verbose",
-            "t5-func-terse",
-            "t5-func-verbose",
+            # training_code_beams2d tier x verbosity (incl. the *-func tiers),
+            # derived from generate_prompts so new styles auto-wire in.
+            *TRAINING_CODE_STYLES,
         ],
         help="Prompt style to use (default: full). Determines optimal tool sequence expectations.",
     )

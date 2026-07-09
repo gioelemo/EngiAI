@@ -35,6 +35,9 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    TRAINING_CODE_STYLES,
+)
 from config import config  # noqa: E402
 
 # Results root for agent eval CSVs. EVAL_RESULTS_BASE_DIR lets a throwaway / smoke
@@ -230,21 +233,9 @@ def main() -> None:  # noqa: PLR0912, PLR0915
             "hpc-train-diff",
             "hpc-train-natural-cgan",
             "hpc-train-natural-diff",
-            # training_code_beams2d tier x verbosity styles
-            "t2-terse",
-            "t2-verbose",
-            "t3-terse",
-            "t3-verbose",
-            "t4-terse",
-            "t4-verbose",
-            "t5-terse",
-            "t5-verbose",
-            # functional tiers (cgan-only): agent authors sample(), scored via
-            # eval_mode="functional".
-            "t4-func-terse",
-            "t4-func-verbose",
-            "t5-func-terse",
-            "t5-func-verbose",
+            # training_code_beams2d tier x verbosity (incl. the *-func tiers),
+            # derived from generate_prompts so new styles auto-wire in.
+            *TRAINING_CODE_STYLES,
         ],
         help="Prompt style used (default: hpc-train-cgan)",
     )

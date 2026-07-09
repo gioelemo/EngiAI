@@ -20,6 +20,9 @@ import weave
 # Add project root to path to import config
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
+from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    TRAINING_CODE_STYLES,
+)
 from benchmarks.shared.problem_registry import get_problem_config  # noqa: E402
 from benchmarks.shared.scorers.rag_scorer import RAG_OUTPUT_FIELDS  # noqa: E402
 from config import config  # noqa: E402
@@ -1163,21 +1166,9 @@ def main():
             "hpc-train-diff",
             "hpc-train-natural-cgan",
             "hpc-train-natural-diff",
-            # training_code_beams2d tier x verbosity styles
-            "t2-terse",
-            "t2-verbose",
-            "t3-terse",
-            "t3-verbose",
-            "t4-terse",
-            "t4-verbose",
-            "t5-terse",
-            "t5-verbose",
-            # functional tiers (cgan-only): agent authors sample(), scored via
-            # eval_mode="functional".
-            "t4-func-terse",
-            "t4-func-verbose",
-            "t5-func-terse",
-            "t5-func-verbose",
+            # training_code_beams2d tier x verbosity (incl. the *-func tiers),
+            # derived from generate_prompts so new styles auto-wire in.
+            *TRAINING_CODE_STYLES,
         ],
         help="Prompt style used (default: full)",
     )
