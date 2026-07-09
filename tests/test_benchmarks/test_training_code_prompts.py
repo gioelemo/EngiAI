@@ -444,6 +444,10 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     assert "`algo_label` default in Args" in text  # instruction: set the default...
     assert "does not pass it" in text  # ...because the runner supplies no CLI flag
     assert "args.algo_label" in text  # the run name uses it
+    # Run name follows engiopt's convention {problem}__{algo}__{seed}__{ts} -- a
+    # BARE seed number (like the canonical cgan runs), not a "seedN" prefix.
+    assert "{args.problem_id}__{args.algo_label}__{args.seed}__" in text
+    assert "seed{args.seed}" not in text
     assert '"tier": "t6"' in text  # tier logged to config
     # The run NAME no longer embeds the bare family id (__{args.algo}__ was the old
     # misleading name); the artifact name still uses _{args.algo}_generator.

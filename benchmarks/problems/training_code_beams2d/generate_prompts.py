@@ -238,10 +238,11 @@ if __name__ == "__main__":
     if args.track:
         # config logs latent_dim (the functional eval reads it back) + algo_label &
         # tier so the novel run is identifiable. The run NAME uses algo_label, so it
-        # reads e.g. beams2d__lsgan__seed1__... instead of the canonical family id.
+        # reads e.g. beams2d__lsgan__1__... -- the engiopt run-name convention
+        # ({problem}__{algo}__{seed}__{ts}), just with algo_label as the algo.
         wandb.init(project=args.wandb_project, entity=args.wandb_entity,
                    config={**vars(args), "tier": "t6"}, save_code=True,
-                   name=f"{args.problem_id}__{args.algo_label}__seed{args.seed}__{int(time.time())}")
+                   name=f"{args.problem_id}__{args.algo_label}__{args.seed}__{int(time.time())}")
 
     # Training data: flattened optimal designs + the conditioning columns.
     ds = problem.dataset.with_format("torch", device=device)["train"]
