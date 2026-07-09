@@ -429,5 +429,13 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     assert "BUILTIN_PROBLEMS" in text
     assert "problem.dataset" in text
     assert "YOUR NOVEL ALGORITHM" in text
+    # The Generator/sample() placeholder is at MODULE scope (the eval imports
+    # Generator by name), and the harness ends cleanly (wandb.finish()).
+    assert "MODULE SCOPE" in text
+    assert "wandb.finish()" in text
+    # No REFERENCE ALGORITHM leaks -- only the I/O plumbing is provided, never the
+    # cGAN body (these identifiers are cGAN-implementation-only).
+    assert "ConvTranspose2d" not in text
+    assert "crit_adv" not in text
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []

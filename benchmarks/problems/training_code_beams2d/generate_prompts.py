@@ -123,8 +123,10 @@ def _is_spec_only_tier(tier: str) -> bool:
 _T6_BOILERPLATE = """\
 import dataclasses
 import os
+import random
 import time
 
+import numpy as np
 import torch as th
 import tyro
 import wandb
@@ -146,6 +148,20 @@ class Args:
     # Add your own hyperparameters (lr, betas, ...) as extra fields here.
 
 
+# =====================================================================
+# YOUR NOVEL ALGORITHM (MODULE SCOPE -- these MUST be top-level, NOT inside
+# __main__, because the eval does `from <module> import Generator` and calls
+# the top-level `sample`):
+#   class Generator(nn.Module):
+#       def __init__(self, latent_dim, n_conds, design_shape): ...
+#       def forward(self, z, c): ...            # -> [B, 1, *design_shape] in (0, 1)
+#   # (or define your class under another name + add `Generator = <YourClass>`)
+#   def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+#       ...                                     # -> (n_samples, *design_shape) in [0, 1]
+# Keep everything sample() needs inside the Generator's state_dict.
+# =====================================================================
+
+
 if __name__ == "__main__":
     args = tyro.cli(Args)
 
@@ -154,7 +170,11 @@ if __name__ == "__main__":
     design_shape = problem.design_space.shape      # e.g. (50, 100)
     n_conds = len(problem.conditions_keys)         # e.g. 4
 
+    # Seeding (seed any other RNGs your algorithm uses, too).
     th.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    random.seed(args.seed)
+    th.backends.cudnn.deterministic = True
     device = th.device("cuda" if th.cuda.is_available() else "cpu")
 
     if args.track:
@@ -171,13 +191,10 @@ if __name__ == "__main__":
     )
     loader = th.utils.data.DataLoader(ds, batch_size=args.batch_size, shuffle=True)
 
-    # =====================================================================
-    # YOUR NOVEL ALGORITHM GOES HERE. Build your Generator (conditional,
-    # __init__(latent_dim, n_conds, design_shape)), train it on `loader` for
-    # args.n_epochs, and keep everything sample() needs inside it. Also define
-    # the top-level `Generator` alias + the `sample(...)` adapter per the spec.
-    # =====================================================================
-    generator = ...  # <- your model, on `device`, trained above
+    # ---- TRAIN your algorithm here: instantiate your Generator (defined at
+    # ---- module scope above), move it to `device`, and train it on `loader`
+    # ---- for args.n_epochs. Then assign the trained instance:
+    generator = ...  # <- your trained Generator instance
 
     # Checkpoint + artifact (I/O contract -- keep this verbatim):
     if args.save_model:
@@ -186,6 +203,9 @@ if __name__ == "__main__":
             art = wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")
             art.add_file("generator.pth")
             wandb.log_artifact(art, aliases=[f"seed_{args.seed}"])
+
+    if args.track:
+        wandb.finish()
 """
 
 
