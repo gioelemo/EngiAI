@@ -463,5 +463,8 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     assert "title.set_text(" in text  # per-subplot condition-value titles
     assert "conditions_keys" in text  # title names + the harness call pass them
     assert "sample_interval" in text  # the progression cadence (Args + guidance)
+    # The grid logger no-ops under the offline dryrun (WANDB_MODE=offline) so the
+    # per-batch --sample-interval 1 render can't make the CPU dryrun crawl.
+    assert 'os.environ.get("WANDB_MODE"' in text
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []

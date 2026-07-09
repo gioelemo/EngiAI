@@ -176,6 +176,12 @@ def log_design_grid(model, conditions_tensor, latent_dim, design_shape,
     "designs" key. Algorithm-agnostic -- it drives YOUR top-level sample(). The
     harness calls this once post-training; call it every args.sample_interval
     batches inside your loop (guarded by args.track) for engiopt's progression.\"\"\"
+    # Skip when wandb is offline -- the local validation dryrun forces
+    # WANDB_MODE=offline, and an offline run has no UI to show designs in. Without
+    # this, the dryrun's --sample-interval 1 would render a grid every batch and
+    # crawl on CPU. The real cluster run is online, so designs log normally there.
+    if os.environ.get("WANDB_MODE", "").lower() == "offline":
+        return
     import matplotlib
 
     matplotlib.use("Agg")  # headless GPU node -- force a non-interactive backend
