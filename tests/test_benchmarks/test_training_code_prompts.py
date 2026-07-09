@@ -62,8 +62,10 @@ def test_each_style_generates_one_prompt_per_seed(style: str) -> None:
         assert p["prompt_style"] == style
         assert p["example_id"] == i
         assert p["dataset_split"] == "test"
-        # Embedded template + the tier contract are present in the prompt text.
-        assert "<FILL HERE>" in p["prompt"]
+        # Embedded template is present for tiers that have one; spec-only tiers (t6)
+        # deliver an interface spec instead, so no template is embedded.
+        if not style.startswith("t6"):
+            assert "<FILL HERE>" in p["prompt"]
         cond = p["conditions"]
         assert cond["problem_id"] == "beams2d"
         assert cond["algorithm"] == "cgan_cnn_2d"
@@ -373,3 +375,55 @@ def test_diffusion_func_style_raises_clear_error() -> None:
     """A func style against diffusion (which has no func tier) fails clearly."""
     with pytest.raises(ValueError, match="has no tier 't4-func'"):
         create_training_code_prompts("t4-func-terse", algorithm="diffusion_2d_cond")
+
+
+# --- T6 open synthesis (spec-only) ------------------------------------------
+
+
+@pytest.mark.unit
+def test_t6_styles_registered() -> None:
+    """T6 adds two cgan-only spec-only styles; not in the diffusion-shared subset."""
+    for style in ("t6-terse", "t6-verbose"):
+        assert style in PROMPT_STYLES
+    assert not any(s.startswith("t6") for s in _SHARED_STYLES)
+
+
+@pytest.mark.unit
+def test_t6_is_a_functional_tier() -> None:
+    from benchmarks.problems.training_code_beams2d import generate_prompts as gp
+
+    assert gp._is_functional_tier("t6") is True
+    assert gp._is_spec_only_tier("t6") is True
+    assert gp._is_spec_only_tier("t4-func") is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", ["t6-terse", "t6-verbose"])
+def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
+    """A real (on-disk) T6 prompt delivers the interface spec (no template) and
+    wires the functional validation + eval."""
+    p = create_training_code_prompts(style)[0]  # default (real) loader
+    text = p["prompt"]
+    # Open-synthesis framing + interface spec present.
+    assert "NOVEL" in text
+    assert "Do NOT reproduce" in text
+    assert "Generator(nn.Module)" in text
+    assert "sample(model" in text
+    assert 'f"{args.problem_id}_{args.algo}_generator"' in text  # artifact convention
+    # Eval preconditions the agent can't infer from the reference: latent_dim must
+    # be in the wandb run config (functional_eval reads run.config["latent_dim"]),
+    # and everything sample() needs must live in the single checkpointed Generator.
+    assert "wandb run config" in text
+    assert "single `Generator`" in text
+    # Functional eval wiring.
+    assert "require_sample=True" in text
+    assert "eval_mode='functional'" in text
+    assert "candidate_path=" in text
+    assert "evaluate_model" in text
+    assert "do NOT compute your own metrics" in text
+    # NO template is embedded (the whole point of spec-only).
+    assert "```python" not in text
+    assert "partially-blanked" not in text
+    assert "# BLANK" not in text
+    # Metadata: empty blanked_regions.
+    assert p["metadata"]["blanked_regions"] == []
