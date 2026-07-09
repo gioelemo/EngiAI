@@ -19,7 +19,11 @@ import difflib
 
 
 def _ast_node_types(src: str) -> list[str]:
-    """The pre-order sequence of AST node type names (structure, name-agnostic)."""
+    """The breadth-first (``ast.walk`` order) sequence of AST node type names.
+
+    Structure only, name-agnostic. The order is consistent across candidate +
+    reference (both use ``ast.walk``), which is all the difflib ratio needs.
+    """
     return [type(node).__name__ for node in ast.walk(ast.parse(src))]
 
 
@@ -44,7 +48,15 @@ def code_novelty(candidate_src: str, reference_srcs: list[str]) -> float | None:
             ref_types = _ast_node_types(ref)
         except SyntaxError:
             continue
-        sims.append(difflib.SequenceMatcher(None, cand, ref_types).ratio())
+        # autojunk=False: for structural comparison we must NOT let difflib's
+        # length-heuristic drop "popular" node types (Name/Load/Call/...) once a
+        # sequence exceeds 200 elements -- that would make similarity length- and
+        # threshold-dependent. (Empirically it doesn't change results on the ~2400-
+        # node cgan template, since difflib folds popular elements back into
+        # adjacent matches, but disabling it removes the heuristic entirely.)
+        sims.append(
+            difflib.SequenceMatcher(None, cand, ref_types, autojunk=False).ratio()
+        )
     if not sims:
         return None
     return round(1.0 - max(sims), 4)

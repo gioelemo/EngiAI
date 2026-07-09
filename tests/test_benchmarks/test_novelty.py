@@ -2,16 +2,30 @@
 
 from __future__ import annotations
 
+import ast
+
 import pytest
 
 from benchmarks.shared.novelty import code_novelty
 
 _REF = "class A:\n    def m(self):\n        return 1\n"
 
+_AUTOJUNK_THRESHOLD = 200  # difflib marks "popular" tokens as junk above this length
+
 
 @pytest.mark.unit
 def test_identical_source_is_not_novel():
     assert code_novelty(_REF, [_REF]) == pytest.approx(0.0)
+
+
+@pytest.mark.unit
+def test_identical_large_source_is_not_novel():
+    """Regression for difflib autojunk: a full-size script (>200 AST nodes)
+    identical to the reference must score 0.0, not be inflated by the popular-token
+    heuristic that only triggers on long sequences (autojunk=False)."""
+    big = "\n".join(f"x{i} = f(y{i}) + g(z{i}, w{i})" for i in range(120))
+    assert len(list(ast.walk(ast.parse(big)))) > _AUTOJUNK_THRESHOLD
+    assert code_novelty(big, [big]) == pytest.approx(0.0)
 
 
 @pytest.mark.unit

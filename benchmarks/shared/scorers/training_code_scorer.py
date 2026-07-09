@@ -308,6 +308,9 @@ def _code_novelty(messages: list) -> float | None:
     either can't be read/parsed (e.g. a Weave replay where the file is gone). Most
     meaningful for the spec-only T6 tier; the fill-blank tiers score near 0.
     """
+    # "Final candidate" = the last write_training_script; validate is only a
+    # fallback when write's result lacks a path. In the normal
+    # write -> validate -> (rewrite) flow both point at the SAME file.
     path = _last_tool_result(messages, "write_training_script").get(
         "script_path"
     ) or _last_tool_result(messages, "validate_training_script").get("script_path")
@@ -316,7 +319,10 @@ def _code_novelty(messages: list) -> float | None:
     try:
         candidate_src = Path(path).read_text()
         reference_src = _CGAN_REFERENCE_TEMPLATE.read_text()
-    except OSError:
+    except (
+        OSError,
+        ValueError,
+    ):  # missing/unreadable file OR bad encoding (UnicodeDecodeError)
         return None
     return code_novelty(candidate_src, [reference_src])
 
