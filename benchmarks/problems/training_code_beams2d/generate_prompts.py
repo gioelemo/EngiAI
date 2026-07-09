@@ -524,6 +524,12 @@ def _build_prompt_styles() -> dict[str, dict]:
 
 PROMPT_STYLES: dict[str, dict] = _build_prompt_styles()
 
+# Sorted style names for the CLIs' ``--prompt-style`` choices. evaluate_agent,
+# extract_data, and compute_hpc_metrics all import THIS (one definition), so a new
+# style added to a tier map auto-wires into every CLI -- the chore #285/#287 patched
+# by hand in three hardcoded lists. This module's own ``--style`` uses it too.
+TRAINING_CODE_STYLES: list[str] = sorted(PROMPT_STYLES)
+
 # ---------------------------------------------------------------------------
 # Template loading -- blank the tier's regions from the region-tagged
 # source-of-truth on the fly (no committed blanked_<tier>.py files).
@@ -760,7 +766,7 @@ def main() -> None:
         "--style",
         type=str,
         default="t2-terse",
-        choices=sorted(PROMPT_STYLES),
+        choices=TRAINING_CODE_STYLES,
         help="Prompt style (tier + contract verbosity). Default: t2-terse",
     )
     parser.add_argument(
