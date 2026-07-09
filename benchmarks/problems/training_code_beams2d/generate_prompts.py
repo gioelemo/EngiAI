@@ -145,10 +145,11 @@ class Args:
     save_model: bool = False      # --save-model writes + logs the checkpoint
     wandb_project: str = "engiopt"
     wandb_entity: str | None = None
-    algo_label: str = "novel"     # short name for YOUR algorithm (e.g. "lsgan",
-                                  # "projection_cgan"): names the wandb run + is
-                                  # logged to config. Does NOT change the artifact
-                                  # name or the eval -- that stays keyed on --algo.
+    algo_label: str = "novel"     # set THIS default to a short name for YOUR algo
+                                  # (e.g. "lsgan"): the runner passes no --algo-label,
+                                  # so this default names the wandb run + is logged to
+                                  # config. Does NOT change the artifact name or the
+                                  # eval -- those stay keyed on --algo.
     # Add your own hyperparameters (lr, betas, ...) as extra fields here.
 
 
@@ -359,9 +360,10 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         "(e.g. `wandb.init(config=vars(args))` with a `latent_dim` field); it is the "
         "`latent_dim` your `sample()` receives. Everything `sample()` needs must live "
         'in the single `Generator` you checkpoint under "generator".\n'
-        "  - set `algo_label` in Args to a short name for your method (e.g. "
-        '"lsgan"); it names the wandb run and is logged to config (the artifact '
-        "name is unaffected).\n"
+        "  - set the `algo_label` default in Args to a short name for your method "
+        '(e.g. "lsgan") -- the cluster runner does not pass it, so that default '
+        "names the wandb run and is logged to config (the artifact name is "
+        "unaffected).\n"
         "Train it on Beams2D. You are scored on the QUALITY of the designs your "
         "sampler produces (via evaluate_model), NOT on matching any reference."
     ),
@@ -469,9 +471,10 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "there -- e.g. `wandb.init(config=vars(args))` with a `latent_dim` field. It "
         "is the `latent_dim` value `sample()` receives; a model with no natural "
         "scalar latent still declares one (the noise width its Generator consumes).\n"
-        "  - run identity: set `algo_label` in Args to a short, descriptive name for "
-        'your algorithm (e.g. "lsgan", "projection_cgan"). It names the wandb run and '
-        "is logged to the run config so the novel model is identifiable; it does NOT "
+        "  - run identity: set the `algo_label` default in Args to a short, "
+        'descriptive name for your algorithm (e.g. "lsgan", "projection_cgan"). The '
+        "cluster runner does not pass it, so that default names the wandb run and is "
+        "logged to the run config so the novel model is identifiable; it does NOT "
         "change the `{problem}_{algo}_generator` artifact name the eval downloads.\n"
         "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
         "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "

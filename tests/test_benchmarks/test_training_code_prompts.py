@@ -441,7 +441,8 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     # config (with tier), so the novel model isn't stored under the canonical family
     # id. The label does NOT touch the artifact name -- that stays keyed on --algo.
     assert "algo_label" in text  # the Args field
-    assert "`algo_label` in Args" in text  # the instruction to set it
+    assert "`algo_label` default in Args" in text  # instruction: set the default...
+    assert "does not pass it" in text  # ...because the runner supplies no CLI flag
     assert "args.algo_label" in text  # the run name uses it
     assert '"tier": "t6"' in text  # tier logged to config
     # The run NAME no longer embeds the bare family id (__{args.algo}__ was the old
