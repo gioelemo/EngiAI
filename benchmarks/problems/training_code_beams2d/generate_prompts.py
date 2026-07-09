@@ -167,6 +167,34 @@ class Args:
 # =====================================================================
 
 
+def log_design_grid(model, conditions_tensor, latent_dim, design_shape, device,
+                    *, tag="designs", n_show=16):
+    \"\"\"Render a grid of generated designs to the wandb "designs" media panel (like
+    engiopt). Algorithm-agnostic: it drives YOUR top-level sample(). The harness
+    calls this once post-training; call it yourself every N steps in your training
+    loop (guarded by args.track) for an engiopt-style progression.\"\"\"
+    import matplotlib.pyplot as plt
+
+    n = min(n_show, conditions_tensor.shape[0])
+    designs = sample(model, conditions_tensor[:n], n, latent_dim, design_shape, device)
+    if hasattr(designs, "detach"):
+        designs = designs.detach().cpu().numpy()
+    designs = np.asarray(designs).reshape(n, *design_shape)
+    side = int(np.ceil(n**0.5))
+    fig, axes = plt.subplots(side, side, figsize=(2 * side, 2 * side))
+    for j, ax in enumerate(np.atleast_1d(axes).flatten()):
+        if j < n:
+            ax.imshow(designs[j])
+        ax.set_xticks([])
+        ax.set_yticks([])
+    fig.tight_layout()
+    os.makedirs("images", exist_ok=True)
+    fname = f"images/{tag}.png"
+    fig.savefig(fname)
+    plt.close(fig)
+    wandb.log({tag: wandb.Image(fname)})
+
+
 if __name__ == "__main__":
     args = tyro.cli(Args)
 
@@ -210,6 +238,19 @@ if __name__ == "__main__":
             art = wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")
             art.add_file("generator.pth")
             wandb.log_artifact(art, aliases=[f"seed_{args.seed}"])
+
+    # Log a grid of generated designs to the wandb "designs" panel (uses your
+    # sample() via log_design_grid above). Best-effort AFTER the checkpoint, so a
+    # plotting hiccup can never block scoring; call log_design_grid(...) in your
+    # training loop every N steps for an engiopt-style progression.
+    if args.track:
+        try:
+            cond_cols = next(iter(loader))[1:]  # the conditioning columns of a batch
+            conds = th.stack([c.float() for c in cond_cols], dim=1)  # [B, n_conds]
+            conds = conds.unsqueeze(-1).unsqueeze(-1).to(device)  # [B, n_conds, 1, 1]
+            log_design_grid(generator, conds, args.latent_dim, design_shape, device)
+        except Exception as exc:  # noqa: BLE001 -- visualisation must never crash a run
+            print(f"[designs] grid logging skipped: {exc}")
 
     if args.track:
         wandb.finish()
@@ -364,6 +405,9 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         '(e.g. "lsgan") -- the cluster runner does not pass it, so that default '
         "names the wandb run and is logged to config (the artifact name is "
         "unaffected).\n"
+        "  - a `log_design_grid(...)` helper is provided; the harness logs one "
+        "design grid to the wandb UI after training, and you MAY call it every N "
+        "steps in your loop for a training progression (optional, needs --track).\n"
         "Train it on Beams2D. You are scored on the QUALITY of the designs your "
         "sampler produces (via evaluate_model), NOT on matching any reference."
     ),
@@ -476,6 +520,12 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "cluster runner does not pass it, so that default names the wandb run and is "
         "logged to the run config so the novel model is identifiable; it does NOT "
         "change the `{problem}_{algo}_generator` artifact name the eval downloads.\n"
+        "  - design visualisation: a `log_design_grid(...)` helper (algorithm-"
+        "agnostic, driven by your `sample()`) is provided. The harness fires it once "
+        "after training so generated designs appear in the wandb UI like engiopt's "
+        "runs; you MAY also call it every N steps inside your training loop (guarded "
+        "by --track) to log a progression. Purely for visualisation -- it does not "
+        "affect scoring.\n"
         "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
         "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "
         "-- so make it train well and condition on its inputs. Do NOT compute your own "

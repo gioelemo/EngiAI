@@ -449,5 +449,13 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     # misleading name); the artifact name still uses _{args.algo}_generator.
     assert "__{args.algo}__" not in text
     assert 'f"{args.problem_id}_{args.algo}_generator"' in text
+    # Design visualisation: a harness-provided, algorithm-agnostic grid logger drives
+    # the agent's sample() and logs to the wandb "designs" panel (like engiopt). The
+    # harness fires it once post-training, and the contract offers it for progression.
+    assert "def log_design_grid(" in text  # the provided helper
+    assert 'wandb.Image(' in text  # it logs an image to wandb
+    assert '"designs"' in text or "designs" in text  # the media panel key
+    assert "log_design_grid(generator" in text  # harness calls it after training
+    assert "`log_design_grid(...)` helper" in text  # the contract mentions it
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []
