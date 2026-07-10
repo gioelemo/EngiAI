@@ -257,7 +257,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
 def generate_training_slurm(
     script_path: str,
     seed: int = 1,
-    n_epochs: int = 200,
+    n_epochs: int = 100,
     problem_id: str = "beams2d",
     host_alias: str | None = None,
 ) -> dict[str, Any]:
@@ -294,7 +294,8 @@ def generate_training_slurm(
             ``write_training_script``).
         seed: Random seed for the run; also the wandb artifact's ``seed_{seed}``
             alias (default: 1).
-        n_epochs: Number of training epochs (default: 200).
+        n_epochs: Number of training epochs (default: 100, matching the official
+            engibench/engiopt baselines the benchmark compares against).
         problem_id: EngiBench problem identifier (default: ``beams2d``).
         host_alias: SSH host alias from ``~/.ssh/config``. Defaults to
             ``HPC_HOST_ALIAS`` from the environment.
@@ -305,7 +306,8 @@ def generate_training_slurm(
         error): ``{success: False, error, ...}``.
     """
     # Smoke/CI lever: cap the full-run epoch count without editing the prompt or the
-    # agent's choice. Unset -> the agent-provided n_epochs (engiopt default 200). The
+    # agent's choice. Unset -> the agent-provided n_epochs (default 100 -- the budget
+    # the official baselines use, matching the previous paper's HPC benchmark). The
     # 1-epoch dryrun path (which calls _prepare_training_slurm directly) is unaffected.
     # A malformed value is ignored (warn + keep n_epochs) rather than crashing mid-run.
     _epoch_override = os.getenv("TRAINING_CODE_EPOCHS")

@@ -145,8 +145,9 @@ def test_generate_training_slurm_algorithm_canonicalized_from_filename(
 
     assert result["algorithm"] == "diffusion_2d_cond"
     assert "--algo diffusion_2d_cond" in result["command"]
-    # Default epochs (200) flow into the command when not overridden.
-    assert "--n-epochs 200" in result["command"]
+    # Default epochs (100, matching the official baselines) flow into the command
+    # when not overridden (TRAINING_CODE_EPOCHS unset).
+    assert "--n-epochs 100" in result["command"]
     # Local SLURM filename keyed on the versioned stem (isolation), while the
     # returned algorithm / --algo stay canonical (artifact identity).
     assert (
