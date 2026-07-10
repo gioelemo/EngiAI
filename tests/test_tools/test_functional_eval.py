@@ -253,8 +253,9 @@ def test_download_checkpoint_seed_mismatch_fails(tmp_path, monkeypatch):
     th.save({"generator": {}}, art_dir / "generator.pth")
 
     class FakeRun:
-        config = {"latent_dim": 32, "seed": 2}  # logged by a seed=2 run
-        name = "beams2d__x__2__123"
+        def __init__(self):
+            self.config = {"latent_dim": 32, "seed": 2}  # logged by a seed=2 run
+            self.name = "beams2d__x__2__123"
 
     class FakeArtifact:
         created_at = "2026-07-10T00:00:00Z"
