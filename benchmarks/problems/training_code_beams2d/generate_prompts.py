@@ -138,7 +138,7 @@ class Args:
     problem_id: str = "beams2d"
     algo: str = os.path.basename(__file__)[: -len(".py")]
     seed: int = 1
-    n_epochs: int = 200
+    n_epochs: int = 100
     batch_size: int = 32
     sample_interval: int = 400    # log a 25-design grid every N batches (engiopt's
                                   # progression); the harness also logs one at the end
