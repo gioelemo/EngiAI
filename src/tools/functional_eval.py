@@ -166,6 +166,24 @@ def _download_checkpoint(  # noqa: PLR0913
     if run is None or not hasattr(run, "config"):
         msg = f"Failed to retrieve the wandb run for artifact {artifact_path!r}."
         raise FunctionalEvalError(msg)
+    # Provenance guard (defence-in-depth atop per-cell project isolation): the
+    # artifact we're about to score must come from a run for THIS seed. A mismatch
+    # means the seed_{seed} alias was clobbered (e.g. a shared wandb project across
+    # matrix cells), so we'd otherwise silently score the wrong model.
+    run_seed = run.config.get("seed")
+    if run_seed is not None and int(run_seed) != int(seed):
+        msg = (
+            f"Artifact {artifact_path!r} was logged by a run with seed={run_seed}, "
+            f"expected seed={seed}: the alias looks clobbered. Isolate matrix cells "
+            f"with a per-cell TRAINING_CODE_WANDB_PROJECT."
+        )
+        raise FunctionalEvalError(msg)
+    logger.info(
+        "functional eval fetching %s (created %s, logged by run %r)",
+        artifact_path,
+        getattr(artifact, "created_at", "?"),
+        getattr(run, "name", "?"),
+    )
     artifact_dir = artifact.download()
     ckpt_path = Path(artifact_dir) / contract.checkpoint_filename(
         contract.primary_model_type

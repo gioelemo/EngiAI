@@ -452,34 +452,43 @@ def _run_local_dryrun(script_path: Path, problem_id: str) -> dict[str, Any]:
         # where MPS isn't probed.
         env.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
         try:
+            dryrun_argv = [
+                sys.executable,
+                abs_script,
+                # Mirror the SLURM wrapper's invocation (training_code_hpc.
+                # _training_command) so the dryrun exercises the *same* code
+                # paths the cluster run will. In particular --save-model
+                # gates the B8 checkpoint + wandb artifact block; without it
+                # the dryrun would silently skip the very block whose
+                # section-4 contracts validate_training_script otherwise
+                # only checks statically.
+                "--problem-id",
+                problem_id,
+                "--track",  # offline mode set via WANDB_MODE in env, no auth needed
+                "--save-model",
+                "--seed",
+                "1",
+                # Extra "fast" overrides on top of the SLURM-equivalent set:
+                "--n-epochs",
+                "1",
+                "--batch-size",
+                "4",
+                # fire the B7 image-grid (which calls draw_batch -> B6) on
+                # the very first batch so the sampler is exercised even at
+                # n_epochs=1 / tiny dataset.
+                "--sample-interval",
+                "1",
+            ]
+            # Fail-fast guard for matrix isolation: when a per-cell wandb project is
+            # set, the full run passes --wandb-project, so validate here (offline)
+            # that the candidate accepts that flag rather than crashing at full-run
+            # time. Matters mainly for T6 (agent authors Args); T2-T5 keep
+            # wandb_project in preserved template code so they always accept it.
+            _wandb_project = os.getenv("TRAINING_CODE_WANDB_PROJECT")
+            if _wandb_project:
+                dryrun_argv += ["--wandb-project", _wandb_project]
             result = subprocess.run(
-                [
-                    sys.executable,
-                    abs_script,
-                    # Mirror the SLURM wrapper's invocation (training_code_hpc.
-                    # _training_command) so the dryrun exercises the *same* code
-                    # paths the cluster run will. In particular --save-model
-                    # gates the B8 checkpoint + wandb artifact block; without it
-                    # the dryrun would silently skip the very block whose
-                    # section-4 contracts validate_training_script otherwise
-                    # only checks statically.
-                    "--problem-id",
-                    problem_id,
-                    "--track",  # offline mode set via WANDB_MODE in env, no auth needed
-                    "--save-model",
-                    "--seed",
-                    "1",
-                    # Extra "fast" overrides on top of the SLURM-equivalent set:
-                    "--n-epochs",
-                    "1",
-                    "--batch-size",
-                    "4",
-                    # fire the B7 image-grid (which calls draw_batch -> B6) on
-                    # the very first batch so the sampler is exercised even at
-                    # n_epochs=1 / tiny dataset.
-                    "--sample-interval",
-                    "1",
-                ],
+                dryrun_argv,
                 env=env,
                 cwd=cwd,
                 capture_output=True,

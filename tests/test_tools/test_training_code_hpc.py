@@ -157,6 +157,37 @@ def test_generate_training_slurm_algorithm_canonicalized_from_filename(
 
 
 @pytest.mark.unit
+def test_generate_training_slurm_wandb_project_isolation(
+    tmp_path, monkeypatch, mock_conn
+):
+    """TRAINING_CODE_WANDB_PROJECT threads --wandb-project into the training command
+    so each matrix cell logs to its own project (seed_N aliases can't clobber). Unset
+    -> no flag, so the training script keeps its default 'engiopt' project."""
+    monkeypatch.chdir(tmp_path)
+    candidate = _write_candidate(tmp_path)
+
+    with patch(
+        "src.tools.training_code_hpc.create_hpc_connection", return_value=mock_conn
+    ):
+        # Unset -> no --wandb-project flag (single-run behaviour unchanged).
+        monkeypatch.delenv("TRAINING_CODE_WANDB_PROJECT", raising=False)
+        r0 = generate_training_slurm.invoke(
+            {"script_path": str(candidate), "host_alias": "euler"}
+        )
+        assert "--wandb-project" not in r0["command"]
+
+        # Set -> the value is passed on the CLI (overrides the script's env-ignored
+        # wandb.init(project=args.wandb_project) default).
+        monkeypatch.setenv("TRAINING_CODE_WANDB_PROJECT", "engiopt-t6-gpt")
+        r1 = generate_training_slurm.invoke(
+            {"script_path": str(candidate), "host_alias": "euler"}
+        )
+        assert "--wandb-project engiopt-t6-gpt" in r1["command"]
+        body = Path(r1["slurm_file"]).read_text()
+        assert "--wandb-project engiopt-t6-gpt" in body
+
+
+@pytest.mark.unit
 def test_generate_training_slurm_rejects_non_canonical_filename(
     tmp_path, monkeypatch, mock_conn
 ):
