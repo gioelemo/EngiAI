@@ -27,10 +27,13 @@ def test_resolve_weave_project_prepends_entity_for_bare_name(monkeypatch):
     weave:///{project}/op/... read filters resolve instead of 404-ing."""
     monkeypatch.setattr(ed.config, "wandb_entity", "gioelemo-ethz")
     assert _resolve_weave_project("engiai-t6-gpt") == "gioelemo-ethz/engiai-t6-gpt"
+    # Whitespace-padded bare name is stripped, then prefixed.
+    assert _resolve_weave_project("  engiai-t6-gpt  ") == "gioelemo-ethz/engiai-t6-gpt"
     # Already a full entity/project -> unchanged.
     assert _resolve_weave_project("someone/engiai-t6-gpt") == "someone/engiai-t6-gpt"
-    # Empty -> nothing to resolve.
+    # Empty / whitespace-only -> nothing to resolve.
     assert _resolve_weave_project("") == ""
+    assert _resolve_weave_project("   ") == ""
 
 
 @pytest.mark.unit

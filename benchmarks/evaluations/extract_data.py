@@ -955,6 +955,11 @@ def extract_complete_design_data_from_evaluation(  # noqa: PLR0912, PLR0913
     Returns:
         List of dictionaries with complete design data (metrics, arrays, histories) per example
     """
+    # Idempotent belt-and-suspenders: a full entity/project passes through
+    # unchanged (the CLI already resolved it), but a programmatic caller that
+    # passed a bare name still gets it resolved here -- the weave:///{project}/...
+    # read filters below require the entity.
+    project = _resolve_weave_project(project)
     client = weave.init(project)
 
     # Get predict_and_score calls (individual examples) with scorer outputs
@@ -1140,6 +1145,7 @@ def _resolve_weave_project(project: str) -> str:
     logged-in default). A name already containing ``/`` is returned unchanged, as
     is an empty string (nothing to resolve).
     """
+    project = project.strip()
     if not project or "/" in project:
         return project
     entity = config.wandb_entity
