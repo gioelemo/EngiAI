@@ -238,8 +238,8 @@ def _has_contract_declaration(source: str) -> bool:
 
     Only checks for the *presence* of the assignment node (not that its value is a
     valid literal) -- a present-but-malformed value is left for
-    :func:`parse_agent_contract` to reject with a specific message. Unparseable
-    source is treated as "no declaration" (the candidate fails elsewhere).
+    :func:`parse_agent_contract` to reject with a specific message. Source that
+    fails to parse is treated as "no declaration" (the candidate fails elsewhere).
     """
     try:
         tree = ast.parse(source)

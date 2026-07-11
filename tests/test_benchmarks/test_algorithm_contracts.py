@@ -23,6 +23,7 @@ Three layers:
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from types import MappingProxyType
 
@@ -43,23 +44,23 @@ from benchmarks.shared.algorithm_contracts import (
     introspect_engiopt_algorithm,
 )
 
-
 # ---------------------------------------------------------------------------
 # T6 v2: agent-declared contracts
 # ---------------------------------------------------------------------------
+_AGENT_BASE = AgentContract(
+    family="cvae_flat",
+    model_class="CVAE",
+    conditioning_layout="flat_2d",
+    checkpoint_filename="weights.pt",
+    checkpoint_key="net",
+    artifact_suffix="model",
+    sample_args=("model", "conditions"),
+    latent_dim=32,
+)
+
+
 def _agent(**overrides) -> AgentContract:
-    base = {
-        "family": "cvae_flat",
-        "model_class": "CVAE",
-        "conditioning_layout": "flat_2d",
-        "checkpoint_filename": "weights.pt",
-        "checkpoint_key": "net",
-        "artifact_suffix": "model",
-        "sample_args": ("model", "conditions"),
-        "latent_dim": 32,
-    }
-    base.update(overrides)
-    return AgentContract(**base)
+    return dataclasses.replace(_AGENT_BASE, **overrides)
 
 
 @pytest.mark.unit

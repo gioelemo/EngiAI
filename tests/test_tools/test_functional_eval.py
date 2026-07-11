@@ -545,6 +545,7 @@ def test_resolve_contract_falls_back_to_manifest(tmp_path):
     """No CONTRACT -> the registered (v1 / canonical) contract."""
     path = _write(tmp_path, "class Generator:\n    pass\n")
     c = fe._resolve_algorithm_contract("cgan_cnn_2d", str(path))
+    assert c is not None
     assert c is ALGORITHM_MANIFEST["cgan_cnn_2d"]
     assert not c.agent_declared
 
