@@ -20,7 +20,11 @@ real templates (see ``test_novelty_calibration_on_real_templates``):
     verbatim cgan / rename / loss-swap ~ 0.00
     a novel GAN variant (projection head) ~ 0.02   <- clusters with a copy
     conditional diffusion (a different family) ~ 0.54
-    a flat CVAE (a different family) ~ 0.85
+    a flat CVAE (a different family) ~ 0.87
+
+(the test pins verbatim=0, rename=0, GAN-variant<0.1, and TWO different families >0.4;
+the exact ``~`` figures are illustrative and the "loss-swap ~0" row is semantically the
+rename case.)
 
 No threshold separates "novel GAN" from "reproduction" (they both sit near 0), so any
 GATE would either false-positive on legitimate GAN submissions or be too fragile to
