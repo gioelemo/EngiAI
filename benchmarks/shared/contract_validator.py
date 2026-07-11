@@ -814,12 +814,13 @@ def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
             f"{type(e).__name__}: {e}",
         )
 
-    # Probe conditions use the cGAN 4D ``(B, n_conds, 1, 1)`` layout that
-    # ``functional_eval._sample_conditions`` feeds at eval time -- correct for the
-    # only func tier today (cgan). Revisit per-family if func tiers expand to a
-    # different sample-time conditions layout. Zeros make this a shape/space smoke
-    # test: a conditioning-DEPENDENT shape bug won't surface here (it would under
-    # the real dataset conditions at eval time) -- acceptable for a pre-flight.
+    # Probe conditions use the cGAN 4D ``(B, n_conds, 1, 1)`` layout -- the spatial_4d
+    # layout ``functional_eval._route_conditions`` produces at eval time for the only
+    # func tier today (cgan). Validate does NOT yet route per the agent's declared
+    # conditioning_layout (that alignment is a later PR), so this stays spatial;
+    # revisit per-family when it does. Zeros make this a shape/space smoke test: a
+    # conditioning-DEPENDENT shape bug won't surface here (it would under the real
+    # dataset conditions at eval time) -- acceptable for a pre-flight.
     conditions = th.zeros((_SAMPLE_PROBE_N, problem.n_conds, 1, 1))
     try:
         out = sampler(
