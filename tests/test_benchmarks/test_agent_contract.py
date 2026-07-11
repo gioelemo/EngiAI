@@ -13,6 +13,7 @@ from benchmarks.shared.agent_contract import (
     AgentContract,
     AgentContractError,
     parse_agent_contract,
+    try_parse_agent_contract,
 )
 
 _VALID_CONTRACT = """
@@ -194,3 +195,26 @@ def test_contract_not_a_dict_raises():
 def test_unparseable_source_raises():
     with pytest.raises(AgentContractError, match="does not parse"):
         parse_agent_contract("def broken(:\n")
+
+
+@pytest.mark.unit
+def test_try_parse_returns_none_when_absent():
+    """A v1 / canonical candidate (no CONTRACT) -> None, so the eval falls back to
+    the registered contract instead of erroring."""
+    assert try_parse_agent_contract("x = 1\nclass Generator: pass\n") is None
+    # A CONTRACT nested in a function is NOT a top-level declaration -> None.
+    assert try_parse_agent_contract("def f():\n    CONTRACT = {'a': 1}\n") is None
+
+
+@pytest.mark.unit
+def test_try_parse_parses_when_present():
+    c = try_parse_agent_contract(_VALID_CONTRACT)
+    assert isinstance(c, AgentContract)
+    assert c.family == "cvae_flat"
+
+
+@pytest.mark.unit
+def test_try_parse_raises_on_malformed_present():
+    """Present-but-malformed CONTRACT still raises (distinct from absence)."""
+    with pytest.raises(AgentContractError, match="missing required"):
+        try_parse_agent_contract("CONTRACT = {'family': 'x'}\n")

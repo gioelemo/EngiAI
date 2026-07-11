@@ -41,6 +41,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from benchmarks.shared.agent_contract import AgentContract
+
 logger = logging.getLogger(__name__)
 
 
@@ -118,9 +120,17 @@ class AlgorithmContract:
     class_names: Mapping[str, str]
     primary_model_type: str
     primary_checkpoint_key: str | None = None
+    # T6 v2: True for an agent-DECLARED contract (built from a candidate's
+    # ``CONTRACT`` via :func:`agent_algorithm_contract`), which bypasses the
+    # FAMILIES gate below -- the family is the agent's own name, not a registered
+    # engiopt family.
+    agent_declared: bool = False
+    # T6 v2: the exact checkpoint filename the agent's training saved, when it
+    # diverges from the default ``<model_type>.pth``.
+    checkpoint_filename_override: str | None = None
 
     def __post_init__(self) -> None:
-        if self.family not in FAMILIES:
+        if not self.agent_declared and self.family not in FAMILIES:
             msg = (
                 f"AlgorithmContract for {self.algo!r}: family {self.family!r} "
                 f"is not in FAMILIES {sorted(FAMILIES)}."
@@ -191,7 +201,33 @@ class AlgorithmContract:
                 f"expected one of {self.model_types}."
             )
             raise ValueError(msg)
+        if self.checkpoint_filename_override is not None:
+            return self.checkpoint_filename_override
         return f"{model_type}.pth"
+
+
+def agent_algorithm_contract(agent: AgentContract, *, algo: str) -> AlgorithmContract:
+    """Build an ad-hoc :class:`AlgorithmContract` from an agent-declared contract.
+
+    T6 v2: the agent declares a single primary model -- ``artifact_suffix`` is the
+    ``<type>`` in the ``{problem}_{algo}_<type>`` artifact name, ``model_class`` the
+    class to load, ``checkpoint_key`` the state_dict key, ``checkpoint_filename`` the
+    file inside the artifact. ``algo`` is the canonical algorithm id the run was
+    launched with (still ``cgan_cnn_2d`` for the T6 filename convention), which the
+    artifact name is keyed on. ``agent_declared=True`` bypasses the FAMILIES gate so
+    the agent's own ``family`` name is accepted.
+    """
+    suffix = agent.artifact_suffix
+    return AlgorithmContract(
+        algo=algo,
+        family=agent.family,
+        model_types=(suffix,),
+        class_names={suffix: agent.model_class},
+        primary_model_type=suffix,
+        primary_checkpoint_key=agent.checkpoint_key,
+        agent_declared=True,
+        checkpoint_filename_override=agent.checkpoint_filename,
+    )
 
 
 # ---------------------------------------------------------------------------
