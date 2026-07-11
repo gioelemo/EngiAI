@@ -584,3 +584,36 @@ def test_t6v2_boilerplate_is_valid_python_with_parseable_contract() -> None:
     # th.save() key + artifact suffix must NOT be CONTRACT[...] subscripts in the CODE.
     assert "th.save({CONTRACT[" not in _T6V2_BOILERPLATE
     assert "_{CONTRACT[" not in _T6V2_BOILERPLATE
+
+
+@pytest.mark.unit
+def test_t6_boilerplates_share_identical_plumbing() -> None:
+    """The t6 and t6v2 boilerplates duplicate the STABLE shared plumbing (import
+    header, seeding, EngiBench dataset load). They are kept as independent, self-
+    contained templates on purpose, so guard against SILENT drift: those blocks must
+    stay byte-identical between the two (they intentionally diverge only in the
+    CONTRACT / checkpoint / conditioning parts)."""
+    from benchmarks.problems.training_code_beams2d.generate_prompts import (
+        _T6_BOILERPLATE,
+        _T6V2_BOILERPLATE,
+    )
+
+    def _block(bp: str, start: str, end: str) -> str:
+        lines = bp.splitlines()
+        i = next(k for k, ln in enumerate(lines) if start in ln)
+        j = next(k for k, ln in enumerate(lines) if end in ln)
+        return "\n".join(lines[i : j + 1])
+
+    # import header (everything before the Args dataclass)
+    assert (
+        _T6_BOILERPLATE.split("@dataclasses.dataclass")[0]
+        == _T6V2_BOILERPLATE.split("@dataclasses.dataclass")[0]
+    )
+    # seeding block
+    assert _block(
+        _T6_BOILERPLATE, "th.manual_seed(args.seed)", "device = th.device("
+    ) == _block(_T6V2_BOILERPLATE, "th.manual_seed(args.seed)", "device = th.device(")
+    # EngiBench dataset load (the API agents are known to hallucinate)
+    assert _block(_T6_BOILERPLATE, "Training data:", "DataLoader(ds") == _block(
+        _T6V2_BOILERPLATE, "Training data:", "DataLoader(ds"
+    )

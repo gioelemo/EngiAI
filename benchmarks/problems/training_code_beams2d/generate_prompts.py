@@ -306,6 +306,12 @@ if __name__ == "__main__":
 # the keys/filename/suffix/layout/sample-args the agent declares in the top-level
 # ``CONTRACT`` dict, so a novel family is checkpointed + visualised through its OWN
 # interface. The agent invents the CONTRACT values + the model / sample / training loop.
+#
+# This kept as an independent, self-contained template (readable as one block by the
+# agent) rather than composed from shared fragments; the two boilerplates duplicate the
+# stable plumbing (import header, seeding, EngiBench dataset load). To prevent SILENT
+# drift, test_t6_boilerplates_share_identical_plumbing asserts those blocks stay
+# byte-identical between _T6_BOILERPLATE and this one.
 _T6V2_BOILERPLATE = """\
 import dataclasses
 import os
@@ -689,7 +695,8 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         "from {"
         + _BINDABLE_SAMPLE_ARGS
         + "} -- the eval binds them BY NAME (a subset / "
-        "reordering is fine).\n"
+        "reordering is fine; `conditions` and `conditions_tensor` are the SAME routed "
+        "tensor, so pick ONE).\n"
         "  - CONTRACT['conditioning_layout'] is one of {"
         + _CONDITIONING_LAYOUTS
         + "}: "
