@@ -477,3 +477,143 @@ def test_t6_prompt_is_spec_only_and_wires_functional_eval(style: str) -> None:
     assert "per-step keys" in text  # guidance warns against fragmenting the panel
     # Metadata: empty blanked_regions.
     assert p["metadata"]["blanked_regions"] == []
+
+
+# --- T6 v2 open synthesis, agent-declared interface (spec-only) --------------
+
+
+@pytest.mark.unit
+def test_t6v2_styles_registered() -> None:
+    """T6 v2 adds two cgan-only spec-only styles; not in the diffusion-shared subset."""
+    for style in ("t6v2-terse", "t6v2-verbose"):
+        assert style in PROMPT_STYLES
+    assert not any(s.startswith("t6v2") for s in _SHARED_STYLES)
+
+
+@pytest.mark.unit
+def test_t6v2_is_a_functional_and_spec_only_tier() -> None:
+    from benchmarks.problems.training_code_beams2d import generate_prompts as gp
+
+    assert gp._is_functional_tier("t6v2") is True
+    assert gp._is_spec_only_tier("t6v2") is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("style", ["t6v2-terse", "t6v2-verbose"])
+def test_t6v2_prompt_declares_own_interface(style: str) -> None:
+    """A real T6 v2 prompt tells the agent to DECLARE its own interface (a top-level
+    CONTRACT) instead of conforming to the fixed cGAN I/O -- and wires functional eval."""
+    from benchmarks.problems.training_code_beams2d.generate_prompts import (
+        _BINDABLE_SAMPLE_ARGS,
+        _CONDITIONING_LAYOUTS,
+    )
+
+    p = create_training_code_prompts(style)[0]  # default (real) loader
+    text = p["prompt"]
+    # Open-synthesis framing + the agent-declared CONTRACT (the whole point of v2).
+    assert "NOVEL" in text
+    assert "CONTRACT = {" in text  # the declaration the eval reads
+    for field in (
+        "model_class",
+        "conditioning_layout",
+        "checkpoint_filename",
+        "checkpoint_key",
+        "artifact_suffix",
+        "sample_args",
+    ):
+        assert field in text, f"CONTRACT field {field!r} not documented"
+    # The standardized constructor + the harness-provided vocab (sourced from the real
+    # schema, so the prompt can't drift from what the eval/validate adapters accept).
+    assert "(latent_dim, n_conds, design_shape)" in text
+    assert _BINDABLE_SAMPLE_ARGS in text  # sample_args must be drawn from this set
+    assert _CONDITIONING_LAYOUTS in text  # conditioning_layout must be one of these
+    # Checkpoint/artifact use STRING LITERALS matching CONTRACT (the static validator's
+    # source scan needs literals), NOT the fixed cGAN generator convention and NOT
+    # CONTRACT[...] subscripts (which the scan can't resolve -> would fail validate).
+    assert 'th.save({"model": model.state_dict()}, "model.pth")' in text
+    assert 'wandb.Artifact(f"{args.problem_id}_{args.algo}_model"' in text
+    assert "STRING LITERALS" in text  # the spec warns they must match CONTRACT
+    assert "generator.pth" not in text  # v1's fixed checkpoint must NOT be forced
+    assert 'f"{args.problem_id}_{args.algo}_generator"' not in text  # nor its artifact
+    # Functional eval wiring (same as every functional tier).
+    assert "require_sample=True" in text
+    assert "eval_mode='functional'" in text
+    assert "candidate_path=" in text
+    assert "do NOT compute your own metrics" in text
+    # Spec-only: no blanked reference template embedded.
+    assert "partially-blanked" not in text
+    assert "# BLANK" not in text
+    # The provided I/O harness IS included (dataset API), tier logged to config.
+    assert "BUILTIN_PROBLEMS" in text
+    assert '"tier": "t6v2"' in text
+    assert p["metadata"]["blanked_regions"] == []
+
+
+@pytest.mark.unit
+def test_t6v2_boilerplate_is_valid_python_with_parseable_contract() -> None:
+    """The embedded T6 v2 boilerplate the agent starts from is valid Python, and its
+    placeholder CONTRACT parses through the REAL parser + is eval-valid (all sample_args
+    bindable, a known conditioning layout) -- so the agent begins from a working shape."""
+    import ast
+
+    from benchmarks.problems.training_code_beams2d.generate_prompts import (
+        _T6V2_BOILERPLATE,
+    )
+    from benchmarks.shared.agent_contract import (
+        CONDITIONING_LAYOUTS,
+        SAMPLE_BINDINGS,
+        parse_agent_contract,
+    )
+
+    ast.parse(_T6V2_BOILERPLATE)  # compiles
+    c = parse_agent_contract(_T6V2_BOILERPLATE)  # the real static parser accepts it
+    assert set(c.sample_args) <= SAMPLE_BINDINGS
+    assert c.conditioning_layout in CONDITIONING_LAYOUTS
+    assert c.latent_dim is not None and c.latent_dim > 0
+    # The checkpoint/artifact use STRING LITERALS that MATCH the placeholder CONTRACT
+    # (checkpoint_key / checkpoint_filename / artifact_suffix), so a candidate keeping
+    # the boilerplate verbatim passes check_checkpoint + check_artifact_name -- the
+    # static scans need literals, not CONTRACT[...] subscripts. (A full validate of such
+    # a candidate is covered by test_training_code_gen.py's v2 tests.)
+    assert (
+        f'th.save({{"{c.checkpoint_key}": model.state_dict()}}, "{c.checkpoint_filename}")'
+        in _T6V2_BOILERPLATE
+    )
+    assert f'_{c.artifact_suffix}"' in _T6V2_BOILERPLATE  # literal artifact suffix
+    # Precise guard against the subscript-key regression (the bug this fixed): the
+    # th.save() key + artifact suffix must NOT be CONTRACT[...] subscripts in the CODE.
+    assert "th.save({CONTRACT[" not in _T6V2_BOILERPLATE
+    assert "_{CONTRACT[" not in _T6V2_BOILERPLATE
+
+
+@pytest.mark.unit
+def test_t6_boilerplates_share_identical_plumbing() -> None:
+    """The t6 and t6v2 boilerplates duplicate the STABLE shared plumbing (import
+    header, seeding, EngiBench dataset load). They are kept as independent, self-
+    contained templates on purpose, so guard against SILENT drift: those blocks must
+    stay byte-identical between the two (they intentionally diverge only in the
+    CONTRACT / checkpoint / conditioning parts)."""
+    from benchmarks.problems.training_code_beams2d.generate_prompts import (
+        _T6_BOILERPLATE,
+        _T6V2_BOILERPLATE,
+    )
+
+    def _block(bp: str, start: str, end: str) -> str:
+        lines = bp.splitlines()
+        i = next(k for k, ln in enumerate(lines) if start in ln)
+        j = next(k for k, ln in enumerate(lines) if end in ln)
+        return "\n".join(lines[i : j + 1])
+
+    # import header (everything before the Args dataclass)
+    assert (
+        _T6_BOILERPLATE.split("@dataclasses.dataclass")[0]
+        == _T6V2_BOILERPLATE.split("@dataclasses.dataclass")[0]
+    )
+    # seeding block
+    assert _block(
+        _T6_BOILERPLATE, "th.manual_seed(args.seed)", "device = th.device("
+    ) == _block(_T6V2_BOILERPLATE, "th.manual_seed(args.seed)", "device = th.device(")
+    # EngiBench dataset load (the API agents are known to hallucinate)
+    assert _block(_T6_BOILERPLATE, "Training data:", "DataLoader(ds") == _block(
+        _T6V2_BOILERPLATE, "Training data:", "DataLoader(ds"
+    )

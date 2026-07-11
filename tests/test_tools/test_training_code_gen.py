@@ -1050,3 +1050,52 @@ def test_validate_training_script_v2_forces_sample_check(tmp_path: Path) -> None
     )
     assert "sample" in result["checks"]  # forced on despite require_sample=False
     assert result["checks"]["sample"]["ok"], result["checks"]["sample"]
+
+
+@pytest.mark.unit
+def test_t6v2_boilerplate_verbatim_candidate_validates(tmp_path: Path) -> None:
+    """Regression-lock the t6v2 BOILERPLATE's own shape: fill its marked section with a
+    trivial model + sample (keeping the CONTRACT, the literal checkpoint/artifact, and
+    the dataset plumbing verbatim) and run the full validate -- it must pass every check.
+    Guards the boilerplate itself (not just a parallel hand-written candidate) against a
+    regression like the subscript-key trap."""
+    from benchmarks.problems.training_code_beams2d.generate_prompts import (
+        _T6V2_BOILERPLATE,
+    )
+
+    # The agent fills these two placeholders; use a trivial flat model + sample. The
+    # boilerplate only imports `torch as th`, so reach nn via th.nn.
+    model_impl = (
+        "class Generator(th.nn.Module):\n"
+        "    def __init__(self, latent_dim, n_conds, design_shape):\n"
+        "        super().__init__()\n"
+        "        self.design_shape = tuple(design_shape)\n"
+        "        self.dec = th.nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])\n"
+        "\n"
+        "    def forward(self, z, c):\n"
+        "        z = z.reshape(z.shape[0], -1)\n"
+        "        c = c.reshape(c.shape[0], -1)\n"
+        "        out = th.sigmoid(self.dec(th.cat([z, c], 1)))\n"
+        "        return out.view(z.shape[0], *self.design_shape)\n"
+        "\n"
+        "\n"
+        "def sample(model, conditions, n_samples, latent_dim, design_shape, device):\n"
+        "    z = th.randn(n_samples, latent_dim, device=device)\n"
+        "    with th.no_grad():\n"
+        "        return model(z, conditions)\n"
+    )
+    src = _T6V2_BOILERPLATE.replace(
+        "model = ...  # <- your trained model instance (an nn.Module)",
+        "model = Generator(args.latent_dim, n_conds, design_shape)",
+    )
+    assert "model = Generator(" in src  # the placeholder was actually replaced
+    src = src.replace(
+        'if __name__ == "__main__":', model_impl + '\n\nif __name__ == "__main__":', 1
+    )
+
+    path = _write(tmp_path, "cvae_flat_candidate.py", src)
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": False, "require_sample": True}
+    )
+    assert result["failed"] == [], result["checks"]
+    assert result["success"], result

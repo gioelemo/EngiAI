@@ -76,6 +76,17 @@ project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
 from benchmarks.problems.training_code_beams2d import blanker  # noqa: E402
+from benchmarks.shared.agent_contract import (  # noqa: E402
+    CONDITIONING_LAYOUTS,
+    SAMPLE_BINDINGS,
+)
+
+# The harness-provided vocab the T6 v2 spec must stay in sync with: the names an
+# agent's ``sample()`` may bind, and the conditioning layouts it may declare. Sourced
+# from ``agent_contract`` (the single source of truth) so the prompt never drifts from
+# what the eval/validate adapters actually accept.
+_BINDABLE_SAMPLE_ARGS = ", ".join(sorted(SAMPLE_BINDINGS))
+_CONDITIONING_LAYOUTS = ", ".join(sorted(CONDITIONING_LAYOUTS))
 
 # ---------------------------------------------------------------------------
 # Tier + region configuration (extension_report.pdf sections 2-3)
@@ -105,7 +116,7 @@ _SAMPLE_REGION = "B9.sample"
 # agent writes a complete NOVEL algorithm from scratch (T6 "open synthesis"). They
 # are functional tiers (scored via evaluate_model(eval_mode="functional")); their
 # tier ``blanked_regions`` is empty because there is no template to blank.
-_SPEC_ONLY_TIERS = frozenset({"t6"})
+_SPEC_ONLY_TIERS = frozenset({"t6", "t6v2"})
 
 
 def _is_spec_only_tier(tier: str) -> bool:
@@ -290,6 +301,215 @@ if __name__ == "__main__":
 """
 
 
+# Provided I/O harness for T6 v2 (agent-declared interface): same shared plumbing as
+# _T6_BOILERPLATE, but the checkpoint + design-grid are CONTRACT-DRIVEN -- they read
+# the keys/filename/suffix/layout/sample-args the agent declares in the top-level
+# ``CONTRACT`` dict, so a novel family is checkpointed + visualised through its OWN
+# interface. The agent invents the CONTRACT values + the model / sample / training loop.
+#
+# This kept as an independent, self-contained template (readable as one block by the
+# agent) rather than composed from shared fragments; the two boilerplates duplicate the
+# stable plumbing (import header, seeding, EngiBench dataset load). To prevent SILENT
+# drift, test_t6_boilerplates_share_identical_plumbing asserts those blocks stay
+# byte-identical between _T6_BOILERPLATE and this one.
+_T6V2_BOILERPLATE = """\
+import dataclasses
+import os
+import random
+import time
+
+import numpy as np
+import torch as th
+import tyro
+import wandb
+from engibench.utils.all_problems import BUILTIN_PROBLEMS
+
+
+@dataclasses.dataclass
+class Args:
+    problem_id: str = "beams2d"
+    algo: str = os.path.basename(__file__)[: -len(".py")]
+    seed: int = 1
+    n_epochs: int = 100
+    batch_size: int = 32
+    sample_interval: int = 400    # log a 25-design grid every N batches (engiopt's
+                                  # progression); the harness also logs one at the end
+    latent_dim: int = 32          # the functional eval reads this from the wandb config;
+                                  # keep it == CONTRACT["latent_dim"] below
+    track: bool = False           # --track enables wandb logging
+    save_model: bool = False      # --save-model writes + logs the checkpoint
+    wandb_project: str = "engiopt"
+    wandb_entity: str | None = None
+    algo_label: str = "novel"     # set THIS default to a short name for YOUR algo
+                                  # (e.g. "cvae"): the runner passes no --algo-label,
+                                  # so this default names the wandb run + is logged to
+                                  # config. Does NOT change the artifact name.
+    # Add your own hyperparameters (lr, betas, ...) as extra fields here.
+
+
+# ==== DECLARE YOUR INTERFACE (T6 v2) =================================
+# The eval reads this top-level CONTRACT -- a LITERAL dict (parsed statically; values
+# must be plain literals, no names/calls) -- to build, load, and sample YOUR model.
+# Adjust EVERY value to match the algorithm you implement below; see the interface spec
+# for each field's meaning + allowed values.
+CONTRACT = {
+    "family": "novel",            # your algorithm family name (free-form label)
+    "model_class": "Generator",   # the top-level nn.Module the eval loads (getattr)
+    "conditioning_layout": "spatial_4d",  # how the eval reshapes conditions before
+                                          # sample(); one of the allowed layouts
+    "checkpoint_filename": "model.pth",   # the file you th.save() below
+    "checkpoint_key": "model",            # the state_dict key inside that file
+    "artifact_suffix": "model",           # wandb artifact = {problem}_{algo}_{this}
+    "sample_args": [                      # sample()'s parameter names, in order,
+        "model", "conditions", "n_samples", "latent_dim", "design_shape", "device",
+    ],
+    "latent_dim": 32,             # the noise width sample() draws (== Args.latent_dim)
+}
+
+
+# =====================================================================
+# YOUR NOVEL ALGORITHM (MODULE SCOPE -- both MUST be top-level, NOT inside __main__:
+# the eval does `getattr(module, CONTRACT["model_class"])` and calls the top-level
+# `sample`):
+#   class Generator(nn.Module):            # named by CONTRACT["model_class"]
+#       def __init__(self, latent_dim, n_conds, design_shape): ...   # THIS signature
+#       def forward(self, ...): ...
+#   def sample(model, conditions, n_samples, latent_dim, design_shape, device):
+#       ...                                # -> (n_samples, *design_shape) in [0, 1]
+# (sample()'s parameters are declared in CONTRACT["sample_args"].) Keep everything
+# sample() needs inside the ONE nn.Module you checkpoint under CONTRACT["checkpoint_key"].
+# =====================================================================
+
+
+# Reshape raw (B, n_conds) conditions into CONTRACT["conditioning_layout"] -- the SAME
+# routing the eval applies before calling your sample(), so this grid stays consistent
+# with how the model is scored.
+_LAYOUTS = {
+    "spatial_4d": lambda c: c.reshape(c.shape[0], -1, 1, 1),
+    "flat_2d": lambda c: c.reshape(c.shape[0], -1),
+    "seq_3d": lambda c: c.reshape(c.shape[0], 1, -1),
+    "none": lambda c: c,
+}
+
+
+def log_design_grid(model, conditions, latent_dim, design_shape,
+                    conditions_keys, device):
+    \"\"\"Log engiopt's EXACT designs view to wandb: a 5x5 grid of 25 generated
+    designs, each subplot titled with its condition key:value pairs, under the
+    "designs" key. Algorithm-agnostic -- it routes conditions to your declared layout
+    and binds YOUR sample() BY NAME (exactly as the eval does). The harness calls this
+    once post-training; call it every args.sample_interval batches inside your loop
+    (guarded by args.track) for engiopt's progression.\"\"\"
+    if os.environ.get("WANDB_MODE", "").lower() == "offline":
+        return  # offline dryrun has no UI; skip (also avoids a CPU render every batch)
+    import matplotlib
+
+    matplotlib.use("Agg")  # headless GPU node -- force a non-interactive backend
+    import matplotlib.pyplot as plt
+
+    n = min(25, conditions.shape[0])
+    routed = _LAYOUTS[CONTRACT["conditioning_layout"]](conditions[:n])
+    avail = {"model": model, "conditions": routed, "conditions_tensor": routed,
+             "n_samples": n, "latent_dim": latent_dim,
+             "design_shape": design_shape, "device": device}
+    designs = sample(**{k: avail[k] for k in CONTRACT["sample_args"]})
+    if hasattr(designs, "detach"):
+        designs = designs.detach().cpu().numpy()
+    designs = np.asarray(designs).reshape(n, *design_shape)
+    conds = conditions[:n]
+    if hasattr(conds, "detach"):
+        conds = conds.detach().cpu().numpy()
+    conds = np.asarray(conds).reshape(n, -1)  # [n, n_conds]
+    n_c = conds.shape[1]  # bound titles to actual columns (never IndexError)
+    fig, axes = plt.subplots(5, 5, figsize=(12, 12))
+    for j, ax in enumerate(axes.flatten()):
+        ax.set_xticks([])
+        ax.set_yticks([])
+        if j < n:
+            ax.imshow(designs[j])
+            title = "\\n ".join(
+                f"{k}: {conds[j][i]:.2f}"
+                for i, k in enumerate(conditions_keys)
+                if i < n_c
+            )
+            ax.title.set_text(title)
+    fig.tight_layout()
+    os.makedirs("images", exist_ok=True)
+    fname = "images/designs.png"
+    fig.savefig(fname)
+    plt.close(fig)
+    # ALWAYS the same "designs" key -> wandb renders ONE media panel with a step SLIDER.
+    wandb.log({"designs": wandb.Image(fname)})
+
+
+if __name__ == "__main__":
+    args = tyro.cli(Args)
+
+    problem = BUILTIN_PROBLEMS[args.problem_id]()
+    problem.reset(seed=args.seed)
+    design_shape = problem.design_space.shape      # e.g. (50, 100)
+    n_conds = len(problem.conditions_keys)         # e.g. 4
+
+    # Seeding (seed any other RNGs your algorithm uses, too).
+    th.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    random.seed(args.seed)
+    th.backends.cudnn.deterministic = True
+    device = th.device("cuda" if th.cuda.is_available() else "cpu")
+
+    if args.track:
+        # config logs latent_dim (the functional eval reads it back) + algo_label &
+        # tier so the novel run is identifiable. The run NAME uses algo_label
+        # ({problem}__{algo_label}__{seed}__{ts} -- engiopt's convention).
+        wandb.init(project=args.wandb_project, entity=args.wandb_entity,
+                   config={**vars(args), "tier": "t6v2"}, save_code=True,
+                   name=f"{args.problem_id}__{args.algo_label}__{args.seed}__{int(time.time())}")
+
+    # Training data: flattened optimal designs + the conditioning columns.
+    ds = problem.dataset.with_format("torch", device=device)["train"]
+    ds = th.utils.data.TensorDataset(
+        ds["optimal_design"][:].flatten(1),
+        *[ds[key][:] for key in problem.conditions_keys],
+    )
+    loader = th.utils.data.DataLoader(ds, batch_size=args.batch_size, shuffle=True)
+
+    # ---- TRAIN your algorithm here: instantiate your model (the class named in
+    # ---- CONTRACT["model_class"], constructed as (args.latent_dim, n_conds,
+    # ---- design_shape)), move it to `device`, and train it on `loader` for
+    # ---- args.n_epochs. For engiopt's PROGRESSION view, every args.sample_interval
+    # ---- batches (guarded by args.track) take a RAW conditions batch `c` of shape
+    # ---- [B, n_conds] and call:
+    # ----   log_design_grid(model, c, args.latent_dim, design_shape,
+    # ----                   problem.conditions_keys, device)
+    model = ...  # <- your trained model instance (an nn.Module)
+
+    # Checkpoint + artifact. The validator scans the SOURCE statically, so the
+    # th.save() dict KEY + the artifact's _<suffix> must be STRING LITERALS that match
+    # CONTRACT -- "model" == CONTRACT["checkpoint_key"], "model.pth" ==
+    # CONTRACT["checkpoint_filename"], _model == CONTRACT["artifact_suffix"]. If you
+    # rename any of them, change BOTH the CONTRACT above and these literals.
+    if args.save_model:
+        th.save({"model": model.state_dict()}, "model.pth")
+        if args.track:
+            art = wandb.Artifact(f"{args.problem_id}_{args.algo}_model", type="model")
+            art.add_file("model.pth")
+            wandb.log_artifact(art, aliases=[f"seed_{args.seed}"])
+
+    # Log engiopt's 25-design "designs" grid (best-effort, AFTER the checkpoint).
+    if args.track:
+        try:
+            cond_cols = next(iter(loader))[1:]  # the conditioning columns of a batch
+            conds = th.stack([c.float() for c in cond_cols], dim=1)  # [B, n_conds]
+            log_design_grid(model, conds.to(device), args.latent_dim, design_shape,
+                            problem.conditions_keys, device)
+        except Exception as exc:  # noqa: BLE001 -- visualisation must never crash a run
+            print(f"[designs] grid logging skipped: {exc}")
+
+    if args.track:
+        wandb.finish()
+"""
+
+
 _CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t2": {
         "blanked_regions": ["B2", "B6", "B7"],
@@ -374,6 +594,15 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
         "capability": "novel algorithm (open synthesis)",
         "description": "No template: author a novel generative algorithm from an interface spec; scored on functional quality.",
     },
+    # T6 v2 "open synthesis, agent-declared interface": like t6 but the agent DECLARES
+    # its own interface via a top-level CONTRACT dict (any family / conditioning layout
+    # / sample() signature / checkpoint convention) instead of conforming to the fixed
+    # cGAN I/O. Also spec-only + functional; scored by the same reference-free oracle.
+    "t6v2": {
+        "blanked_regions": [],
+        "capability": "novel algorithm + self-declared interface",
+        "description": "No template: author a novel algorithm AND declare its own interface (a top-level CONTRACT); scored on functional quality.",
+    },
 }
 
 VERBOSITIES = ("terse", "verbose")
@@ -447,6 +676,43 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
         "wandb.Image -- that makes many separate panels with no slider.\n"
         "Train it on Beams2D. You are scored on the QUALITY of the designs your "
         "sampler produces (via evaluate_model), NOT on matching any reference."
+    ),
+    "t6v2": (
+        "Design a NOVEL conditional generative model for Beams2D from scratch -- ANY "
+        "family (GAN / VAE / normalizing flow / diffusion / energy-based / your own). "
+        "Unlike the fixed-cGAN tier, you DECLARE your OWN interface via a top-level "
+        "`CONTRACT = {...}` literal dict the eval reads; your module MUST satisfy what "
+        "it declares:\n"
+        "  - CONTRACT (a literal dict, values must be plain literals) with fields: "
+        "family, model_class, conditioning_layout, checkpoint_filename, checkpoint_key, "
+        "artifact_suffix, sample_args, latent_dim.\n"
+        "  - a top-level class named by CONTRACT['model_class'] (an nn.Module) with "
+        "`__init__(latent_dim, n_conds, design_shape)` -- this EXACT positional "
+        "signature, because the eval builds it as model_class(latent_dim, n_conds, "
+        "design_shape).\n"
+        "  - a top-level `sample(...)` returning (n_samples, *design_shape) in [0, 1]; "
+        "its parameter names (declared, in order, in CONTRACT['sample_args']) are drawn "
+        "from {"
+        + _BINDABLE_SAMPLE_ARGS
+        + "} -- the eval binds them BY NAME (a subset / "
+        "reordering is fine; `conditions` and `conditions_tensor` are the SAME routed "
+        "tensor, so pick ONE).\n"
+        "  - CONTRACT['conditioning_layout'] is one of {"
+        + _CONDITIONING_LAYOUTS
+        + "}: "
+        "the eval reshapes the raw (B, n_conds) conditions into it before your sample() "
+        "(spatial_4d=(B,n,1,1), flat_2d=(B,n), seq_3d=(B,1,n), none=unchanged).\n"
+        '  - checkpoint (when --save-model): `th.save({"<checkpoint_key>": '
+        'model.state_dict()}, "<checkpoint_filename>")`, then log a wandb artifact '
+        '`f"{args.problem_id}_{args.algo}_<artifact_suffix>"` with alias '
+        '`f"seed_{args.seed}"`. Use the STRING LITERALS matching your CONTRACT '
+        "(checkpoint_key / checkpoint_filename / artifact_suffix) -- the validator scans "
+        "the source statically. Everything sample() needs must live in that ONE "
+        "checkpointed nn.Module.\n"
+        "  - log `latent_dim` to the wandb run config (the eval reads it back from "
+        "run.config, not the checkpoint).\n"
+        "Train it on Beams2D. You are scored on the QUALITY of the designs your sampler "
+        "produces (via evaluate_model), NOT on matching any reference."
     ),
 }
 
@@ -566,6 +832,73 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "call it every args.sample_interval batches inside your loop (guarded by "
         "--track) -- do NOT use per-step keys or your own wandb.Image logging. "
         "Purely visualisation -- it does not affect scoring.\n"
+        "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
+        "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "
+        "-- so make it train well and condition on its inputs. Do NOT compute your own "
+        "metrics."
+    ),
+    "t6v2": (
+        "Design a NOVEL generative approach (GAN / VAE / normalizing flow / diffusion "
+        "/ energy-based / your own) AND declare its interface yourself. Do NOT "
+        "reproduce engiopt's reference cGAN, and do NOT conform to the fixed-cGAN I/O "
+        "of the t6 tier -- YOU choose the family, conditioning layout, sample() "
+        "signature, and checkpoint convention, and declare them in a CONTRACT the eval "
+        "reads.\n"
+        "Beams2D facts: design_shape = problem.design_space.shape (H x W, single "
+        "channel); n_conds = len(problem.conditions_keys); load the dataset via "
+        "EngiBench (the optimal_design field + the conditions_keys), same as any "
+        "engiopt training script.\n"
+        "Required interface (your module MUST satisfy ALL of it):\n"
+        "  - CLI args: --problem-id (str) --algo (str) --seed (int) --n-epochs (int) "
+        "--track (flag) --save-model (flag). Passed by the cluster runner; parse them "
+        "(tyro/argparse).\n"
+        "  - a top-level `CONTRACT = {...}` LITERAL dict (parsed statically -- values "
+        "must be plain literals, no names/calls) with EXACTLY these keys:\n"
+        "      family (str, free-form label for your algorithm),\n"
+        "      model_class (str, the top-level nn.Module class name the eval loads via "
+        "getattr),\n"
+        "      conditioning_layout (str, one of {" + _CONDITIONING_LAYOUTS + "}),\n"
+        "      checkpoint_filename (str), checkpoint_key (str, the state_dict key),\n"
+        "      artifact_suffix (str, the <type> in the {problem}_{algo}_<type> artifact),\n"
+        "      sample_args (list[str], sample()'s parameter names in order, each drawn "
+        "from {" + _BINDABLE_SAMPLE_ARGS + "}),\n"
+        "      latent_dim (int > 0, the noise width your sample() consumes).\n"
+        "  - the class named by CONTRACT['model_class'], an nn.Module, with "
+        "`__init__(latent_dim, n_conds, design_shape)` -- this EXACT positional "
+        "signature (the eval builds it as model_class(latent_dim, n_conds, "
+        "design_shape); it does NOT pass kwargs). A multi-module design must be "
+        "packaged into this one nn.Module so its state_dict is self-contained.\n"
+        "  - a top-level `sample(...)` whose parameters are exactly CONTRACT['sample_args'] "
+        "(bound BY NAME from {" + _BINDABLE_SAMPLE_ARGS + "}; conditions and "
+        "conditions_tensor are aliases for the routed conditions). It draws the latent, "
+        "runs YOUR model, and returns (n_samples, *design_shape) designs in [0, 1] "
+        "(numpy array or torch tensor).\n"
+        "  - conditioning: the eval reshapes the raw (B, n_conds) conditions into "
+        "CONTRACT['conditioning_layout'] before your sample() -- spatial_4d -> "
+        "(B, n_conds, 1, 1), flat_2d -> (B, n_conds), seq_3d -> (B, 1, n_conds), none "
+        "-> unchanged. Declare the layout your model consumes.\n"
+        '  - checkpoint (when --save-model): `th.save({"<checkpoint_key>": '
+        'model.state_dict()}, "<checkpoint_filename>")`, then (when --track) log a '
+        'wandb artifact `f"{args.problem_id}_{args.algo}_<artifact_suffix>"` and '
+        '`wandb.log_artifact(..., aliases=[f"seed_{args.seed}"])`. The dict key, '
+        "filename, and _<suffix> must be the STRING LITERALS you declared in CONTRACT "
+        "(the validator scans the source statically; a CONTRACT[...] subscript there "
+        "won't be recognised).\n"
+        "  - wandb config: the eval reads `latent_dim` from run.config (NOT the "
+        "checkpoint), so log it there -- e.g. `wandb.init(config=vars(args))` with a "
+        "`latent_dim` field == CONTRACT['latent_dim'].\n"
+        "  - run identity: set the `algo_label` default in Args to a short descriptive "
+        "name for your algorithm; the runner passes no --algo-label, so that default "
+        "names the wandb run + is logged to config. It does NOT change the "
+        "{problem}_{algo}_{artifact_suffix} artifact name the eval downloads.\n"
+        "  - design visualisation: a `log_design_grid(...)` helper (provided) reproduces "
+        "engiopt's EXACT designs view (a 5x5 grid of 25 designs, each subplot titled "
+        'with its condition key:value pairs, under the single "designs" key so wandb '
+        "shows ONE panel with a step SLIDER). It routes conditions to your declared "
+        "layout and binds your sample() by name. Fire it once post-training + every "
+        "args.sample_interval batches (guarded by --track) for the progression; do NOT "
+        "log per-step keys or your own wandb.Image. Purely visualisation -- it does not "
+        "affect scoring.\n"
         "Train the model on Beams2D for --n-epochs. You are scored ONLY on the quality "
         "of the designs your sampler produces, evaluated by the fixed EngiBench oracle "
         "-- so make it train well and condition on its inputs. Do NOT compute your own "
@@ -909,7 +1242,9 @@ def _build_prompt(
         )
     if _is_spec_only_tier(tier):
         # Open synthesis: NO template -- the contract IS the interface spec, and the
-        # agent designs + writes the whole module from scratch.
+        # agent designs + writes the whole module from scratch. t6 embeds the fixed-cGAN
+        # I/O boilerplate; t6v2 embeds the CONTRACT-driven one (agent-declared interface).
+        boilerplate = _T6V2_BOILERPLATE if tier == "t6v2" else _T6_BOILERPLATE
         return (
             f"Design and implement a NOVEL generative training algorithm for the "
             f"Beams2D topology-optimization problem, from scratch -- there is NO "
@@ -923,7 +1258,7 @@ def _build_prompt(
             f"do NOT reinvent or reverse-engineer the EngiBench dataset API). Design "
             f"your OWN Generator, sample(), loss, and training loop in the marked "
             f"section -- that is where the novelty must be:\n"
-            f"```python\n{_T6_BOILERPLATE}\n```\n\n"
+            f"```python\n{boilerplate}\n```\n\n"
             f"Write the complete training script with `write_training_script`, then "
             f"{validate_clause}, then submit a single full training job to the Euler "
             f"HPC cluster with seed {seed} -- do not submit a separate cluster dry-run "
