@@ -174,6 +174,7 @@ def test_resolve_algorithm_contract_falls_back_to_registry():
     c = resolve_algorithm_contract(
         "class Generator:\n    pass\n", algorithm="cgan_cnn_2d"
     )
+    assert c is not None
     assert c is ALGORITHM_MANIFEST["cgan_cnn_2d"]
     assert not c.agent_declared
 
