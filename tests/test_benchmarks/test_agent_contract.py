@@ -88,6 +88,20 @@ def test_latent_dim_optional():
 
 
 @pytest.mark.unit
+def test_annotated_contract_assignment_parses():
+    """A top-level annotated assignment (CONTRACT: dict = {...}) is recognised,
+    not misreported as 'not found' -- an agent may well write the annotation."""
+    src = (
+        "CONTRACT: dict = {\n"
+        "    'family': 'x', 'model_class': 'M', 'conditioning_layout': 'flat_2d',\n"
+        "    'checkpoint_filename': 'm.pth', 'checkpoint_key': 'm',\n"
+        "    'artifact_suffix': 'm', 'sample_args': ['model', 'conditions'],\n"
+        "}\n"
+    )
+    assert parse_agent_contract(src).family == "x"
+
+
+@pytest.mark.unit
 def test_unknown_keys_ignored():
     """Forward-compatible: family-specific extras don't break parsing."""
     c = parse_agent_contract(_src(num_timesteps=1000, my_custom_flag=True))
@@ -155,8 +169,9 @@ def test_empty_or_nonstr_string_field_raises(bad):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("bad", ["big", 3.5, True])
+@pytest.mark.parametrize("bad", ["big", 3.5, True, 0, -4])
 def test_bad_latent_dim_raises(bad):
+    """Non-int, bool, and non-positive (0 / negative) latent widths are rejected."""
     with pytest.raises(AgentContractError, match="latent_dim"):
         parse_agent_contract(_src(latent_dim=bad))
 

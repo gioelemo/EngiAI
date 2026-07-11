@@ -140,12 +140,15 @@ def parse_agent_contract(source: str) -> AgentContract:
         )
 
     latent_dim = contract.get("latent_dim")
-    # bool is an int subclass -- reject True/False, which are never a latent width.
+    # bool is an int subclass -- reject True/False, which are never a latent width;
+    # require a positive width (0 / negative would only blow up later at load time).
     if latent_dim is not None and (
-        not isinstance(latent_dim, int) or isinstance(latent_dim, bool)
+        not isinstance(latent_dim, int)
+        or isinstance(latent_dim, bool)
+        or latent_dim <= 0
     ):
         raise AgentContractError(
-            f"CONTRACT.latent_dim must be an int or omitted, got {latent_dim!r}."
+            f"CONTRACT.latent_dim must be a positive int or omitted, got {latent_dim!r}."
         )
 
     return AgentContract(
@@ -163,7 +166,8 @@ def parse_agent_contract(source: str) -> AgentContract:
 def _extract_contract_literal(source: str) -> dict:
     """Return the module-level ``CONTRACT = <dict literal>`` from ``source``.
 
-    Only a top-level assignment to the bare name ``CONTRACT`` is considered, and
+    Only a top-level assignment (plain ``CONTRACT = {...}`` or annotated
+    ``CONTRACT: dict = {...}``) to the bare name ``CONTRACT`` is considered, and
     its value must be a pure literal (``ast.literal_eval``) -- no names, calls, or
     comprehensions -- so parsing stays exec-free and deterministic.
     """
@@ -173,14 +177,11 @@ def _extract_contract_literal(source: str) -> dict:
         raise AgentContractError(f"candidate source does not parse: {exc}") from exc
 
     for node in tree.body:  # module top level only
-        if not isinstance(node, ast.Assign):
-            continue
-        if not any(
-            isinstance(t, ast.Name) and t.id == "CONTRACT" for t in node.targets
-        ):
+        value_node = _contract_value_node(node)
+        if value_node is None:
             continue
         try:
-            value = ast.literal_eval(node.value)
+            value = ast.literal_eval(value_node)
         except (ValueError, SyntaxError, TypeError) as exc:
             raise AgentContractError(
                 "CONTRACT must be a literal dict (str / int / list values only), "
@@ -195,3 +196,25 @@ def _extract_contract_literal(source: str) -> dict:
     raise AgentContractError(
         "no top-level `CONTRACT = {...}` declaration found in the candidate."
     )
+
+
+def _contract_value_node(node: ast.stmt) -> ast.expr | None:
+    """Value expr of a top-level ``CONTRACT = ...`` / ``CONTRACT: T = ...``.
+
+    Handles both plain (:class:`ast.Assign`) and annotated (:class:`ast.AnnAssign`,
+    e.g. ``CONTRACT: dict = {...}``) assignments -- an agent writing a type
+    annotation shouldn't get a misleading "not found" error. Returns ``None`` for
+    anything else, including a bare annotation with no value (``CONTRACT: dict``).
+    """
+    if isinstance(node, ast.Assign) and any(
+        isinstance(t, ast.Name) and t.id == "CONTRACT" for t in node.targets
+    ):
+        return node.value
+    if (
+        isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "CONTRACT"
+        and node.value is not None
+    ):
+        return node.value
+    return None
