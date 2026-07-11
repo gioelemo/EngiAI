@@ -379,6 +379,11 @@ def _bind_sample_args(sampler, available: dict[str, Any]) -> dict[str, Any]:  # 
     the harness cannot satisfy, so it raises :class:`FunctionalEvalError` with the
     bindable names rather than calling ``sample()`` with a missing argument.
 
+    The bound dict is applied as ``sampler(**bound)`` (keyword), so a POSITIONAL_ONLY
+    parameter (declared via ``/``) is rejected here with an actionable message -- it
+    could never be keyword-bound, and catching it now beats a cryptic "got some
+    positional-only arguments passed as keyword" TypeError at call time.
+
     Note: ``available``'s keys are exactly ``agent_contract.SAMPLE_BINDINGS`` (the
     parse-time ``sample_args`` validation gates on the same set) -- see the drift-guard
     test.
@@ -393,16 +398,26 @@ def _bind_sample_args(sampler, available: dict[str, Any]) -> dict[str, Any]:  # 
 
     bound: dict[str, Any] = {}
     unbindable: list[str] = []
+    positional_only: list[str] = []
     for name, param in params.items():
         if param.kind in (
             inspect.Parameter.VAR_POSITIONAL,
             inspect.Parameter.VAR_KEYWORD,
         ):
             continue  # *args / **kwargs absorb nothing the harness must supply
-        if name in available:
+        if param.kind is inspect.Parameter.POSITIONAL_ONLY:
+            positional_only.append(name)  # can't be keyword-bound -- reject below
+        elif name in available:
             bound[name] = available[name]
         elif param.default is inspect.Parameter.empty:
             unbindable.append(name)
+    if positional_only:
+        msg = (
+            f"Candidate `sample()` declares positional-only parameter(s) "
+            f"{positional_only} (via `/`). The harness binds sample() arguments by "
+            f"name, so declare them as ordinary positional-or-keyword parameters."
+        )
+        raise FunctionalEvalError(msg)
     if unbindable:
         msg = (
             f"Candidate `sample()` requires parameter(s) {unbindable} the harness "

@@ -755,6 +755,18 @@ def test_bind_sample_args_varargs_skipped():
 
 
 @pytest.mark.unit
+def test_bind_sample_args_positional_only_raises():
+    """A positional-only param (via `/`) can't be keyword-bound; the adapter rejects it
+    with a clear message instead of a cryptic TypeError at sampler(**bound) time."""
+
+    def s(model, /, conditions):  # noqa: ARG001  -- signature probe
+        return None
+
+    with pytest.raises(fe.FunctionalEvalError, match="positional-only"):
+        fe._bind_sample_args(s, {"model": "M", "conditions": "C"})
+
+
+@pytest.mark.unit
 def test_harness_bindings_keys_match_sample_bindings():
     """DRIFT GUARD: the eval-time bindable names must equal the set the parser
     validates declared sample_args against, or the two layers disagree."""
