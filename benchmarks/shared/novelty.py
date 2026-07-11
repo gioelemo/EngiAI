@@ -10,6 +10,26 @@ design.
 Name-agnostic: novelty is computed over the sequence of AST node *types*, so
 renaming variables/classes or reformatting does not inflate it -- only structural
 divergence does.
+
+DIAGNOSTIC, NOT a gate. It is deliberately not used to gate ``model_quality``.
+Because the signal is *structural*, a genuinely NOVEL GAN variant -- which the t6v2
+spec explicitly allows (``GAN / VAE / flow / diffusion / ...``) -- reuses the
+reference cGAN's architecture and so scores near a verbatim copy. Calibrated on the
+real templates (see ``test_novelty_calibration_on_real_templates``):
+
+    verbatim cgan / rename / loss-swap ~ 0.00
+    a novel GAN variant (projection head) ~ 0.02   <- clusters with a copy
+    conditional diffusion (a different family) ~ 0.54
+    a flat CVAE (a different family) ~ 0.87
+
+(the test pins verbatim=0, rename=0, GAN-variant<0.1, and TWO different families >0.4;
+the exact ``~`` figures are illustrative and the "loss-swap ~0" row is semantically the
+rename case.)
+
+No threshold separates "novel GAN" from "reproduction" (they both sit near 0), so any
+GATE would either false-positive on legitimate GAN submissions or be too fragile to
+trust. A reproduction is instead SURFACED for analysis -- a trial with high
+model_quality but novelty ~ 0 is a red flag a reviewer can act on.
 """
 
 from __future__ import annotations
