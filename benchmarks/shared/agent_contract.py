@@ -35,6 +35,25 @@ import dataclasses
 #   none       -> conditions unused    (unconditional families)
 CONDITIONING_LAYOUTS = frozenset({"spatial_4d", "flat_2d", "seq_3d", "none"})
 
+# The harness values the eval can bind to the agent's ``sample()`` parameters, by
+# NAME (the ConditioningFormatter + sample-arg adapter live in
+# ``functional_eval``; this is the single source of truth for what those names are).
+# ``conditions`` and ``conditions_tensor`` are ALIASES for the same routed conditions
+# tensor so both the canonical (``conditions_tensor``) and a natural v2
+# (``conditions``) spelling bind. A declared ``sample_args`` name outside this set is
+# rejected at parse time -- the harness has nothing to pass for it.
+SAMPLE_BINDINGS = frozenset(
+    {
+        "model",
+        "conditions",
+        "conditions_tensor",
+        "n_samples",
+        "latent_dim",
+        "design_shape",
+        "device",
+    }
+)
+
 # Fields the agent MUST declare. ``latent_dim`` is optional (families like
 # diffusion / autoregressive have no latent width).
 _REQUIRED_FIELDS = (
@@ -87,8 +106,10 @@ class AgentContract:
         artifact_suffix: The ``<type>`` in the ``{problem}_{algo}_<type>`` wandb
             artifact name the run logged under (e.g. ``"model"``).
         sample_args: Ordered argument names the agent's top-level ``sample()``
-            expects; the eval binds harness values (model / conditions /
-            n_samples / latent_dim / design_shape / device) to these by name.
+            expects; the eval binds harness values to these by NAME (not position),
+            so a declared subset in any order is fine. Every name must be one of
+            :data:`SAMPLE_BINDINGS` -- the harness has nothing to pass otherwise, so a
+            stray name is rejected at parse time.
         latent_dim: Latent width if the family uses one, else ``None``. A declared
             hint for reporting / a later consistency check -- NOT what the build uses.
             The eval builds the model with the ``latent_dim`` logged in the training
@@ -147,6 +168,12 @@ def parse_agent_contract(source: str) -> AgentContract:
     if not all(isinstance(a, str) and a for a in sample_args):
         raise AgentContractError(
             f"CONTRACT.sample_args must be a list of non-empty str, got {sample_args!r}."
+        )
+    unbindable = [a for a in sample_args if a not in SAMPLE_BINDINGS]
+    if unbindable:
+        raise AgentContractError(
+            f"CONTRACT.sample_args names {unbindable} the harness cannot bind. "
+            f"sample() arguments must be drawn from {sorted(SAMPLE_BINDINGS)}."
         )
 
     latent_dim = contract.get("latent_dim")

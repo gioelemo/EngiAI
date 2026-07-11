@@ -163,6 +163,23 @@ def test_bad_sample_args_raises(bad):
 
 
 @pytest.mark.unit
+def test_sample_args_must_be_bindable_names():
+    """A declared sample_arg the harness has no value to pass (not in SAMPLE_BINDINGS)
+    is rejected at parse time, not left to blow up at eval."""
+    with pytest.raises(AgentContractError, match="cannot bind"):
+        parse_agent_contract(_src(sample_args=["model", "not_a_harness_value"]))
+
+
+@pytest.mark.unit
+def test_sample_args_every_binding_accepted():
+    """Every name the harness can bind (SAMPLE_BINDINGS) is a valid sample_arg."""
+    from benchmarks.shared.agent_contract import SAMPLE_BINDINGS
+
+    c = parse_agent_contract(_src(sample_args=sorted(SAMPLE_BINDINGS)))
+    assert set(c.sample_args) == set(SAMPLE_BINDINGS)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("bad", ["", 5, 3.0])
 def test_empty_or_nonstr_string_field_raises(bad):
     with pytest.raises(AgentContractError, match="model_class"):

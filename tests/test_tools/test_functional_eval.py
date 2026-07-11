@@ -663,3 +663,161 @@ def test_functional_eval_agent_declared_contract_builds_and_scores(
 
     res = _run(tmp_path, candidate_path=str(path))
     assert res["success"], res
+
+
+# ---------------------------------------------------------------------------
+# T6 v2 (PR3): conditioning router + sample() signature adapter
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_route_conditions_layouts():
+    """Each declared layout reshapes raw (B, n_conds) to the model's expected shape."""
+    raw = th.zeros(3, 4)  # (B=3, n_conds=4)
+    assert tuple(fe._route_conditions(raw, "spatial_4d").shape) == (3, 4, 1, 1)
+    assert tuple(fe._route_conditions(raw, "flat_2d").shape) == (3, 4)
+    assert tuple(fe._route_conditions(raw, "seq_3d").shape) == (3, 1, 4)
+    assert tuple(fe._route_conditions(raw, "none").shape) == (3, 4)  # unchanged
+
+
+@pytest.mark.unit
+def test_route_conditions_robust_to_spatial_input():
+    """Routing keys off total element count, so a spatial (B, n, 1, 1) input routes the
+    same as a flat (B, n) input -- v1's mock feeds 4d, real sampling feeds 2d."""
+    spatial = th.zeros(3, 4, 1, 1)
+    assert tuple(fe._route_conditions(spatial, "flat_2d").shape) == (3, 4)
+    assert tuple(fe._route_conditions(spatial, "spatial_4d").shape) == (3, 4, 1, 1)
+
+
+@pytest.mark.unit
+def test_route_conditions_unknown_layout_raises():
+    with pytest.raises(fe.FunctionalEvalError, match="conditioning_layout"):
+        fe._route_conditions(th.zeros(2, 4), "spatial_9d")
+
+
+@pytest.mark.unit
+def test_bind_sample_args_binds_subset_and_reorder():
+    """Binds by name, so a reordered subset of the harness values works."""
+
+    def s(design_shape, model, conditions):  # noqa: ARG001  -- signature probe
+        return None
+
+    avail = fe._harness_bindings(
+        "M", "C", n_samples=5, latent_dim=8, design_shape=(2, 2), device="cpu"
+    )
+    bound = fe._bind_sample_args(s, avail)
+    assert bound == {"design_shape": (2, 2), "model": "M", "conditions": "C"}
+
+
+@pytest.mark.unit
+def test_bind_sample_args_conditions_tensor_alias():
+    """Both the `conditions` and canonical `conditions_tensor` spellings bind."""
+
+    def s(model, conditions_tensor):  # noqa: ARG001  -- signature probe
+        return None
+
+    bound = fe._bind_sample_args(
+        s, {"model": "M", "conditions": "C", "conditions_tensor": "C"}
+    )
+    assert bound == {"model": "M", "conditions_tensor": "C"}
+
+
+@pytest.mark.unit
+def test_bind_sample_args_unbindable_param_raises():
+    """A required param the harness has no value for fails loudly, not with a cryptic
+    TypeError at call time."""
+
+    def s(model, mystery):  # noqa: ARG001  -- signature probe
+        return None
+
+    with pytest.raises(fe.FunctionalEvalError, match="cannot bind"):
+        fe._bind_sample_args(s, {"model": "M"})
+
+
+@pytest.mark.unit
+def test_bind_sample_args_default_param_tolerated():
+    """An unknown param WITH a default is left to its default (not an error)."""
+
+    def s(model, temperature=1.0):  # noqa: ARG001  -- signature probe
+        return None
+
+    assert fe._bind_sample_args(s, {"model": "M"}) == {"model": "M"}
+
+
+@pytest.mark.unit
+def test_bind_sample_args_varargs_skipped():
+    """*args / **kwargs absorb nothing the harness must supply."""
+
+    def s(model, *args, **kwargs):  # noqa: ARG001  -- signature probe
+        return None
+
+    assert fe._bind_sample_args(s, {"model": "M", "device": "cpu"}) == {"model": "M"}
+
+
+@pytest.mark.unit
+def test_harness_bindings_keys_match_sample_bindings():
+    """DRIFT GUARD: the eval-time bindable names must equal the set the parser
+    validates declared sample_args against, or the two layers disagree."""
+    from benchmarks.shared.agent_contract import SAMPLE_BINDINGS
+
+    b = fe._harness_bindings(
+        "m", "c", n_samples=1, latent_dim=1, design_shape=(1, 1), device="cpu"
+    )
+    assert set(b) == set(SAMPLE_BINDINGS)
+
+
+# A GENUINELY flat-conditioning candidate: forward concatenates z (B, latent) with c
+# (B, n_conds) FLAT, and sample() uses the `conditions` spelling. If conditioning were
+# NOT routed to flat_2d (i.e. left spatial (B, n_conds, 1, 1)), the th.cat in forward
+# would raise a dim-mismatch -> success=False. So a passing run guards BOTH the
+# conditioning router AND the `conditions` alias in the sample-arg adapter.
+_V2_FLAT_CANDIDATE = """
+import torch as th
+from torch import nn
+
+
+CONTRACT = {
+    "family": "cvae_flat",
+    "model_class": "CVAE",
+    "conditioning_layout": "flat_2d",
+    "checkpoint_filename": "weights.pt",
+    "checkpoint_key": "net",
+    "artifact_suffix": "model",
+    "sample_args": ["model", "conditions", "n_samples", "latent_dim", "design_shape", "device"],
+    "latent_dim": 16,
+}
+
+
+class CVAE(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        self.design_shape = tuple(design_shape)
+        self.dec = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])
+
+    def forward(self, z, c):  # z: (B, latent_dim), c: (B, n_conds) FLAT
+        x = th.cat([z, c], dim=1)  # fails if c is spatial (B, n_conds, 1, 1)
+        return th.sigmoid(self.dec(x)).view(z.shape[0], *self.design_shape)
+
+
+def sample(model, conditions, n_samples, latent_dim, design_shape, device):
+    z = th.randn(n_samples, latent_dim, device=device)
+    with th.no_grad():
+        return model(z, conditions)
+"""
+
+
+@pytest.mark.unit
+def test_functional_eval_flat_conditioning_candidate_routes_and_scores(
+    tmp_path, monkeypatch
+):
+    """End-to-end PR3: a flat-conditioning family gets conditions ROUTED to (B, n_conds)
+    and its `conditions`-spelled sample() bound -- builds, samples, scores. Guards the
+    router + adapter together (spatial conditioning would crash forward's th.cat)."""
+    path = _write(tmp_path, _V2_FLAT_CANDIDATE)
+    mod = fe._import_candidate(path)
+    pc = PROBLEM_MANIFEST["beams2d"]
+    ref = mod.CVAE(_LATENT_DIM, pc.n_conds, pc.design_shape)
+    _patch_seams(monkeypatch, {"net": ref.state_dict()})
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res["success"], res

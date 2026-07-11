@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from benchmarks.shared.agent_contract import AgentContract
+from benchmarks.shared.agent_contract import CONDITIONING_LAYOUTS, AgentContract
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ FAMILIES: frozenset[str] = frozenset(
 class AlgorithmContract:
     """The cross-file API contract for one engiopt algorithm.
 
-    Six fields fully describe each algorithm in a form
+    These fields fully describe each algorithm in a form
     :mod:`contract_validator` can consume:
 
     Attributes:
@@ -128,8 +128,20 @@ class AlgorithmContract:
     # T6 v2: the exact checkpoint filename the agent's training saved, when it
     # diverges from the default ``<model_type>.pth``.
     checkpoint_filename_override: str | None = None
+    # T6 v2: how the eval routes the raw ``(B, n_conds)`` conditions tensor before
+    # handing it to the agent's ``sample()`` (one of :data:`CONDITIONING_LAYOUTS`).
+    # Defaults to ``"spatial_4d"`` -- the ``(B, n_conds, 1, 1)`` cGAN layout the
+    # canonical / v1 path has always used, so registered contracts are unchanged.
+    conditioning_layout: str = "spatial_4d"
 
     def __post_init__(self) -> None:
+        if self.conditioning_layout not in CONDITIONING_LAYOUTS:
+            msg = (
+                f"AlgorithmContract for {self.algo!r}: conditioning_layout "
+                f"{self.conditioning_layout!r} is not one of "
+                f"{sorted(CONDITIONING_LAYOUTS)}."
+            )
+            raise ValueError(msg)
         if not self.agent_declared and self.family not in FAMILIES:
             msg = (
                 f"AlgorithmContract for {self.algo!r}: family {self.family!r} "
@@ -227,6 +239,7 @@ def agent_algorithm_contract(agent: AgentContract, *, algo: str) -> AlgorithmCon
         primary_checkpoint_key=agent.checkpoint_key,
         agent_declared=True,
         checkpoint_filename_override=agent.checkpoint_filename,
+        conditioning_layout=agent.conditioning_layout,
     )
 
 

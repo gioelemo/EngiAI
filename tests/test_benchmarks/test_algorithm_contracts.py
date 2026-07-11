@@ -104,6 +104,44 @@ def test_checkpoint_filename_default_without_override():
     assert c.checkpoint_filename("model") == "model.pth"
 
 
+@pytest.mark.unit
+def test_conditioning_layout_defaults_to_spatial_4d():
+    """A registered / v1 contract keeps the (B, n_conds, 1, 1) cGAN layout -- so the
+    canonical functional-eval path is unchanged by the T6 v2 generalisation."""
+    c = AlgorithmContract(
+        algo="x",
+        family="gan",
+        model_types=("generator",),
+        class_names={"generator": "Generator"},
+        primary_model_type="generator",
+    )
+    assert c.conditioning_layout == "spatial_4d"
+
+
+@pytest.mark.unit
+def test_bad_conditioning_layout_rejected():
+    """__post_init__ gates conditioning_layout on CONDITIONING_LAYOUTS."""
+    with pytest.raises(ValueError, match="conditioning_layout"):
+        AlgorithmContract(
+            algo="x",
+            family="gan",
+            model_types=("generator",),
+            class_names={"generator": "Generator"},
+            primary_model_type="generator",
+            conditioning_layout="spatial_9d",
+        )
+
+
+@pytest.mark.unit
+def test_agent_contract_bridge_propagates_conditioning_layout():
+    """The bridge carries the agent's DECLARED layout onto the AlgorithmContract, so
+    the eval routes conditioning the way the agent's model expects."""
+    c = agent_algorithm_contract(
+        _agent(conditioning_layout="seq_3d"), algo="cgan_cnn_2d"
+    )
+    assert c.conditioning_layout == "seq_3d"
+
+
 # ---------------------------------------------------------------------------
 # Layer 1: dataclass invariants
 # ---------------------------------------------------------------------------
