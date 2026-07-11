@@ -166,6 +166,29 @@ def _download_checkpoint(  # noqa: PLR0913
     if run is None or not hasattr(run, "config"):
         msg = f"Failed to retrieve the wandb run for artifact {artifact_path!r}."
         raise FunctionalEvalError(msg)
+    # Provenance guard (best-effort, defence-in-depth). Catches a cross-SEED alias
+    # mixup -- seed_{seed} pointing at a run for a different seed, a gross error.
+    # It is ORTHOGONAL to (not a backstop for) the same-seed cross-cell collision
+    # that motivates this module: gpt.seed1 vs gemini.seed1 both log seed=1, so this
+    # check passes -- per-cell TRAINING_CODE_WANDB_PROJECT isolation is what prevents
+    # that (the eval has no expected-model identifier to discriminate on here).
+    run_seed = run.config.get("seed")
+    try:
+        seed_mismatch = run_seed is not None and int(run_seed) != int(seed)
+    except (TypeError, ValueError):
+        seed_mismatch = False  # non-numeric seed in config -> can't verify; skip
+    if seed_mismatch:
+        msg = (
+            f"Artifact {artifact_path!r} was logged by a run with seed={run_seed}, "
+            f"expected seed={seed}: the seed alias looks clobbered."
+        )
+        raise FunctionalEvalError(msg)
+    logger.info(
+        "functional eval fetching %s (created %s, logged by run %r)",
+        artifact_path,
+        getattr(artifact, "created_at", "?"),
+        getattr(run, "name", "?"),
+    )
     artifact_dir = artifact.download()
     ckpt_path = Path(artifact_dir) / contract.checkpoint_filename(
         contract.primary_model_type

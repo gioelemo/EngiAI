@@ -82,6 +82,7 @@ def _training_command(  # noqa: PLR0913
     seed: int,
     n_epochs: int,
     algorithm: str,
+    wandb_project: str | None = None,
 ) -> str:
     """Build the ``python <remote_script> ...`` invocation for the SLURM body.
 
@@ -105,15 +106,25 @@ def _training_command(  # noqa: PLR0913
 
     ``--track`` + ``--save-model`` are mandatory: the eval companion resolves the
     trained model from that wandb artifact, which only exists if training both
-    tracked the run and saved the model. WANDB_ENTITY/WANDB_PROJECT/WANDB_API_KEY
-    are exported by the SLURM preamble (``_build_slurm_script``), so they don't
-    need to be on the command.
+    tracked the run and saved the model. WANDB_ENTITY/WANDB_API_KEY are exported by
+    the SLURM preamble (``_build_slurm_script``).
+
+    ``--wandb-project`` (when ``wandb_project`` is set) pins the wandb PROJECT the
+    artifact is logged to. It must be passed on the CLI, not left to the exported
+    ``WANDB_PROJECT`` env var: the training script's explicit
+    ``wandb.init(project=args.wandb_project)`` overrides the env var, so only the
+    ``--wandb-project`` flag actually moves the project. This is what lets a scaled
+    matrix give each (model, seed) cell its own project so ``seed_{seed}`` aliases
+    can't clobber each other; the eval fetches from the same project.
     """
-    return (
+    cmd = (
         f"mkdir -p {run_dir} && cd {run_dir} && "
         f'python {remote_script} --problem-id "{problem_id}" --algo {algorithm} '
         f"--track --save-model --n-epochs {n_epochs} --seed {seed}"
     )
+    if wandb_project:
+        cmd += f' --wandb-project "{wandb_project}"'
+    return cmd
 
 
 def _prepare_training_slurm(  # noqa: PLR0913
@@ -124,6 +135,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
     host_alias: str | None,
     *,
     slurm_prefix: str,
+    wandb_project: str | None = None,
 ) -> tuple[dict[str, Any], HPCConnection | None]:
     """Validate, build, upload, and locally persist a training SLURM job.
 
@@ -215,7 +227,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
     # (algorithm, seed) get separate working dirs.
     run_dir = f"${{SCRATCH:-$HOME}}/engiai_training/{script_stem}_seed{seed}"
     command = _training_command(
-        remote_run, run_dir, problem_id, seed, n_epochs, algorithm
+        remote_run, run_dir, problem_id, seed, n_epochs, algorithm, wandb_project
     )
     slurm_script = _build_slurm_script(cfg, slurm, command)
 
@@ -320,8 +332,21 @@ def generate_training_slurm(
                 _epoch_override,
                 n_epochs,
             )
+    # Matrix isolation lever: unset -> the training script's default wandb project
+    # ("engiopt"). Set (e.g. "engiopt-t6-gpt") -> passed as --wandb-project so this
+    # cell's artifacts land in their own project and can't clobber another cell's
+    # seed_{seed} alias. The eval side (evaluate_model) reads the SAME env var, so
+    # producer and consumer resolve the same project. Tier-agnostic: every tier's
+    # script keeps wandb.init(project=args.wandb_project) (preserved code / T6 harness).
+    _wandb_project_override = os.getenv("TRAINING_CODE_WANDB_PROJECT") or None
     result, _ = _prepare_training_slurm(
-        script_path, seed, n_epochs, problem_id, host_alias, slurm_prefix="train"
+        script_path,
+        seed,
+        n_epochs,
+        problem_id,
+        host_alias,
+        slurm_prefix="train",
+        wandb_project=_wandb_project_override,
     )
     if not result["success"]:
         return result

@@ -243,6 +243,48 @@ def test_download_checkpoint_missing_latent_dim_fails(tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
+def test_download_checkpoint_seed_mismatch_fails(tmp_path, monkeypatch):
+    """Provenance guard: an artifact logged by a run for a DIFFERENT seed (a clobbered
+    seed_N alias) is rejected, not silently scored as the requested seed."""
+    import wandb
+
+    art_dir = tmp_path / "artifact"
+    art_dir.mkdir()
+    th.save({"generator": {}}, art_dir / "generator.pth")
+
+    class FakeRun:
+        def __init__(self):
+            self.config = {"latent_dim": 32, "seed": 2}  # logged by a seed=2 run
+            self.name = "beams2d__x__2__123"
+
+    class FakeArtifact:
+        created_at = "2026-07-10T00:00:00Z"
+
+        def logged_by(self):
+            return FakeRun()
+
+        def download(self):
+            return str(art_dir)
+
+    class FakeApi:
+        def artifact(self, _path, type=None):
+            return FakeArtifact()
+
+    monkeypatch.setattr(wandb, "Api", FakeApi)
+
+    contract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
+    with pytest.raises(fe.FunctionalEvalError, match="clobbered"):
+        fe._download_checkpoint(
+            problem_id="beams2d",
+            contract=contract,
+            seed=1,  # but the fetched artifact's run was seed=2
+            wandb_entity=None,
+            wandb_project="engiopt",
+            device=th.device("cpu"),
+        )
+
+
+@pytest.mark.unit
 def test_functional_eval_missing_candidate_path_fails(tmp_path):
     res = _run(tmp_path, candidate_path="")
     assert not res["success"]

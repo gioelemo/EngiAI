@@ -1927,6 +1927,12 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
     import subprocess
     import sys
 
+    # Matrix isolation: the harness sets TRAINING_CODE_WANDB_PROJECT per cell so this
+    # eval downloads the artifact from the SAME project the training run logged to
+    # (generate_training_slurm reads the same env var and passes --wandb-project). It
+    # takes precedence over the default/agent-supplied value; unset -> "engiopt".
+    wandb_project = os.getenv("TRAINING_CODE_WANDB_PROJECT") or wandb_project
+
     if eval_mode not in {"canonical", "functional"}:
         return {
             "success": False,
