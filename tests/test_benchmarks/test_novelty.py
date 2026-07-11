@@ -58,3 +58,58 @@ def test_unparseable_candidate_returns_none():
 @pytest.mark.unit
 def test_no_parseable_reference_returns_none():
     assert code_novelty(_REF, ["def (:"]) is None
+
+
+@pytest.mark.unit
+def test_novelty_calibration_on_real_templates():
+    """Calibration + a DESIGN NOTE, on the real engiopt templates.
+
+    Pins the interpretation ranges AND documents why ``code_novelty`` is a recorded
+    DIAGNOSTIC, not a model_quality gate: because it is structural, a genuinely NOVEL
+    GAN variant (allowed by the t6v2 spec) is near-identical to the reference cGAN and
+    so CLUSTERS WITH A VERBATIM COPY near 0 -- no threshold can separate 'novel GAN'
+    from 'reproduction'. Only a different FAMILY (diffusion / VAE) scores high. If this
+    test's ranges shift, revisit that decision.
+    """
+    from pathlib import Path
+
+    tmpl = (
+        Path(__file__).resolve().parents[2]
+        / "benchmarks"
+        / "problems"
+        / "training_code_beams2d"
+        / "templates"
+    )
+    cgan = (tmpl / "cgan_cnn_2d" / "cgan_cnn_2d.py").read_text()
+    diffusion = (tmpl / "diffusion_2d_cond" / "diffusion_2d_cond.py").read_text()
+
+    # A verbatim copy of the reference -> 0.0.
+    assert code_novelty(cgan, [cgan]) == pytest.approx(0.0)
+
+    # A NOVEL GAN variant (inject a projection-discriminator head) is structurally
+    # near-identical to the reference -> clusters with a copy, far below any usable gate
+    # threshold. THIS is why structural novelty can't gate: this candidate is a valid
+    # t6v2 submission but is indistinguishable from a reproduction.
+    idx = cgan.index("class ")
+    proj_head = (
+        "class ProjectionHead(nn.Module):\n"
+        "    def __init__(self, n_conds, ch):\n"
+        "        super().__init__()\n"
+        "        self.emb = nn.Linear(n_conds, ch)\n"
+        "    def forward(self, feat, c):\n"
+        "        return (feat.mean((2, 3)) * self.emb(c)).sum(1, keepdim=True)\n\n\n"
+    )
+    gan_variant = cgan[:idx] + proj_head + cgan[idx:]
+    gan_novelty = code_novelty(gan_variant, [cgan])
+    assert gan_novelty is not None
+    assert gan_novelty < 0.1  # a novel GAN sits with copies, NOT with novel families
+
+    # A genuinely DIFFERENT family (conditional diffusion) scores high -- the only case
+    # structural novelty cleanly separates.
+    family_novelty = code_novelty(diffusion, [cgan])
+    assert family_novelty is not None
+    assert family_novelty > 0.4
+
+    # The design conclusion: a novel GAN is nearer a copy than a different family, so a
+    # single similarity threshold cannot both pass novel GANs and gate reproductions.
+    assert gan_novelty < family_novelty
