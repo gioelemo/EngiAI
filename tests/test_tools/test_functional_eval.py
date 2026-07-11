@@ -563,3 +563,103 @@ def test_resolve_contract_malformed_contract_raises(tmp_path):
     path = _write(tmp_path, "CONTRACT = {'family': 'x'}\n")  # missing fields
     with pytest.raises(AgentContractError):
         fe._resolve_algorithm_contract("cgan_cnn_2d", str(path))
+
+
+# ---------------------------------------------------------------------------
+# T6 v2: the agent_declared BUILD branch (the executable core of the PR)
+# ---------------------------------------------------------------------------
+# A candidate that DECLARES a novel family ('cvae_flat' -- unknown to
+# construct_model) + a non-'generator' checkpoint key ('net'). Because
+# construct_model raises NotImplementedError on 'cvae_flat', a model that builds
+# successfully PROVES the agent_declared branch (direct positional constructor) ran:
+# delete that branch and these tests fail at construct_model, not silently pass.
+_V2_BUILD_CANDIDATE = """
+import torch as th
+from torch import nn
+
+
+CONTRACT = {
+    "family": "cvae_flat",
+    "model_class": "CVAE",
+    "conditioning_layout": "flat_2d",
+    "checkpoint_filename": "weights.pt",
+    "checkpoint_key": "net",
+    "artifact_suffix": "model",
+    "sample_args": [
+        "model", "conditions_tensor", "n_samples", "latent_dim", "design_shape", "device"
+    ],
+    "latent_dim": 16,
+}
+
+
+class CVAE(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        self.design_shape = tuple(design_shape)
+        self.dec = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])
+
+    def forward(self, z, conds):
+        b = z.shape[0]
+        x = th.cat([z.view(b, -1), conds.view(b, -1)], dim=1)
+        return th.sigmoid(self.dec(x)).view(b, *self.design_shape)
+
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):
+    z = th.randn(n_samples, latent_dim, device=device)
+    conds = conditions_tensor.view(n_samples, -1)
+    with th.no_grad():
+        return model(z, conds)
+"""
+
+
+def _agent_contract_for(source):
+    """Build the AlgorithmContract the eval derives from a candidate's CONTRACT."""
+    from benchmarks.shared.agent_contract import parse_agent_contract
+    from benchmarks.shared.algorithm_contracts import agent_algorithm_contract
+
+    return agent_algorithm_contract(parse_agent_contract(source), algo="cgan_cnn_2d")
+
+
+@pytest.mark.unit
+def test_build_and_load_agent_declared_uses_positional_constructor(tmp_path):
+    """_build_and_load on an agent-declared contract instantiates the candidate's own
+    class via the positional (latent_dim, n_conds, design_shape) constructor and loads
+    the checkpoint under the DECLARED key ('net'), bypassing construct_model."""
+    path = _write(tmp_path, _V2_BUILD_CANDIDATE)
+    mod = fe._import_candidate(path)
+    pc = PROBLEM_MANIFEST["beams2d"]
+    contract = _agent_contract_for(_V2_BUILD_CANDIDATE)
+    assert contract.agent_declared and contract.family == "cvae_flat"
+
+    ref = mod.CVAE(_LATENT_DIM, pc.n_conds, pc.design_shape)
+    ckpt = {"net": ref.state_dict()}  # keyed on the agent's declared checkpoint_key
+
+    model = fe._build_and_load(
+        mod,
+        contract=contract,
+        problem_contract=pc,
+        latent_dim=_LATENT_DIM,
+        ckpt=ckpt,
+        device=th.device("cpu"),
+    )
+    assert isinstance(model, mod.CVAE)
+    assert not model.training  # .eval() was applied
+
+
+@pytest.mark.unit
+def test_functional_eval_agent_declared_contract_builds_and_scores(
+    tmp_path, monkeypatch
+):
+    """End-to-end v2: a candidate declaring its OWN novel-family CONTRACT resolves to an
+    agent contract, builds manifest-free, samples, and scores -- the full resolve ->
+    bridge -> build -> sample -> score chain the manifest-free path unlocks."""
+    path = _write(tmp_path, _V2_BUILD_CANDIDATE)
+    mod = fe._import_candidate(path)
+    pc = PROBLEM_MANIFEST["beams2d"]
+    ref = mod.CVAE(_LATENT_DIM, pc.n_conds, pc.design_shape)
+    _patch_seams(
+        monkeypatch, {"net": ref.state_dict()}
+    )  # declared key, not 'generator'
+
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res["success"], res

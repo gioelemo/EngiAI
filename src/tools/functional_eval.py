@@ -262,6 +262,10 @@ def _build_and_load(  # type: ignore[no-untyped-def]  # noqa: PLR0913
         if contract.agent_declared:
             # v2: the standardized constructor (latent_dim, n_conds, design_shape).
             # construct_model's family dispatch doesn't know agent-declared families.
+            # `latent_dim` here is the AUTHORITATIVE value from the training run's wandb
+            # config (via _download_checkpoint), so the built model matches the saved
+            # checkpoint. The agent's *declared* AgentContract.latent_dim is a hint and
+            # is intentionally not threaded through the bridge (it plays no build role).
             model = model_cls(
                 latent_dim, problem_contract.n_conds, problem_contract.design_shape
             )

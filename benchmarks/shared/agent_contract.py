@@ -73,6 +73,11 @@ class AgentContract:
             dispatch (v2 is manifest-free).
         model_class: Top-level class name in the candidate module to instantiate
             / load the checkpoint into (the eval does ``getattr(module, ...)``).
+            The class MUST accept the standardized positional constructor
+            ``(latent_dim, n_conds, design_shape)`` -- the manifest-free build path
+            instantiates it directly with those three positional args (it cannot go
+            through ``construct_model``'s family dispatch, which only knows the built-in
+            engiopt families, not agent-declared ones).
         conditioning_layout: One of :data:`CONDITIONING_LAYOUTS` -- how the raw
             ``(B, n_conds)`` conditions tensor is reshaped before ``sample()``.
         checkpoint_filename: File the training run saved inside the wandb artifact
@@ -84,7 +89,12 @@ class AgentContract:
         sample_args: Ordered argument names the agent's top-level ``sample()``
             expects; the eval binds harness values (model / conditions /
             n_samples / latent_dim / design_shape / device) to these by name.
-        latent_dim: Latent width if the family uses one, else ``None``.
+        latent_dim: Latent width if the family uses one, else ``None``. A declared
+            hint for reporting / a later consistency check -- NOT what the build uses.
+            The eval builds the model with the ``latent_dim`` logged in the training
+            run's wandb config (authoritative: it matches the saved checkpoint), so a
+            divergence between this declaration and the run config is currently not
+            reconciled (reserved for a later PR).
     """
 
     family: str
@@ -227,6 +237,11 @@ def try_parse_agent_contract(source: str) -> AgentContract | None:
     Absence (the eval should fall back to the registered contract) is distinct
     from a present-but-malformed ``CONTRACT`` (which still raises
     :class:`AgentContractError` so the agent gets an actionable error).
+
+    Note: a top-level ``CONTRACT`` binding is effectively RESERVED. A v1 / canonical
+    candidate that coincidentally binds a module-level ``CONTRACT`` to anything but a
+    valid contract dict is routed here and will raise, rather than silently falling
+    back to the registry -- v1 candidates must not use that name at module scope.
     """
     if not _has_contract_declaration(source):
         return None
