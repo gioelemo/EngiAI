@@ -1130,6 +1130,29 @@ def print_summary(metrics_data: list[dict]) -> None:
     print("=" * 60)
 
 
+def _resolve_weave_project(project: str) -> str:
+    """Return ``project`` as a full ``entity/project`` path.
+
+    Weave read filters build ``weave:///{project}/op/...`` refs, which require the
+    entity; a *bare* project name (e.g. from ``WEAVE_PROJECT=engiai-t6-gpt``, the
+    per-cell matrix convention) 404s on ``query_stats``. Bare names are prefixed
+    with the wandb entity (``config.wandb_entity`` / ``WANDB_ENTITY``, else the
+    logged-in default). A name already containing ``/`` is returned unchanged, as
+    is an empty string (nothing to resolve).
+    """
+    if not project or "/" in project:
+        return project
+    entity = config.wandb_entity
+    if not entity:
+        try:
+            import wandb  # noqa: PLC0415 -- lazy: only the no-entity fallback needs it
+
+            entity = wandb.Api().default_entity or ""
+        except Exception:
+            entity = ""
+    return f"{entity}/{project}" if entity else project
+
+
 def main():
     """Main entry point."""
     parser = argparse.ArgumentParser(
@@ -1206,6 +1229,10 @@ def main():
 
     # Use config values if not specified
     project = args.project if args.project is not None else config.weave_project
+    # A bare project name (e.g. WEAVE_PROJECT=engiai-t6-gpt) needs its entity
+    # prefix, or the weave:///{project}/op/... read filters 404. This makes the
+    # per-cell matrix recipe work whether the entity is given or not.
+    project = _resolve_weave_project(project)
     model = args.model if args.model is not None else config.llm_model
 
     print(f"Project: {project} | Model: {model} | Problem: {args.problem}")
