@@ -257,6 +257,33 @@ def test_code_quality_ignores_unlisted_checks():
 
 
 @pytest.mark.unit
+def test_code_quality_requires_sample_on_functional_track():
+    """On the functional / T6 track ``sample`` is the forward check. A T6 v2 candidate
+    whose family + forward_pass are force-passed (novel family, no handler) but whose
+    ``sample`` FAILS must NOT earn code_quality -- otherwise a broken forward would be
+    credited on construction-only checks."""
+    base = {
+        "symbol": {"ok": True},
+        "signature": {"ok": True},
+        "checkpoint": {"ok": True},
+        "artifact_name": {"ok": True},
+        "family": {"ok": True},  # force-passed for an agent-declared family
+        "forward_pass": {"ok": True},  # force-passed for an agent-declared family
+    }
+    broken = _tool_msg(
+        "validate_training_script",
+        {"success": False, "checks": {**base, "sample": {"ok": False}}},
+    )
+    assert not _score([broken])["code_quality_passed"]
+
+    working = _tool_msg(
+        "validate_training_script",
+        {"success": True, "checks": {**base, "sample": {"ok": True}}},
+    )
+    assert _score([working])["code_quality_passed"]
+
+
+@pytest.mark.unit
 def test_empty_run_scores_zero():
     result = _score()
     assert result["training_code_score"] == 0.0

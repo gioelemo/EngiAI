@@ -962,3 +962,91 @@ def test_check_family_and_forward_rejects_unsupported_family() -> None:
             design_shape=(50, 100),
             contract=unsupported_contract,
         )
+
+
+# --- validate_training_script: T6 v2 (agent-declared interface) --------------
+_V2_VALIDATE_CANDIDATE = """
+import torch as th
+from torch import nn
+
+CONTRACT = {
+    "family": "cvae_flat",
+    "model_class": "CVAE",
+    "conditioning_layout": "flat_2d",
+    "checkpoint_filename": "weights.pth",
+    "checkpoint_key": "net",
+    "artifact_suffix": "model",
+    "sample_args": ["model", "conditions", "n_samples", "latent_dim", "design_shape", "device"],
+    "latent_dim": 8,
+}
+
+
+class CVAE(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        self.design_shape = tuple(design_shape)
+        self.dec = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])
+
+    def forward(self, z, c):  # FLAT conditioning -- crashes on a spatial tensor
+        x = th.cat([z, c], dim=1)
+        return th.sigmoid(self.dec(x)).view(z.shape[0], *self.design_shape)
+
+
+def sample(model, conditions, n_samples, latent_dim, design_shape, device):
+    z = th.randn(n_samples, latent_dim, device=device)
+    with th.no_grad():
+        return model(z, conditions)
+
+
+if __name__ == "__main__":  # not executed on validate-import; only scanned statically
+    import argparse
+
+    import wandb
+
+    p = argparse.ArgumentParser()
+    p.add_argument("--problem-id")
+    p.add_argument("--algo")
+    p.add_argument("--seed")
+    args = p.parse_args()
+    model = CVAE(8, 4, (50, 100))
+    th.save({"net": model.state_dict()}, CONTRACT["checkpoint_filename"])
+    art = wandb.Artifact(f"{args.problem_id}_{args.algo}_model", type="model")
+    art.add_file(CONTRACT["checkpoint_filename"])
+    wandb.log_artifact(art, aliases=[f"seed_{args.seed}"])
+"""
+
+
+@pytest.mark.unit
+def test_validate_training_script_v2_agent_declared(tmp_path: Path) -> None:
+    """A T6 v2 candidate (top-level CONTRACT, novel family, flat conditioning, own
+    checkpoint key) validates end-to-end under its agent-declared contract: the
+    build-based checks + the routed/name-bound sample check pass, and family +
+    forward_pass are SKIPPED (no FamilyHandler for a novel family; the sample check
+    exercises the forward path instead)."""
+    path = _write(tmp_path, "cvae_flat_candidate.py", _V2_VALIDATE_CANDIDATE)
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": False, "require_sample": True}
+    )
+    checks = result["checks"]
+    assert checks["signature"]["ok"], checks["signature"]  # built via agent constructor
+    assert checks["checkpoint"]["ok"], checks["checkpoint"]  # round-trips under 'net'
+    assert checks["artifact_name"]["ok"], checks["artifact_name"]
+    assert checks["sample"]["ok"], checks["sample"]  # flat routed + `conditions` bound
+    # family + forward_pass are non-applicable for a novel family -> skipped ok.
+    assert checks["family"]["ok"] and "agent-declared" in checks["family"]["detail"]
+    assert checks["forward_pass"]["ok"]
+    assert "agent-declared" in checks["forward_pass"]["detail"]
+    assert result["success"], result
+
+
+@pytest.mark.unit
+def test_validate_training_script_v2_forces_sample_check(tmp_path: Path) -> None:
+    """A v2 candidate has NO static forward verification (family/forward skipped), so
+    the sample check is forced ON even when the caller passes require_sample=False --
+    a novel family can't be reported valid with an entirely unchecked forward."""
+    path = _write(tmp_path, "cvae_flat_candidate.py", _V2_VALIDATE_CANDIDATE)
+    result = validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": False, "require_sample": False}
+    )
+    assert "sample" in result["checks"]  # forced on despite require_sample=False
+    assert result["checks"]["sample"]["ok"], result["checks"]["sample"]
