@@ -11,11 +11,44 @@ tests pin the fix: the training_code metrics are surfaced, the composite maps to
 
 import pytest
 
+from benchmarks.evaluations import extract_data as ed
 from benchmarks.evaluations.extract_data import (
     TRAINING_CODE_OUTPUT_FIELDS,
     _compute_combined_overall_score,
     _process_score_call_for_complete_data,
+    _resolve_weave_project,
 )
+
+
+@pytest.mark.unit
+def test_resolve_weave_project_prepends_entity_for_bare_name(monkeypatch):
+    """A bare project name (the per-cell matrix convention, e.g.
+    WEAVE_PROJECT=engiai-t6-gpt) is prefixed with the wandb entity so the
+    weave:///{project}/op/... read filters resolve instead of 404-ing."""
+    monkeypatch.setattr(ed.config, "wandb_entity", "gioelemo-ethz")
+    assert _resolve_weave_project("engiai-t6-gpt") == "gioelemo-ethz/engiai-t6-gpt"
+    # Whitespace-padded bare name is stripped, then prefixed.
+    assert _resolve_weave_project("  engiai-t6-gpt  ") == "gioelemo-ethz/engiai-t6-gpt"
+    # Already a full entity/project -> unchanged.
+    assert _resolve_weave_project("someone/engiai-t6-gpt") == "someone/engiai-t6-gpt"
+    # Empty / whitespace-only -> nothing to resolve.
+    assert _resolve_weave_project("") == ""
+    assert _resolve_weave_project("   ") == ""
+
+
+@pytest.mark.unit
+def test_resolve_weave_project_no_entity_returns_bare(monkeypatch):
+    """With no configured entity and no wandb default, a bare name is returned
+    unchanged (best-effort -- don't crash the extractor)."""
+    import wandb
+
+    monkeypatch.setattr(ed.config, "wandb_entity", "")
+
+    class _FakeApi:
+        default_entity = None
+
+    monkeypatch.setattr(wandb, "Api", lambda *_a, **_k: _FakeApi())
+    assert _resolve_weave_project("engiai-t6-gpt") == "engiai-t6-gpt"
 
 
 class _FakeScoreCall:
