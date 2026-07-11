@@ -182,9 +182,9 @@ def test_generate_training_slurm_wandb_project_isolation(
         r1 = generate_training_slurm.invoke(
             {"script_path": str(candidate), "host_alias": "euler"}
         )
-        assert "--wandb-project engiopt-t6-gpt" in r1["command"]
+        assert '--wandb-project "engiopt-t6-gpt"' in r1["command"]
         body = Path(r1["slurm_file"]).read_text()
-        assert "--wandb-project engiopt-t6-gpt" in body
+        assert '--wandb-project "engiopt-t6-gpt"' in body
 
 
 @pytest.mark.unit

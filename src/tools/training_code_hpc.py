@@ -123,7 +123,7 @@ def _training_command(  # noqa: PLR0913
         f"--track --save-model --n-epochs {n_epochs} --seed {seed}"
     )
     if wandb_project:
-        cmd += f" --wandb-project {wandb_project}"
+        cmd += f' --wandb-project "{wandb_project}"'
     return cmd
 
 
