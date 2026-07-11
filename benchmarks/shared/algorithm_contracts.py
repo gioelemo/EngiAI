@@ -41,7 +41,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from benchmarks.shared.agent_contract import CONDITIONING_LAYOUTS, AgentContract
+from benchmarks.shared.agent_contract import (
+    CONDITIONING_LAYOUTS,
+    AgentContract,
+    try_parse_agent_contract,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +245,29 @@ def agent_algorithm_contract(agent: AgentContract, *, algo: str) -> AlgorithmCon
         checkpoint_filename_override=agent.checkpoint_filename,
         conditioning_layout=agent.conditioning_layout,
     )
+
+
+def resolve_algorithm_contract(
+    source: str, *, algorithm: str
+) -> AlgorithmContract | None:
+    """Resolve the contract for a candidate from its SOURCE text.
+
+    A candidate that declares a top-level ``CONTRACT`` (T6 v2) drives an ad-hoc,
+    agent-declared contract -- taking precedence over the registry, so a v2 candidate
+    named after a canonical algo still uses its own declared interface. Otherwise the
+    registered contract for ``algorithm``, or ``None`` when neither exists. Raises
+    :class:`~benchmarks.shared.agent_contract.AgentContractError` on a
+    present-but-malformed ``CONTRACT``.
+
+    The single resolver shared by the eval path (``functional_eval``) and the validate
+    path (``training_code_gen`` / ``contract_validator``), so the two never disagree
+    about which interface a candidate declares -- a candidate that validates is
+    exercised through exactly the contract it is later scored against.
+    """
+    agent = try_parse_agent_contract(source)
+    if agent is not None:
+        return agent_algorithm_contract(agent, algo=algorithm)
+    return ALGORITHM_MANIFEST.get(algorithm)
 
 
 # ---------------------------------------------------------------------------

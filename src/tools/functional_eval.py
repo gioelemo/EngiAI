@@ -54,14 +54,10 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from benchmarks.shared.agent_contract import (
-    AgentContractError,
-    try_parse_agent_contract,
-)
+from benchmarks.shared.agent_contract import AgentContractError
 from benchmarks.shared.algorithm_contracts import (
-    ALGORITHM_MANIFEST,
     AlgorithmContract,
-    agent_algorithm_contract,
+    resolve_algorithm_contract,
 )
 from benchmarks.shared.contract_validator import _import_candidate
 from benchmarks.shared.functional_adapter import (
@@ -539,12 +535,13 @@ def _resolve_algorithm_contract(
     whose ``algorithm`` IS in the manifest) still uses its own declared interface.
     Otherwise the registered contract, or ``None`` when neither exists. Raises
     ``AgentContractError`` on a present-but-malformed ``CONTRACT``.
+
+    Thin file-reading wrapper over the shared
+    :func:`benchmarks.shared.algorithm_contracts.resolve_algorithm_contract` so the
+    eval and validate paths resolve a candidate's interface identically.
     """
     source = Path(candidate_path).read_text(encoding="utf-8")
-    agent = try_parse_agent_contract(source)
-    if agent is not None:
-        return agent_algorithm_contract(agent, algo=algorithm)
-    return ALGORITHM_MANIFEST.get(algorithm)
+    return resolve_algorithm_contract(source, algorithm=algorithm)
 
 
 def run_functional_eval(  # noqa: PLR0913, PLR0911

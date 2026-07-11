@@ -18,12 +18,16 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.shared.algorithm_contracts import AlgorithmContract
+from benchmarks.shared.algorithm_contracts import (
+    AlgorithmContract,
+    resolve_algorithm_contract,
+)
 from benchmarks.shared.contract_validator import (
     DEFAULT_CONTRACT,
     DEFAULT_PROBLEM,
     check_artifact_name,
     check_checkpoint,
+    check_sample,
     check_signature,
     validate,
     validate_with_module,
@@ -1152,3 +1156,96 @@ def test_check_checkpoint_unsupported_family_returns_failed_result() -> None:
     )
     assert not result.ok
     assert "NotImplementedError" in result.detail
+
+
+# ---------------------------------------------------------------------------
+# T6 v2: the validate path is agent-contract-aware (PR4b). A candidate that
+# declares its OWN interface is built + probed through the SAME adapter the eval
+# path uses -- the standardized (latent_dim, n_conds, design_shape) constructor,
+# its declared checkpoint key, its conditioning layout, and a name-bound sample().
+# ---------------------------------------------------------------------------
+# A GENUINELY non-cgan candidate: novel family (cvae_flat, no FamilyHandler), FLAT
+# conditioning (forward's th.cat crashes on a spatial (B, n_conds, 1, 1) tensor), a
+# non-'generator' checkpoint key ('net'), and a `conditions`-spelled sample(). None of
+# these could be built/probed under the cgan registry contract.
+_V2_AGENT_CANDIDATE = """
+import torch as th
+from torch import nn
+
+CONTRACT = {
+    "family": "cvae_flat",
+    "model_class": "CVAE",
+    "conditioning_layout": "flat_2d",
+    "checkpoint_filename": "weights.pth",
+    "checkpoint_key": "net",
+    "artifact_suffix": "model",
+    "sample_args": ["model", "conditions", "n_samples", "latent_dim", "design_shape", "device"],
+    "latent_dim": 8,
+}
+
+
+class CVAE(nn.Module):
+    def __init__(self, latent_dim, n_conds, design_shape):
+        super().__init__()
+        self.design_shape = tuple(design_shape)
+        self.dec = nn.Linear(latent_dim + n_conds, design_shape[0] * design_shape[1])
+
+    def forward(self, z, c):  # z (B, latent), c (B, n_conds) FLAT -- crashes if spatial
+        x = th.cat([z, c], dim=1)
+        return th.sigmoid(self.dec(x)).view(z.shape[0], *self.design_shape)
+
+
+def sample(model, conditions, n_samples, latent_dim, design_shape, device):
+    z = th.randn(n_samples, latent_dim, device=device)
+    with th.no_grad():
+        return model(z, conditions)
+
+
+def _checkpoint(model, path):
+    th.save({"net": model.state_dict()}, path)  # saves under the declared key
+"""
+
+
+@pytest.mark.unit
+def test_agent_declared_candidate_passes_v2_checks(tmp_path: Path) -> None:
+    """Under its agent-declared contract, a novel-family candidate passes the
+    build-based checks (signature / checkpoint) + the routed, name-bound sample check --
+    none of which would work under the cgan registry contract."""
+    dst = tmp_path / "cvae_flat_candidate.py"
+    dst.write_text(_V2_AGENT_CANDIDATE)
+    contract = resolve_algorithm_contract(_V2_AGENT_CANDIDATE, algorithm="cgan_cnn_2d")
+    assert contract is not None and contract.agent_declared
+
+    report, mod = validate_with_module(dst, contract=contract)
+    assert report.symbol.ok, report.symbol.detail
+    assert report.signature.ok, report.signature.detail  # built via agent constructor
+    assert report.checkpoint.ok, report.checkpoint.detail  # round-trips under key 'net'
+
+    # check_sample routes flat conditioning + binds the `conditions` arg by name; a
+    # spatial layout or positional call would crash forward's th.cat -> not ok.
+    assert mod is not None
+    sample = check_sample(mod, problem=DEFAULT_PROBLEM, contract=contract)
+    assert sample.ok, sample.detail
+
+
+@pytest.mark.unit
+def test_flat_candidate_fails_sample_under_spatial_layout(tmp_path: Path) -> None:
+    """Sanity: the SAME flat candidate, probed under a spatial_4d (cgan) contract,
+    fails the sample check -- its flat forward's th.cat crashes on (B, n_conds, 1, 1).
+    So it is the DECLARED conditioning_layout, not a lenient check, that makes the v2
+    candidate validate. (A cgan-family contract pointing at CVAE isolates the layout
+    from the class-lookup / build, which both succeed for this constructor.)"""
+    dst = tmp_path / "cvae_flat_candidate.py"
+    dst.write_text(_V2_AGENT_CANDIDATE)
+    _report, mod = validate_with_module(dst, contract=DEFAULT_CONTRACT)
+    assert mod is not None
+    spatial_contract = AlgorithmContract(
+        algo="cgan_cnn_2d",
+        family="cgan",  # spatial_4d layout, construct_model builds CVAE fine
+        model_types=("generator",),
+        class_names={"generator": "CVAE"},
+        primary_model_type="generator",
+    )
+    sample = check_sample(mod, problem=DEFAULT_PROBLEM, contract=spatial_contract)
+    assert not sample.ok
+    assert "raised" in sample.detail  # forward's th.cat dim-mismatch, not a skip

@@ -71,7 +71,14 @@ import numpy as np
 import torch as th
 
 from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
-from benchmarks.shared.family_handlers import construct_model, family_uses_n_conds
+from benchmarks.shared.family_handlers import family_uses_n_conds
+from benchmarks.shared.functional_adapter import (
+    AgentInterfaceError,
+    bind_sample_args,
+    build_model_from_contract,
+    harness_bindings,
+    route_conditions,
+)
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 
 # The default :class:`ProblemContract` every check is parameterised
@@ -580,32 +587,33 @@ def check_signature(
     model_cls = getattr(mod, class_name, None)
     if model_cls is None:
         return ContractResult("signature", False, f"skipped: no {class_name} symbol")
+    # agent-declared -> the standardized (latent_dim, n_conds, design_shape) constructor;
+    # registered family -> construct_model's family-correct kwargs. Same dispatch the
+    # eval builds with, so validate and eval agree on how the model is constructed.
+    uses_n_conds = contract.agent_declared or family_uses_n_conds(contract.family)
+    how = (
+        "the agent-declared (latent_dim, n_conds, design_shape) constructor"
+        if contract.agent_declared
+        else f"the {contract.family!r}-family kwargs"
+    )
     try:
-        construct_model(
-            model_cls,
-            latent_dim=latent_dim,
-            problem=problem,
-            family=contract.family,
+        build_model_from_contract(
+            model_cls, latent_dim=latent_dim, problem=problem, contract=contract
         )
         return ContractResult(
             "signature",
             True,
-            f"constructed via the {contract.family!r}-family kwargs for "
+            f"constructed via {how} for "
             f"{contract.algo!r} on problem {problem.problem_id!r} "
             f"(latent_dim={latent_dim}, design_shape={problem.design_shape}"
-            + (
-                f", n_conds={problem.n_conds}"
-                if family_uses_n_conds(contract.family)
-                else ""
-            )
+            + (f", n_conds={problem.n_conds}" if uses_n_conds else "")
             + ")",
         )
     except TypeError as e:
         return ContractResult(
             "signature",
             False,
-            f"TypeError: {e}. The {contract.family!r}-family constructor "
-            f"kwargs that construct_model passes don't match this "
+            f"TypeError: {e}. The constructor kwargs for {how} don't match this "
             f"candidate's `{class_name}.__init__` signature.",
         )
     except Exception as e:
@@ -652,13 +660,12 @@ def check_checkpoint(
     if model_cls is None:
         return ContractResult("checkpoint", False, f"skipped: no {class_name} symbol")
 
-    # (a) Class-level round-trip.
+    # (a) Class-level round-trip. Same build dispatch as the eval path
+    # (build_model_from_contract): construct_model for a registered family, the
+    # standardized positional constructor for an agent-declared one.
     try:
-        m = construct_model(
-            model_cls,
-            latent_dim=latent_dim,
-            problem=problem,
-            family=contract.family,
+        m = build_model_from_contract(
+            model_cls, latent_dim=latent_dim, problem=problem, contract=contract
         )
         with tempfile.NamedTemporaryFile(suffix=".pth", delete=False) as f:
             ckpt_path = Path(f.name)
@@ -671,11 +678,8 @@ def check_checkpoint(
                     False,
                     f"round-trip lost the '{model_type}' key (torch.save / torch.load mismatch).",
                 )
-            construct_model(
-                model_cls,
-                latent_dim=latent_dim,
-                problem=problem,
-                family=contract.family,
+            build_model_from_contract(
+                model_cls, latent_dim=latent_dim, problem=problem, contract=contract
             ).load_state_dict(ckpt[model_type])
         finally:
             ckpt_path.unlink(missing_ok=True)
@@ -771,10 +775,12 @@ def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
     top-level ``sample(model, conditions_tensor, n_samples, latent_dim,
     design_shape, device)`` that returns designs of shape ``(n, *design_shape)``
     in the ``[0, 1]`` design space. This check builds a tiny untrained model (via
-    the family-aware :func:`construct_model`) and runs a 2-sample forward on the
-    CPU -- a few milliseconds -- so the dominant failure (wrong output shape /
-    out-of-space values) is caught *before* the 600s local-dryrun subprocess and
-    long before a cluster run. The canonical track never calls this.
+    :func:`~benchmarks.shared.functional_adapter.build_model_from_contract`), routes
+    the probe conditions into the contract's declared layout, binds ``sample()``'s
+    args by name, and runs a 2-sample forward on the CPU -- a few milliseconds -- so
+    the dominant failure (wrong output shape / out-of-space values) is caught *before*
+    the 600s local-dryrun subprocess and long before a cluster run. The canonical
+    track never calls this.
 
     A torch-tensor return is tolerated (converted via ``detach().cpu().numpy()``),
     matching :func:`src.tools.functional_eval.sample_designs` so a candidate that
@@ -802,8 +808,8 @@ def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
     # validate_training_script flow a broken constructor is already caught by the
     # signature/forward checks; this keeps the standalone helper's message honest.)
     try:
-        model = construct_model(
-            model_cls, latent_dim=latent_dim, problem=problem, family=contract.family
+        model = build_model_from_contract(
+            model_cls, latent_dim=latent_dim, problem=problem, contract=contract
         )
         model.eval()
     except Exception as e:  # construction may raise anything
@@ -814,23 +820,31 @@ def check_sample(  # noqa: PLR0911 -- one return per failure mode by design
             f"{type(e).__name__}: {e}",
         )
 
-    # Probe conditions use the cGAN 4D ``(B, n_conds, 1, 1)`` layout -- the spatial_4d
-    # layout ``functional_eval._route_conditions`` produces at eval time for the only
-    # func tier today (cgan). Validate does NOT yet route per the agent's declared
-    # conditioning_layout (that alignment is a later PR), so this stays spatial;
-    # revisit per-family when it does. Zeros make this a shape/space smoke test: a
-    # conditioning-DEPENDENT shape bug won't surface here (it would under the real
-    # dataset conditions at eval time) -- acceptable for a pre-flight.
-    conditions = th.zeros((_SAMPLE_PROBE_N, problem.n_conds, 1, 1))
+    # Route the raw (B, n_conds) probe conditions into the contract's declared layout
+    # and bind sample()'s args by name -- the IDENTICAL adapter the eval path uses, so a
+    # candidate that passes here is exercised through the same interface it is scored
+    # through (spatial_4d for cgan/v1 -> (B, n_conds, 1, 1), unchanged). Zeros make this
+    # a shape/space smoke test: a conditioning-DEPENDENT shape bug won't surface here (it
+    # would under the real dataset conditions at eval time) -- acceptable for a pre-flight.
+    conditions = route_conditions(
+        th.zeros((_SAMPLE_PROBE_N, problem.n_conds)), contract.conditioning_layout
+    )
+    available = harness_bindings(
+        model,
+        conditions,
+        n_samples=_SAMPLE_PROBE_N,
+        latent_dim=latent_dim,
+        design_shape=problem.design_shape,
+        device=th.device("cpu"),
+    )
     try:
-        out = sampler(
-            model,
-            conditions,
-            _SAMPLE_PROBE_N,
-            latent_dim,
-            problem.design_shape,
-            th.device("cpu"),
+        bound = bind_sample_args(sampler, available)
+    except AgentInterfaceError as e:
+        return ContractResult(
+            "sample", False, f"sample() has an interface the harness cannot bind: {e}"
         )
+    try:
+        out = sampler(**bound)
     except Exception as e:  # the agent's sampler may raise anything
         return ContractResult(
             "sample", False, f"sample() raised: {type(e).__name__}: {e}"

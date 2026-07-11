@@ -10,8 +10,10 @@ Six binary outcome dimensions, weighted per the
                                 run).
   * **code_quality**   (0.15) -- ``validate_training_script``'s STATIC checks
                                 passed: the 4 section-4 contracts + family +
-                                forward_pass. Excludes ``local_dryrun`` (scored
-                                separately as ``dryrun``).
+                                forward_pass + ``sample`` (the forward check for
+                                the functional / T6 tiers; absent -> not counted on
+                                the canonical track). Excludes ``local_dryrun``
+                                (scored separately as ``dryrun``).
   * **job_completion** (0.10) -- the *full* training run (``submit_slurm_job``
                                 with a ``train_...`` SLURM file -- distinct
                                 from a ``dryrun_...`` submit) reached a
@@ -86,10 +88,19 @@ _WEIGHTS: dict[str, float] = {
 _EVAL_METRIC_KEYS: tuple[str, ...] = ("IOG", "COG", "FOG", "MMD", "DPP", "viol")
 
 # The validate_training_script sub-checks that define ``code_quality``: the 4
-# section-4 contracts + family + forward_pass. Listed EXPLICITLY (not "all checks
-# except local_dryrun") so the dimension's meaning is stable -- ``syntax`` is its
-# own dimension, ``local_dryrun`` is ``dryrun``, and a future check added to the
+# section-4 contracts + family + forward_pass + sample. Listed EXPLICITLY (not "all
+# checks except local_dryrun") so the dimension's meaning is stable -- ``syntax`` is
+# its own dimension, ``local_dryrun`` is ``dryrun``, and a future check added to the
 # validator won't silently change code_quality's definition.
+#
+# ``sample`` verifies the model's FORWARD path for the functional / T6 tiers. It is
+# only present when the candidate was validated with ``require_sample=True`` (the
+# functional track; agent-declared T6 v2 candidates force it on), so it is a no-op for
+# a canonical T2/T3 candidate (absent -> not counted). It is load-bearing for T6 v2:
+# a novel family has family + forward_pass SKIPPED (no FamilyHandler, force-passed
+# ok), so ``sample`` is the ONLY member that actually exercises the forward -- without
+# it a v2 candidate with a broken forward would earn code_quality on construction-only
+# checks.
 _CODE_QUALITY_CHECKS: tuple[str, ...] = (
     "symbol",
     "signature",
@@ -97,6 +108,7 @@ _CODE_QUALITY_CHECKS: tuple[str, ...] = (
     "artifact_name",
     "family",
     "forward_pass",
+    "sample",
 )
 
 
@@ -182,7 +194,8 @@ def _syntax_valid(messages: list) -> bool:
 
 def _code_quality_passed(messages: list) -> bool:
     """True iff the static structural checks passed: the 4 section-4 contracts
-    (symbol, signature, checkpoint, artifact_name) + ``family`` + ``forward_pass``.
+    (symbol, signature, checkpoint, artifact_name) + ``family`` + ``forward_pass`` +
+    ``sample`` (present only on the functional / T6 track; see _CODE_QUALITY_CHECKS).
 
     Scored from the explicit ``_CODE_QUALITY_CHECKS`` set, NOT "every check except
     local_dryrun": ``syntax`` is its own dimension and ``local_dryrun`` is

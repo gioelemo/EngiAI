@@ -29,7 +29,7 @@ from types import MappingProxyType
 
 import pytest
 
-from benchmarks.shared.agent_contract import AgentContract
+from benchmarks.shared.agent_contract import AgentContract, AgentContractError
 from benchmarks.shared.algorithm_contracts import (
     ALGORITHM_MANIFEST,
     FAMILIES,
@@ -42,6 +42,7 @@ from benchmarks.shared.algorithm_contracts import (
     _pick_primary,
     agent_algorithm_contract,
     introspect_engiopt_algorithm,
+    resolve_algorithm_contract,
 )
 
 # ---------------------------------------------------------------------------
@@ -140,6 +141,56 @@ def test_agent_contract_bridge_propagates_conditioning_layout():
         _agent(conditioning_layout="seq_3d"), algo="cgan_cnn_2d"
     )
     assert c.conditioning_layout == "seq_3d"
+
+
+# ---------------------------------------------------------------------------
+# resolve_algorithm_contract: the single resolver shared by eval + validate
+# ---------------------------------------------------------------------------
+_V2_SOURCE = """
+CONTRACT = {
+    "family": "cvae_flat", "model_class": "CVAE", "conditioning_layout": "flat_2d",
+    "checkpoint_filename": "w.pth", "checkpoint_key": "net", "artifact_suffix": "model",
+    "sample_args": ["model", "conditions"], "latent_dim": 8,
+}
+
+
+class CVAE:
+    pass
+"""
+
+
+@pytest.mark.unit
+def test_resolve_algorithm_contract_prefers_agent_declared():
+    """A top-level CONTRACT drives the agent-declared contract, even for a source whose
+    `algorithm` id IS registered."""
+    c = resolve_algorithm_contract(_V2_SOURCE, algorithm="cgan_cnn_2d")
+    assert c is not None and c.agent_declared
+    assert c.family == "cvae_flat" and c.conditioning_layout == "flat_2d"
+
+
+@pytest.mark.unit
+def test_resolve_algorithm_contract_falls_back_to_registry():
+    """No CONTRACT -> the registered contract for `algorithm`."""
+    c = resolve_algorithm_contract(
+        "class Generator:\n    pass\n", algorithm="cgan_cnn_2d"
+    )
+    assert c is ALGORITHM_MANIFEST["cgan_cnn_2d"]
+    assert not c.agent_declared
+
+
+@pytest.mark.unit
+def test_resolve_algorithm_contract_unknown_algo_is_none():
+    """No CONTRACT and an unregistered algorithm -> None."""
+    assert resolve_algorithm_contract("x = 1\n", algorithm="not_an_algo") is None
+
+
+@pytest.mark.unit
+def test_resolve_algorithm_contract_malformed_contract_raises():
+    """A present-but-malformed CONTRACT raises (distinct from absence)."""
+    with pytest.raises(AgentContractError):
+        resolve_algorithm_contract(
+            "CONTRACT = {'family': 'x'}\n", algorithm="cgan_cnn_2d"
+        )
 
 
 # ---------------------------------------------------------------------------

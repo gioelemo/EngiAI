@@ -53,7 +53,12 @@ from langchain_core.tools import tool
 from torch import nn
 
 from benchmarks.shared import contract_validator
-from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
+from benchmarks.shared.agent_contract import AgentContractError
+from benchmarks.shared.algorithm_contracts import (
+    ALGORITHM_MANIFEST,
+    AlgorithmContract,
+    resolve_algorithm_contract,
+)
 from benchmarks.shared.contract_validator import (
     DEFAULT_CONTRACT,
     DEFAULT_PROBLEM,
@@ -803,7 +808,6 @@ def validate_training_script(  # noqa: PLR0912, PLR0915
             "message": f"Unknown algorithm_id {algorithm_id!r}.",
         }
     problem = PROBLEM_MANIFEST[problem_id]
-    contract = ALGORITHM_MANIFEST[algorithm_id]
 
     src = path.read_text()
 
@@ -819,6 +823,38 @@ def validate_training_script(  # noqa: PLR0912, PLR0915
             "failed": ["syntax"],
             "message": f"Syntax error -- fix it before re-validating: {syntax_detail}",
         }
+
+    # Resolve the contract from the candidate's SOURCE: a top-level CONTRACT (T6 v2)
+    # drives its agent-declared interface; otherwise the registered contract for
+    # algorithm_id. Resolved the SAME way the eval path does, so validate and eval
+    # agree on the interface a candidate declares. A malformed CONTRACT is reported as
+    # its own failing check rather than crashing the tool.
+    try:
+        resolved = resolve_algorithm_contract(src, algorithm=algorithm_id)
+    except AgentContractError as e:
+        return {
+            "success": False,
+            "script_path": str(path),
+            "checks": {
+                "contract_declaration": {
+                    "ok": False,
+                    "detail": f"malformed top-level CONTRACT: {e}",
+                }
+            },
+            "failed": ["contract_declaration"],
+            "message": f"Malformed CONTRACT declaration -- fix it before re-validating: {e}",
+        }
+    # algorithm_id was validated to be in ALGORITHM_MANIFEST above, so a non-agent
+    # candidate always resolves to a registered contract (never None here).
+    contract = resolved if resolved is not None else ALGORITHM_MANIFEST[algorithm_id]
+
+    # A novel (agent-declared, T6 v2) family has NO static forward verification --
+    # family + forward_pass are skipped below (no FamilyHandler), so the `sample` check
+    # is its ONLY forward exercise. Require it regardless of the caller's flag, so a v2
+    # candidate can never be reported valid (or earn code_quality) with an unchecked
+    # forward.
+    if contract.agent_declared:
+        require_sample = True
 
     # 2. Section-4 cross-file contracts. validate_with_module imports the
     # candidate once and hands back the module so the family + forward checks
@@ -851,6 +887,17 @@ def validate_training_script(  # noqa: PLR0912, PLR0915
         }
         checks["family"] = dict(blocked)
         checks["forward_pass"] = dict(blocked)
+    elif contract.agent_declared:
+        # A novel (agent-declared, T6 v2) family has no FamilyHandler and no canonical
+        # forward signature to check against; the `sample` check (required for these
+        # tiers) exercises the agent's OWN forward path instead. Marked ok so the
+        # non-applicable checks don't block an otherwise-valid candidate.
+        skipped = {
+            "ok": True,
+            "detail": "skipped: agent-declared (novel) family -- exercised by the `sample` check",
+        }
+        checks["family"] = dict(skipped)
+        checks["forward_pass"] = dict(skipped)
     else:
         try:
             family, forward = _check_family_and_forward(
