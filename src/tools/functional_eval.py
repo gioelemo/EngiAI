@@ -23,8 +23,9 @@ the *weights*, a novel algorithm with no canonical class becomes scoreable.
 
 Scope note: the *scoring* is genuinely algorithm-agnostic (any designs -> metrics).
 The *input contract* is generalised too (T6 v2): conditioning is routed into the
-contract's declared layout (:func:`_route_conditions`) and ``sample()`` is invoked by
-binding harness values to its parameters BY NAME (:func:`_bind_sample_args`), so a
+contract's declared layout (``functional_adapter.route_conditions``) and ``sample()`` is
+invoked by binding harness values to its parameters BY NAME
+(``functional_adapter.bind_sample_args``), so a
 non-cGAN family -- flat / sequence conditioning, its own ``sample()`` signature -- is
 scored through the same path. ``latent_dim`` is still read from the wandb run config.
 The *validate* path (``contract_validator``) still assumes the spatial cGAN layout;
@@ -54,7 +55,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from benchmarks.shared.agent_contract import (
-    CONDITIONING_LAYOUTS,
     AgentContractError,
     try_parse_agent_contract,
 )
@@ -64,7 +64,13 @@ from benchmarks.shared.algorithm_contracts import (
     agent_algorithm_contract,
 )
 from benchmarks.shared.contract_validator import _import_candidate
-from benchmarks.shared.family_handlers import construct_model
+from benchmarks.shared.functional_adapter import (
+    AgentInterfaceError,
+    bind_sample_args,
+    build_model_from_contract,
+    harness_bindings,
+    route_conditions,
+)
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 
 if TYPE_CHECKING:
@@ -120,7 +126,7 @@ def _sample_conditions(problem, n_samples: int, device, seed: int):  # type: ign
     """Harness-owned conditions + held-out reference designs (agent never sees these).
 
     Returns the conditions in their RAW ``(B, n_conds)`` shape. The caller routes them
-    into the contract's declared :func:`_route_conditions` layout before handing them
+    into the contract's declared ``functional_adapter.route_conditions`` layout before handing them
     to the agent's ``sample()`` -- so a non-cGAN family (flat / sequence / none)
     receives conditioning in the shape its model expects, not a hardcoded spatial one.
     """
@@ -130,40 +136,6 @@ def _sample_conditions(problem, n_samples: int, device, seed: int):  # type: ign
         problem=problem, n_samples=n_samples, device=device, seed=seed
     )
     return conditions_tensor, sampled_conditions, sampled_designs_np
-
-
-def _route_conditions(conditions_tensor, layout: str):  # type: ignore[no-untyped-def]
-    """Reshape the raw ``(B, n_conds)`` conditions into the contract's declared layout.
-
-    The agent's ``sample()`` receives conditioning in the shape its model expects:
-
-      * ``spatial_4d`` -> ``(B, n_conds, 1, 1)`` -- cGAN / spatial-conv conditioning
-        (the v1 / canonical default; identical to what the canonical evaluate feeds).
-      * ``flat_2d``    -> ``(B, n_conds)``       -- MLP / VAE / flat conditioning.
-      * ``seq_3d``     -> ``(B, 1, n_conds)``    -- transformer / sequence conditioning.
-      * ``none``       -> unchanged              -- unconditional families ignore it.
-
-    Uses ``reshape`` (total-element-count based), so it is robust to the input already
-    being flat ``(B, n_conds)`` or spatial ``(B, n_conds, 1, 1)`` -- both route to the
-    same target. ``n_conds`` is inferred from the tensor, never assumed.
-    """
-    b = conditions_tensor.shape[0]
-    if layout == "spatial_4d":
-        return conditions_tensor.reshape(b, -1, 1, 1)
-    if layout == "flat_2d":
-        return conditions_tensor.reshape(b, -1)
-    if layout == "seq_3d":
-        return conditions_tensor.reshape(b, 1, -1)
-    if layout == "none":
-        return conditions_tensor
-    # Unreachable if the contract validated (AlgorithmContract.__post_init__ /
-    # AgentContract gate on CONDITIONING_LAYOUTS) -- defensive, so a bad layout fails
-    # loudly here rather than silently mis-shaping conditioning.
-    msg = (
-        f"unknown conditioning_layout {layout!r}; expected one of "
-        f"{sorted(CONDITIONING_LAYOUTS)}."
-    )
-    raise FunctionalEvalError(msg)
 
 
 def _artifact_path(
@@ -298,24 +270,16 @@ def _build_and_load(  # type: ignore[no-untyped-def]  # noqa: PLR0913
         )
         raise FunctionalEvalError(msg)
 
+    # `latent_dim` here is the AUTHORITATIVE value from the training run's wandb config
+    # (via _download_checkpoint), so the built model matches the saved checkpoint. The
+    # agent's *declared* AgentContract.latent_dim is a hint that plays no build role.
     try:
-        if contract.agent_declared:
-            # v2: the standardized constructor (latent_dim, n_conds, design_shape).
-            # construct_model's family dispatch doesn't know agent-declared families.
-            # `latent_dim` here is the AUTHORITATIVE value from the training run's wandb
-            # config (via _download_checkpoint), so the built model matches the saved
-            # checkpoint. The agent's *declared* AgentContract.latent_dim is a hint and
-            # is intentionally not threaded through the bridge (it plays no build role).
-            model = model_cls(
-                latent_dim, problem_contract.n_conds, problem_contract.design_shape
-            )
-        else:
-            model = construct_model(
-                model_cls,
-                latent_dim=latent_dim,
-                problem=problem_contract,
-                family=contract.family,
-            )
+        model = build_model_from_contract(
+            model_cls,
+            latent_dim=latent_dim,
+            problem=problem_contract,
+            contract=contract,
+        )
     except Exception as exc:  # surface any construction failure verbatim
         msg = f"Could not construct the candidate's `{class_name}`: {exc}"
         raise FunctionalEvalError(msg) from exc
@@ -341,91 +305,6 @@ def _build_and_load(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     model.eval()
     model.to(device)
     return model
-
-
-def _harness_bindings(  # type: ignore[no-untyped-def]  # noqa: PLR0913
-    model,
-    conditions_tensor,
-    *,
-    n_samples: int,
-    latent_dim: int,
-    design_shape: tuple[int, ...],
-    device,
-) -> dict[str, Any]:
-    """The harness values bindable to a ``sample()`` parameter, keyed by name.
-
-    The key set is EXACTLY ``agent_contract.SAMPLE_BINDINGS`` (a drift-guard test
-    enforces this), so the parse-time ``sample_args`` validation and this eval-time
-    binding can never disagree about which names the harness can supply. ``conditions``
-    and ``conditions_tensor`` alias the same already-routed conditions tensor.
-    """
-    return {
-        "model": model,
-        "conditions": conditions_tensor,
-        "conditions_tensor": conditions_tensor,
-        "n_samples": n_samples,
-        "latent_dim": latent_dim,
-        "design_shape": design_shape,
-        "device": device,
-    }
-
-
-def _bind_sample_args(sampler, available: dict[str, Any]) -> dict[str, Any]:  # type: ignore[no-untyped-def]
-    """Map ``available`` harness values onto ``sampler``'s parameters, by name.
-
-    Inspects the sampler's real signature so a subset / reordering / the ``conditions``
-    spelling all bind. ``*args`` / ``**kwargs`` are skipped (nothing to bind). A
-    parameter that is neither in ``available`` nor has a default is an interface error
-    the harness cannot satisfy, so it raises :class:`FunctionalEvalError` with the
-    bindable names rather than calling ``sample()`` with a missing argument.
-
-    The bound dict is applied as ``sampler(**bound)`` (keyword), so a POSITIONAL_ONLY
-    parameter (declared via ``/``) is rejected here with an actionable message -- it
-    could never be keyword-bound, and catching it now beats a cryptic "got some
-    positional-only arguments passed as keyword" TypeError at call time.
-
-    Note: ``available``'s keys are exactly ``agent_contract.SAMPLE_BINDINGS`` (the
-    parse-time ``sample_args`` validation gates on the same set) -- see the drift-guard
-    test.
-    """
-    import inspect
-
-    try:
-        params = inspect.signature(sampler).parameters
-    except (TypeError, ValueError) as exc:  # e.g. a C-builtin with no signature
-        msg = f"Candidate `sample()` has no inspectable signature: {exc}."
-        raise FunctionalEvalError(msg) from exc
-
-    bound: dict[str, Any] = {}
-    unbindable: list[str] = []
-    positional_only: list[str] = []
-    for name, param in params.items():
-        if param.kind in (
-            inspect.Parameter.VAR_POSITIONAL,
-            inspect.Parameter.VAR_KEYWORD,
-        ):
-            continue  # *args / **kwargs absorb nothing the harness must supply
-        if param.kind is inspect.Parameter.POSITIONAL_ONLY:
-            positional_only.append(name)  # can't be keyword-bound -- reject below
-        elif name in available:
-            bound[name] = available[name]
-        elif param.default is inspect.Parameter.empty:
-            unbindable.append(name)
-    if positional_only:
-        msg = (
-            f"Candidate `sample()` declares positional-only parameter(s) "
-            f"{positional_only} (via `/`). The harness binds sample() arguments by "
-            f"name, so declare them as ordinary positional-or-keyword parameters."
-        )
-        raise FunctionalEvalError(msg)
-    if unbindable:
-        msg = (
-            f"Candidate `sample()` requires parameter(s) {unbindable} the harness "
-            f"cannot bind. sample() arguments must be drawn from "
-            f"{sorted(available)} (or have a default)."
-        )
-        raise FunctionalEvalError(msg)
-    return bound
 
 
 def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
@@ -459,8 +338,8 @@ def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     # Bind harness values to the sampler's parameters BY NAME (not position), so an
     # agent whose sample() takes a subset, a different order, or the `conditions`
     # spelling still gets called correctly. `conditions_tensor` is already in the
-    # contract's declared layout (routed by _route_conditions upstream).
-    available = _harness_bindings(
+    # contract's declared layout (routed by functional_adapter.route_conditions upstream).
+    available = harness_bindings(
         model,
         conditions_tensor,
         n_samples=n_samples,
@@ -468,7 +347,12 @@ def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
         design_shape=design_shape,
         device=device,
     )
-    bound = _bind_sample_args(sampler, available)
+    try:
+        bound = bind_sample_args(sampler, available)
+    except (
+        AgentInterfaceError
+    ) as exc:  # keep sample_designs' FunctionalEvalError contract
+        raise FunctionalEvalError(str(exc)) from exc
     try:
         gen = sampler(**bound)
     except Exception as exc:  # the agent's sampler may raise anything
@@ -720,9 +604,12 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
         )
         # Route the raw (B, n_conds) conditions into the contract's declared layout
         # (spatial_4d for v1/cGAN; flat_2d / seq_3d / none for agent-declared families).
-        conditions_tensor = _route_conditions(
-            conditions_tensor, contract.conditioning_layout
-        )
+        try:
+            conditions_tensor = route_conditions(
+                conditions_tensor, contract.conditioning_layout
+            )
+        except AgentInterfaceError as exc:
+            raise FunctionalEvalError(str(exc)) from exc
         design_shape = tuple(problem.design_space.shape)
 
         ckpt, latent_dim = _download_checkpoint(

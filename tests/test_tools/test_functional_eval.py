@@ -666,116 +666,13 @@ def test_functional_eval_agent_declared_contract_builds_and_scores(
 
 
 # ---------------------------------------------------------------------------
-# T6 v2 (PR3): conditioning router + sample() signature adapter
+# T6 v2: conditioning router + sample-arg adapter -- END-TO-END.
+# Unit tests for the adapter functions themselves (route_conditions,
+# bind_sample_args, harness_bindings, build_model_from_contract) live in
+# tests/test_benchmarks/test_functional_adapter.py after the PR4a relocation to
+# benchmarks/shared/functional_adapter.py; this integration test exercises them
+# through the real run_functional_eval path.
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_route_conditions_layouts():
-    """Each declared layout reshapes raw (B, n_conds) to the model's expected shape."""
-    raw = th.zeros(3, 4)  # (B=3, n_conds=4)
-    assert tuple(fe._route_conditions(raw, "spatial_4d").shape) == (3, 4, 1, 1)
-    assert tuple(fe._route_conditions(raw, "flat_2d").shape) == (3, 4)
-    assert tuple(fe._route_conditions(raw, "seq_3d").shape) == (3, 1, 4)
-    assert tuple(fe._route_conditions(raw, "none").shape) == (3, 4)  # unchanged
-
-
-@pytest.mark.unit
-def test_route_conditions_robust_to_spatial_input():
-    """Routing keys off total element count, so a spatial (B, n, 1, 1) input routes the
-    same as a flat (B, n) input -- v1's mock feeds 4d, real sampling feeds 2d."""
-    spatial = th.zeros(3, 4, 1, 1)
-    assert tuple(fe._route_conditions(spatial, "flat_2d").shape) == (3, 4)
-    assert tuple(fe._route_conditions(spatial, "spatial_4d").shape) == (3, 4, 1, 1)
-
-
-@pytest.mark.unit
-def test_route_conditions_unknown_layout_raises():
-    with pytest.raises(fe.FunctionalEvalError, match="conditioning_layout"):
-        fe._route_conditions(th.zeros(2, 4), "spatial_9d")
-
-
-@pytest.mark.unit
-def test_bind_sample_args_binds_subset_and_reorder():
-    """Binds by name, so a reordered subset of the harness values works."""
-
-    def s(design_shape, model, conditions):  # noqa: ARG001  -- signature probe
-        return None
-
-    avail = fe._harness_bindings(
-        "M", "C", n_samples=5, latent_dim=8, design_shape=(2, 2), device="cpu"
-    )
-    bound = fe._bind_sample_args(s, avail)
-    assert bound == {"design_shape": (2, 2), "model": "M", "conditions": "C"}
-
-
-@pytest.mark.unit
-def test_bind_sample_args_conditions_tensor_alias():
-    """Both the `conditions` and canonical `conditions_tensor` spellings bind."""
-
-    def s(model, conditions_tensor):  # noqa: ARG001  -- signature probe
-        return None
-
-    bound = fe._bind_sample_args(
-        s, {"model": "M", "conditions": "C", "conditions_tensor": "C"}
-    )
-    assert bound == {"model": "M", "conditions_tensor": "C"}
-
-
-@pytest.mark.unit
-def test_bind_sample_args_unbindable_param_raises():
-    """A required param the harness has no value for fails loudly, not with a cryptic
-    TypeError at call time."""
-
-    def s(model, mystery):  # noqa: ARG001  -- signature probe
-        return None
-
-    with pytest.raises(fe.FunctionalEvalError, match="cannot bind"):
-        fe._bind_sample_args(s, {"model": "M"})
-
-
-@pytest.mark.unit
-def test_bind_sample_args_default_param_tolerated():
-    """An unknown param WITH a default is left to its default (not an error)."""
-
-    def s(model, temperature=1.0):  # noqa: ARG001  -- signature probe
-        return None
-
-    assert fe._bind_sample_args(s, {"model": "M"}) == {"model": "M"}
-
-
-@pytest.mark.unit
-def test_bind_sample_args_varargs_skipped():
-    """*args / **kwargs absorb nothing the harness must supply."""
-
-    def s(model, *args, **kwargs):  # noqa: ARG001  -- signature probe
-        return None
-
-    assert fe._bind_sample_args(s, {"model": "M", "device": "cpu"}) == {"model": "M"}
-
-
-@pytest.mark.unit
-def test_bind_sample_args_positional_only_raises():
-    """A positional-only param (via `/`) can't be keyword-bound; the adapter rejects it
-    with a clear message instead of a cryptic TypeError at sampler(**bound) time."""
-
-    def s(model, /, conditions):  # noqa: ARG001  -- signature probe
-        return None
-
-    with pytest.raises(fe.FunctionalEvalError, match="positional-only"):
-        fe._bind_sample_args(s, {"model": "M", "conditions": "C"})
-
-
-@pytest.mark.unit
-def test_harness_bindings_keys_match_sample_bindings():
-    """DRIFT GUARD: the eval-time bindable names must equal the set the parser
-    validates declared sample_args against, or the two layers disagree."""
-    from benchmarks.shared.agent_contract import SAMPLE_BINDINGS
-
-    b = fe._harness_bindings(
-        "m", "c", n_samples=1, latent_dim=1, design_shape=(1, 1), device="cpu"
-    )
-    assert set(b) == set(SAMPLE_BINDINGS)
 
 
 # A GENUINELY flat-conditioning candidate: forward concatenates z (B, latent) with c
