@@ -218,3 +218,31 @@ def _contract_value_node(node: ast.stmt) -> ast.expr | None:
     ):
         return node.value
     return None
+
+
+def try_parse_agent_contract(source: str) -> AgentContract | None:
+    """Like :func:`parse_agent_contract`, but return ``None`` when NO top-level
+    ``CONTRACT`` is declared (a v1 / canonical candidate).
+
+    Absence (the eval should fall back to the registered contract) is distinct
+    from a present-but-malformed ``CONTRACT`` (which still raises
+    :class:`AgentContractError` so the agent gets an actionable error).
+    """
+    if not _has_contract_declaration(source):
+        return None
+    return parse_agent_contract(source)
+
+
+def _has_contract_declaration(source: str) -> bool:
+    """True iff ``source`` has a top-level ``CONTRACT = ...`` / ``CONTRACT: T = ...``.
+
+    Only checks for the *presence* of the assignment node (not that its value is a
+    valid literal) -- a present-but-malformed value is left for
+    :func:`parse_agent_contract` to reject with a specific message. Unparseable
+    source is treated as "no declaration" (the candidate fails elsewhere).
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    return any(_contract_value_node(node) is not None for node in tree.body)

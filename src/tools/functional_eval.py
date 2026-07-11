@@ -50,7 +50,15 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST, AlgorithmContract
+from benchmarks.shared.agent_contract import (
+    AgentContractError,
+    try_parse_agent_contract,
+)
+from benchmarks.shared.algorithm_contracts import (
+    ALGORITHM_MANIFEST,
+    AlgorithmContract,
+    agent_algorithm_contract,
+)
 from benchmarks.shared.contract_validator import _import_candidate
 from benchmarks.shared.family_handlers import construct_model
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
@@ -251,12 +259,19 @@ def _build_and_load(  # type: ignore[no-untyped-def]  # noqa: PLR0913
         raise FunctionalEvalError(msg)
 
     try:
-        model = construct_model(
-            model_cls,
-            latent_dim=latent_dim,
-            problem=problem_contract,
-            family=contract.family,
-        )
+        if contract.agent_declared:
+            # v2: the standardized constructor (latent_dim, n_conds, design_shape).
+            # construct_model's family dispatch doesn't know agent-declared families.
+            model = model_cls(
+                latent_dim, problem_contract.n_conds, problem_contract.design_shape
+            )
+        else:
+            model = construct_model(
+                model_cls,
+                latent_dim=latent_dim,
+                problem=problem_contract,
+                family=contract.family,
+            )
     except Exception as exc:  # surface any construction failure verbatim
         msg = f"Could not construct the candidate's `{class_name}`: {exc}"
         raise FunctionalEvalError(msg) from exc
@@ -494,6 +509,25 @@ def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
 # ---------------------------------------------------------------------------
 
 
+def _resolve_algorithm_contract(
+    algorithm: str, candidate_path: str
+) -> AlgorithmContract | None:
+    """Resolve the ``AlgorithmContract`` for this eval (v1 registry OR v2 agent).
+
+    A candidate that declares a top-level ``CONTRACT`` (T6 v2) drives an ad-hoc,
+    manifest-free contract built from it -- taking precedence over the registry so
+    a v2 candidate named after a canonical algo (``cgan_cnn_2d_candidate*.py``,
+    whose ``algorithm`` IS in the manifest) still uses its own declared interface.
+    Otherwise the registered contract, or ``None`` when neither exists. Raises
+    ``AgentContractError`` on a present-but-malformed ``CONTRACT``.
+    """
+    source = Path(candidate_path).read_text(encoding="utf-8")
+    agent = try_parse_agent_contract(source)
+    if agent is not None:
+        return agent_algorithm_contract(agent, algo=algorithm)
+    return ALGORITHM_MANIFEST.get(algorithm)
+
+
 def run_functional_eval(  # noqa: PLR0913, PLR0911
     *,
     problem_id: str,
@@ -523,18 +557,24 @@ def run_functional_eval(  # noqa: PLR0913, PLR0911
             "success": False,
             "error": f"candidate_path does not exist: {candidate_path}",
         }
-    if algorithm not in ALGORITHM_MANIFEST:
-        return {
-            "success": False,
-            "error": f"no algorithm contract for {algorithm!r}.",
-        }
     if problem_id not in PROBLEM_MANIFEST:
         return {
             "success": False,
             "error": f"no problem contract for {problem_id!r}.",
         }
 
-    contract = ALGORITHM_MANIFEST[algorithm]
+    # v2: a candidate that declares its own top-level CONTRACT drives an
+    # agent-declared (manifest-free) interface, taking precedence over the
+    # registry; otherwise the registered contract, or an error if neither exists.
+    try:
+        contract = _resolve_algorithm_contract(algorithm, candidate_path)
+    except AgentContractError as exc:
+        return {"success": False, "error": f"malformed CONTRACT declaration: {exc}"}
+    if contract is None:
+        return {
+            "success": False,
+            "error": f"no algorithm contract for {algorithm!r}.",
+        }
     problem_contract = PROBLEM_MANIFEST[problem_id]
 
     try:

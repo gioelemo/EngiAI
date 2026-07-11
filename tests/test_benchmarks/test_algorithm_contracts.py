@@ -28,6 +28,7 @@ from types import MappingProxyType
 
 import pytest
 
+from benchmarks.shared.agent_contract import AgentContract
 from benchmarks.shared.algorithm_contracts import (
     ALGORITHM_MANIFEST,
     FAMILIES,
@@ -38,8 +39,69 @@ from benchmarks.shared.algorithm_contracts import (
     _infer_family,
     _match_class_for_model_type,
     _pick_primary,
+    agent_algorithm_contract,
     introspect_engiopt_algorithm,
 )
+
+
+# ---------------------------------------------------------------------------
+# T6 v2: agent-declared contracts
+# ---------------------------------------------------------------------------
+def _agent(**overrides) -> AgentContract:
+    base = {
+        "family": "cvae_flat",
+        "model_class": "CVAE",
+        "conditioning_layout": "flat_2d",
+        "checkpoint_filename": "weights.pt",
+        "checkpoint_key": "net",
+        "artifact_suffix": "model",
+        "sample_args": ("model", "conditions"),
+        "latent_dim": 32,
+    }
+    base.update(overrides)
+    return AgentContract(**base)
+
+
+@pytest.mark.unit
+def test_agent_contract_bridge_builds_valid_contract():
+    """agent_algorithm_contract maps a novel-family AgentContract to a usable
+    AlgorithmContract: agent_declared bypasses the FAMILIES gate, and the artifact
+    name / checkpoint filename / key come from the declaration."""
+    c = agent_algorithm_contract(_agent(), algo="cgan_cnn_2d")
+    assert c.agent_declared is True
+    assert c.family == "cvae_flat"  # a family NOT in FAMILIES -- accepted
+    assert c.primary_model_type == "model"
+    assert c.class_names["model"] == "CVAE"
+    # artifact name keyed on the canonical algo + the declared suffix.
+    assert c.artifact_name("beams2d", "model") == "beams2d_cgan_cnn_2d_model"
+    # checkpoint filename honours the agent's declaration (not `<type>.pth`).
+    assert c.checkpoint_filename("model") == "weights.pt"
+    assert c.effective_primary_checkpoint_key == "net"
+
+
+@pytest.mark.unit
+def test_agent_declared_bypasses_family_gate_only_when_set():
+    """A non-agent contract with an unknown family still fails; agent_declared is
+    the only escape hatch."""
+    with pytest.raises(ValueError, match="not in FAMILIES"):
+        AlgorithmContract(
+            algo="x",
+            family="cvae_flat",
+            model_types=("model",),
+            class_names={"model": "CVAE"},
+            primary_model_type="model",
+        )
+
+
+@pytest.mark.unit
+def test_checkpoint_filename_default_without_override():
+    """Without an override the default `<model_type>.pth` convention still holds."""
+    c = agent_algorithm_contract(
+        _agent(checkpoint_filename="model.pth", artifact_suffix="model"),
+        algo="cgan_cnn_2d",
+    )
+    assert c.checkpoint_filename("model") == "model.pth"
+
 
 # ---------------------------------------------------------------------------
 # Layer 1: dataclass invariants

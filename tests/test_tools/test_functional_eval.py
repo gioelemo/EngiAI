@@ -514,3 +514,51 @@ def test_functional_eval_does_not_flag_diverse_sampler(tmp_path, monkeypatch):
     assert res["success"], res
     assert res["integrity"]["degenerate"] is False
     assert res["integrity"]["output_std"] > 0.01
+
+
+# ---------------------------------------------------------------------------
+# T6 v2: manifest-free contract resolution
+# ---------------------------------------------------------------------------
+_V2_CONTRACT = (
+    "CONTRACT = {\n"
+    "    'family': 'cvae_flat', 'model_class': 'CVAE',\n"
+    "    'conditioning_layout': 'flat_2d', 'checkpoint_filename': 'weights.pt',\n"
+    "    'checkpoint_key': 'net', 'artifact_suffix': 'model',\n"
+    "    'sample_args': ['model', 'conditions'], 'latent_dim': 32,\n"
+    "}\n"
+)
+
+
+@pytest.mark.unit
+def test_resolve_contract_prefers_agent_contract(tmp_path):
+    """A candidate declaring a top-level CONTRACT drives an ad-hoc, manifest-free
+    contract -- even though its algorithm id (cgan_cnn_2d) IS in the manifest."""
+    path = _write(tmp_path, _V2_CONTRACT)
+    c = fe._resolve_algorithm_contract("cgan_cnn_2d", str(path))
+    assert c is not None and c.agent_declared
+    assert c.family == "cvae_flat"
+    assert c.checkpoint_filename("model") == "weights.pt"
+
+
+@pytest.mark.unit
+def test_resolve_contract_falls_back_to_manifest(tmp_path):
+    """No CONTRACT -> the registered (v1 / canonical) contract."""
+    path = _write(tmp_path, "class Generator:\n    pass\n")
+    c = fe._resolve_algorithm_contract("cgan_cnn_2d", str(path))
+    assert c is ALGORITHM_MANIFEST["cgan_cnn_2d"]
+    assert not c.agent_declared
+
+
+@pytest.mark.unit
+def test_resolve_contract_unknown_algo_no_contract_is_none(tmp_path):
+    path = _write(tmp_path, "class Foo:\n    pass\n")
+    assert fe._resolve_algorithm_contract("not_an_algo", str(path)) is None
+
+
+@pytest.mark.unit
+def test_resolve_contract_malformed_contract_raises(tmp_path):
+    from benchmarks.shared.agent_contract import AgentContractError
+
+    path = _write(tmp_path, "CONTRACT = {'family': 'x'}\n")  # missing fields
+    with pytest.raises(AgentContractError):
+        fe._resolve_algorithm_contract("cgan_cnn_2d", str(path))
