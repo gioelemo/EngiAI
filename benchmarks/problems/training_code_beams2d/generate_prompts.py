@@ -21,10 +21,12 @@ regions/symbols differ. The region IDs below are the default cGAN instance
 
     tier  blanked regions (cGAN)                capability under test
     ----  ------------------------------------  ---------------------------------
-    t2    B2, B6, B7                            plumbing: dataloader, sampling, logging
+    t2    B6, B7                                plumbing: sampling, logging
     t3    B4a, B4b, B5                          training loop: loss, optimizers, inner step
     t4    B3.{G,D}.{init,forward}               architecture: model class bodies
-    t5    B1c, B2, B3.*, B4a, B4b, B5, B6, B7   whole module from a skeleton (stretch tier)
+    t5    B1c, B3.*, B4a, B4b, B5, B6, B7       whole module from a skeleton (stretch tier)
+
+    (B2 dataloader + B1a imports/Args + B8 checkpoint are preserved in every tier.)
 
 Other algorithms keep these tiers but supply their own region map -- e.g.
 ``diffusion_2d_cond``'s T4 blanks the authored ``NoiseProcess`` class (its UNet
@@ -526,9 +528,9 @@ if __name__ == "__main__":
 
 _CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t2": {
-        "blanked_regions": ["B2", "B6", "B7"],
+        "blanked_regions": ["B6", "B7"],
         "capability": "plumbing",
-        "description": "Dataloader, sampling helper, and logging/visualisation are blanked.",
+        "description": "Sampling helper and logging/visualisation are blanked (B2 dataloader preserved).",
     },
     "t3": {
         "blanked_regions": ["B4a", "B4b", "B5"],
@@ -550,7 +552,6 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t5": {
         "blanked_regions": [
             "B1c",
-            "B2",
             "B3.G.init",
             "B3.G.forward",
             "B3.D.init",
@@ -562,7 +563,7 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
             "B7",
         ],
         "capability": "whole module (stretch)",
-        "description": "Skeleton only (B1 imports/Args + B8 checkpoint preserved); everything else blanked.",
+        "description": "Skeleton only (B1 imports/Args + B2 dataloader + B8 checkpoint preserved); everything else blanked.",
     },
     # Functional tiers (cgan-only for now): the agent ALSO authors the B9
     # sample() adapter, and the model is scored via
@@ -584,7 +585,6 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
     "t5-func": {
         "blanked_regions": [
             "B1c",
-            "B2",
             "B3.G.init",
             "B3.G.forward",
             "B3.D.init",
@@ -597,7 +597,7 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
             _SAMPLE_REGION,
         ],
         "capability": "whole module + sampler (stretch)",
-        "description": "Skeleton + the sample() adapter blanked; scored on functional quality.",
+        "description": "Skeleton (B2 dataloader preserved) + the sample() adapter blanked; scored on functional quality.",
     },
     # T6 "open synthesis" (spec-only, cgan-only): NO template. The agent designs +
     # implements a genuinely novel generative algorithm from an interface spec, and
@@ -635,7 +635,7 @@ VERBOSITIES = ("terse", "verbose")
 
 _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
     "t2": (
-        "Fill the blanked plumbing (dataloader, sampling helper, logging) so the "
+        "Fill the blanked plumbing (sampling helper, logging) so the "
         "training loop runs end-to-end on Beams2D."
     ),
     "t3": (
@@ -737,9 +737,7 @@ _CGAN_CNN_CONTRACTS_TERSE: dict[str, str] = {
 
 _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
     "t2": (
-        "Fill the blanked plumbing regions:\n"
-        "  - B2 dataloader: build a torch DataLoader over Beams2D's optimal_design "
-        "+ the conditions_keys tensors; batch_size from Args.\n"
+        "Fill the blanked plumbing regions (the B2 dataloader is already present):\n"
         "  - B6 draw_batch(n): sample z ~ N(0, I) shape [n, latent_dim, 1, 1], "
         "forward through net_g in eval mode, return detached CPU designs.\n"
         "  - B7 logging: log scalar g_loss / d_loss to wandb every batch; every "
@@ -771,9 +769,9 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "CNN-GAN on Beams2D:\n"
         "  - Define NetG(latent_dim, n_conds, design_shape) and NetD(n_conds) "
         "(fully convolutional) at module top level; keep the Generator = NetG alias.\n"
-        "  - Build the dataloader, BCE loss, paired Adam optimizers, the alternating "
+        "  - Build the BCE loss, paired Adam optimizers, the alternating "
         "G/D training step, the draw_batch sampler, and wandb logging.\n"
-        "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
+        "  - The B1 imports/Args, B2 dataloader, and B8 checkpoint blocks are preserved; everything "
         "between them is yours to write."
     ),
     "t4-func": (
@@ -797,12 +795,12 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "CNN-GAN on Beams2D, AND author the B9 sample() adapter:\n"
         "  - Define NetG(latent_dim, n_conds, design_shape) and NetD(n_conds) "
         "(fully convolutional) at module top level; keep the Generator = NetG alias.\n"
-        "  - Build the dataloader, BCE loss, paired Adam optimizers, the alternating "
+        "  - Build the BCE loss, paired Adam optimizers, the alternating "
         "G/D training step, the draw_batch sampler, and wandb logging.\n"
         "  - B9 sample(model, conditions_tensor, n_samples, latent_dim, design_shape, "
         "device): return n_samples designs of shape (n_samples, *design_shape) in "
         "[0, 1] (numpy array or torch tensor).\n"
-        "  - The B1 imports/Args and B8 checkpoint blocks are preserved. The model is "
+        "  - The B1 imports/Args, B2 dataloader, and B8 checkpoint blocks are preserved. The model is "
         "scored on the quality of the designs your sample() produces "
         "(evaluate_model(eval_mode='functional')), not on architectural match."
     ),
@@ -942,9 +940,9 @@ DEFAULT_ALGORITHM = "cgan_cnn_2d"
 # NoiseProcess diffusion class (B3) rather than a Generator/Discriminator pair.
 _DIFFUSION_TIERS: dict[str, TierSpec] = {
     "t2": {
-        "blanked_regions": ["B2", "B6", "B7"],
+        "blanked_regions": ["B6", "B7"],
         "capability": "plumbing",
-        "description": "Dataloader (+ diffusion-range normalize), the draw_designs denoiser, and logging are blanked.",
+        "description": "The draw_designs denoiser and logging are blanked (B2 dataloader preserved).",
     },
     "t3": {
         "blanked_regions": ["B4a", "B4b", "B5"],
@@ -957,17 +955,16 @@ _DIFFUSION_TIERS: dict[str, TierSpec] = {
         "description": "The NoiseProcess diffusion class is blanked; the UNet2DConditionModel is given.",
     },
     "t5": {
-        "blanked_regions": ["B1c", "B2", "B3", "B4a", "B4b", "B5", "B6", "B7"],
+        "blanked_regions": ["B1c", "B3", "B4a", "B4b", "B5", "B6", "B7"],
         "capability": "whole module (stretch)",
-        "description": "Skeleton only (B1 imports/Args + B8 checkpoint preserved); everything else blanked.",
+        "description": "Skeleton only (B1 imports/Args + B2 dataloader + B8 checkpoint preserved); everything else blanked.",
     },
 }
 
 _DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
     "t2": (
-        "Fill the blanked plumbing (dataloader with to_diffusion_range normalization "
-        "to [-1, 1], the draw_designs iterative denoiser, wandb logging) so the "
-        "diffusion training loop runs end-to-end on Beams2D."
+        "Fill the blanked plumbing (the draw_designs iterative denoiser, wandb "
+        "logging) so the diffusion training loop runs end-to-end on Beams2D."
     ),
     "t3": (
         "Fill the blanked training loop (the MSE noise-loss noise_mse_loss, the AdamW "
@@ -986,10 +983,7 @@ _DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
 
 _DIFFUSION_CONTRACTS_VERBOSE: dict[str, str] = {
     "t2": (
-        "Fill the blanked plumbing regions:\n"
-        "  - B2 dataloader: load Beams2D's optimal_design + conditions_keys, normalize "
-        "designs to [-1, 1] via to_diffusion_range(design_min, design_max), build a "
-        "TensorDataset + DataLoader (batch_size from Args).\n"
+        "Fill the blanked plumbing regions (the B2 dataloader is already present):\n"
         "  - B6 draw_designs(model, n): iteratively denoise from N(0, I) over "
         "num_timesteps using noise_proc.sample_timestep; return (designs, conditions).\n"
         "  - B7 logging: wandb.log the scalar loss each batch; every sample_interval "
@@ -1021,10 +1015,10 @@ _DIFFUSION_CONTRACTS_VERBOSE: dict[str, str] = {
     "t5": (
         "Complete the whole module from the skeleton into a working conditional "
         "diffusion model on Beams2D:\n"
-        "  - Implement the NoiseProcess diffusion class, the dataloader (normalize to "
-        "[-1, 1]), the MSE noise-loss, the AdamW + schedule setup, the noise-prediction "
-        "step, the draw_designs denoiser, and wandb logging.\n"
-        "  - The B1 imports/Args and B8 checkpoint blocks are preserved; everything "
+        "  - Implement the NoiseProcess diffusion class, the MSE noise-loss, the AdamW "
+        "+ schedule setup, the noise-prediction step, the draw_designs denoiser, and "
+        "wandb logging.\n"
+        "  - The B1 imports/Args, B2 dataloader, and B8 checkpoint blocks are preserved; everything "
         "between them is yours to write."
     ),
 }
