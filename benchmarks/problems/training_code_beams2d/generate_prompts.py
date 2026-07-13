@@ -44,10 +44,24 @@ section 5):
 
   Prompt styles:  t2..t5 x {terse, verbose} (canonical, all algorithms), plus the
                   cgan-only functional tiers t4-func / t5-func (agent also authors
-                  the sample() adapter, scored via eval_mode="functional") and t6
-                  ("open synthesis": no template -- author a novel algorithm from an
-                  interface spec). See PROMPT_STYLES / _CGAN_CNN_TIERS below.
+                  the sample() adapter, scored via eval_mode="functional") and the
+                  spec-only "open synthesis" tiers t6 / t6v2 (no template -- author a
+                  novel algorithm from an interface spec). See PROMPT_STYLES /
+                  _CGAN_CNN_TIERS below.
   Seeds:          1..5 (matches the report's minimum publishable scope)
+
+  T6 -- which to run:  t6 conforms to the FIXED cGAN I/O (given interface); t6v2 lets
+                  the agent DECLARE its own interface via a top-level CONTRACT (any
+                  family / conditioning layout / sample() signature / checkpoint
+                  convention). **t6v2 is the canonical T6 tier for the grid**: it
+                  SUBSUMES t6 (an agent may declare the cGAN interface) and is the more
+                  autonomous task. The 2026-07-13 cluster smoke found the interface-
+                  declaration is not itself a blocker (gpt-5 and gpt-5-mini both authored
+                  a correct CONTRACT; failures were the model, not the interface), so
+                  the t6-vs-t6v2 delta is small and running both is redundant. t6 is
+                  RETAINED (code + tests) as an OPTIONAL fixed-interface ablation -- run
+                  it for a single model if you want to quantify the cost of self-
+                  declaring the interface -- but it is NOT part of the default run matrix.
 
 Usage:
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --style t2-terse
@@ -589,6 +603,11 @@ _CGAN_CNN_TIERS: dict[str, TierSpec] = {
     # implements a genuinely novel generative algorithm from an interface spec, and
     # is scored functionally (evaluate_model(eval_mode="functional")). blanked_regions
     # is empty -- there is nothing to blank; _is_spec_only_tier drives the behaviour.
+    #
+    # RUN NOTE: t6v2 (below) is the canonical T6 tier for the grid -- it subsumes this
+    # one (an agent may declare the cGAN interface). Keep t6 as an OPTIONAL fixed-
+    # interface ablation (run for a single model to measure the cost of self-declaring
+    # the interface); it is not part of the default run matrix. See the module docstring.
     "t6": {
         "blanked_regions": [],
         "capability": "novel algorithm (open synthesis)",
