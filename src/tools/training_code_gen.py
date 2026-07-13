@@ -399,13 +399,32 @@ def _check_family_and_forward(  # noqa: PLR0913, PLR0911 -- one return per failu
     return family, forward
 
 
-def _run_local_dryrun(script_path: Path, problem_id: str) -> dict[str, Any]:
+def _run_local_dryrun(
+    script_path: Path, problem_id: str, *, force_single_worker: bool = True
+) -> dict[str, Any]:
     """Run the candidate as a 1-epoch subprocess against real engibench data.
 
     ``problem_id`` is passed through to the script as ``--problem-id``
     so the dryrun loads the actual problem the caller is validating
     against (instead of always beams2d, which would silently mismatch
     a heatconduction3d candidate's dataloader assumptions).
+
+    ``force_single_worker`` (default True) appends ``--n-cpu 0`` so the
+    candidate's ``DataLoader`` loads in the main process. This is a *macOS-dev*
+    fix, not a coverage change: a candidate that (idiomatically, like engiopt)
+    sets ``num_workers=args.n_cpu`` spawns worker processes, and on macOS
+    (Python's default ``spawn`` start method) those workers crash with an opaque
+    ``DataLoader worker (pid ...) exited unexpectedly`` *before* any of the
+    candidate's own code runs -- masking real bugs and burning the agent's
+    iteration budget on a non-bug it can't diagnose. The crash is a Mac-only
+    artifact (the Linux GPU cluster uses ``fork`` and runs ``n_cpu`` workers
+    fine), and it only bites the tiers that blank the dataloader (B2: t2, t5).
+    ``num_workers=0`` loads the *same* data through the *same* pipeline, just
+    in-process, so every failure mode this dryrun exists to catch (dataloader
+    construction, collate, ``draw_batch``, logging) is still caught. Disabled
+    for agent-declared (T6 v2) candidates, whose author-written Args are not
+    guaranteed to expose ``--n-cpu`` (fill tiers keep the preserved B1 Args,
+    which always define ``n_cpu``).
 
     The local analogue of ``dryrun_training_script`` -- same intent (catch the
     class of failures that only surface when the agent's dataloader / sampler /
@@ -466,7 +485,11 @@ def _run_local_dryrun(script_path: Path, problem_id: str) -> dict[str, Any]:
                 # gates the B8 checkpoint + wandb artifact block; without it
                 # the dryrun would silently skip the very block whose
                 # section-4 contracts validate_training_script otherwise
-                # only checks statically.
+                # only checks statically. NB: two *deliberate* departures from
+                # that mirror follow -- the --n-epochs 1 / --batch-size 4 speed
+                # overrides, and --n-cpu 0 (the macOS-spawn worker-crash guard
+                # below). Both are intentional dryrun semantics, not drift to
+                # "fix" back toward the cluster invocation.
                 "--problem-id",
                 problem_id,
                 "--track",  # offline mode set via WANDB_MODE in env, no auth needed
@@ -484,6 +507,11 @@ def _run_local_dryrun(script_path: Path, problem_id: str) -> dict[str, Any]:
                 "--sample-interval",
                 "1",
             ]
+            # Force single-process data loading so a candidate's idiomatic
+            # num_workers=args.n_cpu doesn't crash the DataLoader worker under
+            # macOS spawn (see docstring). Same pipeline, same coverage.
+            if force_single_worker:
+                dryrun_argv += ["--n-cpu", "0"]
             # Fail-fast guard for matrix isolation: when a per-cell wandb project is
             # set, the full run passes --wandb-project, so validate here (offline)
             # that the candidate accepts that flag rather than crashing at full-run
@@ -957,7 +985,13 @@ def validate_training_script(  # noqa: PLR0912, PLR0915
             ),
         }
     else:
-        checks["local_dryrun"] = _run_local_dryrun(path, problem_id=problem_id)
+        checks["local_dryrun"] = _run_local_dryrun(
+            path,
+            problem_id=problem_id,
+            # Fill tiers keep the preserved B1 Args (always define n_cpu), so
+            # --n-cpu 0 is safe; agent-declared T6 v2 Args may not expose it.
+            force_single_worker=not contract.agent_declared,
+        )
 
     failed = [name for name, result in checks.items() if not result["ok"]]
     success = not failed
