@@ -485,7 +485,11 @@ def _run_local_dryrun(
                 # gates the B8 checkpoint + wandb artifact block; without it
                 # the dryrun would silently skip the very block whose
                 # section-4 contracts validate_training_script otherwise
-                # only checks statically.
+                # only checks statically. NB: two *deliberate* departures from
+                # that mirror follow -- the --n-epochs 1 / --batch-size 4 speed
+                # overrides, and --n-cpu 0 (the macOS-spawn worker-crash guard
+                # below). Both are intentional dryrun semantics, not drift to
+                # "fix" back toward the cluster invocation.
                 "--problem-id",
                 problem_id,
                 "--track",  # offline mode set via WANDB_MODE in env, no auth needed
