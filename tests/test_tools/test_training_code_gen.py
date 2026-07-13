@@ -701,7 +701,7 @@ def test_validate_local_dryrun_failure_propagates(monkeypatch):
     monkeypatch.setattr(
         tcg,
         "_run_local_dryrun",
-        lambda _path, problem_id: {  # noqa: ARG005
+        lambda _path, problem_id, *, force_single_worker=True: {  # noqa: ARG005
             "ok": False,
             "detail": "injected dryrun failure",
         },
@@ -733,10 +733,11 @@ def test_validate_dryrun_threads_problem_id_to_subprocess(monkeypatch):
 
     from src.tools import training_code_gen as tcg
 
-    captured: dict[str, str] = {}
+    captured: dict[str, object] = {}
 
-    def _capture(_path, problem_id):
+    def _capture(_path, problem_id, *, force_single_worker=True):
         captured["problem_id"] = problem_id
+        captured["force_single_worker"] = force_single_worker
         return {"ok": True, "detail": "captured"}
 
     monkeypatch.setattr(tcg, "_run_local_dryrun", _capture)
@@ -750,6 +751,40 @@ def test_validate_dryrun_threads_problem_id_to_subprocess(monkeypatch):
     )
 
     assert captured["problem_id"] == "photonics2d"
+    # The source-of-truth is a fill-tier (non-agent-declared) candidate, whose
+    # preserved B1 Args define --n-cpu, so single-worker loading is forced on.
+    assert captured["force_single_worker"] is True
+
+
+@pytest.mark.unit
+def test_dryrun_argv_forces_single_worker(monkeypatch, tmp_path):
+    """``_run_local_dryrun`` appends ``--n-cpu 0`` iff ``force_single_worker``.
+
+    A candidate's idiomatic ``num_workers=args.n_cpu`` spawns DataLoader workers
+    that crash opaquely under macOS ``spawn``, before any candidate code runs;
+    forcing ``--n-cpu 0`` loads the same data in-process. Captures the argv via a
+    fake ``subprocess.run`` so the test never spawns (fast + CI-safe on Linux).
+    """
+    from types import SimpleNamespace
+
+    from src.tools import training_code_gen as tcg
+
+    script = tmp_path / "cand.py"
+    script.write_text("pass\n")
+    seen: dict[str, list[str]] = {}
+
+    def _fake_run(argv, **_kw):
+        seen["argv"] = list(argv)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(tcg.subprocess, "run", _fake_run)
+
+    tcg._run_local_dryrun(script, "beams2d", force_single_worker=True)
+    argv = seen["argv"]
+    assert "--n-cpu" in argv and argv[argv.index("--n-cpu") + 1] == "0"
+
+    tcg._run_local_dryrun(script, "beams2d", force_single_worker=False)
+    assert "--n-cpu" not in seen["argv"]
 
 
 # --- validate_training_script: happy path on the real source-of-truth -------
@@ -1050,6 +1085,34 @@ def test_validate_training_script_v2_forces_sample_check(tmp_path: Path) -> None
     )
     assert "sample" in result["checks"]  # forced on despite require_sample=False
     assert result["checks"]["sample"]["ok"], result["checks"]["sample"]
+
+
+@pytest.mark.unit
+def test_validate_dryrun_skips_single_worker_for_agent_declared(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A T6 v2 (agent-declared) candidate does NOT get ``--n-cpu 0`` forced.
+
+    Its author-written Args aren't guaranteed to expose ``--n-cpu`` (the SLURM
+    runner never passes it, and only the fill tiers keep the preserved B1 Args
+    that define it), so forcing the flag would false-fail the dryrun on an
+    unrecognized argument. The guard is ``force_single_worker=not
+    contract.agent_declared``."""
+    from src.tools import training_code_gen as tcg
+
+    path = _write(tmp_path, "cvae_flat_candidate.py", _V2_VALIDATE_CANDIDATE)
+    captured: dict[str, object] = {}
+
+    # problem_id must keep its name: the call site passes it by keyword.
+    def _capture(_path, problem_id, *, force_single_worker=True):  # noqa: ARG001
+        captured["force_single_worker"] = force_single_worker
+        return {"ok": True, "detail": "captured"}
+
+    monkeypatch.setattr(tcg, "_run_local_dryrun", _capture)
+    validate_training_script.invoke(
+        {"script_path": str(path), "run_local_dryrun": True, "require_sample": True}
+    )
+    assert captured["force_single_worker"] is False
 
 
 @pytest.mark.unit
