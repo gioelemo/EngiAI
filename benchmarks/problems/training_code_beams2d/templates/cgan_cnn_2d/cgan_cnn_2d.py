@@ -1,40 +1,12 @@
-"""Region-tagged, renamed source-of-truth for the training_code_beams2d benchmark.
+"""Conditional GAN for the Beams2D topology-optimization problem.
 
-Derived from `engiopt/cgan_cnn_2d/cgan_cnn_2d.py`. Two transforms have been
-applied so this single file can drive every difficulty tier:
-
-1. **Rename map (extension_report.pdf section 6).** Top-level identifiers are
-   renamed so frontier models can't recall the verbatim upstream source:
-   ``Generator``/``Discriminator`` -> ``NetG``/``NetD``,
-   ``generator``/``discriminator`` -> ``net_g``/``net_d``,
-   ``adversarial_loss`` -> ``crit_adv``,
-   ``optimizer_generator``/``optimizer_discriminator`` -> ``opt_g``/``opt_d``,
-   ``dataloader`` -> ``loader``, ``sample_designs`` -> ``draw_batch``.
-   Only *identifiers* are renamed -- string literals (the ``"generator"``
-   checkpoint key and the ``..._generator`` wandb artifact name, both cross-file
-   contracts from section 4) are left untouched. A trailing ``Generator = NetG``
-   alias (Option A") keeps the eval companion's ``from <module> import Generator``
-   working.
-
-2. **Region markers.** Structural regions (section 3) are wrapped in paired
-   ``# REGION <id>`` / ``# END <id>`` comments so ``blanker.py`` can blank a
-   tier's region set. Tagged regions:
-   ``B1c`` (model init), ``B2`` (dataloader),
-   ``B3.G.init`` / ``B3.G.forward`` / ``B3.D.init`` / ``B3.D.forward`` (the
-   NetG/NetD method *bodies* -- signatures + shape-contract docstrings stay so
-   tier T4 keeps them), ``B4a`` (loss), ``B4b`` (optimizers), ``B5`` (the cGAN
-   training step), ``B6`` (the draw_batch sampler), ``B7`` (logging/viz).
-   ``B1a`` (imports + Args) and ``B8`` (checkpoint) carry no markers because no
-   tier blanks them.
-
-Restructure vs upstream: the B8 checkpoint block is hoisted out of the
-``if args.track:`` logging gate to *after* the training loop, so blanking B7
-(logging) never removes the always-preserved checkpoint. This honours the
-skeleton-layout rule the DCGAN feasibility spike established (classes at module
-top level; training body + checkpoint inside ``__main__``).
-
-This file is valid Python (it is the un-blanked source). The blanker emits the
-per-tier blanked variants from it.
+The generator maps a latent vector plus conditioning to a design; the
+discriminator scores (design, condition) pairs. In the blanked tier variants the
+regions to complete are marked by ``# BLANK`` comments with a fill placeholder.
+Keep all preserved code verbatim,
+including the ``Generator = NetG`` alias and the checkpoint block -- the
+``"generator"`` checkpoint key and the ``..._generator`` wandb artifact name are
+contracts the evaluation relies on.
 """
 
 from __future__ import annotations
@@ -446,7 +418,7 @@ if __name__ == "__main__":
 
     # --------------
     #  Save models (B8 -- always preserved; the "generator" key and the
-    #  ..._generator artifact name are the section-4 cross-file contracts)
+    #  ..._generator artifact name are cross-file contracts the eval relies on)
     # --------------
     if args.save_model:
         ckpt_gen = {
@@ -473,8 +445,7 @@ if __name__ == "__main__":
         wandb.finish()
 
 
-# Eval companions import ``Generator`` by name; keep this alias at module top
-# level (section-6 Option A").
+# Eval companions import ``Generator`` by name; keep this alias at module top level.
 Generator = NetG
 # REGION B9.sample
 
