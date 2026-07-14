@@ -448,6 +448,8 @@ def _baseline_mmd(algorithm: Any, seed: Any) -> float | None:
         return None
     result: float | None = None
     if rows:
+        # rows[-1]: the baseline CSVs are single-row today; taking the last row
+        # keeps this correct if a future run appends (the per-seed follow-up).
         with contextlib.suppress(TypeError, ValueError, KeyError):
             mmd = float(rows[-1]["mmd"])
             result = mmd if mmd > 0 else None
@@ -460,12 +462,15 @@ def _model_quality(
     *,
     job_completed: bool,
     baseline_mmd: float | None,
-) -> tuple[float, bool]:
-    """Graded design-quality score in ``[0, 1]`` and the liveness-gate boolean.
+) -> tuple[float, bool, bool]:
+    """Graded design-quality score in ``[0, 1]`` plus two booleans.
 
-    Returns ``(score, produced)`` where ``produced`` is the integrity gate (a
-    non-degenerate, scorable model was produced by THIS run) used by
-    ``resolved_at_n``, and ``score`` is the composite's model_quality dimension.
+    Returns ``(score, produced, graded)`` where ``produced`` is the integrity
+    gate (a non-degenerate, scorable model was produced by THIS run) used by
+    ``resolved_at_n``, ``graded`` says the score was calibrated against the
+    baseline (vs the ungraded liveness fallback), and ``score`` is the
+    composite's model_quality dimension. ``graded`` is derived HERE (the single
+    source of truth) so it can't drift from the branch that computed the score.
 
     Integrity floor (score 0.0 -- unchanged gates):
       * THIS run's full job COMPLETED. Scoring-integrity safeguard, not cosmetic:
@@ -494,21 +499,21 @@ def _model_quality(
     ``model_quality_graded=False``.
     """
     if not job_completed:
-        return 0.0, False
+        return 0.0, False, False
     result = _last_tool_result(messages, "evaluate_model")
     if not (_truthy(result.get("success")) and bool(eval_metrics)):
-        return 0.0, False
+        return 0.0, False, False
     # Functional track only: deny a degenerate sampler. _eval_integrity is the
     # single source of truth for reading the block (canonical track -> {}).
     if bool(_eval_integrity(messages).get("degenerate")):
-        return 0.0, False
+        return 0.0, False, False
 
     # A non-degenerate, scorable model exists. Grade it against the baseline when
-    # one is available; otherwise fall back to the liveness value (1.0).
+    # one is available; otherwise fall back to the liveness value (1.0, ungraded).
     agent_mmd = eval_metrics.get("MMD")
     if baseline_mmd is None or agent_mmd is None or agent_mmd <= 0:
-        return 1.0, True
-    return max(0.0, min(1.0, baseline_mmd / agent_mmd)), True
+        return 1.0, True, False
+    return max(0.0, min(1.0, baseline_mmd / agent_mmd)), True, True
 
 
 def score_training_code(
@@ -538,20 +543,21 @@ def score_training_code(
     dryrun_passed = _dryrun_passed(messages)
     job_completed = _job_completed(tool_calls_info, messages)
     eval_metrics = _evaluate_model_metrics(messages)
-    # Calibrate model_quality against the per-seed engiopt baseline (algorithm +
-    # seed reach the scorer via the prompt metadata). model_quality_passed keeps
-    # its liveness meaning (a non-degenerate scorable model was produced) for
-    # resolved_at_n; model_quality_score is the graded value in the composite.
-    baseline_mmd = _baseline_mmd(metadata.get("algorithm"), metadata.get("seed"))
-    model_quality_score, model_quality_passed = _model_quality(
-        messages, eval_metrics, job_completed=job_completed, baseline_mmd=baseline_mmd
+    # Calibrate model_quality against the per-seed engiopt baseline. The PER-SAMPLE
+    # seed + algorithm come from metadata["conditions"] (merged in by
+    # create_contextual_scorer): the top-level metadata["seed"] is CLOBBERED by the
+    # eval-level args.seed in prepare_evaluation_dataset, so conditions is the only
+    # unclobbered per-example source. Top-level is a fallback for direct callers.
+    _cond = metadata.get("conditions") or {}
+    baseline_mmd = _baseline_mmd(
+        _cond.get("algorithm", metadata.get("algorithm")),
+        _cond.get("seed", metadata.get("seed")),
     )
-    _agent_mmd = eval_metrics.get("MMD")
-    model_quality_graded = bool(
-        model_quality_passed
-        and baseline_mmd is not None
-        and _agent_mmd is not None
-        and _agent_mmd > 0
+    # model_quality_passed keeps its liveness meaning (a non-degenerate scorable
+    # model was produced) for resolved_at_n; model_quality_score is the graded
+    # value in the composite; model_quality_graded flags baseline calibration.
+    model_quality_score, model_quality_passed, model_quality_graded = _model_quality(
+        messages, eval_metrics, job_completed=job_completed, baseline_mmd=baseline_mmd
     )
     # Functional-track anti-cheat diagnostics (empty dict on the canonical track).
     integrity = _eval_integrity(messages)

@@ -858,13 +858,18 @@ def test_code_novelty_none_without_candidate():
 # model_quality is graded in [0, 1] against the committed per-seed engiopt
 # baseline MMD (data/baseline/cgan_cnn_2d_seed{n}_metrics.csv). Seed 3's
 # reference MMD is ~0.0569; grading is score = clip(baseline_mmd / agent_mmd, 0, 1).
+# The per-sample seed + algorithm reach the scorer via metadata["conditions"]
+# (create_contextual_scorer merges it) -- the top-level metadata["seed"] is the
+# CLOBBERED eval-level --seed, so tests pass them through conditions like prod.
 
+_BASELINE_MMD_SEED2 = 0.03488195131953184
 _BASELINE_MMD_SEED3 = 0.05686038384853878
+_BASELINE_MMD_SEED4 = 0.5884775011441197
 
 
 def _score_calibrated(mmd: float | None, *, seed=3, algorithm="cgan_cnn_2d"):
-    """Score a full-success trace with a chosen eval MMD and the seed/algorithm
-    metadata that keys the per-seed baseline."""
+    """Score a full-success trace with a chosen eval MMD, keying the per-seed
+    baseline through metadata["conditions"] (the production channel)."""
     metrics: dict[str, float] = {"IOG": 0.42}
     if mmd is not None:
         metrics["MMD"] = mmd
@@ -872,7 +877,10 @@ def _score_calibrated(mmd: float | None, *, seed=3, algorithm="cgan_cnn_2d"):
     return score_training_code(
         {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
         target={},
-        metadata={"example_id": 0, "seed": seed, "algorithm": algorithm},
+        metadata={
+            "example_id": 0,
+            "conditions": {"seed": seed, "algorithm": algorithm},
+        },
     )
 
 
@@ -944,9 +952,78 @@ def test_model_quality_gate_overrides_baseline_grading():
     r = score_training_code(
         {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
         target={},
-        metadata={"example_id": 0, "seed": 3, "algorithm": "cgan_cnn_2d"},
+        metadata={
+            "example_id": 0,
+            "conditions": {"seed": 3, "algorithm": "cgan_cnn_2d"},
+        },
     )
     assert r["model_quality_score"] == pytest.approx(0.0)
     assert r["model_quality_passed"] is False
     assert r["model_quality_graded"] is False
     assert r["training_code_score"] == pytest.approx(0.45)
+
+
+@pytest.mark.unit
+def test_model_quality_keys_seed_from_conditions_not_clobbered_top_level():
+    """The per-sample seed comes from metadata["conditions"], NOT the top-level
+    metadata["seed"] (which prepare_evaluation_dataset overwrites with the
+    eval-level --seed). Grading must key off conditions.
+
+    Agent MMD = 2x seed-2's baseline -> score 0.5 if graded vs seed 2 (correct),
+    but 1.0 if graded vs the clobbered top-level seed 4 (baseline ~0.59, capped).
+    The 0.5 assertion proves conditions wins."""
+    agent_mmd = 2 * _BASELINE_MMD_SEED2
+    messages = _eval_msg({"success": True, "metrics": {"MMD": agent_mmd}})
+    r = score_training_code(
+        {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
+        target={},
+        metadata={
+            "example_id": 0,
+            "seed": 4,  # clobbered eval-level seed (baseline ~0.59) -> must be ignored
+            "algorithm": "cgan_cnn_2d",
+            "conditions": {"seed": 2, "algorithm": "cgan_cnn_2d"},
+        },
+    )
+    assert r["baseline_mmd"] == pytest.approx(_BASELINE_MMD_SEED2)
+    assert r["model_quality_graded"] is True
+    assert r["model_quality_score"] == pytest.approx(0.5, abs=1e-6)
+
+
+@pytest.mark.unit
+def test_per_sample_seed_survives_prepare_evaluation_dataset():
+    """End-to-end: the per-sample seed reaches the scorer graded correctly even
+    though prepare_evaluation_dataset clobbers the top-level metadata seed with a
+    (different) eval-level seed. Locks in the real plumbing the unit tests bypass.
+    """
+    from benchmarks.evaluations.evaluate_agent import prepare_evaluation_dataset
+    from benchmarks.problems.training_code_beams2d.generate_prompts import (
+        create_training_code_prompts,
+    )
+
+    prompts = create_training_code_prompts(
+        "t2-terse", template_loader=lambda _tier: "# dummy\n<FILL HERE>\n"
+    )
+    # Eval-level seed 999 is deliberately NOT one of the per-sample seeds; if it
+    # leaked into grading, no baseline CSV would match and grading would fall back.
+    examples = prepare_evaluation_dataset(
+        prompts, len(prompts), {"seed": 999, "dataset_name": ""}
+    )
+    # Find the example whose per-sample (conditions) seed is 3.
+    ex = next(e for e in examples if e["conditions"]["seed"] == 3)
+    # The top-level metadata seed IS clobbered to the eval-level 999 (the bug the
+    # conditions-keying fixes); conditions preserves the true per-sample seed.
+    assert ex["metadata"]["seed"] == 999
+    assert ex["conditions"]["seed"] == 3
+
+    # create_contextual_scorer merges conditions into the scorer metadata.
+    full_metadata = {**ex["metadata"], "conditions": ex["conditions"]}
+    messages = _eval_msg({"success": True, "metrics": {"MMD": _BASELINE_MMD_SEED3}})
+    r = score_training_code(
+        {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
+        target={},
+        metadata=full_metadata,
+    )
+    # Graded against seed 3's baseline (0.0569), NOT the clobbered 999.
+    assert r["model_quality_graded"] is True
+    assert r["baseline_mmd"] == pytest.approx(_BASELINE_MMD_SEED3)
+    assert r["model_quality_score"] == pytest.approx(1.0, abs=1e-6)
