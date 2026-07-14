@@ -92,8 +92,11 @@ def _replace_listing_after_textsc(tex: str, textsc_label: str, new_content: str)
 
 
 def load_config(config_path: Path) -> dict:
+    if not config_path.exists():
+        log.warning("Config not found: %s (using defaults)", config_path)
+        return {}
     with config_path.open() as f:
-        return yaml.safe_load(f)
+        return yaml.safe_load(f) or {}
 
 
 # ---------------------------------------------------------------------------
@@ -224,12 +227,93 @@ def _extract_hpc_prompts() -> dict[str, str] | None:
         return results
 
 
+# Maps training-code tier -> \textsc{} label in the paper appendix.
+_TRAINING_CODE_LABELS: dict[str, str] = {
+    "t2": "TC-T2",
+    "t3": "TC-T3",
+    "t4": "TC-T4",
+    "t4-func": "TC-T4-Func",
+    "t5": "TC-T5",
+    "t6": "TC-T6",
+}
+
+
+def _tc_elision(fenced: str) -> str:
+    """Elision line for the embedded code block, with its real line count.
+
+    The block is the blanked EngiOpt training file (T2-T5) or the starter scaffold
+    (T6); either way it is boilerplate the tier figure already conveys. Drops the
+    leading ```` ```python ```` language tag before counting.
+    """
+    lines = fenced.strip().splitlines()
+    if lines and lines[0].strip().lower() in {"python", "py"}:
+        lines = lines[1:]
+    return (
+        f"[ {len(lines)}-line embedded training-file scaffold omitted "
+        "-- see the tier-explainer figure ]"
+    )
+
+
+def _extract_training_code_prompts(cfg: dict) -> dict[str, str] | None:
+    """One representative (terse, seed 1) prompt per training-code tier, abridged.
+
+    Each tier prompt = preamble + a fenced ~400-line blanked template + a workflow
+    tail. We keep the preamble and the tail (the tier-specific, readable parts) and
+    elide the shared template, which is visualized by the tier-explainer figure.
+    """
+    try:
+        root_str = str(PROJECT_ROOT)
+        if root_str not in sys.path:
+            sys.path.insert(0, root_str)
+        logging.getLogger("config").setLevel(logging.WARNING)
+
+        mod = importlib.import_module(
+            "benchmarks.problems.training_code_beams2d.generate_prompts"
+        )
+        tiers = (
+            cfg.get("prompts", {})
+            .get("training_code", {})
+            .get("tiers", list(_TRAINING_CODE_LABELS))
+        )
+        results: dict[str, str] = {}
+        for tier in tiers:
+            prompts = mod.create_training_code_prompts(f"{tier}-terse")
+            if not prompts:
+                continue
+            full = prompts[0]["prompt"]
+            # Split on the ```...``` code fence: [preamble, template, tail].
+            parts = full.split("```")
+            if len(parts) >= 3:  # noqa: PLR2004
+                text = (
+                    parts[0].rstrip()
+                    + "\n\n"
+                    + _tc_elision(parts[1])
+                    + "\n\n"
+                    + parts[2].strip()
+                )
+            else:
+                text = full
+            results[tier] = text
+    except Exception:
+        log.exception("Failed to extract training-code prompts")
+        return None
+    else:
+        return results
+
+
 # ---------------------------------------------------------------------------
 # Main sync logic
 # ---------------------------------------------------------------------------
 
 
-def sync_prompts(cfg: dict, *, dry_run: bool) -> list[dict]:  # noqa: PLR0912
+def _group_enabled(cfg: dict, group: str) -> bool:
+    """A ``sync:`` list in the config restricts which prompt groups run; absent ->
+    all groups (backward compatible with the conference config)."""
+    sel = cfg.get("sync")
+    return group in sel if isinstance(sel, list) else True
+
+
+def sync_prompts(cfg: dict, *, dry_run: bool) -> list[dict]:  # noqa: PLR0912, PLR0915
     """Sync all prompts into the paper LaTeX file."""
     paper_path = PROJECT_ROOT / cfg.get(
         "paper_submodule_path", "paper-revision/asmeconf"
@@ -245,7 +329,9 @@ def sync_prompts(cfg: dict, *, dry_run: bool) -> list[dict]:  # noqa: PLR0912
     actions: list[dict] = []
 
     # --- Workflow prompts ---
-    workflow_texts = _extract_workflow_prompts(cfg)
+    workflow_texts = (
+        _extract_workflow_prompts(cfg) if _group_enabled(cfg, "workflow") else None
+    )
     if workflow_texts:
         for style, label in _WORKFLOW_LABELS.items():
             text = workflow_texts.get(style)
@@ -266,7 +352,7 @@ def sync_prompts(cfg: dict, *, dry_run: bool) -> list[dict]:  # noqa: PLR0912
                 log.info("%s workflow prompt: %s", action.capitalize(), label)
 
     # --- HPC prompts ---
-    hpc_texts = _extract_hpc_prompts()
+    hpc_texts = _extract_hpc_prompts() if _group_enabled(cfg, "hpc") else None
     if hpc_texts:
         for label, text in hpc_texts.items():
             sanitized = _sanitize_for_latex(text)
@@ -284,7 +370,7 @@ def sync_prompts(cfg: dict, *, dry_run: bool) -> list[dict]:  # noqa: PLR0912
                 log.info("%s HPC prompt: %s", action.capitalize(), label)
 
     # --- RAG prompts ---
-    rag_texts = _extract_rag_prompts(cfg)
+    rag_texts = _extract_rag_prompts(cfg) if _group_enabled(cfg, "rag") else None
     if rag_texts:
         for label, text in rag_texts.items():
             sanitized = _sanitize_for_latex(text)
@@ -300,6 +386,31 @@ def sync_prompts(cfg: dict, *, dry_run: bool) -> list[dict]:  # noqa: PLR0912
                     }
                 )
                 log.info("%s RAG prompt: %s", action.capitalize(), label)
+
+    # --- Training-code generation prompts (JMD extension) ---
+    tc_texts = (
+        _extract_training_code_prompts(cfg)
+        if _group_enabled(cfg, "training_code")
+        else None
+    )
+    if tc_texts:
+        for tier, label in _TRAINING_CODE_LABELS.items():
+            text = tc_texts.get(tier)
+            if text is None:
+                continue
+            sanitized = _sanitize_for_latex(text)
+            old_tex = tex
+            tex = _replace_listing_after_textsc(tex, label, sanitized)
+            if tex != old_tex:
+                action = "would replace" if dry_run else "replaced"
+                actions.append(
+                    {
+                        "source": f"training_code_beams2d/generate_prompts.py:{tier}",
+                        "target": f"{target_file} (\\textsc{{{label}}})",
+                        "action": action,
+                    }
+                )
+                log.info("%s training-code prompt: %s", action.capitalize(), label)
 
     # --- Write back ---
     if not dry_run and actions:
