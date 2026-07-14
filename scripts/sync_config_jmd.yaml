@@ -1,0 +1,16 @@
+# Prompt-sync config for the JMD journal paper.
+#
+#   python scripts/sync_paper.py --prompts --config scripts/sync_config_jmd.yaml
+#
+# `sync:` restricts which prompt groups are written. Only the training-code
+# generation prompts are synced here so the existing workflow / RAG / HPC
+# appendices (carried over from the conference paper) are left untouched.
+paper_submodule_path: EngiAI-JMD-2026-Correct
+target_file: asmejour-template.tex
+
+sync:
+  - training_code
+
+prompts:
+  training_code:
+    tiers: [t2, t3, t4, t4-func, t5, t6]
