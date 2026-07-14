@@ -343,7 +343,7 @@ PROBLEMS: dict[str, ProblemConfig] = {
                 aliases=["contract_verbosity"],
             ),
         ],
-        # Mirrors the section-9 scoring weights. self_correction_used (0.05
+        # Mirrors the scoring weights. self_correction_used (0.05
         # bonus) is dropped for v1 per the kickoff-plan improvement; its weight
         # is absorbed into model_quality_score (the primary result), keeping
         # 0.50 -> 0.55. The eval_contract_violated binary failure-class is NOT a

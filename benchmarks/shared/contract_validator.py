@@ -1,12 +1,12 @@
 """Cross-file contract validator for the training-code-generation benchmark.
 
-`extension_report.pdf` section 4 names four invariants that tie an
-agent-produced training file to its `evaluate_*.py` companion. A trained
-model that violates any of them is unscoreable -- the eval companion
-crashes before `metrics.metrics(...)` runs, even though the training
-itself completed. This validator makes those violations visible at
-template-authoring time and provides the structured judgment used by the
-section-9 `eval_contract_violated` scorer dimension.
+Four cross-file invariants tie an agent-produced training file to its
+`evaluate_*.py` companion. A trained model that violates any of them is
+unscoreable -- the eval companion crashes before `metrics.metrics(...)`
+runs, even though the training itself completed. This validator makes
+those violations visible at template-authoring time and provides the
+structured judgment used by the `eval_contract_violated` scorer
+dimension.
 
 The four contracts (instantiated below for the canonical
 ``(beams2d, cgan_cnn_2d)`` pair via :data:`DEFAULT_PROBLEM` /
@@ -35,8 +35,9 @@ The four contracts (instantiated below for the canonical
 
 The class-level check on contract 3 catches a malformed class; the
 source-level check catches the case where the class is fine but the
-B8 checkpoint block was dropped or renamed (the failure mode found in
-the DCGAN feasibility spike, gpt-5.4 seed-2).
+B8 checkpoint block was dropped or renamed (a real failure mode where a
+smaller model saved the checkpoint under the wrong key or omitted the
+save entirely).
 
 Usage as a CLI:
 
@@ -462,7 +463,7 @@ def _log_artifact_has_seed_alias(node: ast.Call) -> bool:
 
 @dataclass
 class ContractResult:
-    """Outcome of one of the four section-4 contract checks."""
+    """Outcome of one of the four cross-file contract checks."""
 
     name: str
     ok: bool
@@ -554,7 +555,7 @@ def check_symbol(mod, contract: AlgorithmContract = DEFAULT_CONTRACT) -> Contrac
             "symbol",
             False,
             f"Module does not expose a `{class_name}` symbol at top level. "
-            f"If you used the section-6 rename map, add `{class_name} = <internal-name>` "
+            f"If you used the internal rename map, add `{class_name} = <internal-name>` "
             "at the module bottom.",
         )
     cls = getattr(mod, class_name)
@@ -641,9 +642,9 @@ def check_checkpoint(
           reload it into a fresh instance via ``load_state_dict``.
           Catches a malformed state_dict.
       (b) Source compatibility: the candidate file must literally save
-          under the same key. Catches the spike's gpt-5.4 seed-2
-          failure where the trained class was fine but the B8 block
-          was dropped.
+          under the same key. Catches the failure where the trained
+          class was fine but the B8 block was dropped -- observed when
+          smaller models silently omit the checkpoint save.
 
     The key used is
     :attr:`AlgorithmContract.effective_primary_checkpoint_key`, which
@@ -1020,7 +1021,7 @@ def _print_report(report: ValidationReport) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Validate the section-4 cross-file contracts on a candidate training file."
+        description="Validate the four cross-file contracts on a candidate training file."
     )
     ap.add_argument("path", help="Path to a candidate training file (a single .py).")
     ap.add_argument("--latent-dim", type=int, default=PROBE_LATENT_DIM)
@@ -1041,7 +1042,7 @@ def main() -> int:
         "--algorithm",
         default=_DEFAULT_ALGORITHM_ID,
         choices=sorted(ALGORITHM_MANIFEST),
-        help="engiopt algorithm whose AlgorithmContract drives the four section-4 checks",
+        help="engiopt algorithm whose AlgorithmContract drives the four cross-file checks",
     )
     ap.add_argument("--n-conds", type=int, default=None)
     ap.add_argument(

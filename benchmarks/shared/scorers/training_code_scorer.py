@@ -9,7 +9,7 @@ Six binary outcome dimensions, weighted per the
                                 a stale canonical artifact left by an earlier
                                 run).
   * **code_quality**   (0.15) -- ``validate_training_script``'s STATIC checks
-                                passed: the 4 section-4 contracts + family +
+                                passed: the 4 cross-file contracts + family +
                                 forward_pass + ``sample`` (the forward check for
                                 the functional / T6 tiers; absent -> not counted on
                                 the canonical track). Excludes ``local_dryrun``
@@ -88,7 +88,7 @@ _WEIGHTS: dict[str, float] = {
 _EVAL_METRIC_KEYS: tuple[str, ...] = ("IOG", "COG", "FOG", "MMD", "DPP", "viol")
 
 # The validate_training_script sub-checks that define ``code_quality``: the 4
-# section-4 contracts + family + forward_pass + sample. Listed EXPLICITLY (not "all
+# cross-file contracts + family + forward_pass + sample. Listed EXPLICITLY (not "all
 # checks except local_dryrun") so the dimension's meaning is stable -- ``syntax`` is
 # its own dimension, ``local_dryrun`` is ``dryrun``, and a future check added to the
 # validator won't silently change code_quality's definition.
@@ -193,7 +193,7 @@ def _syntax_valid(messages: list) -> bool:
 
 
 def _code_quality_passed(messages: list) -> bool:
-    """True iff the static structural checks passed: the 4 section-4 contracts
+    """True iff the static structural checks passed: the 4 cross-file contracts
     (symbol, signature, checkpoint, artifact_name) + ``family`` + ``forward_pass`` +
     ``sample`` (present only on the functional / T6 track; see _CODE_QUALITY_CHECKS).
 

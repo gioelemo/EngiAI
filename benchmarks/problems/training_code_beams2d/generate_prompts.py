@@ -12,7 +12,7 @@ HPC benchmark's conditional-diffusion algorithm -- is also provided). Each
 algorithm carries its own region-tagged source-of-truth template
 (``templates/<algorithm>/<algorithm>.py``), tier->region map, and contracts.
 
-The benchmark is a capability ladder (extension_report.pdf sections 2-3): each
+The benchmark is a capability ladder: each
 difficulty tier blanks progressively more of the selected algorithm's canonical
 training file, mapped to structural regions B1-B8. Every algorithm exposes the
 same four tiers -- testing the same capability at each rung -- though the exact
@@ -33,13 +33,12 @@ Other algorithms keep these tiers but supply their own region map -- e.g.
 is a ``diffusers`` import) where cGAN's blanks the NetG/NetD bodies. For cGAN, B3
 is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
 B3.D.forward) so T4 keeps the class + method signatures and shape-contract
-docstrings and blanks only the bodies (section 7.3). B1a (imports/Args) and B8
+docstrings and blanks only the bodies. B1a (imports/Args) and B8
 (checkpoint) are never blanked. The authoritative region sets live in each
 algorithm's tier map (``_CGAN_CNN_TIERS`` / ``_DIFFUSION_TIERS`` below); the
 table is the human-readable summary of the default.
 
-Each tier is generated in two contract verbosities (extension_report.pdf
-section 5):
+Each tier is generated in two contract verbosities:
 
     terse    one-line contract per blanked region
     verbose  full contract: tensor shapes, scope variables, expected outputs
@@ -50,7 +49,7 @@ section 5):
                   spec-only "open synthesis" tiers t6 / t6v2 (no template -- author a
                   novel algorithm from an interface spec). See PROMPT_STYLES /
                   _CGAN_CNN_TIERS below.
-  Seeds:          1..5 (matches the report's minimum publishable scope)
+  Seeds:          1..5 (the minimum publishable scope)
 
   T6 -- which to run:  t6 conforms to the FIXED cGAN I/O (given interface); t6v2 lets
                   the agent DECLARE its own interface via a top-level CONTRACT (any
@@ -105,14 +104,14 @@ _BINDABLE_SAMPLE_ARGS = ", ".join(sorted(SAMPLE_BINDINGS))
 _CONDITIONING_LAYOUTS = ", ".join(sorted(CONDITIONING_LAYOUTS))
 
 # ---------------------------------------------------------------------------
-# Tier + region configuration (extension_report.pdf sections 2-3)
+# Tier + region configuration
 # ---------------------------------------------------------------------------
 
 # Directory holding each algorithm's region-tagged source-of-truth template,
 # at templates/<algorithm>/<algorithm>.py.
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 
-SEEDS = list(range(1, 6))  # 1..5 — report's minimum publishable scope
+SEEDS = list(range(1, 6))  # 1..5 — the minimum publishable scope
 
 
 class TierSpec(TypedDict):
@@ -1069,20 +1068,20 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
 }
 
 # ---------------------------------------------------------------------------
-# Optimal tool-call workflow (extension_report.pdf section 8, Figure 2)
+# Optimal tool-call workflow
 #
 # The efficiency scorer compares the agent's actual tool calls against this
 # sequence. `evaluate_agent.py` defaults a missing `optimal_tool_calls` to the
 # generative-design optimize -> simulate -> render sequence, which is wrong for
 # this HPC training-code workflow -- so every prompt record must carry its own.
 #
-# Build status (section 8 HPCAgent extensions):
+# Build status (HPCAgent extensions):
 #   * `write_training_script`, `validate_training_script` -- built (src/tools/
 #     training_code_gen.py). `validate_training_script` supersedes the originally
-#     planned `validate_python_syntax`: it runs py_compile PLUS the section-4
-#     contracts, the algorithm-family check, and a generator forward pass.
+#     planned `validate_python_syntax`: it runs py_compile PLUS the four
+#     cross-file contracts, the algorithm-family check, and a generator forward pass.
 #   * `generate_training_slurm` -- built (src/tools/training_code_hpc.py). The
-#     step the report's Figure 2 implied but didn't name: it uploads the custom
+#     step the happy-path sequence implied but didn't name: it uploads the custom
 #     training file and emits its SLURM wrapper. Without it the workflow can't
 #     get an agent-authored file onto the cluster (`generate_training_command`
 #     only runs the fixed `engiopt/<algo>/<algo>.py`).
@@ -1114,7 +1113,7 @@ _CORE_WORKFLOW = [
 # scaffold embeds the blanked file inline in every tier's prompt (including
 # T5's skeleton), so the agent never needs to fetch it -- adding the tool to
 # the optimum would penalize an agent for correctly skipping a redundant
-# fetch. The report (section 5/8) envisions T5 fetching reference *contents*
+# fetch. An alternative design envisions T5 fetching reference *contents*
 # via `load_template_skeleton` instead of inlining; if prompt delivery ever
 # switches to that tool-based fetch, the prompt delivery and this optimum will
 # be updated together. Today the optimal sequence is uniform across tiers.
@@ -1295,12 +1294,6 @@ def _build_prompt(
         f"separate cluster dry-run job. Monitor the job to completion. "
         f"{evaluate_clause} Report the metrics it returns. Do not ask for clarification."
     )
-
-
-class TrainingCodeConfig(TypedDict):
-    seed: int
-    tier: str
-    verbosity: str
 
 
 def create_training_code_prompts(

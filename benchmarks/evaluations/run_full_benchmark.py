@@ -26,6 +26,9 @@ from pathlib import Path
 # Add project root to path to import config
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
+from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    TRAINING_CODE_STYLES,
+)
 from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
 from config import config  # noqa: E402
 
@@ -158,6 +161,9 @@ def main() -> None:  # noqa: PLR0915
             "hpc-train-diff",
             "hpc-train-natural-cgan",
             "hpc-train-natural-diff",
+            # training_code_beams2d tier x verbosity styles, derived from
+            # generate_prompts so new styles auto-wire in (matches evaluate_agent).
+            *TRAINING_CODE_STYLES,
         ],
         help="Prompt style for agent evaluation (default: full)",
     )

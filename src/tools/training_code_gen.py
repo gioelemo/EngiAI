@@ -10,12 +10,12 @@ locally -- no SSH, no SLURM -- and so live here:
   * :func:`validate_training_script` -- the local gate before anything is shipped
     to the cluster. It runs, in order:
         1. a syntax check (``compile``),
-        2. the four ``extension_report.pdf`` section-4 cross-file contracts (via
-           ``contract_validator``: ``Generator`` symbol, constructor signature,
-           ``"generator"`` checkpoint key, ``_generator`` wandb artifact name),
+        2. the four cross-file contracts (via ``contract_validator``:
+           ``Generator`` symbol, constructor signature, ``"generator"``
+           checkpoint key, ``_generator`` wandb artifact name),
         3. an algorithm-family check -- the generator must be *convolutional*
-           (the ``cgan_cnn_2d`` family), not a pure MLP, the failure the DCGAN
-           feasibility spike saw from smaller models, and
+           (the ``cgan_cnn_2d`` family), not a pure MLP, a failure mode
+           smaller models fall into, and
         4. a generator forward pass with the beams2d tensor shapes. Construction
            succeeding (contract 2) does not mean ``forward`` runs: a transposed-conv
            kernel larger than its input feature map only blows up at call time, and
@@ -28,7 +28,7 @@ follow-up PR -- they need an SSH connection and so can't be unit-tested without
 a cluster.
 
 This module imports ``contract_validator`` from ``benchmarks/``. That is a
-deliberate (if unusual) ``src -> benchmarks`` reference: the section-4 contracts
+deliberate (if unusual) ``src -> benchmarks`` reference: the cross-file contracts
 are the single source of truth for what a *valid* beams2d cGAN training file
 looks like, and duplicating them here would let the two copies drift.
 """
@@ -101,7 +101,7 @@ def _looks_incomplete(code: str) -> str | None:
     ``write_training_script`` persists ``code`` VERBATIM -- it has no diff/patch
     affordance -- so when a model tries to save tokens by sending an abbreviation
     instead of re-emitting the whole file, a junk file lands on disk and the agent
-    churns. Two observed forms (both gpt-5-mini and gpt-5.4-mini do this):
+    churns. Two observed forms (smaller models do this):
 
     * a natural-language placeholder line, e.g. ``<previous script with
       num_workers=0>`` -- the whole "file" is one ``<...>`` line.
@@ -446,7 +446,7 @@ def _run_local_dryrun(
     -- ``--problem-id <problem_id> --track --save-model --seed 1`` -- so the same
     code paths execute that will run on the cluster. ``--save-model`` is
     especially important: it gates the B8 checkpoint + wandb artifact block,
-    so without it the dryrun would silently skip the section-4 contract paths
+    so without it the dryrun would silently skip the cross-file contract paths
     we otherwise only check statically. Adds fast-iteration overrides on top:
     ``--n-epochs 1 --batch-size 4 --sample-interval 1`` (the last triggers
     the B7 image-grid + B6's ``draw_batch`` on the very first batch).
@@ -484,7 +484,7 @@ def _run_local_dryrun(
                 # paths the cluster run will. In particular --save-model
                 # gates the B8 checkpoint + wandb artifact block; without it
                 # the dryrun would silently skip the very block whose
-                # section-4 contracts validate_training_script otherwise
+                # cross-file contracts validate_training_script otherwise
                 # only checks statically. NB: two *deliberate* departures from
                 # that mirror follow -- the --n-epochs 1 / --batch-size 4 speed
                 # overrides, and --n-cpu 0 (the macOS-spawn worker-crash guard
@@ -884,7 +884,7 @@ def validate_training_script(  # noqa: PLR0912, PLR0915
     if contract.agent_declared:
         require_sample = True
 
-    # 2. Section-4 cross-file contracts. validate_with_module imports the
+    # 2. Cross-file contracts. validate_with_module imports the
     # candidate once and hands back the module so the family + forward checks
     # below reuse it instead of re-importing (and re-executing) the file. An
     # import failure is reported via the per-contract details + import_error,
