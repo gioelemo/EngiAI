@@ -2,8 +2,8 @@
 
 The generator maps a latent vector plus conditioning to a design; the
 discriminator scores (design, condition) pairs. In the blanked tier variants the
-regions to complete are wrapped in paired ``# REGION <id>`` / ``# END <id>``
-comments around a ``BLANK <id>`` placeholder. Keep all preserved code verbatim,
+regions to complete are marked by ``# BLANK`` comments with a fill placeholder.
+Keep all preserved code verbatim,
 including the ``Generator = NetG`` alias and the checkpoint block -- the
 ``"generator"`` checkpoint key and the ``..._generator`` wandb artifact name are
 contracts the evaluation relies on.

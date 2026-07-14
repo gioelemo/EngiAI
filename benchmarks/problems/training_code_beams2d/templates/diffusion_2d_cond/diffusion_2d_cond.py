@@ -320,7 +320,7 @@ if __name__ == "__main__":
     # Loss function
     noise_criterion: th.nn.Module = th.nn.MSELoss()
     encoder_hid_dim = len(problem.conditions_keys)
-    # Initialize UNet from Huggingface
+    # Initialize the conditional UNet
     # REGION B1c
     model = UNet2DConditionModel(
         sample_size=design_shape,
