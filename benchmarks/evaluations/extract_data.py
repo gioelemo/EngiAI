@@ -78,6 +78,10 @@ TRAINING_CODE_OUTPUT_FIELDS = [
     "syntax_score",
     "slurm_accepted_score",
     "model_quality_passed",
+    # model_quality calibration provenance: whether the score was graded vs the
+    # per-seed baseline (else the liveness fallback) and which baseline MMD keyed it.
+    "model_quality_graded",
+    "baseline_mmd",
     "code_quality_passed",
     "job_completed",
     "dryrun_passed",
