@@ -1,0 +1,6 @@
+[submodule "EngiAI---arXiv"]
+	path = EngiAI---arXiv
+	url = https://github.com/gioelemo/EngiAI---arXiv.git
+[submodule "EngiAI-JMD-2026-Correct"]
+	path = EngiAI-JMD-2026-Correct
+	url = https://github.com/gioelemo/EngiAI-JMD-2026-Correct.git
