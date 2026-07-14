@@ -1,8 +1,7 @@
 """Single-source region blanker for the training-code-generation benchmark.
 
-One region-tagged training file drives every difficulty tier
-(extension_report.pdf sections 2-3, kickoff-plan improvement: "single-source
-AST blanker"). The tagged file marks structural regions with paired
+One region-tagged training file drives every difficulty tier via a
+single-source AST blanker. The tagged file marks structural regions with paired
 ``# REGION <id>`` / ``# END <id>`` comments. Given a set of region IDs to
 blank, :func:`blank` replaces each marked span with a ``# BLANK <id>`` marker
 (carrying a tier/verbosity-specific contract) plus a ``<fill here>``

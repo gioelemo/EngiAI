@@ -299,7 +299,7 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
     architecture has no latent input. For ``vqgan``, the VQGAN
     class's ``latent_dim`` kwarg (codebook embedding dim) is fixed
     at 16 to honour engiopt's canonical Args default -- a candidate
-    that uses a different value would deviate from the section-4
+    that uses a different value would deviate from the cross-file
     contract by construction. Callers that pass ``latent_dim=64``
     expecting to override either silently get the canonical value;
     this is intentional under the strict-engiopt contract.
@@ -614,8 +614,9 @@ class CGanCnnHandler(FamilyHandler):
     Forward call: ``model(z, c)``.
     Family invariant: at least one ``Conv2d`` / ``ConvTranspose2d`` /
     ``Conv3d`` / ``ConvTranspose3d`` layer (a pure-MLP generator would
-    not be the CNN family; this is the failure the DCGAN feasibility
-    spike caught on cgan_cnn_2d).
+    not be the CNN family; this is a real failure mode observed on
+    cgan_cnn_2d, where a generator with no convolutional layers slips
+    through unless this invariant is enforced).
     """
 
     def construct(

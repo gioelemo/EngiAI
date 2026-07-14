@@ -73,6 +73,9 @@ def _get_rag_dir(rag_mode: str) -> str:
 
 # Import output quality scorers
 from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    DEFAULT_ALGORITHM as TRAINING_CODE_DEFAULT_ALGORITHM,
+)
+from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
     TRAINING_CODE_STYLES,
 )
 from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
@@ -95,13 +98,11 @@ from src.tools.hpc import (  # noqa: E402
 )
 from src.utils.weave_integration import init_weave  # noqa: E402
 
-# The training-code benchmark's default algorithm -- the value the ``--algorithm``
-# CLI flag falls back to when unspecified (the workflow-tool params default to it
-# too). Every algorithm, including this default, embeds its name in the prompt
-# filename and gets its own results subtree (model/problem/<algorithm>/style/rag),
-# so cgan_cnn_2d and diffusion_2d_cond are symmetric; this constant only selects
-# the default and no longer affects the path/filename shape.
-TRAINING_CODE_DEFAULT_ALGORITHM = "cgan_cnn_2d"
+# ``TRAINING_CODE_DEFAULT_ALGORITHM`` is imported above as an alias of
+# generate_prompts.DEFAULT_ALGORITHM -- the value ``--algorithm`` falls back to when
+# unspecified. Every algorithm embeds its name in the prompt filename and gets its
+# own results subtree (model/problem/<algorithm>/style/rag), so cgan_cnn_2d and
+# diffusion_2d_cond stay symmetric; this only selects the default.
 
 
 def _algorithm_path_parts(problem: str, algorithm: str) -> list[str]:

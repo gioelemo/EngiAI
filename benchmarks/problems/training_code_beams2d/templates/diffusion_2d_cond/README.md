@@ -29,9 +29,9 @@ library** — not an authored class. So:
   into two model classes the way cGAN does (`B3.G` / `B3.D` for NetG/NetD). The
   UNet itself is instantiated in B1c.
 
-## Rename map (extension_report.pdf §6)
+## Rename map
 
-The authored symbols are renamed before tagging so frontier models can't recall
+The authored symbols are renamed before tagging so a model can't recall
 the verbatim upstream source (the `diffusers` `UNet2DConditionModel` import and
 the `Args` dataclass name are preserved as contract anchors).
 

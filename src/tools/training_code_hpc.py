@@ -20,7 +20,7 @@ The emitted ``.slurm`` is written locally; the existing ``submit_slurm_job``
 tool ships it to the cluster and ``sbatch``-es it (the uploaded ``.py`` is
 already in place, referenced by absolute remote path).
 
-This module also provides the rest of the section-8 HPC workflow:
+This module also provides the rest of the HPC workflow:
 
   * :func:`validate_slurm_script` -- local structural sanity plus
     ``sbatch --test-only`` on the cluster (validates directives/resources
