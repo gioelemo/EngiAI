@@ -1,4 +1,4 @@
-"""based on the diffuser example from huggingface: https://huggingface.co/learn/diffusion-course/unit1/2 ."""
+"""Conditional diffusion model for the Beams2D topology-optimization problem."""
 
 from __future__ import annotations
 
