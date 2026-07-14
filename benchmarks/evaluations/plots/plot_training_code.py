@@ -595,7 +595,14 @@ def make_summary_table(
 # --------------------------------------------------------------------------- #
 # Figure 0 -- conceptual: what each difficulty tier blanks in the canonical script
 # --------------------------------------------------------------------------- #
-def fig_tier_explainer(  # noqa: PLR0915
+def _tex(s: str) -> str:
+    """Escape LaTeX-special chars so labels render under usetex (newlines kept)."""
+    for a, b in (("&", r"\&"), ("%", r"\%"), ("#", r"\#"), ("_", r"\_")):
+        s = s.replace(a, b)
+    return s
+
+
+def fig_tier_explainer(
     outdir: Path,
     with_t1: bool = False,
     with_t5: bool = False,
@@ -606,10 +613,10 @@ def fig_tier_explainer(  # noqa: PLR0915
     Data-free conceptual figure for explaining the benchmark (e.g. in a talk).
     ``with_t1`` prepends T1 -- the IDETC HPC-train benchmark, where the script is
     given and the agent only writes the launch command. ``with_t5`` appends the
-    stretch "whole module" tier. ``with_t6`` appends a preview "open synthesis" tier
+    stretch "whole module" tier. ``with_t6`` appends the "open synthesis" tier
     (a novel algorithm, no engiopt skeleton). Each flag combo saves its own file.
     """
-    setup_style(use_latex=False)  # plain text -> no LaTeX escaping of '/', '(', etc.
+    setup_style()  # LaTeX/Computer Modern -- match the paper's other figures
     script_blocks = [
         "Imports & args",
         "Generator (NetG)",
@@ -634,13 +641,16 @@ def fig_tier_explainer(  # noqa: PLR0915
     if with_t1:
         tiers.append(("T1", "Configure & launch", {launch}))
     tiers += [
-        ("T2", "Plumbing", {"Dataloader", "Sampling helper", "Logging / device"}),
+        # Dataloader (B2) is preserved in every tier (agents can't author a slow
+        # loader that starves the GPU), so T2 authors only the sampler + logging.
+        ("T2", "Plumbing", {"Sampling helper", "Logging / device"}),
         ("T3", "Training loop", {"Training loop\n(loss, optimizers)"}),
         ("T4", "Architecture", {"Generator (NetG)", "Discriminator (NetD)"}),
     ]
     if with_t5:
-        # T5 = the whole module: every functional script block (the imports scaffold,
-        # checkpoint save, and launch stay given as the skeleton).
+        # T5 = the whole module: every functional script block EXCEPT the preserved
+        # skeleton (imports scaffold, the B2 dataloader, checkpoint save, and launch
+        # stay given -- the dataloader is preserved in every tier).
         tiers.append(
             (
                 "T5",
@@ -648,7 +658,6 @@ def fig_tier_explainer(  # noqa: PLR0915
                 {
                     "Generator (NetG)",
                     "Discriminator (NetD)",
-                    "Dataloader",
                     "Sampling helper",
                     "Training loop\n(loss, optimizers)",
                     "Logging / device",
@@ -656,7 +665,7 @@ def fig_tier_explainer(  # noqa: PLR0915
             )
         )
     if with_t6:
-        # T6 is special-cased in the drawing loop (a preview "open synthesis" column,
+        # T6 is special-cased in the drawing loop (an "open synthesis" column,
         # not a blank-set over the engiopt skeleton).
         tiers.append(("T6", "Open synthesis", set()))
     n = len(blocks)
@@ -671,16 +680,16 @@ def fig_tier_explainer(  # noqa: PLR0915
             n * row_h + 0.55,
             tcode,
             ha="center",
-            fontsize=11,
+            fontsize=12,
             fontweight="bold",
             color=color,
         )
         ax.text(
             x0 + col_w / 2,
             n * row_h + 0.18,
-            tlabel,
+            _tex(tlabel),
             ha="center",
-            fontsize=7.5,
+            fontsize=8,
             color=color,
         )
         if tcode == "T6":
@@ -692,23 +701,23 @@ def fig_tier_explainer(  # noqa: PLR0915
                     col_w,
                     n * row_h - 0.2,
                     boxstyle="round,pad=0,rounding_size=0.03",
-                    linewidth=1.4,
+                    linewidth=1.3,
                     linestyle="--",
                     edgecolor=color,
-                    facecolor=matplotlib.colors.to_rgba(color, 0.12),
+                    facecolor=matplotlib.colors.to_rgba(color, 0.10),
                 )
             )
             ax.text(
                 x0 + col_w / 2,
                 n * row_h / 2,
-                "(preview)\n\nwrite ANY algorithm\nGAN / diffusion / novel\n\n"
-                "no engiopt skeleton --\nonly  sample(c) -> designs\n"
-                "is fixed; scored on\noutcome",
+                "write ANY algorithm\nGAN / diffusion / novel\n\n"
+                "no engiopt skeleton;\nonly  sample(c) "
+                + r"$\rightarrow$"
+                + " designs\nis fixed, scored\non outcome",
                 ha="center",
                 va="center",
-                fontsize=5.6,
+                fontsize=6.2,
                 color=color,
-                fontweight="bold",
             )
             continue
         for r, blk in enumerate(blocks):
@@ -721,18 +730,20 @@ def fig_tier_explainer(  # noqa: PLR0915
                     row_h - 0.2,
                     boxstyle="round,pad=0,rounding_size=0.05",
                     linewidth=1.1,
-                    edgecolor=color if on else "#c8c8c8",
-                    facecolor=color if on else "#f2f2f2",
+                    edgecolor=color if on else "#d2d2d2",
+                    facecolor=matplotlib.colors.to_rgba(color, 0.18)
+                    if on
+                    else "#f4f4f4",
                 )
             )
             ax.text(
                 x0 + col_w / 2,
                 y + row_h / 2,
-                blk,
+                _tex(blk),
                 ha="center",
                 va="center",
-                fontsize=5.6,
-                color="white" if on else "#a0a0a0",
+                fontsize=6.2,
+                color="#222222" if on else "#9a9a9a",
                 fontweight="bold" if on else "normal",
             )
     total_w = len(tiers) * (col_w + gap) - gap
@@ -759,20 +770,11 @@ def fig_tier_explainer(  # noqa: PLR0915
         style="italic",
         color="#555",
     )
-    note = (
-        "Agent fills the coloured blocks of the canonical engiopt script; "
-        "grey blocks are given."
-    )
-    if with_t1:
-        note = (
-            "Agent fills the coloured blocks; grey is given. T1 (IDETC HPC-train) "
-            "only sets the launch args for a given script; T2+ author the script."
-        )
-    if with_t6:
-        note += "  T6 (preview): a novel algorithm, no skeleton -- outcome-scored."
-    ax.text(total_w / 2, n * row_h + 1.15, note, ha="center", fontsize=7.5)
+    # No in-figure explanatory note: the "agent fills coloured blocks / grey is
+    # given / T1 = launch args / T6 = novel algorithm" prose is supplied as the
+    # LaTeX figure caption in the paper.
     ax.set_xlim(-0.2, total_w + 0.2)
-    ax.set_ylim(-1.3, n * row_h + 1.5)
+    ax.set_ylim(-1.3, n * row_h + 1.0)
     ax.axis("off")
     suffix = (
         ("_t1" if with_t1 else "")
@@ -801,7 +803,7 @@ def main() -> None:
     fig_tier_explainer(outdir, with_t1=True, with_t5=True)  # full ladder T1..T5
     fig_tier_explainer(
         outdir, with_t1=True, with_t5=True, with_t6=True
-    )  # + T6 open-synthesis preview
+    )  # + T6 open synthesis
     fig_score_grid(df, outdir)
     fig_dimension_heatmap(df, outdir)
     fig_eval_two_track(df, outdir)
