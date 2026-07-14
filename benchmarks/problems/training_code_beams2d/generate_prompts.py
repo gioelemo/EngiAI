@@ -1369,6 +1369,11 @@ def create_training_code_prompts(
                 },
                 "metadata": {
                     "problem_type": "training_code_beams2d",
+                    # seed + algorithm reach the scorer here (conditions is not
+                    # merged into the scorer metadata). They key the per-seed
+                    # baseline MMD used to calibrate model_quality.
+                    "seed": seed,
+                    "algorithm": algorithm,
                     "tier": tier,
                     "verbosity": verbosity,
                     "blanked_regions": blanked_regions,

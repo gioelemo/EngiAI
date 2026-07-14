@@ -77,6 +77,11 @@ def test_each_style_generates_one_prompt_per_seed(style: str) -> None:
         assert meta["problem_type"] == "training_code_beams2d"
         assert meta["blanked_regions"] == TIERS[tier]["blanked_regions"]
         assert meta["success_criteria"] == "training_code_completion"
+        # seed + algorithm must reach the scorer via metadata (conditions is not
+        # merged into the scorer's metadata) so model_quality can be calibrated
+        # against the per-seed baseline MMD.
+        assert meta["seed"] == cond["seed"]
+        assert meta["algorithm"] == cond["algorithm"]
         # Efficiency-scoring fields must be present so evaluate_agent.py does
         # not fall back to its optimize/simulate/render default sequence.
         assert "optimal_tool_calls" in p
