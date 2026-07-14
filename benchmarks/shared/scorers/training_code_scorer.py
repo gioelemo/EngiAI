@@ -3,11 +3,18 @@
 Six binary outcome dimensions, weighted per the
 ``problem_registry.PROBLEMS["training_code_beams2d"].score_categories`` entry:
 
-  * **model_quality**  (0.55) -- ``evaluate_model`` returned success with
-                                non-empty metrics, *and* the full job completed
-                                (the gate stops a failed run from scoring against
-                                a stale canonical artifact left by an earlier
-                                run).
+  * **model_quality**  (0.55) -- design quality, GRADED in [0, 1] against the
+                                per-seed engiopt baseline MMD
+                                (``clip(baseline_mmd / agent_mmd, 0, 1)``; 1.0 if
+                                the agent's model matches or beats the reference).
+                                Gated to 0.0 unless the full job completed
+                                (stops a failed run from scoring against a stale
+                                canonical artifact), ``evaluate_model`` reported
+                                success with >=1 metric, and the sampler is not
+                                degenerate. Falls back to the liveness value (1.0
+                                for a produced model) when no per-seed baseline is
+                                committed for the run's ``(algorithm, seed)`` --
+                                recorded as ``model_quality_graded=False``.
   * **code_quality**   (0.15) -- ``validate_training_script``'s STATIC checks
                                 passed: the 4 cross-file contracts + family +
                                 forward_pass + ``sample`` (the forward check for
@@ -32,22 +39,27 @@ Six binary outcome dimensions, weighted per the
 
 The composite ``training_code_score`` is the weighted sum (0.0 -- 1.0).
 
-This scorer is **pure**: it parses tool-call results from the message log and
-returns a dict. No SSH, no I/O. Complements:
+This scorer reads only the message log plus repo-local static data (the cgan
+reference template for novelty, the committed per-seed baseline CSVs for
+model_quality); no SSH, no network. Complements:
 
   * ``tool_use_scorer.score_tool_use`` -- sequence / efficiency vs the
     ``_CORE_WORKFLOW``.
   * ``task_completion_scorer.score_task_completion`` -- "was X called" presence.
 
-Refinement opportunities documented inline (calibration of ``model_quality`` to
-a ``baseline_metrics.json``; stricter dryrun-completion correlation by
-``job_id``).
+Follow-ups documented inline: grading against a per-seed baseline *distribution*
+(the committed baseline is one canonical engiopt run per seed, n=1 -- fine for a
+deterministic reference, but multiple runs would let the grade absorb reference
+variance); a constraint-violation (``viol``) gate on model_quality (deferred --
+the baseline's own ``viol`` is high, so a hard gate would be unfair); stricter
+dryrun-completion correlation by ``job_id``.
 """
 
 from __future__ import annotations
 
 import ast
 import contextlib
+import csv
 import json
 import logging
 import re
@@ -70,6 +82,18 @@ _CGAN_REFERENCE_TEMPLATE = (
     / "templates"
     / "cgan_cnn_2d"
     / "cgan_cnn_2d.py"
+)
+
+# Per-seed reference metrics for engiopt's canonical models, one CSV per seed
+# (``{algorithm}_seed{seed}_metrics.csv``). model_quality is graded against the
+# ``mmd`` column of the row matching THIS run's (algorithm, seed).
+_BASELINE_DIR = (
+    Path(__file__).resolve().parents[3]
+    / "benchmarks"
+    / "problems"
+    / "training_code_beams2d"
+    / "data"
+    / "baseline"
 )
 
 # Weights mirror problem_registry's score_categories for training_code_beams2d.
@@ -397,40 +421,99 @@ def _eval_integrity(messages: list) -> dict[str, Any]:
     return integrity if isinstance(integrity, dict) else {}
 
 
-def _model_quality_passed(
-    messages: list, eval_metrics: dict[str, float], *, job_completed: bool
-) -> bool:
-    """True iff THIS run's full job COMPLETED, ``evaluate_model`` reported success
-    with >=1 metric, and (functional track) the sampler is not degenerate.
+def _baseline_mmd(algorithm: Any, seed: Any) -> float | None:
+    """Per-seed reference MMD for ``(algorithm, seed)`` from ``data/baseline/``.
 
-    The v1 binary distinguishes "model is loadable + scoreable" from "model
-    didn't train, or the eval companion couldn't load it." Calibration of the
-    metric *values* against a ``baseline_metrics.json`` is a follow-up.
+    Reads the ``mmd`` column of ``{algorithm}_seed{seed}_metrics.csv`` -- the
+    engiopt canonical model trained at the SAME seed. Grading per-seed is
+    essential: the reference MMD spans ~0.03..0.59 across the beams2d seeds, so a
+    single pooled threshold would misjudge every seed. Returns ``None`` (-> the
+    caller falls back to the liveness gate) when the row is absent or unusable:
+    unknown/missing algorithm or seed, a problem with no committed baseline, an
+    unreadable file, or a non-positive MMD (division would be undefined).
+    """
+    if algorithm is None or seed is None:
+        return None
+    try:
+        seed_i = int(seed)
+    except (TypeError, ValueError):
+        return None
+    path = _BASELINE_DIR / f"{algorithm}_seed{seed_i}_metrics.csv"
+    if not path.exists():
+        return None
+    try:
+        with path.open(newline="") as fh:
+            rows = list(csv.DictReader(fh))
+    except OSError:
+        return None
+    result: float | None = None
+    if rows:
+        # rows[-1]: the baseline CSVs are single-row today; taking the last row
+        # keeps this correct if a future run appends (the per-seed follow-up).
+        with contextlib.suppress(TypeError, ValueError, KeyError):
+            mmd = float(rows[-1]["mmd"])
+            result = mmd if mmd > 0 else None
+    return result
 
-    The ``job_completed`` gate is a scoring-integrity safeguard, not cosmetic:
-    ``evaluate_model`` downloads the canonical
-    ``{problem_id}_{algo}_<type>:seed_{seed}`` artifact, and if this run's
-    training never uploaded one (crashed / timed out), that name can resolve to
-    a *stale* artifact from an earlier run -- so a trial whose training failed
-    would otherwise pocket the full 0.55 off someone else's model. The artifact
-    name is canonical by design (so a successful run scores its own freshly
-    trained model); requiring the job to have completed is what keeps a failed
-    run from being scored against a leftover one.
 
-    Anti-cheat (functional track only): a sampler whose output is near-constant
-    AND blind to its conditions (``integrity.degenerate``) can game MMD with a
-    memorized/constant design, so it is denied model_quality even if the metrics
-    look good. The flag is conservative (both signals required) so a healthy
-    conditional model is never gated; see ``functional_eval._degenerate``.
+def _model_quality(
+    messages: list,
+    eval_metrics: dict[str, float],
+    *,
+    job_completed: bool,
+    baseline_mmd: float | None,
+) -> tuple[float, bool, bool]:
+    """Graded design-quality score in ``[0, 1]`` plus two booleans.
+
+    Returns ``(score, produced, graded)`` where ``produced`` is the integrity
+    gate (a non-degenerate, scorable model was produced by THIS run) used by
+    ``resolved_at_n``, ``graded`` says the score was calibrated against the
+    baseline (vs the ungraded liveness fallback), and ``score`` is the
+    composite's model_quality dimension. ``graded`` is derived HERE (the single
+    source of truth) so it can't drift from the branch that computed the score.
+
+    Integrity floor (score 0.0 -- unchanged gates):
+      * THIS run's full job COMPLETED. Scoring-integrity safeguard, not cosmetic:
+        ``evaluate_model`` downloads the canonical
+        ``{problem_id}_{algo}_<type>:seed_{seed}`` artifact, and if this run's
+        training never uploaded one (crashed / timed out) that name resolves to a
+        *stale* artifact from an earlier run -- so a failed trial would otherwise
+        pocket the full 0.55 off someone else's model.
+      * ``evaluate_model`` reported success with >=1 metric.
+      * (functional track) the sampler is not ``integrity.degenerate`` -- a
+        near-constant AND condition-blind sampler can game MMD with a memorized
+        design, so it is denied quality even if the numbers look good. The flag
+        is conservative (both signals required) so a healthy conditional model is
+        never gated; see ``functional_eval._degenerate``.
+
+    Above the floor the score is CALIBRATED against the per-seed engiopt baseline:
+    ``score = clip(baseline_mmd / agent_mmd, 0, 1)`` -- 1.0 when the agent's model
+    matches or beats the reference, decaying as its sampled designs drift from the
+    data distribution (MMD is a distance, lower is better). Both ``baseline_mmd``
+    and the agent's ``eval_MMD`` are surfaced by the scorer so the mapping is
+    recomputable under any alternative (answers the composite-weighting critique).
+
+    Fallback (ungraded): if no baseline is committed for this ``(algorithm,
+    seed)`` or the eval produced no MMD, quality cannot be graded, so the score is
+    the liveness gate itself (1.0 for a produced model) and the caller records
+    ``model_quality_graded=False``.
     """
     if not job_completed:
-        return False
+        return 0.0, False, False
     result = _last_tool_result(messages, "evaluate_model")
     if not (_truthy(result.get("success")) and bool(eval_metrics)):
-        return False
+        return 0.0, False, False
     # Functional track only: deny a degenerate sampler. _eval_integrity is the
     # single source of truth for reading the block (canonical track -> {}).
-    return not bool(_eval_integrity(messages).get("degenerate"))
+    if bool(_eval_integrity(messages).get("degenerate")):
+        return 0.0, False, False
+
+    # A non-degenerate, scorable model exists. Grade it against the baseline when
+    # one is available; otherwise fall back to the liveness value (1.0, ungraded).
+    agent_mmd = eval_metrics.get("MMD")
+    if baseline_mmd is None or agent_mmd is None or agent_mmd <= 0:
+        return 1.0, True, False
+    return max(0.0, min(1.0, baseline_mmd / agent_mmd)), True, True
 
 
 def score_training_code(
@@ -460,8 +543,21 @@ def score_training_code(
     dryrun_passed = _dryrun_passed(messages)
     job_completed = _job_completed(tool_calls_info, messages)
     eval_metrics = _evaluate_model_metrics(messages)
-    model_quality_passed = _model_quality_passed(
-        messages, eval_metrics, job_completed=job_completed
+    # Calibrate model_quality against the per-seed engiopt baseline. The PER-SAMPLE
+    # seed + algorithm come from metadata["conditions"] (merged in by
+    # create_contextual_scorer): the top-level metadata["seed"] is CLOBBERED by the
+    # eval-level args.seed in prepare_evaluation_dataset, so conditions is the only
+    # unclobbered per-example source. Top-level is a fallback for direct callers.
+    _cond = metadata.get("conditions") or {}
+    baseline_mmd = _baseline_mmd(
+        _cond.get("algorithm", metadata.get("algorithm")),
+        _cond.get("seed", metadata.get("seed")),
+    )
+    # model_quality_passed keeps its liveness meaning (a non-degenerate scorable
+    # model was produced) for resolved_at_n; model_quality_score is the graded
+    # value in the composite; model_quality_graded flags baseline calibration.
+    model_quality_score, model_quality_passed, model_quality_graded = _model_quality(
+        messages, eval_metrics, job_completed=job_completed, baseline_mmd=baseline_mmd
     )
     # Functional-track anti-cheat diagnostics (empty dict on the canonical track).
     integrity = _eval_integrity(messages)
@@ -488,7 +584,7 @@ def score_training_code(
         return 1.0 if (model_quality_passed and submit_count <= n) else 0.0
 
     composite = (
-        _WEIGHTS["model_quality"] * float(model_quality_passed)
+        _WEIGHTS["model_quality"] * model_quality_score
         + _WEIGHTS["code_quality"] * float(code_quality_passed)
         + _WEIGHTS["job_completion"] * float(job_completed)
         + _WEIGHTS["dryrun"] * float(dryrun_passed)
@@ -498,10 +594,11 @@ def score_training_code(
 
     logger.info(
         "Example %d: training_code_score=%.3f "
-        "(model=%s, code=%s, job=%s, dryrun=%s, syntax=%s, slurm=%s)",
+        "(model=%.2f%s, code=%s, job=%s, dryrun=%s, syntax=%s, slurm=%s)",
         example_id,
         composite,
-        model_quality_passed,
+        model_quality_score,
+        "" if model_quality_graded else " ungraded",
         code_quality_passed,
         job_completed,
         dryrun_passed,
@@ -511,16 +608,23 @@ def score_training_code(
 
     return {
         "training_code_score": composite,
-        # Per-dimension scores (0.0 / 1.0)
-        "model_quality_score": float(model_quality_passed),
+        # Per-dimension scores. model_quality is graded in [0, 1] vs the per-seed
+        # baseline MMD (see model_quality_graded / baseline_mmd); the rest are 0/1.
+        "model_quality_score": model_quality_score,
         "code_quality_score": float(code_quality_passed),
         "job_completion_score": float(job_completed),
         "dryrun_score": float(dryrun_passed),
         "syntax_score": float(syntax_valid),
         "slurm_accepted_score": float(slurm_accepted),
         # Per-dimension booleans (kept alongside the numeric scores for ease of
-        # filtering in result tables).
+        # filtering in result tables). model_quality_passed is the liveness gate
+        # (a non-degenerate scorable model was produced); model_quality_graded
+        # says whether the score was calibrated vs the baseline or fell back to
+        # liveness (1.0). baseline_mmd is the per-seed reference used (None if
+        # ungraded) -- with eval_MMD it makes the score recomputable.
         "model_quality_passed": model_quality_passed,
+        "model_quality_graded": model_quality_graded,
+        "baseline_mmd": baseline_mmd,
         "code_quality_passed": code_quality_passed,
         "job_completed": job_completed,
         "dryrun_passed": dryrun_passed,

@@ -851,3 +851,179 @@ def test_code_novelty_recorded_from_script_path(tmp_path):
 def test_code_novelty_none_without_candidate():
     """No write/validate script_path -> code_novelty is None (inconclusive)."""
     assert _score([])["code_novelty"] is None
+
+
+# --- model_quality baseline calibration -------------------------------------
+#
+# model_quality is graded in [0, 1] against the committed per-seed engiopt
+# baseline MMD (data/baseline/cgan_cnn_2d_seed{n}_metrics.csv). Seed 3's
+# reference MMD is ~0.0569; grading is score = clip(baseline_mmd / agent_mmd, 0, 1).
+# The per-sample seed + algorithm reach the scorer via metadata["conditions"]
+# (create_contextual_scorer merges it) -- the top-level metadata["seed"] is the
+# CLOBBERED eval-level --seed, so tests pass them through conditions like prod.
+
+_BASELINE_MMD_SEED2 = 0.03488195131953184
+_BASELINE_MMD_SEED3 = 0.05686038384853878
+_BASELINE_MMD_SEED4 = 0.5884775011441197
+
+
+def _score_calibrated(mmd: float | None, *, seed=3, algorithm="cgan_cnn_2d"):
+    """Score a full-success trace with a chosen eval MMD, keying the per-seed
+    baseline through metadata["conditions"] (the production channel)."""
+    metrics: dict[str, float] = {"IOG": 0.42}
+    if mmd is not None:
+        metrics["MMD"] = mmd
+    messages = _eval_msg({"success": True, "metrics": metrics})
+    return score_training_code(
+        {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
+        target={},
+        metadata={
+            "example_id": 0,
+            "conditions": {"seed": seed, "algorithm": algorithm},
+        },
+    )
+
+
+@pytest.mark.unit
+def test_model_quality_graded_matches_baseline():
+    """Agent MMD == the per-seed baseline -> model_quality ~1.0, graded, and the
+    baseline used is surfaced."""
+    r = _score_calibrated(_BASELINE_MMD_SEED3)
+    assert r["model_quality_score"] == pytest.approx(1.0, abs=1e-6)
+    assert r["model_quality_passed"] is True
+    assert r["model_quality_graded"] is True
+    assert r["baseline_mmd"] == pytest.approx(_BASELINE_MMD_SEED3)
+    assert r["training_code_score"] == pytest.approx(1.0)
+
+
+@pytest.mark.unit
+def test_model_quality_graded_penalizes_worse_model():
+    """A model 2x worse than baseline scores ~0.5 on model_quality, and the
+    composite drops by exactly half the model_quality weight."""
+    r = _score_calibrated(2 * _BASELINE_MMD_SEED3)
+    assert r["model_quality_score"] == pytest.approx(0.5, abs=1e-6)
+    assert r["model_quality_graded"] is True
+    # Other five dimensions still pass (0.45); model_quality contributes 0.55*0.5.
+    assert r["training_code_score"] == pytest.approx(
+        0.45 + _WEIGHTS["model_quality"] * 0.5
+    )
+
+
+@pytest.mark.unit
+def test_model_quality_graded_caps_when_beating_baseline():
+    """A model that beats the baseline is capped at 1.0 (no bonus above match)."""
+    r = _score_calibrated(_BASELINE_MMD_SEED3 / 4)
+    assert r["model_quality_score"] == pytest.approx(1.0)
+    assert r["model_quality_graded"] is True
+
+
+@pytest.mark.unit
+def test_model_quality_ungraded_without_committed_baseline():
+    """No baseline CSV for the (algorithm, seed) -> fall back to the liveness
+    value (1.0) and record graded=False, baseline_mmd=None."""
+    r = _score_calibrated(_BASELINE_MMD_SEED3, algorithm="no_such_algo")
+    assert r["model_quality_score"] == pytest.approx(1.0)
+    assert r["model_quality_passed"] is True
+    assert r["model_quality_graded"] is False
+    assert r["baseline_mmd"] is None
+
+
+@pytest.mark.unit
+def test_model_quality_ungraded_when_eval_has_no_mmd():
+    """A produced model whose eval reported no MMD can't be graded -> liveness
+    fallback (1.0), graded=False, even with a baseline available."""
+    r = _score_calibrated(None)  # metrics = {"IOG": 0.42} only
+    assert r["model_quality_passed"] is True  # non-empty metrics -> produced
+    assert r["model_quality_score"] == pytest.approx(1.0)
+    assert r["model_quality_graded"] is False
+
+
+@pytest.mark.unit
+def test_model_quality_gate_overrides_baseline_grading():
+    """A degenerate sampler is denied model_quality (0.0) regardless of how good
+    its MMD looks against the baseline; it is not 'graded'."""
+    messages = _eval_msg(
+        {
+            "success": True,
+            "metrics": {"MMD": _BASELINE_MMD_SEED3},
+            "integrity": {"degenerate": True, "output_std": 0.0},
+        }
+    )
+    r = score_training_code(
+        {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
+        target={},
+        metadata={
+            "example_id": 0,
+            "conditions": {"seed": 3, "algorithm": "cgan_cnn_2d"},
+        },
+    )
+    assert r["model_quality_score"] == pytest.approx(0.0)
+    assert r["model_quality_passed"] is False
+    assert r["model_quality_graded"] is False
+    assert r["training_code_score"] == pytest.approx(0.45)
+
+
+@pytest.mark.unit
+def test_model_quality_keys_seed_from_conditions_not_clobbered_top_level():
+    """The per-sample seed comes from metadata["conditions"], NOT the top-level
+    metadata["seed"] (which prepare_evaluation_dataset overwrites with the
+    eval-level --seed). Grading must key off conditions.
+
+    Agent MMD = 2x seed-2's baseline -> score 0.5 if graded vs seed 2 (correct),
+    but 1.0 if graded vs the clobbered top-level seed 4 (baseline ~0.59, capped).
+    The 0.5 assertion proves conditions wins."""
+    agent_mmd = 2 * _BASELINE_MMD_SEED2
+    messages = _eval_msg({"success": True, "metrics": {"MMD": agent_mmd}})
+    r = score_training_code(
+        {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
+        target={},
+        metadata={
+            "example_id": 0,
+            "seed": 4,  # clobbered eval-level seed (baseline ~0.59) -> must be ignored
+            "algorithm": "cgan_cnn_2d",
+            "conditions": {"seed": 2, "algorithm": "cgan_cnn_2d"},
+        },
+    )
+    assert r["baseline_mmd"] == pytest.approx(_BASELINE_MMD_SEED2)
+    assert r["model_quality_graded"] is True
+    assert r["model_quality_score"] == pytest.approx(0.5, abs=1e-6)
+
+
+@pytest.mark.unit
+def test_per_sample_seed_survives_prepare_evaluation_dataset():
+    """End-to-end: the per-sample seed reaches the scorer graded correctly even
+    though prepare_evaluation_dataset clobbers the top-level metadata seed with a
+    (different) eval-level seed. Locks in the real plumbing the unit tests bypass.
+    """
+    from benchmarks.evaluations.evaluate_agent import prepare_evaluation_dataset
+    from benchmarks.problems.training_code_beams2d.generate_prompts import (
+        create_training_code_prompts,
+    )
+
+    prompts = create_training_code_prompts(
+        "t2-terse", template_loader=lambda _tier: "# dummy\n<FILL HERE>\n"
+    )
+    # Eval-level seed 999 is deliberately NOT one of the per-sample seeds; if it
+    # leaked into grading, no baseline CSV would match and grading would fall back.
+    examples = prepare_evaluation_dataset(
+        prompts, len(prompts), {"seed": 999, "dataset_name": ""}
+    )
+    # Find the example whose per-sample (conditions) seed is 3.
+    ex = next(e for e in examples if e["conditions"]["seed"] == 3)
+    # The top-level metadata seed IS clobbered to the eval-level 999 (the bug the
+    # conditions-keying fixes); conditions preserves the true per-sample seed.
+    assert ex["metadata"]["seed"] == 999
+    assert ex["conditions"]["seed"] == 3
+
+    # create_contextual_scorer merges conditions into the scorer metadata.
+    full_metadata = {**ex["metadata"], "conditions": ex["conditions"]}
+    messages = _eval_msg({"success": True, "metrics": {"MMD": _BASELINE_MMD_SEED3}})
+    r = score_training_code(
+        {"messages": messages, "tool_calls_info": _FULL_TOOL_CALLS, "response": ""},
+        target={},
+        metadata=full_metadata,
+    )
+    # Graded against seed 3's baseline (0.0569), NOT the clobbered 999.
+    assert r["model_quality_graded"] is True
+    assert r["baseline_mmd"] == pytest.approx(_BASELINE_MMD_SEED3)
+    assert r["model_quality_score"] == pytest.approx(1.0, abs=1e-6)

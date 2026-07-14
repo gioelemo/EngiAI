@@ -32,8 +32,15 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa
 from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
 from config import config  # noqa: E402
 
-# Paths configuration
-CONDA_PYTHON = Path.home() / "miniforge3" / "envs" / "engiai" / "bin" / "python"
+# Paths configuration. Use the current env (engiai-py313) -- it carries the
+# declared deps that the older `engiai` env is missing (e.g. xeltofab==0.3.6,
+# added with the STL xeltofab migration). Override with CONDA_PYTHON if needed.
+CONDA_PYTHON = Path(
+    os.environ.get(
+        "CONDA_PYTHON",
+        str(Path.home() / "miniforge3" / "envs" / "engiai-py313" / "bin" / "python"),
+    )
+)
 
 # Default output directory for benchmark results
 # Structure: results/models/{model_name}/{problem}/{prompt_style}/{rag_status}/
