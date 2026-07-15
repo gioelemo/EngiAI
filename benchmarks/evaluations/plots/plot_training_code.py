@@ -669,9 +669,9 @@ def fig_tier_explainer(
         # not a blank-set over the engiopt skeleton).
         tiers.append(("T6", "Open synthesis", set()))
     n = len(blocks)
-    row_h, col_w, gap = 1.0, 1.0, 0.35
+    row_h, col_w, gap = 1.0, 1.0, 0.28
     fig_h = 4.4 + (0.6 if with_t1 else 0.0)
-    fig, ax = plt.subplots(figsize=(FULL_WIDTH * len(tiers) / 3, fig_h))
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH * len(tiers) / 4, fig_h))
     for c, (tcode, tlabel, blanked) in enumerate(tiers):
         x0 = c * (col_w + gap)
         color = tier_colors[tcode]
@@ -680,7 +680,7 @@ def fig_tier_explainer(
             n * row_h + 0.55,
             tcode,
             ha="center",
-            fontsize=12,
+            fontsize=15,
             fontweight="bold",
             color=color,
         )
@@ -689,7 +689,7 @@ def fig_tier_explainer(
             n * row_h + 0.18,
             _tex(tlabel),
             ha="center",
-            fontsize=8,
+            fontsize=10.5,
             color=color,
         )
         if tcode == "T6":
@@ -716,7 +716,7 @@ def fig_tier_explainer(
                 + " designs\nis fixed, scored\non outcome",
                 ha="center",
                 va="center",
-                fontsize=6.2,
+                fontsize=7,
                 color=color,
             )
             continue
@@ -729,11 +729,11 @@ def fig_tier_explainer(
                     col_w,
                     row_h - 0.2,
                     boxstyle="round,pad=0,rounding_size=0.05",
-                    linewidth=1.1,
-                    edgecolor=color if on else "#d2d2d2",
-                    facecolor=matplotlib.colors.to_rgba(color, 0.18)
+                    linewidth=1.4 if on else 1.0,
+                    edgecolor=color if on else "#cccccc",
+                    facecolor=matplotlib.colors.to_rgba(color, 0.45)
                     if on
-                    else "#f4f4f4",
+                    else "#fbfbfb",
                 )
             )
             ax.text(
@@ -742,8 +742,8 @@ def fig_tier_explainer(
                 _tex(blk),
                 ha="center",
                 va="center",
-                fontsize=6.2,
-                color="#222222" if on else "#9a9a9a",
+                fontsize=7,
+                color="#1a1a1a" if on else "#7a7a7a",
                 fontweight="bold" if on else "normal",
             )
     total_w = len(tiers) * (col_w + gap) - gap
@@ -766,7 +766,7 @@ def fig_tier_explainer(
         -0.95,
         caption,
         ha="center",
-        fontsize=7.5,
+        fontsize=9.5,
         style="italic",
         color="#555",
     )
