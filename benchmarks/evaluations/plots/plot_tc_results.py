@@ -133,8 +133,13 @@ def fig_two_track(outdir: Path) -> None:
         for cano, func, tl in pairs:
             y0, y1 = _mq(mk, cano)[0], _mq(mk, func)[0]
             ax.plot([0, 1], [y0, y1], marker="o", color=c, lw=1.8, ls=ls, ms=4)
-            if "gpt" in mk.lower():  # label only the diverging GPT lines
+            if "gpt" in mk.lower():  # GPT's lines diverge -> label each
                 ax.annotate(tl, (1.02, y1), fontsize=7, color=c, va="center")
+    # Gemini's T4 and T5 lines nearly coincide (both ~0.55 -> ~0.62), so they
+    # overlap into what looks like one line; label the pair once.
+    gm = next(m for m in MODELS if "gpt" not in m.lower())
+    y_gm = float(np.mean([_mq(gm, "t4-func")[0], _mq(gm, "t5-func")[0]]))
+    ax.annotate("T4, T5", (1.02, y_gm), fontsize=7, color=COLOR_PALETTE[1], va="center")
     ax.set_xticks([0, 1])
     ax.set_xticklabels(["canonical", "functional"])
     ax.set_xlim(-0.15, 1.22)
