@@ -26,6 +26,8 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
+import seaborn as sns
 from matplotlib.lines import Line2D
 
 from benchmarks.evaluations.plots.utils import (
@@ -45,8 +47,8 @@ TIERS = ["t2", "t3", "t4", "t4-func", "t5", "t5-func", "t6v2"]
 LABEL = {"t4-func": "T4-f", "t5-func": "T5-f", "t6v2": "T6v2"}
 
 
-def _mq(model: str, tier: str) -> tuple[float, float]:
-    """(mean, std) of model_quality_score for a (model, tier) cell."""
+def _mq_vals(model: str, tier: str) -> list[float]:
+    """Per-seed model_quality_score values for a (model, tier) cell."""
     p = (
         GRID
         / model
@@ -56,48 +58,66 @@ def _mq(model: str, tier: str) -> tuple[float, float]:
         / "no_rag"
         / "design_data.json"
     )
-    xs = [r["model_quality_score"] for r in json.loads(p.read_text())]
+    return [r["model_quality_score"] for r in json.loads(p.read_text())]
+
+
+def _mq(model: str, tier: str) -> tuple[float, float]:
+    """(mean, std) of model_quality_score for a (model, tier) cell."""
+    xs = _mq_vals(model, tier)
     return float(np.mean(xs)), float(np.std(xs))
 
 
 def fig_model_quality(outdir: Path) -> None:
     setup_style()
-    fig, ax = plt.subplots(figsize=(FULL_WIDTH, 2.4))
-    x = np.arange(len(TIERS))
-    w = 0.38
-    for i, (mk, mn) in enumerate(MODELS.items()):
-        ms = [_mq(mk, t) for t in TIERS]
-        xpos = x + (i - 0.5) * w
-        ax.bar(
-            xpos,
-            [m[0] for m in ms],
-            w,
-            yerr=[m[1] for m in ms],
-            capsize=2,
-            label=mn,
-            color=COLOR_PALETTE[i],
-            alpha=0.9,
-            error_kw={"lw": 0.6},
-        )
-        # A scored-zero bar has no height; label it so it doesn't read as missing.
-        for xp, (mean, _) in zip(xpos, ms):
-            if mean < 0.02:  # noqa: PLR2004
-                ax.text(
-                    xp,
-                    0.015,
-                    "0.00",
-                    ha="center",
-                    va="bottom",
-                    fontsize=5.5,
-                    fontweight="bold",
-                    color=COLOR_PALETTE[i],
-                )
+    labels = [LABEL.get(t, t.upper()) for t in TIERS]
+    names = list(MODELS.values())
+    rows = [
+        {"tier": LABEL.get(t, t.upper()), "model": mn, "mq": v}
+        for mk, mn in MODELS.items()
+        for t in TIERS
+        for v in _mq_vals(mk, t)
+    ]
+    df = pd.DataFrame(rows)
+    palette = {mn: COLOR_PALETTE[i] for i, mn in enumerate(names)}
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH, 2.6))
+    # Per-seed distributions as violins (models side by side per tier), matching
+    # the offline-metrics figure style (inner box = median/IQR, cut=0).
+    sns.violinplot(
+        data=df,
+        x="tier",
+        y="mq",
+        hue="model",
+        order=labels,
+        hue_order=names,
+        palette=palette,
+        inner="box",
+        linewidth=0.5,
+        saturation=0.85,
+        cut=0,
+        density_norm="width",
+        ax=ax,
+    )
+    # Overlay the five per-seed points so sparse / collapsed cells (e.g. a
+    # scored-zero cell) stay visible rather than reading as missing.
+    sns.stripplot(
+        data=df,
+        x="tier",
+        y="mq",
+        hue="model",
+        order=labels,
+        hue_order=names,
+        dodge=True,
+        size=1.8,
+        palette=dict.fromkeys(names, "0.15"),
+        alpha=0.6,
+        legend=False,
+        ax=ax,
+    )
     ax.axhline(1.0, ls=":", color="gray", lw=0.6)
-    ax.set_xticks(x)
-    ax.set_xticklabels([LABEL.get(t, t.upper()) for t in TIERS])
-    ax.set_ylim(0, 1.28)
+    ax.set_ylim(-0.05, 1.15)
     ax.set_ylabel("model quality")
-    ax.legend(loc="upper center", ncol=2, fontsize=6, frameon=True)
+    ax.set_xlabel("")
+    ax.legend(loc="upper center", ncol=2, fontsize=6, frameon=True, title=None)
     fig.tight_layout()
     save_figure(fig, "tc_model_quality.png", outdir)
     plt.close(fig)
