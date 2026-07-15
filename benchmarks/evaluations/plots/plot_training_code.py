@@ -744,7 +744,7 @@ def fig_tier_explainer(
                 ha="center",
                 va="center",
                 fontsize=7,
-                color="#1a1a1a" if on else "#7a7a7a",
+                color="#1a1a1a" if on else "#555555",
                 fontweight="bold" if on else "normal",
             )
     total_w = len(tiers) * (col_w + gap) - gap
