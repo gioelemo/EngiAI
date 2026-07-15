@@ -67,8 +67,9 @@ def fig_model_quality(outdir: Path) -> None:
     w = 0.38
     for i, (mk, mn) in enumerate(MODELS.items()):
         ms = [_mq(mk, t) for t in TIERS]
+        xpos = x + (i - 0.5) * w
         ax.bar(
-            x + (i - 0.5) * w,
+            xpos,
             [m[0] for m in ms],
             w,
             yerr=[m[1] for m in ms],
@@ -78,6 +79,19 @@ def fig_model_quality(outdir: Path) -> None:
             alpha=0.9,
             error_kw={"lw": 0.6},
         )
+        # A scored-zero bar has no height; label it so it doesn't read as missing.
+        for xp, (mean, _) in zip(xpos, ms):
+            if mean < 0.02:  # noqa: PLR2004
+                ax.text(
+                    xp,
+                    0.015,
+                    "0.00",
+                    ha="center",
+                    va="bottom",
+                    fontsize=5.5,
+                    fontweight="bold",
+                    color=COLOR_PALETTE[i],
+                )
     ax.axhline(1.0, ls=":", color="gray", lw=0.6)
     ax.set_xticks(x)
     ax.set_xticklabels([LABEL.get(t, t.upper()) for t in TIERS])
