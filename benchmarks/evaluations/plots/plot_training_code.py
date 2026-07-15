@@ -669,7 +669,9 @@ def fig_tier_explainer(
         # not a blank-set over the engiopt skeleton).
         tiers.append(("T6", "Open synthesis", set()))
     n = len(blocks)
-    row_h, col_w, gap = 1.0, 1.0, 0.28
+    # Wider columns + tighter gaps so the longest labels ("Discriminator
+    # (NetD)", "(problem, epochs, seed)") clear the box edges with margin.
+    row_h, col_w, gap = 1.0, 1.32, 0.12
     fig_h = 4.4 + (0.6 if with_t1 else 0.0)
     fig, ax = plt.subplots(figsize=(FULL_WIDTH * len(tiers) / 4, fig_h))
     for c, (tcode, tlabel, blanked) in enumerate(tiers):
@@ -710,13 +712,12 @@ def fig_tier_explainer(
             ax.text(
                 x0 + col_w / 2,
                 n * row_h / 2,
-                "write ANY algorithm\nGAN / diffusion / novel\n\n"
-                "no engiopt skeleton;\nonly  sample(c) "
-                + r"$\rightarrow$"
-                + " designs\nis fixed, scored\non outcome",
+                "write ANY algorithm\n(GAN / diffusion /\nnovel)\n\n"
+                "no engiopt skeleton;\nonly the sample(c)\n"
+                "contract is fixed,\nscored on outcome",
                 ha="center",
                 va="center",
-                fontsize=7,
+                fontsize=6.8,
                 color=color,
             )
             continue
@@ -747,34 +748,10 @@ def fig_tier_explainer(
                 fontweight="bold" if on else "normal",
             )
     total_w = len(tiers) * (col_w + gap) - gap
-    stages = ["mechanical", "algorithmic", "architectural"]
-    if with_t1:
-        stages = ["configure", *stages]
-    if with_t5:
-        stages = [*stages, "synthesis"]
-    if with_t6:
-        stages = [*stages, "invention"]
-    caption = "harder:  " + r"  $\rightarrow$  ".join(stages)
-    ax.annotate(
-        "",
-        xy=(total_w, -0.55),
-        xytext=(0, -0.55),
-        arrowprops={"arrowstyle": "-|>", "color": "#555", "lw": 1.3},
-    )
-    ax.text(
-        total_w / 2,
-        -0.95,
-        caption,
-        ha="center",
-        fontsize=9.5,
-        style="italic",
-        color="#555",
-    )
-    # No in-figure explanatory note: the "agent fills coloured blocks / grey is
-    # given / T1 = launch args / T6 = novel algorithm" prose is supplied as the
-    # LaTeX figure caption in the paper.
+    # The difficulty gradient and the "agent fills coloured blocks / grey is
+    # given" note both live in the LaTeX figure caption, not in the figure.
     ax.set_xlim(-0.2, total_w + 0.2)
-    ax.set_ylim(-1.3, n * row_h + 1.0)
+    ax.set_ylim(-0.15, n * row_h + 1.0)
     ax.axis("off")
     suffix = (
         ("_t1" if with_t1 else "")
