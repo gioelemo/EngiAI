@@ -15,6 +15,7 @@ Styled via ``utils.setup_style`` so the fonts/colours match the paper. Run:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -38,7 +39,10 @@ from benchmarks.evaluations.plots.utils import (
 )
 
 GRID = Path(__file__).parent.parent / "results" / "grid_100ep" / "models"
-OUT = Path(__file__).parent / "figures" / "training_code_beams2d" / "cgan_cnn_2d"
+# Per-algorithm results subtree + output dir. Override to plot a second algorithm,
+# e.g. ``TC_ALGORITHM=diffusion_2d_cond python plot_tc_results.py``.
+ALGORITHM = os.environ.get("TC_ALGORITHM", "cgan_cnn_2d")
+OUT = Path(__file__).parent / "figures" / "training_code_beams2d" / ALGORITHM
 MODELS = {
     "openai_gpt-5-mini": "GPT-5-mini",
     "google_genai_gemini-3-flash-preview": "Gemini-3-Flash",
@@ -48,16 +52,22 @@ LABEL = {"t4-func": "T4-f", "t5-func": "T5-f", "t6v2": "T6v2"}
 
 
 def _mq_vals(model: str, tier: str) -> list[float]:
-    """Per-seed model_quality_score values for a (model, tier) cell."""
+    """Per-seed model_quality_score values for a (model, tier) cell.
+
+    Returns ``[]`` when the cell is absent (a tier the plotted algorithm doesn't
+    define, or a not-yet-run cell) so a partial or second-algorithm grid still plots.
+    """
     p = (
         GRID
         / model
         / "training_code_beams2d"
-        / "cgan_cnn_2d"
+        / ALGORITHM
         / f"{tier}-terse"
         / "no_rag"
         / "design_data.json"
     )
+    if not p.exists():
+        return []
     return [r["model_quality_score"] for r in json.loads(p.read_text())]
 
 
