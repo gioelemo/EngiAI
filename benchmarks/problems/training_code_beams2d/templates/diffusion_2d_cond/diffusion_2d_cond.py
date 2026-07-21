@@ -520,3 +520,45 @@ if __name__ == "__main__":
 
     if args.track:
         wandb.finish()
+
+
+# REGION B9.sample
+
+
+def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device, num_timesteps=1000):
+    """Sample ``n_samples`` designs from the trained diffusion model (functional eval).
+
+    Authored by the agent only in the functional (``*-func``) tiers. Contract:
+    return designs of shape ``(n_samples, *design_shape)`` in ``[0, 1]`` (a numpy
+    array or torch tensor). The functional-eval harness loads YOUR model class +
+    checkpoint, routes the conditions to ``(n_samples, 1, n_conds)`` (the seq_3d
+    layout the UNet's ``encoder_hidden_states`` expects), calls this, then scores
+    the designs with the fixed EngiBench metric oracle.
+
+    Unlike the cGAN sampler there is no latent ``z`` -- ``latent_dim`` is accepted
+    for binding parity but unused. Instead run the FULL reverse denoising loop under
+    the SAME schedule the model trained on (linear ``num_timesteps`` betas), then map
+    the diffusion ``[-1, 1]`` range back to the ``[0, 1]`` design space. Keep this
+    schedule consistent with your training. (``num_timesteps`` defaults to 1000; the
+    harness never overrides it -- it is a parameter only so a test can shorten the
+    loop.)
+    """
+    betas = variance_schedule(t=num_timesteps, start=1e-4, end=0.02)
+    noise_proc = NoiseProcess(num_timesteps, betas)
+    model.eval()
+    encoder_hidden_states = conditions_tensor.to(device=device, dtype=th.float)
+    image = th.randn((n_samples, 1, *design_shape), device=device)
+    with th.no_grad():
+        for i in range(num_timesteps)[::-1]:
+            t = th.full((n_samples,), i, device=device, dtype=th.long)
+            image = noise_proc.sample_timestep(model, image, t, encoder_hidden_states)
+    # Map [-1, 1] back to the beams2d [0, 1] design space (from_diffusion_range with
+    # design bounds 0/1), then floor at 1e-3 -- matching the canonical evaluate's
+    # np.clip(..., 1e-3, 1). Still within the [0, 1] the contract requires; do NOT
+    # "fix" the floor to 0.0.
+    design_min = th.zeros((), device=device, dtype=image.dtype)
+    design_max = th.ones((), device=device, dtype=image.dtype)
+    designs = from_diffusion_range(image, design_min, design_max)
+    designs = designs.reshape(n_samples, *design_shape)
+    return th.clamp(designs, 1e-3, 1.0)
+# END B9.sample
