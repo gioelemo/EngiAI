@@ -200,3 +200,87 @@ def test_validate_sample_check_fails_when_missing(tmp_path):
     assert not res["checks"]["sample"]["ok"]
     assert "sample" in res["failed"]
     assert not res["success"]
+
+
+@pytest.mark.unit
+def test_diffusion_template_sample_produces_valid_designs():
+    """The diffusion template's B9 ``sample()`` runs the reverse-denoising loop and
+    returns ``(n, *design_shape)`` designs in ``[0, 1]`` that respond to conditioning.
+
+    Uses a tiny UNet + short schedule (the ``num_timesteps`` kwarg the harness never
+    passes) so it runs on CPU in seconds. Guards the reference sampler the diffusion
+    functional tiers are graded against.
+    """
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    th = pytest.importorskip("torch")
+    diffusers = pytest.importorskip("diffusers")
+
+    tmpl = (
+        Path(__file__).resolve().parents[2]
+        / "benchmarks"
+        / "problems"
+        / "training_code_beams2d"
+        / "templates"
+        / "diffusion_2d_cond"
+        / "diffusion_2d_cond.py"
+    )
+    spec = importlib.util.spec_from_file_location("difftmpl_undertest", tmpl)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    # Register so the module's @dataclass Args annotation resolution works under
+    # `from __future__ import annotations` (file-loaded modules aren't in sys.modules).
+    sys.modules["difftmpl_undertest"] = mod
+    spec.loader.exec_module(mod)
+
+    n_conds, h, w = 4, 16, 16
+    model = diffusers.UNet2DConditionModel(
+        sample_size=(h, w),
+        in_channels=1,
+        out_channels=1,
+        cross_attention_dim=8,
+        block_out_channels=(32, 64),
+        norm_num_groups=8,
+        down_block_types=("CrossAttnDownBlock2D", "DownBlock2D"),
+        up_block_types=("UpBlock2D", "CrossAttnUpBlock2D"),
+        layers_per_block=1,
+        transformer_layers_per_block=1,
+        encoder_hid_dim=n_conds,
+        only_cross_attention=True,
+    )
+    dev = th.device("cpu")
+
+    def _designs(conds):
+        # conditions arrive already routed to seq_3d = (n, 1, n_conds).
+        # Seed identically before each call so the ONLY varying input is the
+        # conditioning tensor. sample() draws unseeded noise (initial N(0, I) +
+        # per-step noise), so without this the conditioning check below would be a
+        # false guard -- any two calls differ on RNG alone, even a condition-blind
+        # model.
+        th.manual_seed(0)
+        out = mod.sample(
+            model,
+            conds,
+            n_samples=3,
+            latent_dim=100,
+            design_shape=(h, w),
+            device=dev,
+            num_timesteps=5,
+        )
+        return out.detach() if hasattr(out, "detach") else th.as_tensor(out)
+
+    out = _designs(th.zeros((3, 1, n_conds)))
+    assert tuple(out.shape) == (3, h, w)
+    assert bool(th.isfinite(out).all())
+    assert float(out.min()) >= 1e-3 - 1e-6
+    assert float(out.max()) <= 1.0 + 1e-6
+    # Determinism under a fixed seed: identical conditioning => identical output,
+    # so any difference below is attributable to conditioning, not RNG.
+    assert float((out - _designs(th.zeros((3, 1, n_conds)))).abs().mean()) == 0
+    # Not condition-blind: with the noise held fixed, a different conditioning
+    # tensor changes the output (so the degeneracy anti-cheat never falsely flags a
+    # healthy conditional sampler).
+    out1 = _designs(th.ones((3, 1, n_conds)))
+    assert float((out - out1).abs().mean()) > 0

@@ -36,6 +36,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    DEFAULT_ALGORITHM,
     TRAINING_CODE_STYLES,
 )
 from config import config  # noqa: E402
@@ -217,11 +218,11 @@ def main() -> None:  # noqa: PLR0912, PLR0915
     )
     parser.add_argument(
         "--algorithm",
-        default="cgan_cnn_2d",
+        default=DEFAULT_ALGORITHM,
         help=(
-            "Training-code algorithm (default: cgan_cnn_2d). Selects the per-algorithm "
-            "results subtree (model/problem/<algorithm>/style/rag) for training_code_* "
-            "problems, matching evaluate_agent + extract_data; ignored otherwise."
+            f"Training-code algorithm (default: {DEFAULT_ALGORITHM}). Selects the "
+            "per-algorithm results subtree (model/problem/<algorithm>/style/rag) for "
+            "training_code_* problems, matching evaluate_agent + extract_data; ignored otherwise."
         ),
     )
     parser.add_argument(
