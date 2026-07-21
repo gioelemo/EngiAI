@@ -1,0 +1,64 @@
+# Training-code baselines
+
+Per-seed reference metric CSVs (`{algorithm}_seed{seed}_metrics.csv`) used to
+**grade** an agent-authored model's design quality. The training-code scorer
+(`benchmarks/shared/scorers/training_code_scorer.py::_baseline_mmd`) reads the
+`mmd` column of the file for the trial's `(algorithm, seed)` and grades
+`model_quality = clip(baseline_mmd / agent_mmd, 0, 1)`. A missing file makes that
+trial fall back to the ungraded liveness score, so every graded algorithm needs
+its seeds present here.
+
+CSV schema (single row per seed):
+`iog,cog,fog,mmd,dpp,viol,seed,problem_id,model_id,n_samples,sigma`
+Fixed metric config: `n_samples = 50`, `sigma = 10.0` (must match across
+algorithms for a fair comparison; enforced by `generate_baselines.sh`).
+
+## Provenance (why these are *not* the official EngiOpt artifacts)
+
+Unlike the HPC-train baselines (which evaluate the OFFICIAL published models
+under `engibench/engiopt`), the training-code baselines come from a **fresh
+retrain at 100 epochs in a clean WandB project** (`gioelemo-ethz/engiopt-clean-100`).
+The committed cGAN baselines were produced this way. To keep the
+cGAN-vs-diffusion comparison provenance-matched, the diffusion baseline is
+retrained the same way — **not** copied from `hpc_train_beams2d` and **not**
+pulled from the official project.
+
+## Regenerating a baseline (two steps)
+
+Both steps require a GPU host + `wandb login`. The training default is 200
+epochs, so **pin `--n-epochs 100`** to match.
+
+**Step 1 — retrain the reference in the clean project (GPU).** Uploads a
+`beams2d_{algorithm}_*` model artifact per seed to `engiopt-clean-100`:
+
+```bash
+for SEED in 1 2 3 4 5; do
+  python -m engiopt.diffusion_2d_cond.diffusion_2d_cond \
+    --problem-id beams2d --seed "$SEED" --n-epochs 100 \
+    --track --save-model \
+    --wandb-project engiopt-clean-100 --wandb-entity gioelemo-ethz
+done
+```
+
+**Step 2 — evaluate the retrained artifacts into this directory:**
+
+```bash
+./benchmarks/problems/training_code_beams2d/data/baseline/generate_baselines.sh \
+  --algorithm diffusion_2d_cond --parallel 4
+```
+
+This writes `diffusion_2d_cond_seed{1..5}_metrics.csv` here. Commit them.
+
+Flags (all optional): `--algorithm` (default `diffusion_2d_cond`; pass
+`cgan_cnn_2d` to reproduce the cGAN baseline), `--seeds "1 2 3 4 5"`,
+`--wandb-project`, `--wandb-entity`, `--parallel N`.
+
+## Verify
+
+```bash
+head -2 benchmarks/problems/training_code_beams2d/data/baseline/diffusion_2d_cond_seed1_metrics.csv
+```
+
+Expect one data row with `model_id = diffusion_2d_cond`, `n_samples = 50`,
+`sigma = 10.0`, and a positive `mmd`. Then a diffusion trial's `model_quality`
+grades against it (non-null `baseline_mmd`, `model_quality_graded = True`).
