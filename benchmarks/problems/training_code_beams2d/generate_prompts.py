@@ -1448,8 +1448,10 @@ def main() -> None:
     style_config = PROMPT_STYLES[args.style]
     tier = style_config["tier"]
     # The style set is the default algorithm's superset (incl. the functional
-    # ``*-func`` tiers); other algorithms may not define every tier. Fail with an
-    # actionable message instead of a raw KeyError on ``spec["tiers"][tier]``.
+    # ``*-func`` tiers); other algorithms may not define every tier. ``main()``
+    # deliberately pre-checks what ``create_training_code_prompts`` also enforces,
+    # because the banner below reads ``tier_spec`` before that call would raise --
+    # so guard here with an actionable message instead of a raw KeyError.
     if tier not in spec["tiers"]:
         sys.exit(
             f"error: algorithm '{args.algorithm}' has no tier '{tier}'. "

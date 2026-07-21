@@ -333,6 +333,39 @@ def test_cli_accepts_ignored_seed_and_samples_flags() -> None:
     assert "unrecognized arguments" not in result.stderr
 
 
+@pytest.mark.unit
+def test_cli_undefined_tier_exits_cleanly() -> None:
+    """The CLI must exit with an actionable message -- not a raw KeyError
+    traceback -- when a tier the algorithm doesn't define is requested (the
+    ``main()`` banner reads ``spec["tiers"][tier]`` before the guarded
+    library call, so it needs its own pre-check)."""
+    script = (
+        Path(__file__).resolve().parents[2]
+        / "benchmarks"
+        / "problems"
+        / "training_code_beams2d"
+        / "generate_prompts.py"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--algorithm",
+            "diffusion_2d_cond",
+            "--style",
+            "t4-func-terse",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "has no tier 't4-func'" in result.stderr
+    # The whole point of the guard: a clean exit, not a raw KeyError traceback.
+    assert "Traceback" not in result.stderr
+
+
 # --- functional tiers (t4-func / t5-func) -----------------------------------
 
 
