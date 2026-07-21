@@ -1394,9 +1394,8 @@ def create_training_code_prompts(
     # so guard rather than KeyError on ``spec["tiers"][tier]``.
     if tier not in spec["tiers"]:
         raise ValueError(
-            f"Algorithm '{algorithm}' has no tier '{tier}'. Available tiers: "
-            f"{sorted(spec['tiers'])}. The functional '*-func' tiers are "
-            f"currently {DEFAULT_ALGORITHM}-only."
+            f"Algorithm '{algorithm}' has no tier '{tier}'. "
+            f"Available tiers for this algorithm: {sorted(spec['tiers'])}."
         )
     # Regions + capability are algorithm-specific (PROMPT_STYLES embeds the
     # default algorithm's); take them from the selected algorithm's spec.
@@ -1515,6 +1514,16 @@ def main() -> None:
     spec = ALGORITHMS[args.algorithm]
     style_config = PROMPT_STYLES[args.style]
     tier = style_config["tier"]
+    # The style set is the default algorithm's superset (incl. the functional
+    # ``*-func`` tiers); other algorithms may not define every tier. ``main()``
+    # deliberately pre-checks what ``create_training_code_prompts`` also enforces,
+    # because the banner below reads ``tier_spec`` before that call would raise --
+    # so guard here with an actionable message instead of a raw KeyError.
+    if tier not in spec["tiers"]:
+        sys.exit(
+            f"error: algorithm '{args.algorithm}' has no tier '{tier}'. "
+            f"Available tiers for this algorithm: {sorted(spec['tiers'])}."
+        )
     tier_spec = spec["tiers"][tier]
 
     print("=" * 60)

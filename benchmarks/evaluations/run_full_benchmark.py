@@ -27,10 +27,12 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    DEFAULT_ALGORITHM,
     TRAINING_CODE_STYLES,
 )
 from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
 from config import config  # noqa: E402
+from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 
 # Paths configuration. Use the current env (engiai-py313) -- it carries the
 # declared deps that the older `engiai` env is missing (e.g. xeltofab==0.3.6,
@@ -69,6 +71,7 @@ def generate_prompts(
     samples: int,
     seed: int,
     prompt_style: str = "full",
+    algorithm: str = DEFAULT_ALGORITHM,
 ) -> int:
     """Generate prompts for a specific seed."""
     cmd = [
@@ -81,6 +84,10 @@ def generate_prompts(
         "--style",
         prompt_style,
     ]
+    # Only the training-code problems accept --algorithm (per-algorithm prompt
+    # file + results subtree); other problems' generators would reject it.
+    if problem.startswith("training_code_"):
+        cmd.extend(["--algorithm", algorithm])
     return run_command(cmd, cwd=PROJECT_ROOT)
 
 
@@ -93,6 +100,7 @@ def run_agent_evaluation(  # noqa: PLR0913
     scorers: str = "all",
     rag_mode: str = "no_rag",
     use_run_flag: bool = False,
+    algorithm: str = DEFAULT_ALGORITHM,
 ) -> int:
     """Run agent evaluation for a specific seed or run.
 
@@ -118,6 +126,10 @@ def run_agent_evaluation(  # noqa: PLR0913
     ]
     if model is not None:
         cmd.extend(["--model", model])
+    # Only the training-code problems accept --algorithm; gate to keep other
+    # problems' evaluate_agent commands (and their Weave traces) unchanged.
+    if problem.startswith("training_code_"):
+        cmd.extend(["--algorithm", algorithm])
     _rag_flags = {"rag": "--mmore", "no_rag": "--no-mmore", "empty_rag": "--empty-rag"}
     cmd.append(_rag_flags.get(rag_mode, "--no-mmore"))
 
@@ -215,6 +227,16 @@ def main() -> None:  # noqa: PLR0915
         action="store_true",
         help="Skip prompt generation (use existing prompts)",
     )
+    parser.add_argument(
+        "--algorithm",
+        default=DEFAULT_ALGORITHM,
+        choices=ALGORITHM_IDS,
+        help=(
+            f"Source algorithm for training_code_* problems (default: "
+            f"{DEFAULT_ALGORITHM}); selects the per-algorithm prompt file and "
+            "results subtree. Ignored for other problems."
+        ),
+    )
     args = parser.parse_args()
 
     # Problems without a HuggingFace dataset (RAG, HPC) have fixed prompts.
@@ -235,6 +257,8 @@ def main() -> None:  # noqa: PLR0915
     print(f"Seeds: {args.seeds}")
     print(f"Samples per seed: {args.samples}")
     print(f"Prompt style: {args.prompt_style}")
+    if args.problem.startswith("training_code_"):
+        print(f"Algorithm: {args.algorithm}")
     print(f"Model: {model_name}")
     _rag_labels = {"rag": "enabled", "no_rag": "disabled", "empty_rag": "empty index"}
     print(f"MMORE RAG: {_rag_labels.get(args.rag_mode, args.rag_mode)}")
@@ -259,6 +283,7 @@ def main() -> None:  # noqa: PLR0915
                 args.samples,
                 seed,
                 args.prompt_style,
+                algorithm=args.algorithm,
             )
             if ret != 0:
                 print(
@@ -276,6 +301,7 @@ def main() -> None:  # noqa: PLR0915
             args.scorers,
             args.rag_mode,
             use_run_flag=use_run_flag,
+            algorithm=args.algorithm,
         )
         if ret == 0:
             results[seed] = "success"

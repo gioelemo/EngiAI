@@ -153,6 +153,20 @@ def test_unknown_style_raises() -> None:
 
 
 @pytest.mark.unit
+def test_undefined_tier_for_algorithm_raises() -> None:
+    # The style set is cgan's superset; the ``*-func`` tiers are not (yet)
+    # defined for diffusion, so requesting one must raise a clear ValueError
+    # rather than a raw KeyError on ``spec["tiers"][tier]``.
+    assert "t4-func" not in ALGORITHMS["diffusion_2d_cond"]["tiers"]
+    with pytest.raises(ValueError, match="has no tier 't4-func'"):
+        create_training_code_prompts(
+            "t4-func-terse",
+            algorithm="diffusion_2d_cond",
+            template_loader=_dummy_loader,
+        )
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("tier", sorted(TIERS))
 def test_default_loader_blanks_from_source_of_truth(tier: str) -> None:
     """The real loader blanks the tier's regions from the tagged source.
@@ -342,6 +356,39 @@ def test_cli_accepts_ignored_seed_and_samples_flags() -> None:
     assert result.returncode == 0, result.stderr
     # The flags are inert -- output is the full fixed prompt set regardless.
     assert "unrecognized arguments" not in result.stderr
+
+
+@pytest.mark.unit
+def test_cli_undefined_tier_exits_cleanly() -> None:
+    """The CLI must exit with an actionable message -- not a raw KeyError
+    traceback -- when a tier the algorithm doesn't define is requested (the
+    ``main()`` banner reads ``spec["tiers"][tier]`` before the guarded
+    library call, so it needs its own pre-check)."""
+    script = (
+        Path(__file__).resolve().parents[2]
+        / "benchmarks"
+        / "problems"
+        / "training_code_beams2d"
+        / "generate_prompts.py"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--algorithm",
+            "diffusion_2d_cond",
+            "--style",
+            "t4-func-terse",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "has no tier 't4-func'" in result.stderr
+    # The whole point of the guard: a clean exit, not a raw KeyError traceback.
+    assert "Traceback" not in result.stderr
 
 
 # --- functional tiers (t4-func / t5-func) -----------------------------------

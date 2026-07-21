@@ -312,6 +312,12 @@ class ContractOverride:
     class_names: Mapping[str, str] | None = None
     primary_model_type: str | None = None
     primary_checkpoint_key: str | None = None
+    # How the eval routes the raw ``(B, n_conds)`` conditions before the agent's
+    # ``sample()``/forward -- one of :data:`CONDITIONING_LAYOUTS`. Needed for
+    # algorithms whose model wants a non-cGAN layout (e.g. the diffusion UNet's
+    # cross-attention takes ``seq_3d`` = ``(B, 1, n_conds)``); introspection
+    # can't infer it. ``None`` keeps the AlgorithmContract default (spatial_4d).
+    conditioning_layout: str | None = None
     # Reason this override is needed -- shown in errors and in the manifest
     # report. Helps future maintainers know whether the override is still
     # required or whether engiopt has since cleaned the algorithm up.
@@ -331,10 +337,13 @@ OVERRIDES: dict[str, ContractOverride] = {
     "diffusion_2d_cond": ContractOverride(
         family="diffusion",
         class_names={"model": "UNet2DConditionModel"},
+        conditioning_layout="seq_3d",
         reason=(
             "trained model is UNet2DConditionModel imported from "
             "diffusers; DiffusionSampler is a noise-schedule utility, "
-            "not the model that's checkpointed."
+            "not the model that's checkpointed. seq_3d routes conditions as "
+            "(B, 1, n_conds) for the UNet's encoder_hidden_states "
+            "cross-attention (the cGAN default spatial_4d would mis-shape it)."
         ),
     ),
     # Model is `Unet1D` imported from the external denoising_diffusion_pytorch
@@ -609,6 +618,14 @@ def introspect_engiopt_algorithm(algo_dir: Path) -> AlgorithmContract:
         override.primary_checkpoint_key if override is not None else None
     )
 
+    # Conditioning layout is not introspectable (it depends on how the model
+    # consumes conditions); default to the cGAN/spatial layout unless overridden.
+    conditioning_layout = (
+        override.conditioning_layout
+        if override is not None and override.conditioning_layout is not None
+        else "spatial_4d"
+    )
+
     return AlgorithmContract(
         algo=algo,
         family=family,
@@ -616,6 +633,7 @@ def introspect_engiopt_algorithm(algo_dir: Path) -> AlgorithmContract:
         class_names=class_names,
         primary_model_type=primary_model_type,
         primary_checkpoint_key=primary_checkpoint_key,
+        conditioning_layout=conditioning_layout,
     )
 
 
