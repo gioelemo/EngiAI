@@ -228,6 +228,7 @@ def test_diffusion_template_sample_produces_valid_designs():
         / "diffusion_2d_cond.py"
     )
     spec = importlib.util.spec_from_file_location("difftmpl_undertest", tmpl)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     # Register so the module's @dataclass Args annotation resolution works under
     # `from __future__ import annotations` (file-loaded modules aren't in sys.modules).
