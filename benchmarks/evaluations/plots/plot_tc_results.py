@@ -15,6 +15,7 @@ Styled via ``utils.setup_style`` so the fonts/colours match the paper. Run:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -38,7 +39,10 @@ from benchmarks.evaluations.plots.utils import (
 )
 
 GRID = Path(__file__).parent.parent / "results" / "grid_100ep" / "models"
-OUT = Path(__file__).parent / "figures" / "training_code_beams2d" / "cgan_cnn_2d"
+# Per-algorithm results subtree + output dir. Override to plot a second algorithm,
+# e.g. ``TC_ALGORITHM=diffusion_2d_cond python plot_tc_results.py``.
+ALGORITHM = os.environ.get("TC_ALGORITHM", "cgan_cnn_2d")
+OUT = Path(__file__).parent / "figures" / "training_code_beams2d" / ALGORITHM
 MODELS = {
     "openai_gpt-5-mini": "GPT-5-mini",
     "google_genai_gemini-3-flash-preview": "Gemini-3-Flash",
@@ -48,22 +52,34 @@ LABEL = {"t4-func": "T4-f", "t5-func": "T5-f", "t6v2": "T6v2"}
 
 
 def _mq_vals(model: str, tier: str) -> list[float]:
-    """Per-seed model_quality_score values for a (model, tier) cell."""
+    """Per-seed model_quality_score values for a (model, tier) cell.
+
+    Returns ``[]`` when the cell is absent (a tier the plotted algorithm doesn't
+    define, or a not-yet-run cell) so a partial or second-algorithm grid still plots.
+    """
     p = (
         GRID
         / model
         / "training_code_beams2d"
-        / "cgan_cnn_2d"
+        / ALGORITHM
         / f"{tier}-terse"
         / "no_rag"
         / "design_data.json"
     )
+    if not p.exists():
+        return []
     return [r["model_quality_score"] for r in json.loads(p.read_text())]
 
 
 def _mq(model: str, tier: str) -> tuple[float, float]:
-    """(mean, std) of model_quality_score for a (model, tier) cell."""
+    """(mean, std) of model_quality_score for a (model, tier) cell.
+
+    Returns ``(nan, nan)`` for an absent cell so callers can skip it -- and to
+    avoid numpy's "Mean of empty slice" warning from ``np.mean([])``.
+    """
     xs = _mq_vals(model, tier)
+    if not xs:
+        return float("nan"), float("nan")
     return float(np.mean(xs)), float(np.std(xs))
 
 
@@ -132,14 +148,22 @@ def fig_two_track(outdir: Path) -> None:
         ls = "-" if "gpt" in mk.lower() else "--"
         for cano, func, tl in pairs:
             y0, y1 = _mq(mk, cano)[0], _mq(mk, func)[0]
+            if not (np.isfinite(y0) and np.isfinite(y1)):
+                continue  # absent cell(s) -> nan; skip rather than plot at nan
             ax.plot([0, 1], [y0, y1], marker="o", color=c, lw=1.8, ls=ls, ms=4)
             if "gpt" in mk.lower():  # GPT's lines diverge -> label each
                 ax.annotate(tl, (1.02, y1), fontsize=7, color=c, va="center")
     # Gemini's T4 and T5 lines nearly coincide (both ~0.55 -> ~0.62), so they
     # overlap into what looks like one line; label the pair once.
     gm = next(m for m in MODELS if "gpt" not in m.lower())
-    y_gm = float(np.mean([_mq(gm, "t4-func")[0], _mq(gm, "t5-func")[0]]))
-    ax.annotate("T4, T5", (1.02, y_gm), fontsize=7, color=COLOR_PALETTE[1], va="center")
+    gm_ys = [
+        y for y in (_mq(gm, "t4-func")[0], _mq(gm, "t5-func")[0]) if np.isfinite(y)
+    ]
+    if gm_ys:
+        y_gm = float(np.mean(gm_ys))
+        ax.annotate(
+            "T4, T5", (1.02, y_gm), fontsize=7, color=COLOR_PALETTE[1], va="center"
+        )
     ax.set_xticks([0, 1])
     ax.set_xticklabels(["canonical", "functional"])
     ax.set_xlim(-0.15, 1.22)
@@ -160,6 +184,11 @@ def fig_two_track(outdir: Path) -> None:
 
 
 def main() -> None:
+    # Guard against a typo'd / not-yet-run TC_ALGORITHM: if no cell has data,
+    # don't silently write empty figures to a new figures/.../<algorithm>/ dir.
+    if not any(_mq_vals(mk, t) for mk in MODELS for t in TIERS):
+        print(f"No training_code grid data for algorithm '{ALGORITHM}' under {GRID}")
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     fig_model_quality(OUT)
     fig_two_track(OUT)

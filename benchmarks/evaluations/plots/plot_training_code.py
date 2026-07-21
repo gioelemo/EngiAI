@@ -21,6 +21,7 @@ Run standalone:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -50,7 +51,10 @@ from benchmarks.evaluations.plots.utils import (
 )
 
 PROBLEM = "training_code_beams2d"
-ALGORITHM = "cgan_cnn_2d"
+# Which per-algorithm results subtree to plot. Override to render a second
+# algorithm's grid, e.g. ``TC_ALGORITHM=diffusion_2d_cond python plot_training_code.py``
+# (figures land under a per-algorithm output dir via ``_out_dir``).
+ALGORITHM = os.environ.get("TC_ALGORITHM", "cgan_cnn_2d")
 RESULTS_MODELS = Path(__file__).parent.parent / "results" / "models"
 
 TIERS = ["t2", "t3", "t4"]  # t5 is stretch / not run
