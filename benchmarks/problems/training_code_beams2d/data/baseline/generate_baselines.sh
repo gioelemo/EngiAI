@@ -50,6 +50,7 @@ while [[ $# -gt 0 ]]; do
         -h|--help)
             echo "Usage: $0 [--algorithm ALGO] [--seeds \"1 2 3 ...\"]"
             echo "          [--wandb-project P] [--wandb-entity E] [--parallel N]"
+            echo "  Runs the EVAL step only; run the Step-1 retrain first (see README.md)."
             exit 0
             ;;
         *)
@@ -59,6 +60,21 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# ── Validate inputs (fail fast, not deep in a per-seed log) ──────────────────
+# A mistyped algorithm would otherwise become `python -m engiopt.<typo>...` and
+# fail with a confusing ModuleNotFoundError; catch it up front.
+case "${ALGO}" in
+    cgan_cnn_2d|diffusion_2d_cond) ;;
+    *)
+        echo "Unknown --algorithm '${ALGO}' (expected: cgan_cnn_2d, diffusion_2d_cond)." >&2
+        exit 1
+        ;;
+esac
+if ! [[ "${MAX_PARALLEL}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "--parallel must be a positive integer, got '${MAX_PARALLEL}'." >&2
+    exit 1
+fi
 
 # ── Fixed metric config (MUST match the scorer + the committed cGAN baseline) ─
 PROBLEM_ID="beams2d"
