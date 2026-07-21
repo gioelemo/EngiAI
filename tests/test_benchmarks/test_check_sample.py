@@ -254,6 +254,12 @@ def test_diffusion_template_sample_produces_valid_designs():
 
     def _designs(conds):
         # conditions arrive already routed to seq_3d = (n, 1, n_conds).
+        # Seed identically before each call so the ONLY varying input is the
+        # conditioning tensor. sample() draws unseeded noise (initial N(0, I) +
+        # per-step noise), so without this the conditioning check below would be a
+        # false guard -- any two calls differ on RNG alone, even a condition-blind
+        # model.
+        th.manual_seed(0)
         out = mod.sample(
             model,
             conds,
@@ -270,7 +276,11 @@ def test_diffusion_template_sample_produces_valid_designs():
     assert bool(th.isfinite(out).all())
     assert float(out.min()) >= 1e-3 - 1e-6
     assert float(out.max()) <= 1.0 + 1e-6
-    # Not condition-blind: a different conditioning tensor changes the output (so the
-    # degeneracy anti-cheat never falsely flags a healthy conditional sampler).
+    # Determinism under a fixed seed: identical conditioning => identical output,
+    # so any difference below is attributable to conditioning, not RNG.
+    assert float((out - _designs(th.zeros((3, 1, n_conds)))).abs().mean()) == 0
+    # Not condition-blind: with the noise held fixed, a different conditioning
+    # tensor changes the output (so the degeneracy anti-cheat never falsely flags a
+    # healthy conditional sampler).
     out1 = _designs(th.ones((3, 1, n_conds)))
     assert float((out - out1).abs().mean()) > 0
