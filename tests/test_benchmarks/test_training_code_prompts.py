@@ -28,8 +28,9 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (
 # (``_CGAN_CNN_TIERS`` / ``_DIFFUSION_TIERS``); reach the default via the registry.
 TIERS = ALGORITHMS[DEFAULT_ALGORITHM]["tiers"]
 
-# Styles every algorithm supports (the canonical tiers). The functional
-# ``*-func`` tiers are cgan-only, so diffusion-parametrized tests use this subset.
+# Styles every algorithm supports: the canonical tiers plus the functional
+# ``*-func`` tiers, which both cgan and diffusion define. The spec-only
+# ``t6``/``t6v2`` open-synthesis styles remain cgan-only (excluded here).
 _SHARED_STYLES = sorted(
     s
     for s, cfg in PROMPT_STYLES.items()
@@ -153,13 +154,14 @@ def test_unknown_style_raises() -> None:
 
 @pytest.mark.unit
 def test_undefined_tier_for_algorithm_raises() -> None:
-    # The style set is cgan's superset; the ``*-func`` tiers are not (yet)
-    # defined for diffusion, so requesting one must raise a clear ValueError
-    # rather than a raw KeyError on ``spec["tiers"][tier]``.
-    assert "t4-func" not in ALGORITHMS["diffusion_2d_cond"]["tiers"]
-    with pytest.raises(ValueError, match="has no tier 't4-func'"):
+    # The style set is cgan's superset; the spec-only ``t6``/``t6v2`` tiers are
+    # cgan-only (diffusion defines the ``*-func`` tiers but not these), so
+    # requesting one must raise a clear ValueError rather than a raw KeyError on
+    # ``spec["tiers"][tier]``.
+    assert "t6" not in ALGORITHMS["diffusion_2d_cond"]["tiers"]
+    with pytest.raises(ValueError, match="has no tier 't6'"):
         create_training_code_prompts(
-            "t4-func-terse",
+            "t6-terse",
             algorithm="diffusion_2d_cond",
             template_loader=_dummy_loader,
         )
@@ -230,13 +232,37 @@ def test_t4_default_prompt_keeps_signatures_blanks_bodies() -> None:
 def test_registry_default_is_cgan_and_has_diffusion() -> None:
     assert DEFAULT_ALGORITHM == "cgan_cnn_2d"
     assert set(ALGORITHMS) == {"cgan_cnn_2d", "diffusion_2d_cond"}
-    # The canonical tiers are shared across algorithms; the functional ``*-func``
-    # tiers are cgan-only (for now).
+    # The canonical tiers AND the functional ``*-func`` tiers are shared across
+    # both algorithms; the spec-only ``t6``/``t6v2`` open-synthesis tiers are
+    # cgan-only.
     canonical = {"t2", "t3", "t4", "t5"}
     for spec in ALGORITHMS.values():
         assert canonical <= set(spec["tiers"])
-    assert set(ALGORITHMS["diffusion_2d_cond"]["tiers"]) == canonical
-    assert {"t4-func", "t5-func"} <= set(ALGORITHMS["cgan_cnn_2d"]["tiers"])
+    for algo in ("cgan_cnn_2d", "diffusion_2d_cond"):
+        assert {"t4-func", "t5-func"} <= set(ALGORITHMS[algo]["tiers"])
+    assert set(ALGORITHMS["diffusion_2d_cond"]["tiers"]) == canonical | {
+        "t4-func",
+        "t5-func",
+    }
+    assert {"t6", "t6v2"} & set(ALGORITHMS["diffusion_2d_cond"]["tiers"]) == set()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("algorithm", sorted(ALGORITHMS))
+def test_every_tier_has_terse_and_verbose_contract(algorithm: str) -> None:
+    """Each tier in an algorithm's map must have BOTH a terse and a verbose
+    contract, so a future tier added without a contract fails here rather than
+    with a raw KeyError at prompt-build time."""
+    spec = ALGORITHMS[algorithm]
+    tiers = set(spec["tiers"])
+    missing_terse = tiers - set(spec["contracts_terse"])
+    missing_verbose = tiers - set(spec["contracts_verbose"])
+    assert not missing_terse, (
+        f"{algorithm}: tiers missing a terse contract: {sorted(missing_terse)}"
+    )
+    assert not missing_verbose, (
+        f"{algorithm}: tiers missing a verbose contract: {sorted(missing_verbose)}"
+    )
 
 
 @pytest.mark.unit
@@ -353,7 +379,7 @@ def test_cli_undefined_tier_exits_cleanly() -> None:
             "--algorithm",
             "diffusion_2d_cond",
             "--style",
-            "t4-func-terse",
+            "t6-terse",
         ],
         capture_output=True,
         text=True,
@@ -361,7 +387,7 @@ def test_cli_undefined_tier_exits_cleanly() -> None:
         check=False,
     )
     assert result.returncode != 0
-    assert "has no tier 't4-func'" in result.stderr
+    assert "has no tier 't6'" in result.stderr
     # The whole point of the guard: a clean exit, not a raw KeyError traceback.
     assert "Traceback" not in result.stderr
 
@@ -371,16 +397,17 @@ def test_cli_undefined_tier_exits_cleanly() -> None:
 
 @pytest.mark.unit
 def test_functional_styles_are_registered() -> None:
-    """The functional tiers add four cgan-only styles to the matrix."""
-    for style in (
+    """The functional tiers add four styles to the matrix, defined by BOTH algorithms."""
+    func_styles = (
         "t4-func-terse",
         "t4-func-verbose",
         "t5-func-terse",
         "t5-func-verbose",
-    ):
+    )
+    for style in func_styles:
         assert style in PROMPT_STYLES
-    # ...and they are NOT in the shared (diffusion-supported) subset.
-    assert not any(s.endswith(("-func-terse", "-func-verbose")) for s in _SHARED_STYLES)
+    # ...and they ARE in the shared subset now (both cgan + diffusion define them).
+    assert all(s in _SHARED_STYLES for s in func_styles)
 
 
 @pytest.mark.unit
@@ -406,6 +433,27 @@ def test_functional_prompt_blanks_sampler_and_wires_functional_eval(style: str) 
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "style",
+    ["t4-func-terse", "t4-func-verbose", "t5-func-terse", "t5-func-verbose"],
+)
+def test_diffusion_functional_prompt_blanks_sampler_and_wires_eval(style: str) -> None:
+    """A diffusion func prompt blanks B9.sample, wires the functional validation +
+    eval, and drops the reference diffusion sampler body for the agent to author."""
+    p = create_training_code_prompts(style, algorithm="diffusion_2d_cond")[0]
+    text = p["prompt"]
+    assert "B9.sample" in p["metadata"]["blanked_regions"]
+    assert "# BLANK B9.sample" in text
+    assert "require_sample=True" in text
+    assert "eval_mode='functional'" in text
+    assert "evaluate_model" in text
+    # The reference diffusion sampler body must be gone (the agent writes it).
+    assert "return th.clamp(designs, 1e-3, 1.0)" not in text
+    # No cGAN hints leaked into the diffusion prompt.
+    assert "Generator = NetG" not in text
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("style", ["t4-terse", "t4-verbose", "t5-terse", "t5-verbose"])
 def test_canonical_prompt_has_no_sampler_or_functional_wiring(style: str) -> None:
     """Canonical tiers strip B9.sample entirely -- no sampler, no functional eval
@@ -415,13 +463,6 @@ def test_canonical_prompt_has_no_sampler_or_functional_wiring(style: str) -> Non
     assert "def sample(" not in text
     assert "eval_mode='functional'" not in text
     assert "require_sample=True" not in text
-
-
-@pytest.mark.unit
-def test_diffusion_func_style_raises_clear_error() -> None:
-    """A func style against diffusion (which has no func tier) fails clearly."""
-    with pytest.raises(ValueError, match="has no tier 't4-func'"):
-        create_training_code_prompts("t4-func-terse", algorithm="diffusion_2d_cond")
 
 
 # --- T6 open synthesis (spec-only) ------------------------------------------

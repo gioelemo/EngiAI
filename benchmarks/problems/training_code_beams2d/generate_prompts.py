@@ -958,6 +958,29 @@ _DIFFUSION_TIERS: dict[str, TierSpec] = {
         "capability": "whole module (stretch)",
         "description": "Skeleton only (B1 imports/Args + B2 dataloader + B8 checkpoint preserved); everything else blanked.",
     },
+    # Functional tiers: the agent ALSO authors the B9 sample() adapter, and the
+    # model is scored via evaluate_model(eval_mode="functional") -- the agent's OWN
+    # model class + sampler, not the canonical engiopt evaluate. Diffusion's T4
+    # blanks the single NoiseProcess (B3), unlike cGAN's B3.G/B3.D split.
+    "t4-func": {
+        "blanked_regions": ["B3", _SAMPLE_REGION],
+        "capability": "architecture + sampler",
+        "description": "The NoiseProcess diffusion class AND the sample() adapter are blanked; scored on functional quality.",
+    },
+    "t5-func": {
+        "blanked_regions": [
+            "B1c",
+            "B3",
+            "B4a",
+            "B4b",
+            "B5",
+            "B6",
+            "B7",
+            _SAMPLE_REGION,
+        ],
+        "capability": "whole module + sampler (stretch)",
+        "description": "Skeleton (B2 dataloader preserved) + the sample() adapter blanked; scored on functional quality.",
+    },
 }
 
 _DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
@@ -977,6 +1000,19 @@ _DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
     "t5": (
         "Complete the whole module from the skeleton into a working conditional "
         "diffusion model on Beams2D."
+    ),
+    "t4-func": (
+        "Implement the blanked NoiseProcess diffusion class, AND author the blanked "
+        "top-level sample(model, conditions_tensor, n_samples, latent_dim, "
+        "design_shape, device) that runs the reverse denoising loop and returns "
+        "n_samples designs of shape (n_samples, *design_shape) in [0, 1]. Scored on "
+        "the quality of the designs your own sampler produces, not architectural match."
+    ),
+    "t5-func": (
+        "Complete the whole module from the skeleton into a working conditional "
+        "diffusion model, AND author the top-level sample(...) adapter returning "
+        "designs of shape (n_samples, *design_shape) in [0, 1]. Scored on the quality "
+        "of the designs your own sampler produces, not architectural match."
     ),
 }
 
@@ -1019,6 +1055,37 @@ _DIFFUSION_CONTRACTS_VERBOSE: dict[str, str] = {
         "wandb logging.\n"
         "  - The B1 imports/Args, B2 dataloader, and B8 checkpoint blocks are preserved; everything "
         "between them is yours to write."
+    ),
+    "t4-func": (
+        "Implement the blanked NoiseProcess diffusion class AND the B9 sample() adapter "
+        "(the UNet is given + checkpointed as `model`):\n"
+        "  - NoiseProcess (as in t4): schedule precompute in __init__, _posterior_mean, "
+        "forward_diffusion_sample, sample_timestep.\n"
+        "  - B9 sample(model, conditions_tensor, n_samples, latent_dim, design_shape, "
+        "device): start from N(0, I) shape [n_samples, 1, *design_shape]; run the FULL "
+        "reverse denoising loop over num_timesteps using sample_timestep with "
+        "encoder_hidden_states=conditions_tensor (already shaped [n_samples, 1, n_conds]); "
+        "map the diffusion [-1, 1] range back to [0, 1] via from_diffusion_range; return "
+        "(n_samples, *design_shape) in [0, 1] (numpy array or torch tensor). latent_dim is "
+        "unused for diffusion; keep the sampler's schedule consistent with training.\n"
+        "Your architecture need NOT match the canonical engiopt model -- it is scored on "
+        "the quality of the designs your sample() produces "
+        "(via evaluate_model(eval_mode='functional')), not on state_dict match."
+    ),
+    "t5-func": (
+        "Complete the whole module from the skeleton into a working conditional diffusion "
+        "model on Beams2D, AND author the B9 sample() adapter:\n"
+        "  - Implement the NoiseProcess class, the MSE noise-loss, the AdamW + "
+        "variance_schedule setup, the noise-prediction step, the draw_designs denoiser, "
+        "and wandb logging.\n"
+        "  - B9 sample(model, conditions_tensor, n_samples, latent_dim, design_shape, "
+        "device): run the reverse denoising loop from N(0, I) using sample_timestep with "
+        "encoder_hidden_states=conditions_tensor ([n_samples, 1, n_conds]), map [-1, 1] "
+        "back to [0, 1] via from_diffusion_range, return (n_samples, *design_shape) in "
+        "[0, 1].\n"
+        "  - The B1 imports/Args, B2 dataloader, and B8 checkpoint blocks are preserved. The "
+        "model is scored on the quality of the designs your sample() produces "
+        "(evaluate_model(eval_mode='functional')), not on architectural match."
     ),
 }
 
