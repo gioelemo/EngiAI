@@ -143,6 +143,31 @@ def test_agent_contract_bridge_propagates_conditioning_layout():
     assert c.conditioning_layout == "seq_3d"
 
 
+@pytest.mark.unit
+def test_contract_override_carries_conditioning_layout():
+    """The OVERRIDES layout flows through introspection onto the manifest contract.
+
+    Diffusion's UNet cross-attention needs ``seq_3d`` = ``(B, 1, n_conds)``; the
+    override expresses it, and introspection defaults everything else to the cGAN
+    ``spatial_4d`` layout (so no other algorithm is disturbed).
+    """
+    assert OVERRIDES["diffusion_2d_cond"].conditioning_layout == "seq_3d"
+    assert ALGORITHM_MANIFEST["diffusion_2d_cond"].conditioning_layout == "seq_3d"
+    # The default algorithm (no layout override) keeps the cGAN spatial layout.
+    assert ALGORITHM_MANIFEST["cgan_cnn_2d"].conditioning_layout == "spatial_4d"
+    # No other manifest entry was flipped off the default by this change.
+    for algo, contract in ALGORITHM_MANIFEST.items():
+        if algo == "diffusion_2d_cond":
+            continue
+        override = OVERRIDES.get(algo)
+        expected = (
+            override.conditioning_layout
+            if override is not None and override.conditioning_layout is not None
+            else "spatial_4d"
+        )
+        assert contract.conditioning_layout == expected, algo
+
+
 # ---------------------------------------------------------------------------
 # resolve_algorithm_contract: the single resolver shared by eval + validate
 # ---------------------------------------------------------------------------
