@@ -233,6 +233,24 @@ def test_registry_default_is_cgan_and_has_diffusion() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("algorithm", sorted(ALGORITHMS))
+def test_every_tier_has_terse_and_verbose_contract(algorithm: str) -> None:
+    """Each tier in an algorithm's map must have BOTH a terse and a verbose
+    contract, so a future tier added without a contract fails here rather than
+    with a raw KeyError at prompt-build time."""
+    spec = ALGORITHMS[algorithm]
+    tiers = set(spec["tiers"])
+    missing_terse = tiers - set(spec["contracts_terse"])
+    missing_verbose = tiers - set(spec["contracts_verbose"])
+    assert not missing_terse, (
+        f"{algorithm}: tiers missing a terse contract: {sorted(missing_terse)}"
+    )
+    assert not missing_verbose, (
+        f"{algorithm}: tiers missing a verbose contract: {sorted(missing_verbose)}"
+    )
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("style", _SHARED_STYLES)
 def test_diffusion_prompts_generate(style: str) -> None:
     """The diffusion algorithm produces prompts from its own template + config
@@ -367,7 +385,10 @@ def test_functional_prompt_blanks_sampler_and_wires_functional_eval(style: str) 
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("style", ["t4-func-terse", "t5-func-verbose"])
+@pytest.mark.parametrize(
+    "style",
+    ["t4-func-terse", "t4-func-verbose", "t5-func-terse", "t5-func-verbose"],
+)
 def test_diffusion_functional_prompt_blanks_sampler_and_wires_eval(style: str) -> None:
     """A diffusion func prompt blanks B9.sample, wires the functional validation +
     eval, and drops the reference diffusion sampler body for the agent to author."""
