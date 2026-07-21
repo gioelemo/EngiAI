@@ -152,6 +152,20 @@ def test_unknown_style_raises() -> None:
 
 
 @pytest.mark.unit
+def test_undefined_tier_for_algorithm_raises() -> None:
+    # The style set is cgan's superset; the ``*-func`` tiers are not (yet)
+    # defined for diffusion, so requesting one must raise a clear ValueError
+    # rather than a raw KeyError on ``spec["tiers"][tier]``.
+    assert "t4-func" not in ALGORITHMS["diffusion_2d_cond"]["tiers"]
+    with pytest.raises(ValueError, match="has no tier 't4-func'"):
+        create_training_code_prompts(
+            "t4-func-terse",
+            algorithm="diffusion_2d_cond",
+            template_loader=_dummy_loader,
+        )
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("tier", sorted(TIERS))
 def test_default_loader_blanks_from_source_of_truth(tier: str) -> None:
     """The real loader blanks the tier's regions from the tagged source.

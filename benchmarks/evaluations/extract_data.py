@@ -21,6 +21,7 @@ import weave
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
+    DEFAULT_ALGORITHM,
     TRAINING_CODE_STYLES,
 )
 from benchmarks.shared.problem_registry import get_problem_config  # noqa: E402
@@ -1181,11 +1182,11 @@ def main():
     parser.add_argument("--problem", required=True, help="Problem (beams2d)")
     parser.add_argument(
         "--algorithm",
-        default="cgan_cnn_2d",
+        default=DEFAULT_ALGORITHM,
         help=(
-            "Training-code algorithm (default: cgan_cnn_2d). Selects the per-algorithm "
-            "results subtree (model/problem/<algorithm>/style/rag) for training_code_* "
-            "problems, matching evaluate_agent; ignored by other problems."
+            f"Training-code algorithm (default: {DEFAULT_ALGORITHM}). Selects the "
+            "per-algorithm results subtree (model/problem/<algorithm>/style/rag) for "
+            "training_code_* problems, matching evaluate_agent; ignored by other problems."
         ),
     )
     parser.add_argument(
