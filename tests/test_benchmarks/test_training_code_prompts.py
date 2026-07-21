@@ -154,13 +154,14 @@ def test_unknown_style_raises() -> None:
 
 @pytest.mark.unit
 def test_undefined_tier_for_algorithm_raises() -> None:
-    # The style set is cgan's superset; the ``*-func`` tiers are not (yet)
-    # defined for diffusion, so requesting one must raise a clear ValueError
-    # rather than a raw KeyError on ``spec["tiers"][tier]``.
-    assert "t4-func" not in ALGORITHMS["diffusion_2d_cond"]["tiers"]
-    with pytest.raises(ValueError, match="has no tier 't4-func'"):
+    # The style set is cgan's superset; the spec-only ``t6``/``t6v2`` tiers are
+    # cgan-only (diffusion defines the ``*-func`` tiers but not these), so
+    # requesting one must raise a clear ValueError rather than a raw KeyError on
+    # ``spec["tiers"][tier]``.
+    assert "t6" not in ALGORITHMS["diffusion_2d_cond"]["tiers"]
+    with pytest.raises(ValueError, match="has no tier 't6'"):
         create_training_code_prompts(
-            "t4-func-terse",
+            "t6-terse",
             algorithm="diffusion_2d_cond",
             template_loader=_dummy_loader,
         )
@@ -378,7 +379,7 @@ def test_cli_undefined_tier_exits_cleanly() -> None:
             "--algorithm",
             "diffusion_2d_cond",
             "--style",
-            "t4-func-terse",
+            "t6-terse",
         ],
         capture_output=True,
         text=True,
@@ -386,7 +387,7 @@ def test_cli_undefined_tier_exits_cleanly() -> None:
         check=False,
     )
     assert result.returncode != 0
-    assert "has no tier 't4-func'" in result.stderr
+    assert "has no tier 't6'" in result.stderr
     # The whole point of the guard: a clean exit, not a raw KeyError traceback.
     assert "Traceback" not in result.stderr
 
@@ -462,17 +463,6 @@ def test_canonical_prompt_has_no_sampler_or_functional_wiring(style: str) -> Non
     assert "def sample(" not in text
     assert "eval_mode='functional'" not in text
     assert "require_sample=True" not in text
-
-
-@pytest.mark.unit
-def test_diffusion_spec_only_style_raises_clear_error() -> None:
-    """A spec-only style (t6/t6v2, still cgan-only) against diffusion fails clearly.
-
-    Diffusion now defines the functional ``*-func`` tiers, but not the spec-only
-    open-synthesis tiers -- requesting one must raise the clean tier guard.
-    """
-    with pytest.raises(ValueError, match="has no tier 't6'"):
-        create_training_code_prompts("t6-terse", algorithm="diffusion_2d_cond")
 
 
 # --- T6 open synthesis (spec-only) ------------------------------------------
