@@ -73,7 +73,11 @@ introspection can't infer, so it's set explicitly).
 | B6 | Sampling | `draw_designs` iterative denoiser |
 | B7 | Logging & viz | wandb scalar/image logging |
 | B8 | Checkpoint | `torch.save({"model": ...}, "model.pth")` + `_model` wandb artifact |
+| B9 | `sample()` adapter | module-scope reverse-denoising sampler for functional eval; present ONLY in the `*-func` tiers (stripped otherwise) |
 
-B1a (imports/Args) and B8 (checkpoint) are never blanked. The tier→region map
-lives in `generate_prompts.py`'s `_DIFFUSION_TIERS` (t2: B2/B6/B7; t3:
-B4a/B4b/B5; t4: B3; t5: everything between B1 and B8).
+B1a (imports/Args) and B8 (checkpoint) are never blanked. B9 (`sample()`) is
+present only in the functional tiers and stripped for the others, so the fill
+tiers' blanked templates are byte-identical to a source without it. The
+tier→region map lives in `generate_prompts.py`'s `_DIFFUSION_TIERS` (t2: B2/B6/B7;
+t3: B4a/B4b/B5; t4: B3; t5: everything between B1 and B8; the `*-func` tiers add
+`B9.sample`).
