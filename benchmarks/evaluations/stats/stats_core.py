@@ -275,6 +275,13 @@ def wilcoxon_paired(a: pd.Series, b: pd.Series) -> PairedResult:
     (d = a - b): a bounded effect size whose sign says which series is higher.
     """
     common = sorted(set(a.index) & set(b.index))
+    if not common:
+        # No overlapping replicates: there is no paired data. Report NaN (not a
+        # p=1.0 "tie") so the row is non-testable -- left NaN and excluded from
+        # the BH family -- rather than masquerading as a valid null result.
+        return PairedResult(
+            0, float("nan"), float("nan"), float("nan"), "no common replicates"
+        )
     av = a.loc[common].to_numpy(dtype=float)
     bv = b.loc[common].to_numpy(dtype=float)
     d = av - bv
