@@ -141,7 +141,7 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
             r"\begin{table}[t]",
             r"\centering",
             (
-                r"\caption{\new{Training-code results (mean $\pm$ std over "
+                r"\caption[\new{Training-code results}]{\new{Training-code results (mean $\pm$ std over "
                 + seeds
                 + r" seeds, terse prompts). "
                 r"$S_{\text{tc}}$ = composite score; MQ = graded model-quality term "
