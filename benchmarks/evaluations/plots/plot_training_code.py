@@ -321,7 +321,7 @@ def fig_two_track(df: pd.DataFrame, outdir: Path) -> None:
         ].dropna()
         return float(vals.mean()) if len(vals) else float("nan")
 
-    fig, ax = plt.subplots(figsize=PLOT_STYLE["figsize_single_col_tall"])
+    fig, ax = plt.subplots(figsize=(COLUMN_WIDTH, 1.75))
     for m in models:
         for canon, func, lab, ls in pairs:
             c, f = _mq(m, canon), _mq(m, func)
@@ -331,18 +331,30 @@ def fig_two_track(df: pd.DataFrame, outdir: Path) -> None:
                 [0, 1],
                 [c, f],
                 marker="o",
-                ms=5,
-                lw=1.5,
+                ms=4,
+                lw=1.4,
                 ls=ls,
                 color=colors[m],
                 label=f"{m} {lab}",
             )
     ax.set_xticks([0, 1])
     ax.set_xticklabels(["Canonical", "Functional"])
-    ax.set_xlim(-0.25, 1.25)
+    ax.set_xlim(-0.15, 1.15)
     ax.set_ylim(-0.04, 1.06)
     ax.set_ylabel("graded model quality")
-    ax.legend(fontsize=5.5, loc="center left", frameon=True)
+    # Legend as a compact 2-column row above the axes, so it never overlaps the
+    # slopes (the old center-left placement sat on top of the lines).
+    ax.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncol=2,
+        fontsize=6,
+        frameon=False,
+        columnspacing=1.2,
+        handlelength=1.6,
+        handletextpad=0.4,
+        borderaxespad=0.1,
+    )
     fig.tight_layout()
     save_figure(fig, "tc_two_track.png", outdir)
     plt.close(fig)
