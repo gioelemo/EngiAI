@@ -34,6 +34,7 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import seaborn as sns
 
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
 if _PROJECT_ROOT not in sys.path:
@@ -55,10 +56,26 @@ PROBLEM = "training_code_beams2d"
 # algorithm's grid, e.g. ``TC_ALGORITHM=diffusion_2d_cond python plot_training_code.py``
 # (figures land under a per-algorithm output dir via ``_out_dir``).
 ALGORITHM = os.environ.get("TC_ALGORITHM", "cgan_cnn_2d")
-RESULTS_MODELS = Path(__file__).parent.parent / "results" / "models"
+# Grid to read. Override for the 10-seed grid, e.g.
+# ``TC_RESULTS_MODELS=.../results/grid_100ep/models python plot_training_code.py``.
+RESULTS_MODELS = Path(
+    os.environ.get(
+        "TC_RESULTS_MODELS", str(Path(__file__).parent.parent / "results" / "models")
+    )
+)
 
-TIERS = ["t2", "t3", "t4"]  # t5 is stretch / not run
+TIERS = ["t2", "t3", "t4", "t4-func", "t5", "t5-func", "t6v2"]
 VERBOSITIES = ["terse", "verbose"]
+# Short axis labels for the tiers.
+_TIER_LABELS = {
+    "t2": "T2",
+    "t3": "T3",
+    "t4": "T4",
+    "t4-func": "T4-f",
+    "t5": "T5",
+    "t5-func": "T5-f",
+    "t6v2": "T6v2",
+}
 
 # (column, short label) for the six weighted scorer dimensions.
 DIMENSIONS = [
@@ -106,7 +123,9 @@ def _parse_cell_style(style: str) -> tuple[str, str] | None:
     """
     if "-" not in style:
         return None
-    tier, verbosity = style.split("-", 1)
+    tier, verbosity = style.rsplit(
+        "-", 1
+    )  # verbosity is the last segment (t4-func-terse)
     if tier not in TIERS or verbosity not in VERBOSITIES:
         return None
     return tier, verbosity
@@ -219,6 +238,113 @@ def fig_score_grid(df: pd.DataFrame, outdir: Path) -> None:
     ax.legend(loc="lower left", frameon=True, ncol=len(models))
     fig.tight_layout()
     save_figure(fig, "tc_score_grid.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 1b -- per-seed model-quality violins (the figure used in the paper)
+# --------------------------------------------------------------------------- #
+def fig_model_quality(df: pd.DataFrame, outdir: Path) -> None:
+    """Violin of per-seed graded model quality by tier (paper: ``tc_model_quality``).
+
+    One violin per (tier, model) with an inner median/IQR box and the individual
+    seeds overlaid as points. This is the figure the paper uses; the bar view
+    (:func:`fig_score_grid`) is kept as an alternative to choose between later.
+    """
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    sub = df[(df["verbosity"] == "terse") & (df["tier"].isin(TIERS))].copy()
+    if sub.empty:
+        return
+    sub["tier_label"] = sub["tier"].map(_TIER_LABELS)
+    order = [_TIER_LABELS[t] for t in TIERS if t in set(sub["tier"])]
+    palette = _model_colors(models)
+    fig, ax = plt.subplots(figsize=PLOT_STYLE["figsize_full_width"])
+    sns.violinplot(
+        data=sub,
+        x="tier_label",
+        y="model_quality_score",
+        hue="model",
+        order=order,
+        hue_order=models,
+        palette=palette,
+        inner="box",
+        density_norm="width",
+        cut=0,
+        linewidth=0.7,
+        ax=ax,
+    )
+    sns.stripplot(
+        data=sub,
+        x="tier_label",
+        y="model_quality_score",
+        hue="model",
+        order=order,
+        hue_order=models,
+        dodge=True,
+        size=2.2,
+        jitter=0.12,
+        palette=dict.fromkeys(models, "black"),
+        alpha=0.45,
+        ax=ax,
+        legend=False,
+    )
+    ax.axhline(1.0, ls=":", color="gray", lw=0.6)
+    ax.set_ylim(-0.04, 1.06)
+    ax.set_xlabel("tier")
+    ax.set_ylabel("graded model quality")
+    ax.legend(title="", loc="lower left", fontsize=6, ncol=len(models))
+    fig.tight_layout()
+    save_figure(fig, "tc_model_quality.png", outdir)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------- #
+# Figure 1c -- canonical vs functional model quality (paper: tc_two_track)
+# --------------------------------------------------------------------------- #
+def fig_two_track(df: pd.DataFrame, outdir: Path) -> None:
+    """Canonical vs functional model quality for T4/T5 (paper: ``tc_two_track``).
+
+    A slopegraph: for each model and each of T4/T5, a segment from the canonical
+    score to the functional-track score. The functional track rescues load-contract
+    failures (GPT-5-mini T4) and exposes sampler collapse (GPT-5-mini T5).
+    """
+    setup_style()
+    models = _model_order(df["model"].unique().tolist())
+    colors = _model_colors(models)
+    sub = df[df["verbosity"] == "terse"]
+    pairs = [("t4", "t4-func", "T4", "-"), ("t5", "t5-func", "T5", "--")]
+
+    def _mq(model: str, tier: str) -> float:
+        vals = sub[(sub["model"] == model) & (sub["tier"] == tier)][
+            "model_quality_score"
+        ].dropna()
+        return float(vals.mean()) if len(vals) else float("nan")
+
+    fig, ax = plt.subplots(figsize=PLOT_STYLE["figsize_single_col_tall"])
+    for m in models:
+        for canon, func, lab, ls in pairs:
+            c, f = _mq(m, canon), _mq(m, func)
+            if np.isnan(c) or np.isnan(f):
+                continue
+            ax.plot(
+                [0, 1],
+                [c, f],
+                marker="o",
+                ms=5,
+                lw=1.5,
+                ls=ls,
+                color=colors[m],
+                label=f"{m} {lab}",
+            )
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(["Canonical", "Functional"])
+    ax.set_xlim(-0.25, 1.25)
+    ax.set_ylim(-0.04, 1.06)
+    ax.set_ylabel("graded model quality")
+    ax.legend(fontsize=5.5, loc="center left", frameon=True)
+    fig.tight_layout()
+    save_figure(fig, "tc_two_track.png", outdir)
     plt.close(fig)
 
 
@@ -785,9 +911,11 @@ def main() -> None:
     fig_tier_explainer(
         outdir, with_t1=True, with_t5=True, with_t6=True
     )  # + T6 open synthesis
-    fig_score_grid(df, outdir)
+    fig_model_quality(df, outdir)  # paper figure (violin)
+    fig_two_track(df, outdir)  # paper figure (canonical vs functional)
+    fig_score_grid(df, outdir)  # alternative: bar/column view
     fig_dimension_heatmap(df, outdir)
-    fig_eval_two_track(df, outdir)
+    fig_eval_two_track(df, outdir)  # alternative: job/quality heatmap
     fig_mmd_baseline(cells, outdir)
     fig_self_correction(df, outdir)
     fig_mmd_variance(cells, outdir)
