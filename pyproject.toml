@@ -214,6 +214,8 @@ max-args = 5
 "benchmarks/shared/prompt_generation.py" = ["PLR0913"]
 # Plot scripts use sys.path guard before benchmarks.* imports for standalone execution
 "benchmarks/evaluations/plots/*.py" = ["E402"]
+# Stats scripts use the same sys.path guard before benchmarks.* imports
+"benchmarks/evaluations/stats/*.py" = ["E402"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "services"]
