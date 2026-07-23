@@ -410,6 +410,12 @@ def _cell_rng(cell_key: str, rng_seed: int) -> np.random.Generator:
     )
 
 
+def _finite(series: pd.Series) -> np.ndarray:
+    """Series -> float array with NaN / inf dropped (missing composites, etc.)."""
+    arr = series.to_numpy(dtype=float)
+    return arr[np.isfinite(arr)]
+
+
 def per_cell_table(
     df: pd.DataFrame,
     cfg: StatsConfig,
@@ -427,28 +433,46 @@ def per_cell_table(
         # tests align on replicate means via cell_series(). For the current grids
         # the replicate key is unique per cell so the two populations coincide; if
         # a cell ever holds >1 row per replicate they would differ by design.
-        vals = sub[cfg.composite_col].to_numpy(dtype=float)
-        rng = _cell_rng(str(sub["cell"].iloc[0]), rng_seed)
-        med_lo, med_hi = bootstrap_ci(vals, np.median, n_boot, alpha, rng)
-        mean_lo, mean_hi = bootstrap_ci(vals, np.mean, n_boot, alpha, rng)
+        # Drop non-finite composites (load_grid warns about these): a cell that is
+        # entirely missing gets NaN stats without hitting bootstrap/percentile,
+        # which would otherwise raise a DegenerateDataWarning on all-NaN input.
+        vals = _finite(sub[cfg.composite_col])
         rec: dict[str, object] = dict(
             zip(["model", *cfg.condition_cols], key_tuple, strict=True)
         )
-        rec.update(
-            n=int(vals.size),
-            s_tc_mean=float(np.mean(vals)),
-            s_tc_mean_ci_lo=mean_lo,
-            s_tc_mean_ci_hi=mean_hi,
-            s_tc_median=float(np.median(vals)),
-            s_tc_median_ci_lo=med_lo,
-            s_tc_median_ci_hi=med_hi,
-            s_tc_iqr=float(np.subtract(*np.percentile(vals, [75, 25]))),
-        )
+        if vals.size == 0:
+            nan = float("nan")
+            rec.update(
+                n=0,
+                s_tc_mean=nan,
+                s_tc_mean_ci_lo=nan,
+                s_tc_mean_ci_hi=nan,
+                s_tc_median=nan,
+                s_tc_median_ci_lo=nan,
+                s_tc_median_ci_hi=nan,
+                s_tc_iqr=nan,
+            )
+        else:
+            rng = _cell_rng(str(sub["cell"].iloc[0]), rng_seed)
+            med_lo, med_hi = bootstrap_ci(vals, np.median, n_boot, alpha, rng)
+            mean_lo, mean_hi = bootstrap_ci(vals, np.mean, n_boot, alpha, rng)
+            rec.update(
+                n=int(vals.size),
+                s_tc_mean=float(np.mean(vals)),
+                s_tc_mean_ci_lo=mean_lo,
+                s_tc_mean_ci_hi=mean_hi,
+                s_tc_median=float(np.median(vals)),
+                s_tc_median_ci_lo=med_lo,
+                s_tc_median_ci_hi=med_hi,
+                s_tc_iqr=float(np.subtract(*np.percentile(vals, [75, 25]))),
+            )
         if cfg.quality_col and q_name:
-            q_vals = sub[cfg.quality_col].to_numpy(dtype=float)
-            rec[f"{q_name}_mean"] = float(np.mean(q_vals))
+            q_vals = _finite(sub[cfg.quality_col])
+            rec[f"{q_name}_mean"] = (
+                float(np.mean(q_vals)) if q_vals.size else float("nan")
+            )
             rec[f"{q_name}_std"] = (
-                float(np.std(q_vals, ddof=1)) if vals.size > 1 else 0.0
+                float(np.std(q_vals, ddof=1)) if q_vals.size > 1 else 0.0
             )
         if cfg.graded_col:
             rec["n_graded"] = int(sub[cfg.graded_col].fillna(False).sum())
