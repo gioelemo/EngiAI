@@ -188,6 +188,17 @@ def load_grid(
         df["_replicate"] = df[cfg.replicate_cols[0]]
     else:
         df["_replicate"] = df[cfg.replicate_cols].apply(tuple, axis=1)
+    # Fail loudly if the composite is missing anywhere: a crashed job is a real 0
+    # (job_completed=0), never NaN, so a NaN here means a broken/absent field
+    # rather than a legitimate failure -- and it would slip through the bootstrap
+    # degeneracy guard as a silent NaN CI.
+    n_missing = int(df[cfg.composite_col].isna().sum())
+    if n_missing:
+        warnings.warn(
+            f"{n_missing}/{len(df)} rows have a missing {cfg.composite_col} "
+            "(expected a real 0 for failures, not NaN); those cells get NaN stats.",
+            stacklevel=2,
+        )
     # Drift guard only makes sense for a linear composite (subscore_weights given).
     if cfg.subscore_weights:
         df["s_tc_recomputed"] = reweight(df, cfg.subscore_weights)
@@ -298,7 +309,7 @@ def friedman_page(
     trend with columns ordered easy->hard, pass ``[k, k-1, ..., 1]``). A fully
     saturated matrix (all equal) is undefined -> NaNs.
     """
-    out: dict[str, float | str] = {}
+    out: dict[str, float | str] = {"note": ""}  # keep the column present on every path
     if float(np.ptp(matrix)) <= _ZERO_TOL:
         return {
             "friedman_stat": float("nan"),
@@ -404,6 +415,11 @@ def per_cell_table(
     q_name = cfg.quality_col.replace("_score", "") if cfg.quality_col else None
     for keys, sub in df.groupby(["model", *cfg.condition_cols], sort=True):
         key_tuple = keys if isinstance(keys, tuple) else (keys,)
+        # Per-cell uncertainty is intentionally bootstrapped over every raw
+        # observation in the cell (the full trial spread), whereas the paired
+        # tests align on replicate means via cell_series(). For the current grids
+        # the replicate key is unique per cell so the two populations coincide; if
+        # a cell ever holds >1 row per replicate they would differ by design.
         vals = sub[cfg.composite_col].to_numpy(dtype=float)
         rng = _cell_rng(str(sub["cell"].iloc[0]), rng_seed)
         med_lo, med_hi = bootstrap_ci(vals, np.median, n_boot, alpha, rng)
@@ -674,23 +690,38 @@ def run_all(
 
 
 def write_summary(
-    out_dir: Path, tables: dict[str, pd.DataFrame], cfg: StatsConfig, title: str
+    out_dir: Path,
+    tables: dict[str, pd.DataFrame],
+    cfg: StatsConfig,
+    title: str,
+    alpha: float = 0.05,
 ) -> str:
-    """Human-readable headline + paste-ready sentences for the paper."""
+    """Human-readable headline + paste-ready sentences for the paper.
+
+    The replicate label and CI level are derived from the config / ``alpha`` so
+    the pasted sentences stay correct across adapters (the hpc / workflow n is
+    per sample, not per seed) and non-default confidence levels.
+    """
     per_cell = tables["per_cell_ci"]
     trend = tables["trend_tests"]
     pair = tables["pairwise_tests"]
     disc = tables["discrimination"]
     wsens = tables["weight_sensitivity"]
     ladder_label = "-".join(cfg.condition_cols)
+    rep_label = "+".join(
+        cfg.replicate_cols
+    )  # "seed" | "example_id" | "seed+example_id"
+    ci_pct = f"{100 * (1 - alpha):.0f}%"
 
     lines: list[str] = [f"# {title}\n"]
     n_range = (
         f"{per_cell['n'].min()}-{per_cell['n'].max()}" if not per_cell.empty else "?"
     )
-    lines.append(f"Cells: {len(per_cell)} | seeds per cell: {n_range}\n")
+    lines.append(f"Cells: {len(per_cell)} | n per cell ({rep_label}): {n_range}\n")
 
-    lines.append("## P4.1 -- uncertainty (bootstrap 95% CI on median composite)\n")
+    lines.append(
+        f"## P4.1 -- uncertainty (bootstrap {ci_pct} CI on median composite)\n"
+    )
     for _, r in per_cell.iterrows():
         cond = "-".join(str(r[c]) for c in cfg.condition_cols)
         lines.append(

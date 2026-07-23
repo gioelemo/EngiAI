@@ -116,7 +116,11 @@ def main() -> None:
     out_dir = args.out or (args.grid / f"stats_workflow_{args.problem}")
     sc.write_tables(out_dir, tables)
     summary = sc.write_summary(
-        out_dir, tables, cfg, title=f"STL-workflow statistics ({args.problem})"
+        out_dir,
+        tables,
+        cfg,
+        title=f"STL-workflow statistics ({args.problem})",
+        alpha=args.alpha,
     )
 
     print(summary)

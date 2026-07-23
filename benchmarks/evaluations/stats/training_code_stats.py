@@ -152,6 +152,7 @@ def main() -> None:
         tables,
         cfg,
         title=f"Training-code statistics ({args.algorithm}, {args.verbosity})",
+        alpha=args.alpha,
     )
 
     print(summary)

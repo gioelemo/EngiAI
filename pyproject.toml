@@ -41,7 +41,7 @@ dependencies = [
     "pyyaml>=6.0",
     "python-dotenv==1.2.2",
     "requests==2.32.5",
-    "scipy",
+    "scipy>=1.11",  # stats.false_discovery_control (BH) requires >= 1.11
     "sqlalchemy==2.0.50",
     "st-copy==1.1.2",
     "streamlit==1.58.0",

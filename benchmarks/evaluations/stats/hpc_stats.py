@@ -85,7 +85,11 @@ def main() -> None:
     out_dir = args.out or (args.grid / "stats_hpc")
     sc.write_tables(out_dir, tables)
     summary = sc.write_summary(
-        out_dir, tables, CONFIG, title="HPC-workflow statistics (hpc_train_beams2d)"
+        out_dir,
+        tables,
+        CONFIG,
+        title="HPC-workflow statistics (hpc_train_beams2d)",
+        alpha=args.alpha,
     )
 
     print(summary)
