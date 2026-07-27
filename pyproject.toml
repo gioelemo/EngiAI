@@ -60,7 +60,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "mypy",
-  "ruff>=0.14.0",
+  "ruff>=0.16.0,<0.17",
   "pre-commit",
   "types-requests",
 ]
@@ -77,7 +77,7 @@ docs = [
 ]
 all = [
   "mypy",
-  "ruff>=0.14.0",
+  "ruff>=0.16.0,<0.17",
   "pre-commit",
   "types-requests",
   "pytest>=8.0.0",
@@ -177,6 +177,7 @@ ignore = [
     "D105",  # Missing docstring in magic method
     "D107",  # Missing docstring in __init__
     "TRY003", # long messages outside the exception class
+    "PLR0917", # too-many-positional-arguments (stabilized out of preview in ruff 0.16; pervasive in existing signatures, sibling PLR0913 already tolerated)
 ]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.

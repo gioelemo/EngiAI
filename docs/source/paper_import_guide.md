@@ -370,7 +370,7 @@ mmore_client = MMOREClient()
 results = mmore_client.retrieve(
     query="FEA optimization",
     file_ids=["papers_subfolder_paper1", "papers_subfolder_paper2"],
-    max_matches=5
+    max_matches=5,
 )
 ```
 
@@ -567,9 +567,7 @@ Use the importer in your own scripts:
 ```python
 from scripts.import_local_papers import LocalPaperImporter
 
-importer = LocalPaperImporter(
-    source_dir="/path/to/papers"
-)
+importer = LocalPaperImporter(source_dir="/path/to/papers")
 
 stats = importer.run(dry_run=False, max_files=10)
 print(f"Imported {stats['successful']} files")

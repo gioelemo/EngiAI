@@ -339,7 +339,8 @@ Ensure `sys.path` is set correctly in `conf.py`:
 
 ```python
 from pathlib import Path
-sys.path.insert(0, str(Path('../..').resolve()))
+
+sys.path.insert(0, str(Path("../..").resolve()))
 ```
 
 ### Theme not found
