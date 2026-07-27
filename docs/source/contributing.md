@@ -138,10 +138,11 @@ You **don't need** to edit:
 @pytest.mark.parametrize("problem_id", ["beams2d", "yournewproblem"])
 def test_new_problem(problem_id):
     from src.tools.problems import PROBLEM_CLASSES
+
     problem_class = PROBLEM_CLASSES[problem_id]
     problem = problem_class()
     assert problem is not None
-    assert hasattr(problem, 'objectives')
+    assert hasattr(problem, "objectives")
 ```
 
 ## Code Style
@@ -153,10 +154,9 @@ Follow PEP 8 and use type hints:
 ```python
 from typing import List, Optional
 
+
 def process_data(
-    data: List[float],
-    threshold: float = 0.5,
-    normalize: bool = True
+    data: List[float], threshold: float = 0.5, normalize: bool = True
 ) -> Optional[List[float]]:
     """Process input data with optional normalization.
 
@@ -205,24 +205,29 @@ Use pytest fixtures and parametrization:
 import pytest
 from src.agents import EngineeringAgent
 
+
 @pytest.fixture
 def agent():
     return EngineeringAgent()
+
 
 def test_optimization(agent):
     # Works with any problem type from the registry
     result = agent.optimize(problem="beams2d")
     assert result is not None
 
+
 @pytest.mark.parametrize("volfrac", [0.3, 0.4, 0.5])
 def test_volume_fractions(agent, volfrac):
     result = agent.optimize(config={"volfrac": volfrac})
     assert result["volfrac"] == volfrac
 
+
 @pytest.mark.parametrize("problem_type", ["beams2d", "photonics2d"])
 def test_all_problem_types(problem_type):
     # System automatically adapts to any registered problem
     from src.tools.problems import PROBLEM_CLASSES
+
     problem_class = PROBLEM_CLASSES[problem_type]
     problem = problem_class()
     assert problem is not None

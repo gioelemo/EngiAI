@@ -43,10 +43,7 @@ The MMORE client provides direct access to the document retrieval service:
 from src.tools import MMOREClient
 
 mmore = MMOREClient()
-results = mmore.retrieve(
-    query="What is topology optimization?",
-    max_matches=5
-)
+results = mmore.retrieve(query="What is topology optimization?", max_matches=5)
 ```
 
 ### RAG tool functions (created via factory)
@@ -71,10 +68,12 @@ Submit a SLURM job script to the cluster.
 ```python
 from src.tools.hpc import submit_slurm_job
 
-result = submit_slurm_job.invoke({
-    "slurm_file": "#!/bin/bash\n#SBATCH --job-name=test\npython train.py",
-    "host_alias": "euler",
-})
+result = submit_slurm_job.invoke(
+    {
+        "slurm_file": "#!/bin/bash\n#SBATCH --job-name=test\npython train.py",
+        "host_alias": "euler",
+    }
+)
 ```
 
 ### `get_slurm_job_status`
@@ -117,11 +116,13 @@ Run topology optimization on an EngiBench problem.
 ```python
 from src.tools import optimize_design
 
-result = optimize_design.invoke({
-    "problem_type": "beams2d",
-    "volfrac": 0.3,
-    "forcedist": 0.5,
-})
+result = optimize_design.invoke(
+    {
+        "problem_type": "beams2d",
+        "volfrac": 0.3,
+        "forcedist": 0.5,
+    }
+)
 ```
 
 ### All EngiBench tools
@@ -160,17 +161,19 @@ Convert a 2D design to STL format for 3D printing. Uses [xeltofab](https://xel-t
 ```python
 from src.tools import convert_design_to_stl
 
-result = convert_design_to_stl.invoke({
-    "npy_file_path": "outputs/design.npy",
-    "scale_xy": 1.0,
-    "scale_z": 10.0,
-    "mirror_y": False,
-    "threshold": 0.5,
-    # Optional xeltofab pre-processing:
-    "smooth_sigma": 0.0,          # Gaussian smoothing sigma (0 = off)
-    "fill_holes": False,          # close single-pixel pinholes
-    "min_component_area": 0,      # drop disconnected blobs smaller than this many pixels
-})
+result = convert_design_to_stl.invoke(
+    {
+        "npy_file_path": "outputs/design.npy",
+        "scale_xy": 1.0,
+        "scale_z": 10.0,
+        "mirror_y": False,
+        "threshold": 0.5,
+        # Optional xeltofab pre-processing:
+        "smooth_sigma": 0.0,  # Gaussian smoothing sigma (0 = off)
+        "fill_holes": False,  # close single-pixel pinholes
+        "min_component_area": 0,  # drop disconnected blobs smaller than this many pixels
+    }
+)
 ```
 
 ## CLI Tools
@@ -193,12 +196,14 @@ Used by the engineering agent when a user's request does not specify required nu
 ```python
 from src.tools.human_input import ask_human_for_clarification
 
-ask_human_for_clarification.invoke({
-    "clarification_request": (
-        "What volume fraction should I use for this beam design? "
-        "Please specify a value between 0.1 and 0.9."
-    ),
-})
+ask_human_for_clarification.invoke(
+    {
+        "clarification_request": (
+            "What volume fraction should I use for this beam design? "
+            "Please specify a value between 0.1 and 0.9."
+        ),
+    }
+)
 ```
 
 ## Next Steps

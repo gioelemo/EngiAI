@@ -279,10 +279,10 @@ def _handle_openai_error(e: Exception, operation: str) -> None:
             f"⚠️ OpenAI quota exceeded. Voice {operation} disabled for this message."
         )
     elif "Unauthorized" in error_str or "401" in error_str:
-        logger.exception("OpenAI authentication failed")
+        logger.error("OpenAI authentication failed")
         st.error("❌ OpenAI API authentication failed. Check your API key.")
     else:
-        logger.exception(f"OpenAI {operation} failed")
+        logger.error(f"OpenAI {operation} failed")
         st.warning(
             f"⚠️ Voice {operation} failed. Please try again or type your message."
         )

@@ -201,6 +201,7 @@ curl http://localhost:8765/sse
 from prusa_mcp_server.client import PrusaMCPClient
 import asyncio
 
+
 async def test():
     client = PrusaMCPClient("http://localhost:8765")
 
@@ -211,6 +212,7 @@ async def test():
     # List tools
     tools = await client.list_tools()
     print(f"Available tools: {[t.name for t in tools]}")
+
 
 asyncio.run(test())
 ```

@@ -184,11 +184,7 @@ from benchmarks.evaluations.evaluate_agent import run_evaluation
 weave.init("engiai-benchmarks")
 
 # Run evaluation
-results = run_evaluation(
-    problem="beams2d",
-    num_samples=10,
-    scorer="generic"
-)
+results = run_evaluation(problem="beams2d", num_samples=10, scorer="generic")
 
 print(f"Average compliance: {results['avg_compliance']}")
 ```
@@ -302,6 +298,7 @@ Use the `@weave.op()` decorator for custom traced operations:
 
 ```python
 import weave
+
 
 @weave.op()
 def custom_optimization(design: dict, constraints: dict) -> dict:
