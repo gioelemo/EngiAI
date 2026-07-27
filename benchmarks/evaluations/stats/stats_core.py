@@ -164,14 +164,15 @@ def load_grid(
         parsed = _parse_cell_path(models_root, path)
         if parsed is None:
             continue
-        problem, algorithm, _style, _rag = parsed
+        problem, algorithm, _style, rag = parsed
         if problem != cfg.problem:
             continue
         if cfg.algorithm is not None and algorithm != cfg.algorithm:
             continue
-        records.extend(
-            {c: row.get(c) for c in columns} for row in json.loads(path.read_text())
-        )
+        for row in json.loads(path.read_text()):
+            rec = {c: row.get(c) for c in columns}
+            rec["rag"] = rag  # RAG condition from the path (no_rag/empty_rag/rag)
+            records.append(rec)
     if not records:
         raise SystemExit(
             f"no {DESIGN_DATA} rows for problem={cfg.problem!r} (algorithm={cfg.algorithm!r}) under {models_root}"
