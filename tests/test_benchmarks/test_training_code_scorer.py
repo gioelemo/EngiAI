@@ -12,11 +12,13 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from benchmarks.shared.scorers.training_code_scorer import (
     _DEFAULT_PROBLEM_TYPE,
+    _PROBLEMS_DIR,
     _WEIGHTS,
     _baseline_dir,
     _baseline_mmd,
     _cgan_reference_template,
     _parse_dict,
+    _safe_problem_type,
     score_training_code,
 )
 
@@ -43,6 +45,26 @@ def test_baseline_mmd_reads_committed_beams2d_baseline():
 def test_baseline_mmd_missing_problem_baseline_is_none():
     """A problem with no committed baseline yet -> None (ungraded liveness fallback)."""
     assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 1) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "bad", ["../../etc/passwd", "a/b", "/abs", "..", ".", "", "foo/../bar"]
+)
+def test_problem_type_path_traversal_is_rejected(bad):
+    """A crafted problem_type can't escape benchmarks/problems/ when reading files."""
+    assert _safe_problem_type(bad) == _DEFAULT_PROBLEM_TYPE
+    # The resolved paths stay under the problems dir (no traversal).
+    for path in (_baseline_dir(bad), _cgan_reference_template(bad)):
+        assert _PROBLEMS_DIR.resolve() in path.resolve().parents
+
+
+@pytest.mark.unit
+def test_safe_problem_type_passes_valid_segment():
+    """A normal registry key is returned unchanged."""
+    assert (
+        _safe_problem_type("training_code_photonics2d") == "training_code_photonics2d"
+    )
 
 
 def _tool_msg(name: str, payload: dict) -> ToolMessage:

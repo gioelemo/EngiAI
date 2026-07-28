@@ -88,12 +88,34 @@ _PROBLEMS_DIR = Path(__file__).resolve().parents[3] / "benchmarks" / "problems"
 _DEFAULT_PROBLEM_TYPE = "training_code_beams2d"
 
 
+def _safe_problem_type(problem_type: str) -> str:
+    """Validate ``problem_type`` is a single, safe path segment.
+
+    ``problem_type`` names an on-disk dir under ``benchmarks/problems/`` and is
+    interpolated into paths we ``read_text``. In a real run it is a registry key
+    (constrained by the eval CLI ``choices``), but guard against a crafted/buggy
+    value with path separators or ``..`` escaping the problems dir: fall back to the
+    default with a warning rather than reading an arbitrary file.
+    """
+    if problem_type not in {"", ".", ".."} and Path(problem_type).parts == (
+        problem_type,
+    ):
+        return problem_type
+    logger.warning(
+        "Invalid problem_type=%r (not a single path segment); falling back to %s.",
+        problem_type,
+        _DEFAULT_PROBLEM_TYPE,
+    )
+    return _DEFAULT_PROBLEM_TYPE
+
+
 def _cgan_reference_template(problem_type: str) -> Path:
     """The engiopt cgan reference the T6 "open synthesis" tier must NOT reproduce.
 
     Structural novelty of the final candidate vs this file is a recorded diagnostic
     (``code_novelty``), NOT a gate and NOT in the composite.
     """
+    problem_type = _safe_problem_type(problem_type)
     return _PROBLEMS_DIR / problem_type / "templates" / "cgan_cnn_2d" / "cgan_cnn_2d.py"
 
 
@@ -104,6 +126,7 @@ def _baseline_dir(problem_type: str) -> Path:
     graded against the ``mmd`` column of the row matching THIS run's
     (algorithm, seed).
     """
+    problem_type = _safe_problem_type(problem_type)
     return _PROBLEMS_DIR / problem_type / "data" / "baseline"
 
 
