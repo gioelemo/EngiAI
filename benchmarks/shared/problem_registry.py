@@ -360,6 +360,50 @@ PROBLEMS: dict[str, ProblemConfig] = {
         },
         prompt_file_template="training_code_beams2d_prompts_5_samples_{split}_{style}.json",
     ),
+    # Second training-code problem, added to widen the authoring benchmark beyond a
+    # single problem. Deliberately a CLONE of training_code_beams2d apart from the
+    # name + prompt-file stem: the training-code archetype's conditions
+    # (seed/tier/verbosity) and scoring weights are problem-agnostic, and the
+    # prompts name no problem (the harness injects TRAINING_CODE_PROBLEM_ID). This
+    # keeps beams2d and photonics2d methodologically comparable — the only run-time
+    # difference is which problem the harness targets.
+    "training_code_photonics2d": ProblemConfig(
+        name="training_code_photonics2d",
+        dataset_name="",  # Handcrafted tier prompts — no HuggingFace sampling
+        design_field="optimal_design",
+        tool_name="write_training_script",
+        objectives=[],  # Model quality scored by the training_code scorer
+        primary_scorer="training_code",
+        conditions=[
+            ConditionConfig(
+                name="seed",
+                field_name="seed",
+                constraint_type="none",
+                aliases=["training_seed"],
+            ),
+            ConditionConfig(
+                name="tier",
+                field_name="tier",
+                constraint_type="none",
+                aliases=["difficulty_tier"],
+            ),
+            ConditionConfig(
+                name="verbosity",
+                field_name="verbosity",
+                constraint_type="none",
+                aliases=["contract_verbosity"],
+            ),
+        ],
+        score_categories={
+            "model_quality": {"weight": 0.55, "model_quality_score": 1.0},
+            "code_quality": {"weight": 0.15, "code_quality_score": 1.0},
+            "job_completion": {"weight": 0.10, "job_completed": 1.0},
+            "dryrun": {"weight": 0.10, "dryrun_passed": 1.0},
+            "syntax": {"weight": 0.05, "syntax_valid": 1.0},
+            "slurm_accepted": {"weight": 0.05, "slurm_accepted": 1.0},
+        },
+        prompt_file_template="training_code_photonics2d_prompts_5_samples_{split}_{style}.json",
+    ),
 }
 
 

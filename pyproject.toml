@@ -123,6 +123,7 @@ exclude = [
     # (intentionally mirrors engiopt's style) and the blanked variants derived
     # from it. Static content, not project code.
     "benchmarks/problems/training_code_beams2d/templates",
+    "benchmarks/problems/training_code_photonics2d/templates",
 ]
 
 # Same as Black.
@@ -285,6 +286,7 @@ exclude = [
   # Benchmark template artifacts (renamed/region-tagged source-of-truth +
   # blanked variants); static content, not project code.
   "benchmarks/problems/training_code_beams2d/templates",
+  "benchmarks/problems/training_code_photonics2d/templates",
 ]
 enableTypeIgnoreComments = true
 reportMissingImports = "none"
@@ -308,6 +310,7 @@ exclude = [
   "benchmarks/shared/metrics.py",
   "benchmarks/spikes",
   "benchmarks/problems/training_code_beams2d/templates",
+  "benchmarks/problems/training_code_photonics2d/templates",
 ]
 [[tool.mypy.overrides]]
 module = [
