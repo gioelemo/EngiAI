@@ -1,10 +1,11 @@
 # `cgan_cnn_2d` template
 
 Source-of-truth template for the `cgan_cnn_2d` algorithm of the
-`training_code_beams2d` benchmark (the default algorithm; see
-`../diffusion_2d_cond/` for the conditional-diffusion one). The capability-ladder
-tiers all blank from this single file, so adding or changing a tier is "pick a
-region set" rather than "hand-author another blanked file".
+`training_code_photonics2d` benchmark (this problem runs the cGAN algorithm only,
+so unlike `training_code_beams2d` there is no sibling `diffusion_2d_cond/`
+template here). The capability-ladder tiers all blank from this single file, so
+adding or changing a tier is "pick a region set" rather than "hand-author another
+blanked file".
 
 ## Contents
 
