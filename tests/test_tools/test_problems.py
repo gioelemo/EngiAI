@@ -27,8 +27,24 @@ def test_harness_problem_id_env_override(monkeypatch):
 
 @pytest.mark.unit
 def test_harness_problem_id_empty_env_is_passthrough(monkeypatch):
-    """An empty env value behaves like unset (guards against blank exports)."""
+    """An empty or whitespace-only env value behaves like unset."""
     monkeypatch.setenv(PROBLEM_ID_ENV_VAR, "")
+    assert harness_problem_id("beams2d") == "beams2d"
+    monkeypatch.setenv(PROBLEM_ID_ENV_VAR, "   \n")
+    assert harness_problem_id("beams2d") == "beams2d"
+
+
+@pytest.mark.unit
+def test_harness_problem_id_strips_whitespace(monkeypatch):
+    """A valid value with surrounding whitespace (e.g. a shell export) is used."""
+    monkeypatch.setenv(PROBLEM_ID_ENV_VAR, "  photonics2d\n")
+    assert harness_problem_id("beams2d") == "photonics2d"
+
+
+@pytest.mark.unit
+def test_harness_problem_id_unsupported_falls_back(monkeypatch):
+    """An unsupported/typo value is ignored (warn) and the supplied value kept."""
+    monkeypatch.setenv(PROBLEM_ID_ENV_VAR, "photonics2")  # typo
     assert harness_problem_id("beams2d") == "beams2d"
 
 

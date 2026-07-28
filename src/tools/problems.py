@@ -45,16 +45,33 @@ def harness_problem_id(problem_id: str) -> str:
     contract validation, and model evaluation -- targets that problem without the
     prompt having to name it. Unset -> the tool/agent-supplied value (default
     ``beams2d``), so behaviour is unchanged when the harness does not set it.
+
+    The override is stripped and validated against :data:`SUPPORTED_PROBLEMS`; an
+    empty/whitespace or unsupported value (e.g. a typo in a manual export) is
+    ignored with a warning and the supplied ``problem_id`` is kept, rather than
+    silently binding the pipeline to a bogus problem.
     """
     override = os.getenv(PROBLEM_ID_ENV_VAR)
-    if override and override != problem_id:
+    override = override.strip() if override else ""
+    if not override:
+        return problem_id
+    if override not in SUPPORTED_PROBLEMS:
+        logger.warning(
+            "Ignoring %s=%r (not a supported problem: %s); using %r.",
+            PROBLEM_ID_ENV_VAR,
+            override,
+            ", ".join(SUPPORTED_PROBLEMS),
+            problem_id,
+        )
+        return problem_id
+    if override != problem_id:
         logger.debug(
             "%s overriding problem_id %r -> %r",
             PROBLEM_ID_ENV_VAR,
             problem_id,
             override,
         )
-    return override or problem_id
+    return override
 
 
 # Export problem classes for type hints
