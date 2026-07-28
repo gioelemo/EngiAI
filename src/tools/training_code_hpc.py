@@ -53,6 +53,7 @@ from src.tools.engiopt import (
     _resolve_slurm_config,
 )
 from src.tools.hpc import create_hpc_connection
+from src.tools.problems import harness_problem_id
 
 if TYPE_CHECKING:
     from src.tools.connection import HPCConnection
@@ -317,6 +318,10 @@ def generate_training_slurm(
         command, host_alias, message}``. On failure (missing file or SSH/upload
         error): ``{success: False, error, ...}``.
     """
+    # Harness lever: bind the run to the registered benchmark's problem so a
+    # problem-agnostic prompt still trains on the right problem. Unset -> the
+    # tool/agent-supplied value (default beams2d).
+    problem_id = harness_problem_id(problem_id)
     # Smoke/CI lever: cap the full-run epoch count without editing the prompt or the
     # agent's choice. Unset -> the agent-provided n_epochs (default 100 -- the budget
     # the official baselines use, matching the previous paper's HPC benchmark). The
@@ -511,6 +516,9 @@ def dryrun_training_script(
         On success: ``{success: True, job_id, slurm_file, algorithm, remote_script,
         host_alias, message}``. On failure: ``{success: False, error, ...}``.
     """
+    # Harness lever: bind the run to the registered benchmark's problem (see
+    # generate_training_slurm). Unset -> the tool/agent-supplied value.
+    problem_id = harness_problem_id(problem_id)
     result, hpc = _prepare_training_slurm(
         script_path,
         seed,

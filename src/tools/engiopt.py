@@ -10,12 +10,17 @@ import logging
 import os
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from langchain_core.tools import tool
 
 from src.tools.algorithms import SUPPORTED_ALGORITHMS
-from src.tools.problems import PROBLEM_CLASSES, ProblemId, SUPPORTED_PROBLEMS
+from src.tools.problems import (
+    PROBLEM_CLASSES,
+    ProblemId,
+    SUPPORTED_PROBLEMS,
+    harness_problem_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1926,6 +1931,11 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
     """
     import subprocess
     import sys
+
+    # Harness lever: the eval binds the run to the registered benchmark's problem
+    # (TRAINING_CODE_PROBLEM_ID) so a problem-agnostic prompt still evaluates on the
+    # right problem. Unset -> the tool/agent-supplied value (default beams2d).
+    problem_id = cast("ProblemId", harness_problem_id(problem_id))
 
     # Matrix isolation: the harness sets TRAINING_CODE_WANDB_PROJECT per cell so this
     # eval downloads the artifact from the SAME project the training run logged to

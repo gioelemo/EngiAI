@@ -828,6 +828,15 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
         "true" if args.problem.startswith(("hpc_train_", "training_code_")) else "false"
     )
 
+    # Bind the whole training-code pipeline (SLURM training, local dry-run, contract
+    # validation, model eval) to this benchmark's engibench problem, so the prompts can
+    # stay problem-agnostic and any registered training_code_* problem "just works".
+    # For training_code_beams2d this resolves to beams2d (the tool default) -> no change.
+    if args.problem.startswith("training_code_"):
+        os.environ["TRAINING_CODE_PROBLEM_ID"] = args.problem.removeprefix(
+            "training_code_"
+        )
+
     # Set results directory for evaluate_model tool so HPC training CSVs
     # land in the per-model/prompt-style directory instead of the flat results/ root.
     model_safe_env = (
