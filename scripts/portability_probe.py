@@ -24,10 +24,11 @@ problem. The outcome is one of:
 
 Each run mirrors the harness local dry-run invocation
 (``src/tools/training_code_gen.py::_run_local_dryrun``): ``--track --save-model
---batch-size 4 --sample-interval 1 --n-cpu 0`` under ``WANDB_MODE=offline`` in a
-throwaway cwd, so the sampler + checkpoint paths (where a baked-in shape surfaces)
-actually run. Emits a small markdown/csv table for the paper's portability
-footnote.
+--batch-size 4 --sample-interval 1`` under ``WANDB_MODE=offline`` in a throwaway
+cwd, so the sampler + checkpoint paths (where a baked-in shape surfaces) actually
+run. If a script's Args reject one of those flags, the run retries with just the
+core ``--problem-id/--n-epochs/--seed`` rather than counting it a crash. Emits a
+small markdown/csv table for the paper's portability footnote.
 
     python scripts/portability_probe.py \
         --scripts-dir outputs/training_scripts/t6v2 \
@@ -102,7 +103,10 @@ def _concise_error(stderr: str, stdout: str) -> str:
     line (``val_error: 0.31`` ...) can't masquerade as the crash reason.
     """
     source = stderr.strip() or stdout.strip()
-    lines = [ln.strip() for ln in source.splitlines() if ln.strip()]
+    # Strip rich/tyro box-border chars so a boxed message ("| ValueError: .. |")
+    # yields the message, and a pure border line ("|___|") drops out entirely.
+    box = "╭╮╰╯│─├┤┌┐└┘ \t"
+    lines = [stripped for ln in source.splitlines() if (stripped := ln.strip(box))]
     for ln in reversed(lines):
         if any(tok in ln for tok in _EXC_LINE) and ":" in ln:
             return ln[:200]
@@ -116,40 +120,39 @@ def _shape_or_other(error: str) -> str:
     )
 
 
-def _run_once(  # noqa: PLR0913
-    abs_script: str,
-    problem_id: str,
-    *,
-    n_epochs: int,
-    seed: int,
-    timeout_s: float,
-    cwd: str,
-) -> tuple[int | None, str, str]:
-    """Run one script on one problem in an isolated cwd, mirroring the harness
-    local dry-run (``_run_local_dryrun``) so the sampler/checkpoint paths run.
+# The core CLI contract every authored script keeps (from the boilerplate Args).
+def _core_argv(problem_id: str, n_epochs: int, seed: int) -> list[str]:
+    return [
+        "--problem-id",
+        problem_id,
+        "--n-epochs",
+        str(n_epochs),
+        "--seed",
+        str(seed),
+    ]
 
-    Returns ``(returncode, stderr, stdout)``; ``returncode`` is ``None`` on timeout.
+
+# Extra flags that mirror the harness dry-run so the sampler (B7 -> draw_batch ->
+# B6) + checkpoint (B8) paths -- where a baked-in shape surfaces -- actually run.
+# Not '--n-cpu': the harness adds it only conditionally and the T6v2 boilerplate
+# Args omit it, so forcing it would make tyro reject every script.
+_EXERCISE_ARGV = [
+    "--track",
+    "--save-model",
+    "--batch-size",
+    "4",
+    "--sample-interval",
+    "1",
+]
+
+
+def _exec(cmd: list[str], *, timeout_s: float, cwd: str) -> tuple[int | None, str, str]:
+    """Run ``cmd`` in ``cwd`` (offline wandb, MPS->CPU fallback). Returns
+    ``(returncode, stderr, stdout)``; ``returncode`` is ``None`` on timeout.
+
     Uses a new process session so a timeout kills the whole group -- authored
     scripts spawn DataLoader workers that ``subprocess`` alone would orphan.
     """
-    cmd = [
-        sys.executable,
-        abs_script,
-        "--problem-id",
-        problem_id,
-        "--track",  # offline via WANDB_MODE below -- no auth, exercises B8
-        "--save-model",
-        "--seed",
-        str(seed),
-        "--n-epochs",
-        str(n_epochs),
-        "--batch-size",
-        "4",
-        "--sample-interval",  # fire B7 image-grid -> draw_batch -> B6 on batch 1
-        "1",
-        "--n-cpu",
-        "0",  # single-process loading (macOS spawn worker guard)
-    ]
     env = {**os.environ, "WANDB_MODE": "offline", "WANDB_SILENT": "true"}
     env.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     proc = subprocess.Popen(
@@ -170,6 +173,25 @@ def _run_once(  # noqa: PLR0913
         return None, "", ""
     else:
         return proc.returncode, err, out
+
+
+def _run_once(  # noqa: PLR0913
+    abs_script: str,
+    problem_id: str,
+    *,
+    n_epochs: int,
+    seed: int,
+    timeout_s: float,
+    cwd: str,
+) -> tuple[int | None, str, str]:
+    """Run a script on a problem with the sampler-exercising flags; if the script's
+    Args reject one of them, retry with just the core flags rather than counting a
+    CLI mismatch as a crash."""
+    base = [sys.executable, abs_script, *_core_argv(problem_id, n_epochs, seed)]
+    rc, err, out = _exec([*base, *_EXERCISE_ARGV], timeout_s=timeout_s, cwd=cwd)
+    if rc not in (0, None) and "nrecognized" in (err + out).lower():
+        rc, err, out = _exec(base, timeout_s=timeout_s, cwd=cwd)
+    return rc, err, out
 
 
 def probe_script(  # noqa: PLR0913

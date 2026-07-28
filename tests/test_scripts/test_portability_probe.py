@@ -107,6 +107,26 @@ def test_other_crash_when_target_error_is_not_a_shape(tmp_path):
 
 
 @pytest.mark.unit
+def test_exercise_flags_rejected_falls_back_to_core(tmp_path):
+    """A script whose Args lack --sample-interval etc. is retried with core flags,
+    not counted as a crash."""
+    minimal = (
+        "import argparse\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--problem-id')\n"
+        "p.add_argument('--n-epochs', type=int)\n"
+        "p.add_argument('--seed', type=int)\n"
+        "args = p.parse_args()\n"
+        "print(f'ran {args.problem_id}')\n"
+    )
+    path = tmp_path / "minimal.py"
+    path.write_text(minimal)
+    r = _probe(path)
+    assert r.category == "transfers"
+    assert r.source_ok and r.target_ok
+
+
+@pytest.mark.unit
 def test_timeout_on_control(tmp_path):
     script = _write(tmp_path, "slow.py", "import time\ntime.sleep(10)\n")
     r = probe_script(
