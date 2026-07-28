@@ -88,6 +88,18 @@ _PROBLEMS_DIR = Path(__file__).resolve().parents[3] / "benchmarks" / "problems"
 _DEFAULT_PROBLEM_TYPE = "training_code_beams2d"
 
 
+def _is_safe_path_segment(value: str) -> bool:
+    """True iff ``value`` is a single, safe path segment.
+
+    Rejects empty, ``.``/``..``, and anything containing a path separator, so
+    ``value`` can be interpolated into a filesystem path without escaping the
+    intended directory. The one definition of "safe segment" for this module:
+    ``_safe_problem_type`` and ``_baseline_mmd`` both gate on it (with their own
+    fallbacks) rather than each inventing a separate notion of a safe path.
+    """
+    return value not in {"", ".", ".."} and Path(value).parts == (value,)
+
+
 def _safe_problem_type(problem_type: str) -> str:
     """Validate ``problem_type`` is a single, safe path segment.
 
@@ -97,9 +109,7 @@ def _safe_problem_type(problem_type: str) -> str:
     value with path separators or ``..`` escaping the problems dir: fall back to the
     default with a warning rather than reading an arbitrary file.
     """
-    if problem_type not in {"", ".", ".."} and Path(problem_type).parts == (
-        problem_type,
-    ):
+    if _is_safe_path_segment(problem_type):
         return problem_type
     logger.warning(
         "Invalid problem_type=%r (not a single path segment); falling back to %s.",
@@ -473,6 +483,12 @@ def _baseline_mmd(problem_type: str, algorithm: Any, seed: Any) -> float | None:
     try:
         seed_i = int(seed)
     except (TypeError, ValueError):
+        return None
+    # ``algorithm`` is interpolated into the CSV filename. Like ``problem_type``
+    # it is registry/CLI-constrained in real runs, but reject a crafted/buggy
+    # value (path separators, ``..``) so it can't escape the baseline dir -> the
+    # contract's None (ungraded liveness) rather than reading an arbitrary file.
+    if not _is_safe_path_segment(str(algorithm)):
         return None
     path = _baseline_dir(problem_type) / f"{algorithm}_seed{seed_i}_metrics.csv"
     if not path.exists():

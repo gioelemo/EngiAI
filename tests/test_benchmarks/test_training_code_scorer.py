@@ -17,6 +17,7 @@ from benchmarks.shared.scorers.training_code_scorer import (
     _baseline_dir,
     _baseline_mmd,
     _cgan_reference_template,
+    _is_safe_path_segment,
     _parse_dict,
     _safe_problem_type,
     score_training_code,
@@ -65,6 +66,34 @@ def test_safe_problem_type_passes_valid_segment():
     assert (
         _safe_problem_type("training_code_photonics2d") == "training_code_photonics2d"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("cgan_cnn_2d", True),
+        ("diffusion_2d_cond", True),
+        ("training_code_photonics2d", True),
+        ("foo.bar", True),  # unknown-but-safe: harmless (later path.exists() -> None)
+        ("", False),
+        (".", False),
+        ("..", False),
+        ("a/b", False),
+        ("../x", False),
+        ("/abs", False),
+    ],
+)
+def test_is_safe_path_segment(value, expected):
+    """The single 'safe segment' predicate shared by both path guards."""
+    assert _is_safe_path_segment(value) is expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", ["../../etc/passwd", "a/b", "/abs", "..", ".", ""])
+def test_baseline_mmd_rejects_unsafe_algorithm(bad):
+    """A crafted algorithm can't escape the baseline dir -> ungraded (None)."""
+    assert _baseline_mmd(_DEFAULT_PROBLEM_TYPE, bad, 1) is None
 
 
 def _tool_msg(name: str, payload: dict) -> ToolMessage:
