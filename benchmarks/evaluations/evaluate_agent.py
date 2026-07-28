@@ -96,6 +96,7 @@ from src.tools.hpc import (  # noqa: E402
     reset_submit_count,
     set_submit_budget,
 )
+from src.tools.mmd_eval import MMD_ONLY_ENV_VAR  # noqa: E402
 from src.tools.problems import PROBLEM_ID_ENV_VAR  # noqa: E402
 from src.utils.weave_integration import init_weave  # noqa: E402
 
@@ -104,6 +105,13 @@ from src.utils.weave_integration import init_weave  # noqa: E402
 # unspecified. Every algorithm embeds its name in the prompt filename and gets its
 # own results subtree (model/problem/<algorithm>/style/rag), so cgan_cnn_2d and
 # diffusion_2d_cond stay symmetric; this only selects the default.
+
+# Training-code problems whose per-design engibench simulation is too expensive to
+# run in the eval (photonics2d: optimize() is a 200-step FDFD solve, ~80 min for 50
+# designs). For these the harness sets TRAINING_CODE_MMD_ONLY so the baseline + grid
+# eval compute mmd/dpp directly and skip the solve; model_quality (mmd-based) is
+# unchanged. beams2d is absent -> it keeps the full engiopt metric oracle.
+_MMD_ONLY_PROBLEMS = frozenset({"training_code_photonics2d"})
 
 
 def _algorithm_path_parts(problem: str, algorithm: str) -> list[str]:
@@ -835,6 +843,12 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
     # For training_code_beams2d this resolves to beams2d (the tool default) -> no change.
     if args.problem.startswith("training_code_"):
         os.environ[PROBLEM_ID_ENV_VAR] = args.problem.removeprefix("training_code_")
+        # MMD-only eval for problems whose per-design simulation is prohibitively
+        # expensive (photonics2d: ~80 min/seed). model_quality is graded on mmd
+        # alone, so this reproduces the identical score while skipping the solve;
+        # beams2d keeps the full engiopt metric oracle (flag stays unset).
+        if args.problem in _MMD_ONLY_PROBLEMS:
+            os.environ[MMD_ONLY_ENV_VAR] = "1"
 
     # Set results directory for evaluate_model tool so HPC training CSVs
     # land in the per-model/prompt-style directory instead of the flat results/ root.
