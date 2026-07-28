@@ -85,3 +85,103 @@ def test_mmd_only_enabled_unset_is_false(monkeypatch):
     """Default (flag unset) is full-metric mode -- beams2d is unaffected."""
     monkeypatch.delenv(MMD_ONLY_ENV_VAR, raising=False)
     assert mmd_only_enabled() is False
+
+
+def _fake_metrics_csv(path: str, mmd: float) -> None:
+    """Write a minimal same-schema eval CSV (what both eval paths produce)."""
+    from pathlib import Path
+
+    import pandas as pd
+
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        [
+            {
+                "iog": None,
+                "cog": None,
+                "fog": None,
+                "mmd": mmd,
+                "dpp": 0.0,
+                "viol": None,
+                "seed": 3,
+                "problem_id": "photonics2d",
+                "model_id": "cgan_cnn_2d",
+                "n_samples": 50,
+                "sigma": 10.0,
+            }
+        ]
+    ).to_csv(path, index=False)
+
+
+@pytest.mark.unit
+def test_evaluate_model_mmd_only_routes_in_process(tmp_path, monkeypatch):
+    """With the flag set, canonical evaluate_model(cgan) runs run_mmd_only_eval
+    IN-PROCESS and never touches the engiopt subprocess (which would time out on an
+    expensive-simulation problem)."""
+    import src.tools.evaluate_cgan_mmd_only as mmd_mod
+    from src.tools import engiopt as eng
+
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "sub" / "metrics.csv"  # non-existent parent on purpose
+    calls = {"n": 0}
+
+    def fake_mmd_eval(**kwargs):
+        calls["n"] += 1
+        _fake_metrics_csv(kwargs["output_csv"], mmd=0.9)
+        return kwargs["output_csv"]
+
+    def boom_subprocess(*_a, **_k):
+        raise AssertionError("subprocess.run must NOT run in MMD-only mode")
+
+    # evaluate_model imports subprocess lazily, so patch the module-level run.
+    monkeypatch.setattr(mmd_mod, "run_mmd_only_eval", fake_mmd_eval)
+    monkeypatch.setattr("subprocess.run", boom_subprocess)
+    monkeypatch.setenv(MMD_ONLY_ENV_VAR, "1")
+
+    res = eng.evaluate_model.invoke(
+        {
+            "problem_id": "photonics2d",
+            "algorithm": "cgan_cnn_2d",
+            "seed": 3,
+            "output_csv": str(out),
+        }
+    )
+    assert res["success"], res
+    assert calls["n"] == 1
+    assert res["metrics"]["MMD"] == pytest.approx(0.9)
+
+
+@pytest.mark.unit
+def test_evaluate_model_default_uses_subprocess(tmp_path, monkeypatch):
+    """With the flag unset, canonical evaluate_model keeps the engiopt subprocess
+    path -- run_mmd_only_eval is never invoked (beams2d behavior is unchanged)."""
+    import types
+
+    import src.tools.evaluate_cgan_mmd_only as mmd_mod
+    from src.tools import engiopt as eng
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(MMD_ONLY_ENV_VAR, raising=False)
+    out = tmp_path / "metrics.csv"
+
+    def fake_subprocess_run(*_a, **_k):
+        # The engiopt eval "runs" and writes the metrics CSV (its --output-csv arg).
+        _fake_metrics_csv(str(out), mmd=0.5)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    def boom_mmd(**_k):
+        raise AssertionError("run_mmd_only_eval must NOT run when the flag is unset")
+
+    monkeypatch.setattr("subprocess.run", fake_subprocess_run)
+    monkeypatch.setattr(mmd_mod, "run_mmd_only_eval", boom_mmd)
+
+    res = eng.evaluate_model.invoke(
+        {
+            "problem_id": "beams2d",
+            "algorithm": "cgan_cnn_2d",
+            "seed": 3,
+            "output_csv": str(out),
+        }
+    )
+    assert res["success"], res
+    assert res["metrics"]["MMD"] == pytest.approx(0.5)
