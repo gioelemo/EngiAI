@@ -1935,7 +1935,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
     # Harness lever: the eval binds the run to the registered benchmark's problem
     # (TRAINING_CODE_PROBLEM_ID) so a problem-agnostic prompt still evaluates on the
     # right problem. Unset -> the tool/agent-supplied value (default beams2d).
-    problem_id = cast("ProblemId", harness_problem_id(problem_id))
+    problem_id = cast(ProblemId, harness_problem_id(problem_id))
 
     # Matrix isolation: the harness sets TRAINING_CODE_WANDB_PROJECT per cell so this
     # eval downloads the artifact from the SAME project the training run logged to
