@@ -52,10 +52,12 @@ for SEED in 1 2 3 4 5; do
 done
 ```
 
-**Step 2 — evaluate the retrained artifacts into this directory:**
+**Step 2 — evaluate the retrained artifacts into this directory.** Also run this
+from here (the script `cd`s to the repo root itself, so the invocation directory
+doesn't matter):
 
 ```bash
-./benchmarks/problems/training_code_photonics2d/data/baseline/generate_baselines.sh --parallel 4
+./generate_baselines.sh --parallel 4
 ```
 
 This writes `cgan_cnn_2d_seed{1..5}_metrics.csv` here. Commit them.
@@ -67,7 +69,7 @@ Flags (all optional): `--problem-id` (default `photonics2d`), `--algorithm`
 ## Verify
 
 ```bash
-head -2 benchmarks/problems/training_code_photonics2d/data/baseline/cgan_cnn_2d_seed1_metrics.csv
+head -2 cgan_cnn_2d_seed1_metrics.csv     # from this directory
 ```
 
 Expect one data row with `problem_id = photonics2d`, `model_id = cgan_cnn_2d`,
