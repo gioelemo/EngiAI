@@ -51,7 +51,10 @@ from benchmarks.evaluations.plots.utils import (
     setup_style,
 )
 
-PROBLEM = "training_code_beams2d"
+# Which problem's grid to plot. Override to render a second problem, e.g.
+# ``TC_PROBLEM=training_code_photonics2d python plot_training_code.py`` (figures +
+# results are read/written under a per-problem subtree via ``PROBLEM`` below).
+PROBLEM = os.environ.get("TC_PROBLEM", "training_code_beams2d")
 # Which per-algorithm results subtree to plot. Override to render a second
 # algorithm's grid, e.g. ``TC_ALGORITHM=diffusion_2d_cond python plot_training_code.py``
 # (figures land under a per-algorithm output dir via ``_out_dir``).

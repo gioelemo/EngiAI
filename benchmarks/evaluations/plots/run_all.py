@@ -17,6 +17,7 @@ Usage:
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -410,10 +411,12 @@ def main():  # noqa: PLR0911, PLR0912, PLR0915
     """Generate all visualizations."""
     args = _parse_args()
 
-    # training_code_beams2d ships its own self-contained plotter: the generic
-    # data-loader cannot discover its results (extra <algorithm> directory level +
-    # styles outside KNOWN_PROMPT_STYLES). Dispatch early and return.
-    if args.problem == "training_code_beams2d":
+    # training_code_* problems ship their own self-contained plotter: the generic
+    # data-loader cannot discover their results (extra <algorithm> directory level +
+    # styles outside KNOWN_PROMPT_STYLES). Dispatch early and return, passing the
+    # problem through TC_PROBLEM so the plotter reads/writes the right subtree.
+    if args.problem.startswith("training_code_"):
+        os.environ["TC_PROBLEM"] = args.problem
         plot_training_code_main()
         return
 

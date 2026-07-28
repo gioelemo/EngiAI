@@ -42,7 +42,9 @@ GRID = Path(__file__).parent.parent / "results" / "grid_100ep" / "models"
 # Per-algorithm results subtree + output dir. Override to plot a second algorithm,
 # e.g. ``TC_ALGORITHM=diffusion_2d_cond python plot_tc_results.py``.
 ALGORITHM = os.environ.get("TC_ALGORITHM", "cgan_cnn_2d")
-OUT = Path(__file__).parent / "figures" / "training_code_beams2d" / ALGORITHM
+# Override for a second problem, e.g. ``TC_PROBLEM=training_code_photonics2d``.
+PROBLEM = os.environ.get("TC_PROBLEM", "training_code_beams2d")
+OUT = Path(__file__).parent / "figures" / PROBLEM / ALGORITHM
 MODELS = {
     "openai_gpt-5-mini": "GPT-5-mini",
     "google_genai_gemini-3-flash-preview": "Gemini-3-Flash",
@@ -60,7 +62,7 @@ def _mq_vals(model: str, tier: str) -> list[float]:
     p = (
         GRID
         / model
-        / "training_code_beams2d"
+        / PROBLEM
         / ALGORITHM
         / f"{tier}-terse"
         / "no_rag"

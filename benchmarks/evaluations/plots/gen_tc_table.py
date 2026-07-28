@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 
-PROBLEM = "training_code_beams2d"
+# Override for a second problem, e.g. ``TC_PROBLEM=training_code_photonics2d``.
+PROBLEM = os.environ.get("TC_PROBLEM", "training_code_beams2d")
 COMPOSITE = "training_code_score"  # S_tc
 QUALITY = "model_quality_score"  # MQ
 

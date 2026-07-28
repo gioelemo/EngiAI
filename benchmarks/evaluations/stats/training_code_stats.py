@@ -16,6 +16,7 @@ Run:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -90,7 +91,7 @@ _LADDER_EXT = [*_LADDER, "t6v2"]  # ... plus the open-synthesis tier
 def build_config(algorithm: str | None) -> sc.StatsConfig:
     """The training-code benchmark described for :mod:`stats_core`."""
     return sc.StatsConfig(
-        problem="training_code_beams2d",
+        problem=os.environ.get("TC_PROBLEM", "training_code_beams2d"),
         composite_col="training_code_score",
         subscore_weights=SUBSCORE_WEIGHTS,
         condition_cols=["tier", "verbosity"],
