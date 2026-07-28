@@ -31,6 +31,26 @@ from pathlib import Path
 # A concise crash signature: the last exception-looking line of the traceback.
 _EXC_LINE = ("Error", "Exception", "error:", "Traceback")
 
+# A hardcoded problem-A shape reaching a layer sized for it -- the portability
+# failure this probe exists to surface.
+_SHAPE_MARKERS = (
+    "shapes cannot be multiplied",
+    "size mismatch",
+    "must match the size",
+    "invalid for input of size",
+    "Given groups",
+    "Sizes of tensors must match",
+)
+# A script that never ran even on its own problem (a failed authoring attempt) --
+# not a portability signal, so counted separately.
+_BROKEN_MARKERS = (
+    "SyntaxError",
+    "NameError",
+    "ImportError",
+    "ModuleNotFoundError",
+    "IndentationError",
+)
+
 
 @dataclass
 class ProbeResult:
@@ -40,6 +60,21 @@ class ProbeResult:
     transfers: bool
     duration_s: float
     error: str = ""  # concise crash reason when ``transfers`` is False
+    category: str = "transfers"  # transfers | hardcoded-shape | broken-script | ...
+
+
+def _classify(transfers: bool, error: str) -> str:
+    """Bucket the outcome so the paper can separate portability failures (a
+    hardcoded shape) from scripts that were simply broken to begin with."""
+    if transfers:
+        return "transfers"
+    if "timeout" in error:
+        return "timeout"
+    if any(m in error for m in _BROKEN_MARKERS):
+        return "broken-script"
+    if any(m in error for m in _SHAPE_MARKERS):
+        return "hardcoded-shape"
+    return "other-crash"
 
 
 def _concise_error(stderr: str, stdout: str) -> str:
@@ -86,26 +121,40 @@ def probe_script(
             cmd, capture_output=True, text=True, timeout=timeout_s, check=False, env=env
         )
     except subprocess.TimeoutExpired:
-        return ProbeResult(script.name, False, timeout_s, f"timeout >{timeout_s:.0f}s")
+        err = f"timeout >{timeout_s:.0f}s"
+        return ProbeResult(script.name, False, timeout_s, err, _classify(False, err))
     dur = time.monotonic() - start
     if proc.returncode == 0:
-        return ProbeResult(script.name, True, dur)
-    return ProbeResult(
-        script.name, False, dur, _concise_error(proc.stderr, proc.stdout)
-    )
+        return ProbeResult(script.name, True, dur, "", "transfers")
+    err = _concise_error(proc.stderr, proc.stdout)
+    return ProbeResult(script.name, False, dur, err, _classify(False, err))
+
+
+def _tally(results: list[ProbeResult]) -> dict[str, int]:
+    """Count outcomes per category (transfers / hardcoded-shape / broken-script...)."""
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[r.category] = counts.get(r.category, 0) + 1
+    return counts
 
 
 def _render_markdown(results: list[ProbeResult], problem_id: str) -> str:
     n = len(results)
-    k = sum(r.transfers for r in results)
+    counts = _tally(results)
+    transfers = counts.get("transfers", 0)
+    shape = counts.get("hardcoded-shape", 0)
+    broken = counts.get("broken-script", 0)
     rows = [
-        f"| `{r.name}` | {'✅ transfers' if r.transfers else '❌ crash'} | "
+        f"| `{r.name}` | {'✅ transfers' if r.transfers else '❌ ' + r.category} | "
         f"{r.duration_s:.1f}s | {r.error or '-'} |"
         for r in results
     ]
     header = (
         f"# Portability probe -> {problem_id}\n\n"
-        f"**{k}/{n} beams2d-authored T6v2 models transfer unchanged.**\n\n"
+        f"**{transfers}/{n} beams2d-authored T6v2 models transfer unchanged.** "
+        f"Of the {n - transfers} that do not, {shape} hardcode beams-specific "
+        f"shapes (the portability failure) and {broken} are broken scripts that "
+        f"never ran even on beams.\n\n"
         "| script | outcome | time | crash reason |\n"
         "|--------|---------|------|--------------|\n"
     )
@@ -113,9 +162,10 @@ def _render_markdown(results: list[ProbeResult], problem_id: str) -> str:
 
 
 def _render_csv(results: list[ProbeResult]) -> str:
-    out = ["name,transfers,duration_s,error"]
+    out = ["name,transfers,category,duration_s,error"]
     out += [
-        f'{r.name},{int(r.transfers)},{r.duration_s:.1f},"{r.error}"' for r in results
+        f'{r.name},{int(r.transfers)},{r.category},{r.duration_s:.1f},"{r.error}"'
+        for r in results
     ]
     return "\n".join(out) + "\n"
 
@@ -167,9 +217,12 @@ def main() -> None:
     else:
         print(table)
 
-    k = sum(r.transfers for r in results)
+    counts = _tally(results)
+    breakdown = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
     print(
-        f"\nSUMMARY: {k}/{len(results)} transfer to {args.problem_id}", file=sys.stderr
+        f"\nSUMMARY: {counts.get('transfers', 0)}/{len(results)} transfer to "
+        f"{args.problem_id} ({breakdown})",
+        file=sys.stderr,
     )
 
 
