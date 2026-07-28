@@ -11,10 +11,89 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from benchmarks.shared.scorers.training_code_scorer import (
+    _DEFAULT_PROBLEM_TYPE,
+    _PROBLEMS_DIR,
     _WEIGHTS,
+    _baseline_dir,
+    _baseline_mmd,
+    _cgan_reference_template,
+    _is_safe_path_segment,
     _parse_dict,
+    _safe_problem_type,
     score_training_code,
 )
+
+
+@pytest.mark.unit
+def test_baseline_dir_is_problem_scoped():
+    """Each problem_type resolves to its OWN baseline dir / reference template."""
+    beams = _baseline_dir("training_code_beams2d")
+    photon = _baseline_dir("training_code_photonics2d")
+    assert beams.parts[-3:] == ("training_code_beams2d", "data", "baseline")
+    assert photon.parts[-3:] == ("training_code_photonics2d", "data", "baseline")
+    tmpl = _cgan_reference_template("training_code_photonics2d")
+    assert "training_code_photonics2d" in tmpl.parts and tmpl.name == "cgan_cnn_2d.py"
+
+
+@pytest.mark.unit
+def test_baseline_mmd_reads_committed_beams2d_baseline():
+    """The default problem still grades against the committed beams2d baseline."""
+    mmd = _baseline_mmd(_DEFAULT_PROBLEM_TYPE, "cgan_cnn_2d", 1)
+    assert mmd is not None and mmd > 0
+
+
+@pytest.mark.unit
+def test_baseline_mmd_missing_problem_baseline_is_none():
+    """A problem with no committed baseline yet -> None (ungraded liveness fallback)."""
+    assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 1) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "bad", ["../../etc/passwd", "a/b", "/abs", "..", ".", "", "foo/../bar"]
+)
+def test_problem_type_path_traversal_is_rejected(bad):
+    """A crafted problem_type can't escape benchmarks/problems/ when reading files."""
+    assert _safe_problem_type(bad) == _DEFAULT_PROBLEM_TYPE
+    # The resolved paths stay under the problems dir (no traversal).
+    for path in (_baseline_dir(bad), _cgan_reference_template(bad)):
+        assert _PROBLEMS_DIR.resolve() in path.resolve().parents
+
+
+@pytest.mark.unit
+def test_safe_problem_type_passes_valid_segment():
+    """A normal registry key is returned unchanged."""
+    assert (
+        _safe_problem_type("training_code_photonics2d") == "training_code_photonics2d"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("cgan_cnn_2d", True),
+        ("diffusion_2d_cond", True),
+        ("training_code_photonics2d", True),
+        ("foo.bar", True),  # unknown-but-safe: harmless (later path.exists() -> None)
+        ("", False),
+        (".", False),
+        ("..", False),
+        ("a/b", False),
+        ("../x", False),
+        ("/abs", False),
+    ],
+)
+def test_is_safe_path_segment(value, expected):
+    """The single 'safe segment' predicate shared by both path guards."""
+    assert _is_safe_path_segment(value) is expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", ["../../etc/passwd", "a/b", "/abs", "..", ".", ""])
+def test_baseline_mmd_rejects_unsafe_algorithm(bad):
+    """A crafted algorithm can't escape the baseline dir -> ungraded (None)."""
+    assert _baseline_mmd(_DEFAULT_PROBLEM_TYPE, bad, 1) is None
 
 
 def _tool_msg(name: str, payload: dict) -> ToolMessage:
