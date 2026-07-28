@@ -1142,21 +1142,20 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
 # generative-design optimize -> simulate -> render sequence, which is wrong for
 # this HPC training-code workflow -- so every prompt record must carry its own.
 #
-# Build status (HPCAgent extensions):
-#   * `write_training_script`, `validate_training_script` -- built (src/tools/
-#     training_code_gen.py). `validate_training_script` supersedes the originally
-#     planned `validate_python_syntax`: it runs py_compile PLUS the four
-#     cross-file contracts, the algorithm-family check, and a generator forward pass.
-#   * `generate_training_slurm` -- built (src/tools/training_code_hpc.py). The
-#     step the happy-path sequence implied but didn't name: it uploads the custom
-#     training file and emits its SLURM wrapper. Without it the workflow can't
-#     get an agent-authored file onto the cluster (`generate_training_command`
-#     only runs the fixed `engiopt/<algo>/<algo>.py`).
-#   * `validate_slurm_script`, `dryrun_training_script` -- pending (next Euler PR).
-#   * `submit_slurm_job`, `monitor_job_until_complete`, `evaluate_model` -- exist
-#     (reused from hpc_train_photonics2d).
-#   * `diagnose_job_failure` -- failure-recovery path; intentionally excluded
-#     from the happy-path optimum (next Euler PR).
+# Tool inventory (all built):
+#   * `write_training_script`, `validate_training_script` (src/tools/
+#     training_code_gen.py). `validate_training_script` runs py_compile PLUS the
+#     four cross-file contracts, the algorithm-family check, a generator forward
+#     pass, and a 1-epoch local dryrun.
+#   * `generate_training_slurm`, `validate_slurm_script`, `dryrun_training_script`,
+#     `diagnose_job_failure` (src/tools/training_code_hpc.py).
+#     `generate_training_slurm` uploads the agent-authored file and emits its
+#     SLURM wrapper -- without it the workflow can't get a custom file onto the
+#     cluster (`generate_training_command` only runs `engiopt/<algo>/<algo>.py`).
+#   * `submit_slurm_job`, `monitor_job_until_complete`, `evaluate_model` -- reused
+#     from the hpc_train_* workflow (src/tools/{hpc,job_monitor,engiopt}.py).
+#   * `diagnose_job_failure` is failure-recovery, intentionally excluded from the
+#     happy-path optimum below.
 # ---------------------------------------------------------------------------
 
 _CORE_WORKFLOW = [
