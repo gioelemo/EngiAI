@@ -2024,8 +2024,8 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
     from src.tools.mmd_eval import mmd_only_enabled
 
     if mmd_only_enabled() and algorithm == "cgan_cnn_2d":
-        eval_output_dir = Path(f"outputs/eval_{algorithm}_{problem_id}_seed{seed}")
-        eval_output_dir.mkdir(parents=True, exist_ok=True)
+        # run_mmd_only_eval writes only output_csv (and creates its parent); unlike
+        # the engiopt subprocess below it needs no outputs/eval_.../ intermediate dir.
         try:
             from src.tools.evaluate_cgan_mmd_only import run_mmd_only_eval
 

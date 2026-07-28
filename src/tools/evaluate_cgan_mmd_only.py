@@ -131,6 +131,9 @@ def run_mmd_only_eval(  # noqa: PLR0913
     )
 
     out_path = output_csv.format(problem_id=problem_id)
+    # Ensure the CSV's parent exists so callers can pass any output path (the grid
+    # writes under outputs/eval_.../); the writer owning this keeps callers simple.
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     write_header = not Path(out_path).exists()
     pd.DataFrame([metrics_dict]).to_csv(
         out_path, mode="a", header=write_header, index=False
