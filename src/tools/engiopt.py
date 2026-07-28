@@ -1850,7 +1850,7 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
 
 
 @tool
-def evaluate_model(  # noqa: PLR0913, PLR0911
+def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
     problem_id: ProblemId = "beams2d",
     algorithm: str = "cgan_cnn_2d",
     seed: int = 1,
@@ -2015,6 +2015,55 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
             "error": f"Evaluation not supported for algorithm '{algorithm}'. "
             f"Supported: {', '.join(sorted(SUPPORTED_ALGORITHMS))}",
         }
+
+    # MMD-only mode (set by the harness for problems whose per-design simulation is
+    # too expensive, e.g. photonics2d): run the eval IN-PROCESS via the repo-local
+    # twin, skipping the subprocess AND its 30-min timeout (the full photonics eval
+    # is ~80 min). Same wandb artifact, same CSV schema, so _parse_eval_csv + the
+    # scorer behave identically; only iog/cog/fog are dropped (diagnostics).
+    from src.tools.mmd_eval import mmd_only_enabled
+
+    if mmd_only_enabled() and algorithm == "cgan_cnn_2d":
+        eval_output_dir = Path(f"outputs/eval_{algorithm}_{problem_id}_seed{seed}")
+        eval_output_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            from src.tools.evaluate_cgan_mmd_only import run_mmd_only_eval
+
+            run_mmd_only_eval(
+                problem_id=str(problem_id),
+                seed=seed,
+                n_samples=n_samples,
+                sigma=sigma,
+                wandb_project=wandb_project,
+                wandb_entity=wandb_entity or None,
+                output_csv=output_csv,
+            )
+        except Exception as e:
+            return {
+                "success": False,
+                "error": f"MMD-only evaluation failed: {e!s}",
+            }
+        metrics = _parse_eval_csv(output_csv)
+        if not metrics:
+            return {
+                "success": False,
+                "metrics": {},
+                "output_csv": output_csv,
+                "error": (
+                    f"MMD-only eval ran but produced no metrics. "
+                    f"CSV '{output_csv}' is missing or empty."
+                ),
+            }
+        return _eval_success_result(
+            metrics,
+            output_csv,
+            algorithm,
+            problem_id,
+            seed,
+            n_samples,
+            sigma,
+            "MMD-only eval (in-process; simulation metrics skipped)",
+        )
 
     eval_module = f"engiopt.{algorithm}.evaluate_{algorithm}"
 

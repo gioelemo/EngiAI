@@ -226,6 +226,15 @@ def _compute_metrics(  # type: ignore[no-untyped-def]
     sigma: float,
 ) -> dict[str, Any]:
     """The FIXED oracle. Agent code never touches this path."""
+    from src.tools.mmd_eval import mmd_only_enabled, mmd_only_metrics
+
+    # MMD-only mode (set by the harness for problems whose per-design simulation is
+    # too expensive, e.g. photonics2d): skip the optimize/simulate loop and compute
+    # the same mmd/dpp directly. model_quality (mmd-based) is unchanged; only the
+    # iog/cog/fog diagnostics are dropped.
+    if mmd_only_enabled():
+        return mmd_only_metrics(problem, gen_designs, dataset_designs, sigma)
+
     from engiopt import metrics
 
     return metrics.metrics(
