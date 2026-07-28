@@ -67,6 +67,7 @@ from benchmarks.shared.contract_validator import (
 from benchmarks.shared.family_handlers import get_handler
 from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 from src.tools.algorithms import canonical_algorithm
+from src.tools.problems import harness_problem_id
 
 logger = logging.getLogger(__name__)
 
@@ -799,6 +800,11 @@ def validate_training_script(  # noqa: PLR0912, PLR0915
     # cGAN default for an unrecognized stem, preserving historical behaviour.
     if algorithm_id is None:
         algorithm_id = canonical_algorithm(path.stem) or "cgan_cnn_2d"
+
+    # Harness lever: bind validation + the local dry-run to the registered
+    # benchmark's problem so a problem-agnostic prompt validates against the
+    # right contract. Unset -> the tool/agent-supplied value (default beams2d).
+    problem_id = harness_problem_id(problem_id)
 
     # Resolve the (problem, algorithm) pair before doing any work. A bad id
     # is reported as a single ``problem_lookup`` / ``algorithm_lookup`` check
