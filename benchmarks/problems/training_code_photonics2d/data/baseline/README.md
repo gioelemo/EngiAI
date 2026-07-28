@@ -41,7 +41,7 @@ the tool default).
 sbatch retrain_cgan_baseline.slurm     # SLURM array 1-5, 100 epochs, rtx_4090
 ```
 
-(Or, on any GPU host, the loop the array wraps:)
+(Or, on any GPU host, run the plain loop that the array job wraps:)
 
 ```bash
 for SEED in 1 2 3 4 5; do
