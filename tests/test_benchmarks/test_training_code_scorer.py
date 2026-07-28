@@ -11,10 +11,38 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from benchmarks.shared.scorers.training_code_scorer import (
+    _DEFAULT_PROBLEM_TYPE,
     _WEIGHTS,
+    _baseline_dir,
+    _baseline_mmd,
+    _cgan_reference_template,
     _parse_dict,
     score_training_code,
 )
+
+
+@pytest.mark.unit
+def test_baseline_dir_is_problem_scoped():
+    """Each problem_type resolves to its OWN baseline dir / reference template."""
+    beams = _baseline_dir("training_code_beams2d")
+    photon = _baseline_dir("training_code_photonics2d")
+    assert beams.parts[-3:] == ("training_code_beams2d", "data", "baseline")
+    assert photon.parts[-3:] == ("training_code_photonics2d", "data", "baseline")
+    tmpl = _cgan_reference_template("training_code_photonics2d")
+    assert "training_code_photonics2d" in tmpl.parts and tmpl.name == "cgan_cnn_2d.py"
+
+
+@pytest.mark.unit
+def test_baseline_mmd_reads_committed_beams2d_baseline():
+    """The default problem still grades against the committed beams2d baseline."""
+    mmd = _baseline_mmd(_DEFAULT_PROBLEM_TYPE, "cgan_cnn_2d", 1)
+    assert mmd is not None and mmd > 0
+
+
+@pytest.mark.unit
+def test_baseline_mmd_missing_problem_baseline_is_none():
+    """A problem with no committed baseline yet -> None (ungraded liveness fallback)."""
+    assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 1) is None
 
 
 def _tool_msg(name: str, payload: dict) -> ToolMessage:

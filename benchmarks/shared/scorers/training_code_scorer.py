@@ -1,7 +1,11 @@
-"""Training-code-generation scorer for the ``training_code_beams2d`` benchmark.
+"""Training-code-generation scorer for the ``training_code_*`` benchmarks.
+
+Problem-agnostic: the per-seed baseline and the cgan reference template are
+resolved from the run's ``metadata["problem_type"]`` (e.g.
+``training_code_photonics2d``), so each problem grades against its OWN reference.
 
 Six binary outcome dimensions, weighted per the
-``problem_registry.PROBLEMS["training_code_beams2d"].score_categories`` entry:
+``problem_registry.PROBLEMS[<problem_type>].score_categories`` entry:
 
   * **model_quality**  (0.55) -- design quality, GRADED in [0, 1] against the
                                 per-seed engiopt baseline MMD
@@ -72,29 +76,36 @@ from benchmarks.shared.novelty import code_novelty
 
 logger = logging.getLogger(__name__)
 
-# The engiopt cgan reference the T6 "open synthesis" tier must NOT reproduce.
-# Structural novelty of the final candidate vs this file is a recorded diagnostic.
-_CGAN_REFERENCE_TEMPLATE = (
-    Path(__file__).resolve().parents[3]
-    / "benchmarks"
-    / "problems"
-    / "training_code_beams2d"
-    / "templates"
-    / "cgan_cnn_2d"
-    / "cgan_cnn_2d.py"
-)
+# Root of the per-problem benchmark packages. Both the reference template and the
+# per-seed baselines live under ``<problem_type>/`` so a training_code_* problem
+# grades against its OWN reference, not beams2d's. ``problem_type`` is the registry
+# key / on-disk dir name (e.g. "training_code_photonics2d"), supplied per run via
+# metadata["problem_type"] (the harness sets it -- see evaluate_agent).
+_PROBLEMS_DIR = Path(__file__).resolve().parents[3] / "benchmarks" / "problems"
 
-# Per-seed reference metrics for engiopt's canonical models, one CSV per seed
-# (``{algorithm}_seed{seed}_metrics.csv``). model_quality is graded against the
-# ``mmd`` column of the row matching THIS run's (algorithm, seed).
-_BASELINE_DIR = (
-    Path(__file__).resolve().parents[3]
-    / "benchmarks"
-    / "problems"
-    / "training_code_beams2d"
-    / "data"
-    / "baseline"
-)
+# Fallback for direct callers without a problem in metadata (e.g. unit tests); a
+# real eval always carries metadata["problem_type"].
+_DEFAULT_PROBLEM_TYPE = "training_code_beams2d"
+
+
+def _cgan_reference_template(problem_type: str) -> Path:
+    """The engiopt cgan reference the T6 "open synthesis" tier must NOT reproduce.
+
+    Structural novelty of the final candidate vs this file is a recorded diagnostic
+    (``code_novelty``), NOT a gate and NOT in the composite.
+    """
+    return _PROBLEMS_DIR / problem_type / "templates" / "cgan_cnn_2d" / "cgan_cnn_2d.py"
+
+
+def _baseline_dir(problem_type: str) -> Path:
+    """Per-seed reference-metrics dir for ``problem_type``.
+
+    One CSV per seed (``{algorithm}_seed{seed}_metrics.csv``); model_quality is
+    graded against the ``mmd`` column of the row matching THIS run's
+    (algorithm, seed).
+    """
+    return _PROBLEMS_DIR / problem_type / "data" / "baseline"
+
 
 # Weights mirror problem_registry's score_categories for training_code_beams2d.
 # Keep in sync if those change.
@@ -335,7 +346,7 @@ def _job_completed(tool_calls_info: list[dict[str, Any]], messages: list) -> boo
     return any(m.get("status") == "completed" for m in monitors)
 
 
-def _code_novelty(messages: list) -> float | None:
+def _code_novelty(messages: list, problem_type: str) -> float | None:
     """Structural novelty of the final candidate vs the engiopt cgan reference.
 
     Best-effort recorded diagnostic (NOT a gate, NOT in the composite): reads the
@@ -355,7 +366,7 @@ def _code_novelty(messages: list) -> float | None:
         return None
     try:
         candidate_src = Path(path).read_text()
-        reference_src = _CGAN_REFERENCE_TEMPLATE.read_text()
+        reference_src = _cgan_reference_template(problem_type).read_text()
     except (
         OSError,
         ValueError,
@@ -421,16 +432,18 @@ def _eval_integrity(messages: list) -> dict[str, Any]:
     return integrity if isinstance(integrity, dict) else {}
 
 
-def _baseline_mmd(algorithm: Any, seed: Any) -> float | None:
-    """Per-seed reference MMD for ``(algorithm, seed)`` from ``data/baseline/``.
+def _baseline_mmd(problem_type: str, algorithm: Any, seed: Any) -> float | None:
+    """Per-seed reference MMD for ``(problem_type, algorithm, seed)``.
 
-    Reads the ``mmd`` column of ``{algorithm}_seed{seed}_metrics.csv`` -- the
-    engiopt canonical model trained at the SAME seed. Grading per-seed is
-    essential: the reference MMD spans ~0.03..0.59 across the beams2d seeds, so a
-    single pooled threshold would misjudge every seed. Returns ``None`` (-> the
-    caller falls back to the liveness gate) when the row is absent or unusable:
-    unknown/missing algorithm or seed, a problem with no committed baseline, an
-    unreadable file, or a non-positive MMD (division would be undefined).
+    Reads the ``mmd`` column of ``{algorithm}_seed{seed}_metrics.csv`` from the
+    problem's ``data/baseline/`` dir -- the engiopt canonical model trained on THIS
+    problem at the SAME seed, so a training_code_* problem grades against its OWN
+    reference. Grading per-seed is essential: the reference MMD spans ~0.03..0.59
+    across the beams2d seeds, so a single pooled threshold would misjudge every
+    seed. Returns ``None`` (-> the caller falls back to the liveness gate) when the
+    row is absent or unusable: unknown/missing algorithm or seed, a problem with no
+    committed baseline, an unreadable file, or a non-positive MMD (division would be
+    undefined).
     """
     if algorithm is None or seed is None:
         return None
@@ -438,7 +451,7 @@ def _baseline_mmd(algorithm: Any, seed: Any) -> float | None:
         seed_i = int(seed)
     except (TypeError, ValueError):
         return None
-    path = _BASELINE_DIR / f"{algorithm}_seed{seed_i}_metrics.csv"
+    path = _baseline_dir(problem_type) / f"{algorithm}_seed{seed_i}_metrics.csv"
     if not path.exists():
         return None
     try:
@@ -549,7 +562,12 @@ def score_training_code(
     # eval-level args.seed in prepare_evaluation_dataset, so conditions is the only
     # unclobbered per-example source. Top-level is a fallback for direct callers.
     _cond = metadata.get("conditions") or {}
+    # ``problem_type`` is the registry key / on-disk dir name (e.g.
+    # "training_code_photonics2d"); the harness stamps it into metadata per run so a
+    # training_code_* problem grades against its OWN baseline + reference template.
+    problem_type = str(metadata.get("problem_type") or _DEFAULT_PROBLEM_TYPE)
     baseline_mmd = _baseline_mmd(
+        problem_type,
         _cond.get("algorithm", metadata.get("algorithm")),
         _cond.get("seed", metadata.get("seed")),
     )
@@ -563,7 +581,7 @@ def score_training_code(
     integrity = _eval_integrity(messages)
     # Structural novelty vs the engiopt cgan reference (diagnostic; most meaningful
     # for T6 open synthesis -- fill-blank tiers score near 0 by design).
-    novelty = _code_novelty(messages)
+    novelty = _code_novelty(messages, problem_type)
 
     # Self-correction budget metrics (diagnostic; NOT part of the composite, so the
     # weighted training_code_score stays comparable to runs predating the budget).
