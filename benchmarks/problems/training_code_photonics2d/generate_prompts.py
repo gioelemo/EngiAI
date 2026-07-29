@@ -111,7 +111,7 @@ _CONDITIONING_LAYOUTS = ", ".join(sorted(CONDITIONING_LAYOUTS))
 # at templates/<algorithm>/<algorithm>.py.
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 
-SEEDS = list(range(1, 6))  # 1..5 — the minimum publishable scope
+SEEDS = list(range(1, 11))  # 1..10 — full grid scope (extended from the initial 5)
 
 
 class TierSpec(TypedDict):
