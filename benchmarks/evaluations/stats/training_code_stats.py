@@ -88,10 +88,15 @@ _LADDER = ["t2", "t3", "t4", "t5"]  # canonical fill ladder, easiest -> hardest
 _LADDER_EXT = [*_LADDER, "t6v2"]  # ... plus the open-synthesis tier
 
 
-def build_config(algorithm: str | None) -> sc.StatsConfig:
-    """The training-code benchmark described for :mod:`stats_core`."""
+def build_config(algorithm: str | None, problem: str | None = None) -> sc.StatsConfig:
+    """The training-code benchmark described for :mod:`stats_core`.
+
+    ``problem`` overrides the ``TC_PROBLEM`` env default, so a caller can build
+    configs for several problems in one run (e.g. both training-code problems in
+    the same stats table).
+    """
     return sc.StatsConfig(
-        problem=os.environ.get("TC_PROBLEM", "training_code_beams2d"),
+        problem=problem or os.environ.get("TC_PROBLEM", "training_code_beams2d"),
         composite_col="training_code_score",
         subscore_weights=SUBSCORE_WEIGHTS,
         condition_cols=["tier", "verbosity"],

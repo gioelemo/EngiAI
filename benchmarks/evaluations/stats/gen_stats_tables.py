@@ -158,19 +158,26 @@ def build(
         sections=wf_sections,
     )
 
-    # --- training-code: grouped by model, rows over tiers -----------------------
-    tc_tbl = _per_cell(
-        tc_grid, training_code_stats.build_config("cgan_cnn_2d"), "terse", None
-    )
-    tc_sections = [
-        (m, _rows(tc_tbl[tc_tbl["disp"] == m], "tier", TC_TIER, list(TC_TIER)))
-        for m in ["GPT-5-mini", "Gemini-3-Flash"]
-    ]
+    # --- training-code: two problems, grouped by problem, rows model x tier ------
+    tc_sections = []
+    for problem, label in [
+        ("training_code_beams2d", "Beams2D"),
+        ("training_code_photonics2d", "Photonics2D"),
+    ]:
+        tbl = _per_cell(
+            tc_grid,
+            training_code_stats.build_config("cgan_cnn_2d", problem=problem),
+            "terse",
+            None,
+        )
+        tc_sections.append((label, _rows(tbl, "tier", TC_TIER, list(TC_TIER))))
     _write(
         tables_dir / "stats_training_code.tex",
         caption=(
             r"Per-cell median composite score $S_{\text{tc}}$ with 95\% bootstrap confidence intervals for "
-            r"the training-code benchmark (percentile bootstrap over the ten seeds)."
+            r"the training-code benchmark (percentile bootstrap over the ten seeds). Beams2D spans all seven "
+            r"tier variants; Photonics2D covers the plumbing (T2), architecture (T4), and open-synthesis "
+            r"(T6v2) tiers."
         ),
         short=r"Training-code per-cell medians and 95\% CIs",
         label="tab:stats_tc",
