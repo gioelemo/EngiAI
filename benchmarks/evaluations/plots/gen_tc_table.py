@@ -36,6 +36,15 @@ _LABEL = "tab:tc_results" if _IS_BEAMS else f"tab:tc_results_{_PROBLEM_SUFFIX}"
 _PROBLEM_PHRASE = (
     "" if _IS_BEAMS else f" on {_PROBLEM_DISPLAY.get(_PROBLEM_SUFFIX, _PROBLEM_SUFFIX)}"
 )
+# A non-beams2d table appends a gray Beams2D block on the shared tiers for the
+# cross-problem comparison (mirroring the workflow Photonics2D table).
+_GRAY = "black!80"
+_GRAY_NOTE = (
+    ""
+    if _IS_BEAMS
+    else r" {\color{" + _GRAY + r"}Gray text} shows Beams2D results on the same tiers "
+    r"for comparison."
+)
 
 # Column order (grid model-dir name, display label). Matches the paper.
 MODELS = [
@@ -58,15 +67,24 @@ _SEED_WORDS = {5: "five", 10: "ten"}
 _LABEL_WIDTH = 20  # pad the tier label so the source lines up
 
 
-def _cell_values(
-    grid: Path, model_dir: str, tier: str, algorithm: str, verbosity: str
+def _cell_values(  # noqa: PLR0913
+    grid: Path,
+    model_dir: str,
+    tier: str,
+    algorithm: str,
+    verbosity: str,
+    problem: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The per-seed (S_tc, MQ) arrays for one (model, tier) cell, or empty arrays."""
+    """The per-seed (S_tc, MQ) arrays for one (model, tier) cell, or empty arrays.
+
+    ``problem`` defaults to the table's ``PROBLEM``; pass ``training_code_beams2d``
+    to read the beams2d cells for the gray cross-problem comparison rows.
+    """
     path = (
         grid
         / "models"
         / model_dir
-        / PROBLEM
+        / (problem or PROBLEM)
         / algorithm
         / f"{tier}-{verbosity}"
         / "no_rag"
@@ -98,6 +116,52 @@ def _fmt(mean: float, std: float, bold: bool) -> str:
     return f"{body}\\tiny{{$\\pm${std:.2f}}}"
 
 
+def _gray(s: str) -> str:
+    """Wrap a cell or label in the comparison gray used by the Beams2D block."""
+    return r"{\color{" + _GRAY + "}" + s + "}"
+
+
+def _beams_comparison(
+    grid: Path, algorithm: str, verbosity: str, tiers: list[tuple[str, str]]
+) -> list[str]:
+    """Gray Beams2D rows on the given tiers, for the cross-problem comparison.
+
+    Reads the beams2d cells (same bolding of the better model per metric) and
+    grays every label + cell, mirroring the workflow Photonics2D table. Returns a
+    ``\\midrule`` + gray header + rows block, or ``[]`` if no beams2d data.
+    """
+    rows: list[str] = []
+    for tier, label in tiers:
+        per_model = []  # per model: (stc_mean, stc_std, mq_mean, mq_std)
+        for model_dir, _ in MODELS:
+            s_tc, mq = _cell_values(
+                grid,
+                model_dir,
+                tier,
+                algorithm,
+                verbosity,
+                problem="training_code_beams2d",
+            )
+            per_model.append((*_mean_std(s_tc), *_mean_std(mq)))
+        if all(np.isnan(p[0]) and np.isnan(p[2]) for p in per_model):
+            continue
+        best_stc = _best([p[0] for p in per_model])
+        best_mq = _best([p[2] for p in per_model])
+        cells = []
+        for i, (sm, ss, qm, qs) in enumerate(per_model):
+            cells.append(_gray(_fmt(sm, ss, i == best_stc)))
+            cells.append(_gray(_fmt(qm, qs, i == best_mq)))
+        rows.append(_gray(label) + " & " + " & ".join(cells) + r" \\")
+    if not rows:
+        return []
+    header = (
+        r"\multicolumn{5}{l}{"
+        + _gray(r"\textit{Beams2D (same tiers, for comparison)}")
+        + r"} \\"
+    )
+    return [r"\midrule", header, *rows]
+
+
 def _best(means: list[float]) -> int:
     """Index of the strictly-best model by *displayed* (2-dp) value; -1 on a tie."""
     disp = [float(f"{m:.2f}") if not np.isnan(m) else float("-inf") for m in means]
@@ -119,6 +183,9 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
     """Assemble the full LaTeX table from the grid."""
     # Collect mean/std per (tier, model) and the better-model flags per metric.
     body_rows: list[str] = []
+    present: list[
+        tuple[str, str]
+    ] = []  # tiers emitted -> shared tiers for the gray block
     seed_counts: list[int] = []
     for tier, label in TIERS:
         per_model = []  # per model: (stc_mean, stc_std, mq_mean, mq_std)
@@ -133,6 +200,7 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
         # of tiers) so the table shows only the tiers actually evaluated.
         if all(np.isnan(p[0]) and np.isnan(p[2]) for p in per_model):
             continue
+        present.append((tier, label))
         # Bold the strictly-better model per metric, judged on displayed values.
         best_stc = _best([p[0] for p in per_model])
         best_mq = _best([p[2] for p in per_model])
@@ -142,6 +210,9 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
             cells.append(_fmt(qm, qs, i == best_mq))
         body_rows.append(f"{label:<{_LABEL_WIDTH}}& " + " & ".join(cells) + r" \\")
 
+    compare_rows = (
+        [] if _IS_BEAMS else _beams_comparison(grid, algorithm, verbosity, present)
+    )
     seeds = _seed_word(seed_counts) if seed_counts else "?"
     header_models = " & ".join(f"\\multicolumn{{2}}{{c}}{{{lab}}}" for _, lab in MODELS)
     metric_header = " & ".join(
@@ -167,7 +238,9 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
                 + r" seeds, terse prompts). "
                 r"$S_{\text{tc}}$ = composite score; MQ = graded model-quality term "
                 r"($\min(1,\ \mathrm{MMD}_{\text{ref}}/\mathrm{MMD}_{\text{agent}})$, per seed). "
-                r"\textbf{Bold} = better model per tier per metric.}}"
+                r"\textbf{Bold} = better model per tier per metric."
+                + _GRAY_NOTE
+                + r"}}"
             ),
             r"\label{" + _LABEL + "}",
             r"\footnotesize",
@@ -179,6 +252,7 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
             f"\\textbf{{Tier}} & {metric_header} \\\\",
             r"\midrule",
             *body_rows,
+            *compare_rows,
             r"\bottomrule",
             r"\end{tabular*}",
             r"\end{table}",
