@@ -26,6 +26,17 @@ PROBLEM = os.environ.get("TC_PROBLEM", "training_code_beams2d")
 COMPOSITE = "training_code_score"  # S_tc
 QUALITY = "model_quality_score"  # MQ
 
+# Beams2D keeps the canonical ``tab:tc_results`` label the paper references
+# everywhere; a second problem gets a suffixed label + a problem-named caption so
+# both tables can coexist in the document without a label clash.
+_PROBLEM_SUFFIX = PROBLEM.removeprefix("training_code_")
+_PROBLEM_DISPLAY = {"beams2d": "Beams2D", "photonics2d": "Photonics2D"}
+_IS_BEAMS = _PROBLEM_SUFFIX == "beams2d"
+_LABEL = "tab:tc_results" if _IS_BEAMS else f"tab:tc_results_{_PROBLEM_SUFFIX}"
+_PROBLEM_PHRASE = (
+    "" if _IS_BEAMS else f" on {_PROBLEM_DISPLAY.get(_PROBLEM_SUFFIX, _PROBLEM_SUFFIX)}"
+)
+
 # Column order (grid model-dir name, display label). Matches the paper.
 MODELS = [
     ("openai_gpt-5-mini", "GPT-5-mini"),
@@ -118,6 +129,10 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
             sm, ss = _mean_std(s_tc)
             qm, qs = _mean_std(mq)
             per_model.append((sm, ss, qm, qs))
+        # Skip a tier with no data in any model (e.g. a problem run on a subset
+        # of tiers) so the table shows only the tiers actually evaluated.
+        if all(np.isnan(p[0]) and np.isnan(p[2]) for p in per_model):
+            continue
         # Bold the strictly-better model per metric, judged on displayed values.
         best_stc = _best([p[0] for p in per_model])
         best_mq = _best([p[2] for p in per_model])
@@ -143,14 +158,18 @@ def build_table(grid: Path, algorithm: str, verbosity: str) -> str:
             r"\begin{table}[t]",
             r"\centering",
             (
-                r"\caption[\new{Training-code results}]{\new{Training-code results (mean $\pm$ std over "
+                r"\caption[\new{Training-code results"
+                + _PROBLEM_PHRASE
+                + r"}]{\new{Training-code results"
+                + _PROBLEM_PHRASE
+                + r" (mean $\pm$ std over "
                 + seeds
                 + r" seeds, terse prompts). "
                 r"$S_{\text{tc}}$ = composite score; MQ = graded model-quality term "
                 r"($\min(1,\ \mathrm{MMD}_{\text{ref}}/\mathrm{MMD}_{\text{agent}})$, per seed). "
                 r"\textbf{Bold} = better model per tier per metric.}}"
             ),
-            r"\label{tab:tc_results}",
+            r"\label{" + _LABEL + "}",
             r"\footnotesize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}",

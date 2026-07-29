@@ -87,12 +87,15 @@ def _mq(model: str, tier: str) -> tuple[float, float]:
 
 def fig_model_quality(outdir: Path) -> None:
     setup_style()
-    labels = [LABEL.get(t, t.upper()) for t in TIERS]
+    # Only plot tiers with data in at least one model, so a problem run on a
+    # subset of tiers (e.g. photonics: t2/t4/t6v2) doesn't reserve empty x-slots.
+    present = [t for t in TIERS if any(_mq_vals(mk, t) for mk in MODELS)]
+    labels = [LABEL.get(t, t.upper()) for t in present]
     names = list(MODELS.values())
     rows = [
         {"tier": LABEL.get(t, t.upper()), "model": mn, "mq": v}
         for mk, mn in MODELS.items()
-        for t in TIERS
+        for t in present
         for v in _mq_vals(mk, t)
     ]
     df = pd.DataFrame(rows)
