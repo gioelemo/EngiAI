@@ -1,0 +1,60 @@
+# Documents that make up the EngiAI RAG index.
+#
+# `make mmore-index` ingests exactly these entries, under exactly these
+# file_ids. This file is the executable replacement for what used to be a
+# three-line comment in run_rag_benchmark_suite.sh -- before it, the eval
+# corpus existed only as chunks inside one untracked Milvus Lite database and
+# no script could rebuild it.
+#
+# The file_ids are load-bearing: benchmarks/problems/rag_beams2d expects
+# `engibench_paper` and `soptx_paper` to be present and answerable. Renaming
+# one invalidates the RAG benchmark.
+#
+# The PDFs are gitignored, so a fresh checkout has none of them. Each entry
+# therefore carries a `url` to fetch from and a `sha256` to verify against --
+# indexing the wrong revision of a paper would silently change what the agent
+# can find.
+
+collection_name: my_docs
+
+documents:
+  - file_id: engibench_paper
+    title: "EngiBench: A Framework for Data-Driven Engineering Design"
+    path: papers/2508.00831v2.pdf
+    url: https://arxiv.org/pdf/2508.00831v2
+    sha256: 3f70dc96b6e39895ae9b8b93c56ec93fd1825fcd2b01fbb6449a65ca148b232c
+    required_by: [benchmarks/problems/rag_beams2d]
+
+  - file_id: soptx_paper
+    title: "SOPTX: A High-Performance Multi-Backend Framework for Topology Optimization"
+    path: papers/2505.02438v1.pdf
+    url: https://arxiv.org/pdf/2505.02438v1
+    sha256: 7d91239c34505d2508f3cdd3d7bb2df5adb78191cdb2c46cba2c5d9e5f609fc5
+    required_by: [benchmarks/problems/rag_beams2d]
+
+# Assertions run by `--verify`. These mirror the expectations encoded in
+# benchmarks/problems/rag_beams2d/generate_prompts.py: if retrieval cannot
+# surface these values, the RAG benchmark cannot pass and there is no point
+# spending hours running it.
+verify:
+  - query: "EngiBench API example desired_conds volfrac forcedist beams2d"
+    file_ids: [engibench_paper]
+    must_contain_any: ["0.7", "0.3"]
+
+  - query: "SOPTX 2D cantilever beam volume fraction filter radius benchmark"
+    file_ids: [soptx_paper]
+    must_contain_any: ["6.0", "0.4"]
+
+# --------------------------------------------------------------------------
+# Deliberately NOT reproduced here: the pre-migration index also held
+# `arxiv_2507.08619` (100 chunks, pulled in by the ArXiv agent at run time),
+# `andreassen_88line` (53 chunks, papers/s00158-010-0594-7.pdf) and three test
+# artifacts -- 267 chunks over seven documents in total.
+#
+# That matters because src/tools/rag_tools.py::search_documents retrieves
+# WITHOUT a file_ids filter, so all of those competed for the top-k=5 slots
+# during the published evaluation. This manifest defines a clean, deterministic
+# two-paper index for going-forward work; it is intentionally not a
+# reconstruction of the frozen one. To reproduce published numbers, restore the
+# archived database instead -- see services/mmore/frozen-v1/.
+# --------------------------------------------------------------------------

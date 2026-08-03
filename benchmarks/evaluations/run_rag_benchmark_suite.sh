@@ -9,11 +9,12 @@
 #
 # Prerequisites:
 #   - MMORE eval service running on port 8001 (make mmore-eval-up)
-#   - Indexed papers:
-#       file_id='engibench_paper'  (EngiBench paper)
-#       file_id='soptx_paper'     (SOPTX paper, arXiv:2505.02438)
+#   - Index built and verified          (make mmore-index-eval)
+#     Required documents and their file_ids are declared in
+#     services/mmore/index_manifest.yaml; step 0 below asserts they answer.
 #
 # Pipeline:
+#   0. Preflight: verify the index (fails fast rather than scoring zeros)
 #   1. Generate prompts (fixed, 4 handcrafted prompts)
 #   2. For each model × run: evaluate with --mmore (RAG on), --empty-rag, and --no-mmore (RAG off)
 #   3. Extract data for all RAG statuses
@@ -41,6 +42,14 @@ echo "  Prompt style:  ${STYLE}"
 echo "  Runs:          ${RUNS[*]}"
 echo "  MMORE URL:     ${MMORE_RAG_URL}"
 echo "============================================================"
+
+# Step 0: Preflight. This suite takes hours; an empty or half-built index would
+# produce a full run of zeros that looks like a model failure. Catch it now.
+echo ""
+echo "------------------------------------------------------------"
+echo "  Preflight: verifying the RAG index"
+echo "------------------------------------------------------------"
+MMORE_RAG_URL="${MMORE_RAG_URL}" python scripts/build_mmore_index.py --verify-only
 
 # Step 1: Generate prompts (fixed set, only need to do once)
 echo ""

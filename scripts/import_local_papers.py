@@ -59,6 +59,63 @@ MAX_UPLOAD_RETRIES = 3
 RETRY_BASE_DELAY = 5  # seconds
 
 
+def upload_with_retry(
+    mmore_client: MMOREClient,
+    file_path: str | Path,
+    file_id: str,
+    *,
+    label: str | None = None,
+    max_retries: int = MAX_UPLOAD_RETRIES,
+) -> bool:
+    """Upload one file to MMORE, retrying transient failures.
+
+    MMORE v2 indexes asynchronously, so ``upload_file`` blocks until the
+    background job finishes. Failures there are usually transient (a busy
+    queue, a slow model load on a cold cache), hence the exponential backoff.
+
+    Shared with ``scripts/build_mmore_index.py`` so both ingestion paths have
+    identical retry behaviour.
+
+    Args:
+        mmore_client: Client to upload through
+        file_path: Local path of the document
+        file_id: ID to register the document under
+        label: Human-readable name for log messages (defaults to file_path)
+        max_retries: Total attempts before giving up. Backoff starts at
+            RETRY_BASE_DELAY seconds and doubles each attempt.
+
+    Returns:
+        True if the document was newly indexed, False if MMORE already held
+        this ``file_id`` (a 409, which is not worth retrying).
+
+    Raises:
+        Exception: The final failure, if every attempt failed.
+    """
+    label = label or str(file_path)
+
+    for attempt in range(max_retries):
+        try:
+            mmore_client.upload_file(file_path=str(file_path), file_id=file_id)
+        except MMOREDuplicateFileError:
+            # Retrying would just hit the same 409 after ~35s of backoff.
+            logger.info(f"{label} is already indexed (fileId={file_id})")
+            return False
+        except Exception as e:
+            if attempt >= max_retries - 1:
+                raise
+            wait_time = RETRY_BASE_DELAY * (2**attempt)  # Exponential backoff
+            logger.warning(
+                f"Upload attempt {attempt + 1} failed for {label}: {e}. "
+                f"Retrying in {wait_time}s..."
+            )
+            time.sleep(wait_time)
+        else:
+            return True
+
+    # Unreachable: the loop either returns or re-raises on the last attempt.
+    return False
+
+
 class LocalPaperImporter:
     """Handles importing PDF papers from local/mounted directory to MMORE RAG system."""
 
@@ -220,45 +277,17 @@ class LocalPaperImporter:
                     .replace(".PDF", "")
                 )
 
-                # Upload file to MMORE with retry logic
-                max_retries = MAX_UPLOAD_RETRIES
-                retry_delay = RETRY_BASE_DELAY
-                last_error = None
-
-                for attempt in range(max_retries):
-                    try:
-                        self.mmore_client.upload_file(
-                            file_path=str(file_path),
-                            file_id=file_id,
-                        )
-                        break  # Success, exit retry loop
-                    except MMOREDuplicateFileError:
-                        # MMORE already holds this fileId. Retrying would just
-                        # burn ~35s of backoff to hit the same 409, so record
-                        # it as imported and move on. This happens whenever the
-                        # state file is lost but the index survives.
-                        logger.info(
-                            f"{rel_path} is already indexed (fileId={file_id}); "
-                            f"recording it as imported"
-                        )
-                        break
-                    except Exception as e:
-                        last_error = e
-                        if attempt < max_retries - 1:
-                            wait_time = retry_delay * (
-                                2**attempt
-                            )  # Exponential backoff
-                            logger.warning(
-                                f"Upload attempt {attempt + 1} failed for {rel_path}: {e}. "
-                                f"Retrying in {wait_time}s..."
-                            )
-                            time.sleep(wait_time)
-                        else:
-                            # Final attempt failed
-                            raise last_error from e
+                # Upload file to MMORE with retry logic. An already-indexed
+                # file (409) is recorded as imported rather than retried --
+                # that happens whenever the state file is lost but the index
+                # survives.
+                uploaded = upload_with_retry(
+                    self.mmore_client, file_path, file_id, label=rel_path
+                )
 
                 logger.info(
-                    f"Successfully uploaded {rel_path} to MMORE (fileId: {file_id})"
+                    f"{'Successfully uploaded' if uploaded else 'Already present in'} "
+                    f"MMORE: {rel_path} (fileId: {file_id})"
                 )
 
                 # Update state

@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-pull mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-pull mmore-eval-logs mmore-eval-status mmore-eval-run sync-thesis sync-thesis-figures sync-thesis-tables sync-thesis-prompts sync-thesis-dry-run sync-thesis-commit sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
+.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-pull mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-pull mmore-eval-logs mmore-eval-status mmore-eval-run sync-thesis sync-thesis-figures sync-thesis-tables sync-thesis-prompts sync-thesis-dry-run sync-thesis-commit sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
 
 help:  ## Show this help message
 	@echo "Available commands:"
@@ -118,6 +118,15 @@ mmore-eval-status:  ## Show status of MMORE RAG evaluation service
 
 mmore-eval-run:  ## Run evaluation with MMORE eval service (uses port 8001). Usage: make mmore-eval-run ARGS="--problem beams2d --samples 1"
 	MMORE_RAG_URL=http://localhost:8001 python benchmarks/evaluations/evaluate_agent.py --mmore $(ARGS)
+
+mmore-index:  ## Build/refresh the RAG index on the main service (port 8000)
+	python scripts/build_mmore_index.py --verify
+
+mmore-index-eval:  ## Build/refresh the RAG index on the eval service (port 8001)
+	MMORE_RAG_URL=http://localhost:8001 python scripts/build_mmore_index.py --verify
+
+mmore-index-verify:  ## Assert the eval-critical documents are indexed and answerable
+	python scripts/build_mmore_index.py --verify-only
 
 mmore-image-info:  ## Show the pinned MMORE image's digest and architectures
 	docker buildx imagetools inspect $${MMORE_IMAGE:-ghcr.io/epflight/mmore:sha-0048cc6-cpu}
