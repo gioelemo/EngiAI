@@ -189,7 +189,7 @@ def render_panel(
     rows: list[tuple[str, object]],
     out_stem: Path,
     *,
-    title: str,
+    title: str | None,
     cmap: str,
     ncols: int = 6,
 ) -> None:
@@ -218,7 +218,8 @@ def render_panel(
             axes[r][c].imshow(m[c], cmap=cmap, vmin=0, vmax=1, aspect="equal")
         axes[r][0].set_title(label, fontsize=8, loc="left")
 
-    fig.suptitle(title, fontsize=9)
+    if title:
+        fig.suptitle(title, fontsize=9)
     fig.tight_layout()
     out_stem.parent.mkdir(parents=True, exist_ok=True)
     for ext in ("png", "pdf"):
@@ -314,6 +315,24 @@ def main() -> None:  # noqa: PLR0912, PLR0915
     )
     p.add_argument("--ncols", type=int, default=6)
     p.add_argument(
+        "--label",
+        default="novel algorithm (T6v2)",
+        help="row label for the --wandb-project model",
+    )
+    p.add_argument(
+        "--extra-model",
+        action="append",
+        default=[],
+        metavar="LABEL=PROJECT",
+        help="add another novel-model row (repeatable), e.g. "
+        "'GPT-5-mini=engiopt-grid-gpt-5-mini-t6v2'",
+    )
+    p.add_argument(
+        "--no-title",
+        action="store_true",
+        help="omit the figure suptitle (for the paper)",
+    )
+    p.add_argument(
         "--cgan-project",
         default="engiopt-clean-100",
         help="wandb project of the reference cGAN baseline (comparison row)",
@@ -394,7 +413,8 @@ def main() -> None:  # noqa: PLR0912, PLR0915
         if args.with_reference:
             reference = real_designs
 
-    # --- checkpoint + authored model ---------------------------------------- #
+    # --- resolve + sample the novel model(s) -------------------------------- #
+    novel_rows: list[tuple[str, Any]] = []
     if args.smoke:
         if args.candidate is None:
             raise SystemExit("--smoke requires --candidate")
@@ -402,51 +422,77 @@ def main() -> None:  # noqa: PLR0912, PLR0915
         module, model, contract = _smoke_build(
             args.candidate, latent_dim, problem_id=args.problem, device=device
         )
-    elif args.checkpoint is not None:
-        ckpt = load_local_checkpoint(args.checkpoint, device)
-        latent_dim = args.latent_dim
-        if latent_dim is None:
-            raise SystemExit(
-                "--checkpoint needs --latent-dim (from the training run config)"
+        routed = route_conditions(conditions_tensor, contract.conditioning_layout)
+        novel_rows.append(
+            (
+                args.label,
+                sample_designs(
+                    module,
+                    model,
+                    routed,
+                    n_samples=args.n_samples,
+                    latent_dim=latent_dim,
+                    design_shape=design_shape,
+                    device=device,
+                ),
             )
-        module, model, contract = _resolve_model(args, ckpt, latent_dim, device=device)
+        )
+    elif args.checkpoint is not None:
+        if args.latent_dim is None:
+            raise SystemExit("--checkpoint needs --latent-dim (from the run config)")
+        ckpt = load_local_checkpoint(args.checkpoint, device)
+        module, model, contract = _resolve_model(
+            args, ckpt, args.latent_dim, project=args.wandb_project, device=device
+        )
+        routed = route_conditions(conditions_tensor, contract.conditioning_layout)
+        novel_rows.append(
+            (
+                args.label,
+                sample_designs(
+                    module,
+                    model,
+                    routed,
+                    n_samples=args.n_samples,
+                    latent_dim=args.latent_dim,
+                    design_shape=design_shape,
+                    device=device,
+                ),
+            )
+        )
     else:
         if not args.wandb_project:
             raise SystemExit("need --wandb-project (or --checkpoint / --smoke)")
-        suffixes = (args.artifact_suffix,) if args.artifact_suffix else _SUFFIXES
-        ckpt, latent_dim, suffix = download_checkpoint(
-            entity=args.wandb_entity,
-            project=args.wandb_project,
-            problem_id=args.problem,
-            algorithm=args.algorithm,
-            seed=args.seed,
-            device=device,
-            suffixes=suffixes,
+        specs = [(args.label, args.wandb_project)]
+        for spec in args.extra_model:  # "LABEL=PROJECT" -> an extra novel-model row
+            label, _, proj = spec.partition("=")
+            if not proj:
+                raise SystemExit(f"--extra-model must be 'LABEL=PROJECT', got {spec!r}")
+            specs.append((label, proj))
+        for label, proj in specs:
+            novel_rows.append(
+                (
+                    label,
+                    _novel_row(
+                        args,
+                        proj,
+                        problem_id=args.problem,
+                        conditions_tensor=conditions_tensor,
+                        design_shape=design_shape,
+                        device=device,
+                    ),
+                )
+            )
+
+    for lbl, designs in novel_rows:
+        _log(
+            f"{lbl}: {designs.shape}  range [{designs.min():.3f}, {designs.max():.3f}]"
         )
-        if latent_dim is None:
-            latent_dim = args.latent_dim
-            if latent_dim is None:
-                raise SystemExit("run config had no latent_dim; pass --latent-dim")
-        _log(f"checkpoint suffix={suffix}  latent_dim={latent_dim}")
-        module, model, contract = _resolve_model(args, ckpt, latent_dim, device=device)
 
-    # --- sample + render (rows: real, novel, cGAN baseline) ----------------- #
-    routed = route_conditions(conditions_tensor, contract.conditioning_layout)
-    novel = sample_designs(
-        module,
-        model,
-        routed,
-        n_samples=args.n_samples,
-        latent_dim=latent_dim,
-        design_shape=design_shape,
-        device=device,
-    )
-    _log(f"novel designs {novel.shape}  range [{novel.min():.3f}, {novel.max():.3f}]")
-
+    # --- assemble rows: real, novel model(s), cGAN baseline ----------------- #
     rows: list[tuple[str, object]] = []
     if reference is not None:
         rows.append(("real (dataset)", reference))
-    rows.append(("novel algorithm (T6v2)", novel))
+    rows.extend(novel_rows)
     if reference is not None and not args.no_cgan:
         try:
             cgan = sample_cgan_baseline(
@@ -463,7 +509,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915
         except Exception as exc:  # baseline missing -> render without it, not fatal
             _log(f"cGAN baseline unavailable ({exc}); rendering without it")
 
-    title = f"{args.problem} T6v2 - seed {args.seed}"
+    title = None if args.no_title else f"{args.problem} T6v2 - seed {args.seed}"
     render_panel(rows, args.out, title=title, cmap=args.cmap, ncols=args.ncols)
 
 
@@ -493,21 +539,20 @@ def fetch_weave_scripts(weave_project: str) -> Path:
     return out
 
 
-def _weave_project(args) -> str | None:
-    """Explicit --weave-project, else derive it from the wandb project.
+def _weave_project(args, project: str | None) -> str | None:
+    """Explicit --weave-project, else derive it from the wandb ``project``.
 
     Weave traces mirror the wandb project with the ``engiai-grid`` prefix
     (wandb ``engiopt-grid-...`` -> weave ``engiai-grid-...``).
     """
     if args.weave_project:
         return args.weave_project
-    if args.wandb_project and args.wandb_entity:
-        proj = args.wandb_project.replace("engiopt-grid", "engiai-grid")
-        return f"{args.wandb_entity}/{proj}"
+    if project and args.wandb_entity:
+        return f"{args.wandb_entity}/{project.replace('engiopt-grid', 'engiai-grid')}"
     return None
 
 
-def _resolve_model(args, ckpt, latent_dim: int, *, device):
+def _resolve_model(args, ckpt, latent_dim: int, *, project, device):
     """Pick the authored class: --candidate, else auto-match over Weave then local.
 
     The local scripts dir is a partial accumulator that often lacks a given
@@ -519,7 +564,7 @@ def _resolve_model(args, ckpt, latent_dim: int, *, device):
             args.candidate, ckpt, latent_dim, problem_id=args.problem, device=device
         )
     sources = []
-    weave_project = None if args.no_weave else _weave_project(args)
+    weave_project = None if args.no_weave else _weave_project(args, project)
     if weave_project:
         sources.append(("Weave", fetch_weave_scripts(weave_project)))
     sources.append(("local dir", args.scripts_dir))
@@ -537,6 +582,43 @@ def _resolve_model(args, ckpt, latent_dim: int, *, device):
             _candidate, module, model, contract = result
             return module, model, contract
     raise last if last is not None else SystemExit("no candidate source available")
+
+
+def _novel_row(  # noqa: PLR0913
+    args, project: str, *, problem_id, conditions_tensor, design_shape, device
+):
+    """Download + resolve + sample one novel model's designs (one comparison row)."""
+    from benchmarks.shared.functional_adapter import route_conditions
+    from src.tools.functional_eval import sample_designs
+
+    suffixes = (args.artifact_suffix,) if args.artifact_suffix else _SUFFIXES
+    ckpt, latent_dim, suffix = download_checkpoint(
+        entity=args.wandb_entity,
+        project=project,
+        problem_id=problem_id,
+        algorithm=args.algorithm,
+        seed=args.seed,
+        device=device,
+        suffixes=suffixes,
+    )
+    if latent_dim is None:
+        latent_dim = args.latent_dim
+        if latent_dim is None:
+            raise SystemExit("run config had no latent_dim; pass --latent-dim")
+    _log(f"[{project}] checkpoint suffix={suffix}  latent_dim={latent_dim}")
+    module, model, contract = _resolve_model(
+        args, ckpt, latent_dim, project=project, device=device
+    )
+    routed = route_conditions(conditions_tensor, contract.conditioning_layout)
+    return sample_designs(
+        module,
+        model,
+        routed,
+        n_samples=args.n_samples,
+        latent_dim=latent_dim,
+        design_shape=design_shape,
+        device=device,
+    )
 
 
 def _smoke_build(candidate: Path, latent_dim: int, *, problem_id: str, device):
