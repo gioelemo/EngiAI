@@ -8,8 +8,20 @@ repos:
     hooks:
       - id: check-symlinks
       - id: destroyed-symlinks
+      # Both of these rewrite files in place, which corrupts the archived
+      # artifacts in services/mmore/frozen-v1/. Everything under that directory
+      # is a verbatim record of a stack that produced published results and
+      # must stay byte-identical -- see its MANIFEST.txt.
+      #
+      # The patches are the sharp edge: a unified diff encodes context lines
+      # with a leading space, so an "empty" context line is a single space and
+      # trimming it breaks the hunk. end-of-file-fixer additionally mangles
+      # git's "-- " signature separator and the trailing newline. Together they
+      # leave patches that no longer apply, silently.
       - id: trailing-whitespace
+        exclude: ^services/mmore/frozen-v1/
       - id: end-of-file-fixer
+        exclude: ^services/mmore/frozen-v1/
       - id: check-yaml
       - id: check-toml
       - id: check-ast
