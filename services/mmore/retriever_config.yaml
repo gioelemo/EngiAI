@@ -9,10 +9,18 @@
 #
 # Bind mounts (see docker-compose.yml):
 #   /config/retriever_config.yaml  <- this file, read-only
-#   /data/index                    <- ./data/mmore/index  (or index-eval)
+#   /app/index.db                  <- ./data/mmore/index/mmore.db (or index-eval)
+#
+# IMPORTANT: the database is bind-mounted as a FILE, and lives directly in
+# /app rather than in a mounted directory. Milvus Lite starts a helper server
+# that creates a lock file and a unix domain socket ALONGSIDE the database.
+# A macOS bind-mounted directory cannot host those, and the server fails with
+# a bare "Start milvus-lite failed". Mounting just the file keeps the siblings
+# on the container filesystem, where they work. Verified empirically; this is
+# also what the pre-migration stack did.
 
 db:
-  uri: /data/index/mmore.db   # Milvus Lite: an embedded single-file store.
+  uri: /app/index.db          # Milvus Lite: an embedded single-file store.
                               # Point at http://host:19530 for a Milvus
                               # Standalone server instead (needs etcd + minio
                               # containers that MMORE does not ship).

@@ -4,9 +4,15 @@ EngiAI runs [MMORE](https://github.com/EPFLiGHT/mmore) from the official
 upstream container image. There is nothing to clone, patch or build: `make
 docker-up` pulls the pinned image and starts it.
 
+> **We do not run the upstream image directly.** `services/mmore/Dockerfile` is a
+> thin derived image over the pin below, applying three fixes without which
+> `mmore live-retrieval` either cannot start or cannot process a PDF. Each fix
+> is documented with its crash and its evidence in that file. Everything else
+> comes from upstream unchanged, and the base image is still pinned by digest.
+
 | | |
 |---|---|
-| **Pinned image** | `ghcr.io/epflight/mmore:sha-0048cc6-cpu` |
+| **Base image (pinned)** | `ghcr.io/epflight/mmore:sha-0048cc6-cpu` |
 | **Digest** | `sha256:68c3361c8f4deb8d9aa3d3904c261b35e2dae10361245b45bd40650589bc2ce1` |
 | **Upstream** | `EPFLiGHT/mmore` @ `0048cc6` — release tag `v2`, version 2.0.0, 2026-07-24 |
 | **Architectures** | `linux/amd64`, `linux/arm64` (native on Apple Silicon) |

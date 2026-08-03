@@ -346,6 +346,33 @@ Raise `MMORE_INDEX_TIMEOUT` (default 900s) if legitimate work is being cut off.
 Note job records live in memory, expire after two hours, and are lost on
 restart — the durable answer to "is it indexed?" is `/list_files`.
 
+### Upload dies with "Connection reset by peer"
+
+Almost always the container being OOM-killed mid-job (`docker inspect
+mmore-rag-service --format '{{.State.ExitCode}}'` returns `137`). Processing a
+PDF loads marker's six models plus the embedding and reranker models, which
+peaks at several GB on top of whatever is already resident.
+
+Two things make this much worse:
+
+- **Both services indexing at once.** The main and eval services each need the
+  full pipeline in memory. Build one index at a time.
+- **Models stay resident after a job.** A service that has processed a PDF
+  holds those models. `docker restart mmore-rag-service` releases them.
+
+The reliable sequence on a memory-constrained host is:
+
+```bash
+docker restart mmore-rag-service   # drop retained models
+make mmore-index
+docker restart mmore-rag-service
+make mmore-eval-up && make mmore-index-eval
+```
+
+If it still will not fit, raise Docker Desktop's memory limit
+(Settings → Resources) or index on a larger machine and copy
+`data/mmore/index/mmore.db` across — it is a single portable file.
+
 ### Permission denied writing the index (Linux)
 
 The container runs as uid 1000. If your host user differs, the bind mounts

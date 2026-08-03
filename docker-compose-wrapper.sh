@@ -24,6 +24,12 @@ mkdir -p ./papers
 mkdir -p ./data/mmore/index ./data/mmore/index-eval ./data/mmore/cache \
          ./data/mmore/uploads ./data/mmore/uploads-eval
 
+# The Milvus Lite databases are bind-mounted as FILES (see the comment in
+# docker-compose.yml). Docker creates a *directory* in place of a bind-mount
+# source that does not exist, which would silently break the service, so make
+# sure the files exist first. Milvus Lite initialises an empty file fine.
+touch ./data/mmore/index/mmore.db ./data/mmore/index-eval/mmore.db
+
 echo "📁 Using papers directory: $PAPERS_SOURCE_DIR"
 
 # Run docker-compose with all arguments passed to this script
