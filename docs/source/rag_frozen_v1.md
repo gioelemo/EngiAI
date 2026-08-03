@@ -79,6 +79,25 @@ YAML, because they come from the `RetrieverConfig` dataclass defaults:
 
 These are the values behind the retrieval-pipeline description in the papers.
 
+### What the deployed service does *not* include
+
+Worth stating explicitly, because it is easy to assume otherwise from MMORE's
+own documentation: the deployed server was `mmore.run_live_retrieval`, which
+mounts only the **index** and **retriever** routers. It exposes
+`POST /v1/retrieve`, which returns ranked chunks. There is no generation step
+and no language model anywhere in that process.
+
+MMORE *does* ship a separate generation server (`mmore rag`, endpoint `/rag`,
+configured in `examples/rag/config.yaml`), but it was never started here — and
+in the pinned tree that config names `OpenMeditron/meditron3-8b`, not a Qwen
+model. Searching the pinned source tree for `qwen` returns no hits outside the
+text of unrelated sample PDFs.
+
+So in the evaluated configuration, retrieved chunks were passed back to the
+agent, and synthesis into the final answer was performed by whichever backend
+LLM the agent was running (GPT-5-mini, Gemini-3-Flash, Qwen3-4B or Qwen3.5-4B,
+all at temperature 0).
+
 ## The index holds seven documents, not two
 
 This is the detail most likely to trip up a reproduction attempt.
