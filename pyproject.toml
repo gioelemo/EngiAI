@@ -210,8 +210,9 @@ max-args = 5
     "F841",     # unused-variable - some test fixtures create variables for mocking
     "SIM117",   # multiple-with-statements - sometimes clearer as nested in tests
 ]
-# Allow print statements and numeric module names in scripts
-"scripts/**/*" = ["T20", "N999"]
+# Allow print statements, numeric module names, and intentional import-in-function
+# (scripts defer heavy/optional imports like torch/wandb for fast --help startup)
+"scripts/**/*" = ["T20", "N999", "PLC0415"]
 # Prompt generation uses keyword-only args with sensible defaults, 6 params is reasonable
 "benchmarks/shared/prompt_generation.py" = ["PLR0913"]
 # Plot scripts use sys.path guard before benchmarks.* imports for standalone execution
