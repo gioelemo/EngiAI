@@ -1,0 +1,37 @@
+# MMORE retriever configuration, consumed by `mmore live-retrieval`.
+#
+# Both routers mounted by live-retrieval (index + retriever) read this one
+# file, which is why a single config serves upload, retrieval and listing.
+#
+# Paths are ABSOLUTE on purpose. MMORE's own example uses `./proc_demo.db`,
+# which resolves against the container's WORKDIR -- a landmine if upstream ever
+# changes it. Absolute paths cannot drift.
+#
+# Bind mounts (see docker-compose.yml):
+#   /config/retriever_config.yaml  <- this file, read-only
+#   /data/index                    <- ./data/mmore/index  (or index-eval)
+
+db:
+  uri: /data/index/mmore.db   # Milvus Lite: an embedded single-file store.
+                              # Point at http://host:19530 for a Milvus
+                              # Standalone server instead (needs etcd + minio
+                              # containers that MMORE does not ship).
+  name: my_db
+
+# MMOREClient.list_files() defaults to this collection name, and
+# scripts/inspect_mmore.py assumes it. Renaming it requires updating both.
+collection_name: my_docs
+
+# Retrieval hyperparameters. These two values are reported in the EngiAI
+# papers; keep them in step with any published description.
+hybrid_search_weight: 0.5   # dense/sparse blend, alpha = 0.5
+k: 5                        # chunks returned per query
+
+# Background indexing workers per device. Upstream is explicit that this must
+# stay at 1 with Milvus Lite; higher concurrency needs Milvus Standalone.
+jobs_per_gpu: 1
+
+# Not set here, but worth knowing they are active:
+#   reranker_model_name defaults to BAAI/bge-reranker-base, so the server
+#   downloads a reranker at startup. Set it to null to disable.
+#   use_web defaults to false.

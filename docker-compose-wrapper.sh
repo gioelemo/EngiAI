@@ -17,6 +17,13 @@ fi
 # Ensure local papers directory exists
 mkdir -p ./papers
 
+# Ensure the MMORE bind-mount targets exist. These replace the four
+# `external: true` Docker volumes the old stack needed, which had to be
+# created by hand with `docker volume create` -- nothing in the repo did that,
+# so a fresh checkout could not start the RAG service.
+mkdir -p ./data/mmore/index ./data/mmore/index-eval ./data/mmore/cache \
+         ./data/mmore/uploads ./data/mmore/uploads-eval
+
 echo "📁 Using papers directory: $PAPERS_SOURCE_DIR"
 
 # Run docker-compose with all arguments passed to this script

@@ -35,7 +35,7 @@ load_dotenv()
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Import after path manipulation (ruff: E402 is acceptable here)
-from src.tools import MMOREClient  # noqa: E402
+from src.tools import MMOREClient, MMOREDuplicateFileError  # noqa: E402
 
 # Configure logging
 # Ensure log directory exists
@@ -232,6 +232,16 @@ class LocalPaperImporter:
                             file_id=file_id,
                         )
                         break  # Success, exit retry loop
+                    except MMOREDuplicateFileError:
+                        # MMORE already holds this fileId. Retrying would just
+                        # burn ~35s of backoff to hit the same 409, so record
+                        # it as imported and move on. This happens whenever the
+                        # state file is lost but the index survives.
+                        logger.info(
+                            f"{rel_path} is already indexed (fileId={file_id}); "
+                            f"recording it as imported"
+                        )
+                        break
                     except Exception as e:
                         last_error = e
                         if attempt < max_retries - 1:

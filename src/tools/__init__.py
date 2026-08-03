@@ -25,6 +25,9 @@ from src.tools.engiopt import (
 )
 from src.tools.mmore_client import (
     MMOREClient,
+    MMOREDuplicateFileError,
+    MMOREIndexingError,
+    MMOREIndexingTimeoutError,
     get_mmore_progress_callback,
     set_mmore_progress_callback,
 )
@@ -44,6 +47,9 @@ from src.tools.stl_export import convert_design_to_stl
 
 __all__ = [
     "MMOREClient",
+    "MMOREDuplicateFileError",
+    "MMOREIndexingError",
+    "MMOREIndexingTimeoutError",
     "convert_design_to_stl",
     "create_arxiv_tools",
     "create_problem",
