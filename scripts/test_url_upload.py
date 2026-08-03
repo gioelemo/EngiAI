@@ -41,8 +41,8 @@ def test_github_url_conversion():
 
     test_cases = [
         (
-            "https://github.com/swiss-ai/mmore/blob/master/docs/process.md",
-            "https://raw.githubusercontent.com/swiss-ai/mmore/master/docs/process.md",
+            "https://github.com/EPFLiGHT/mmore/blob/master/docs/process.md",
+            "https://raw.githubusercontent.com/EPFLiGHT/mmore/master/docs/process.md",
         ),
         (
             "https://github.com/user/repo/blob/main/README.md",
@@ -96,7 +96,7 @@ def test_download_content():
     logger.info("=" * 60)
 
     # Use a simple, reliable test URL
-    test_url = "https://raw.githubusercontent.com/swiss-ai/mmore/master/README.md"
+    test_url = "https://raw.githubusercontent.com/EPFLiGHT/mmore/master/README.md"
     temp_dir = Path("data/temp")
     temp_dir.mkdir(parents=True, exist_ok=True)
     output_file = temp_dir / "test_download.md"
@@ -127,7 +127,7 @@ def test_full_upload_workflow():
     logger.info("=" * 60)
 
     # Use a small test file from GitHub
-    test_url = "https://github.com/swiss-ai/mmore/blob/master/README.md"
+    test_url = "https://github.com/EPFLiGHT/mmore/blob/master/README.md"
 
     logger.info("This test will upload a file to MMORE.")
     logger.info(f"Test URL: {test_url}")

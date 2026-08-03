@@ -59,6 +59,7 @@ Quick Links
    :caption: Advanced Topics
 
    paper_import_guide
+   rag_index
    rag_frozen_v1
    weave_integration
 

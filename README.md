@@ -8,7 +8,7 @@
 [![Code style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
 
-> ⚠️ **Status (2026-05-19):** This is a public snapshot of EngiAI accompanying the IDETC 2026 paper. The codebase is actively evolving in a private repository and will be made fully public as soon as the journal extension is published. For the smoothest experience, follow the demo setup in [README.demo.md](README.demo.md). The full version works but the RAG (MMORE) integration currently requires manual setup — official Docker images for RAG will be released soon.
+> ⚠️ **Status (2026-05-19):** This is a public snapshot of EngiAI accompanying the IDETC 2026 paper. The codebase is actively evolving in a private repository and will be made fully public as soon as the journal extension is published. For the smoothest experience, follow the demo setup in [README.demo.md](README.demo.md).
 
 EngiAI provides an AI-powered assistant for mechanical engineering design, integrating topology optimization, research retrieval, HPC simulation, and 3D printer control in a single conversational interface.
 
@@ -27,9 +27,12 @@ git clone https://github.com/gioelemo/EngiAI.git
 cd EngiAI
 cp .env.example .env       # add OPENAI_API_KEY / GOOGLE_API_KEY / TAVILY_API_KEY
 docker compose up -d
+make mmore-index           # ingest the RAG corpus (see services/mmore/)
 ```
 
-Then open <http://localhost:8501>. The RAG (MMORE) service requires separate setup — see [docs/source/installation.md](docs/source/installation.md).
+Then open <http://localhost:8501>.
+
+RAG runs on [MMORE](https://github.com/EPFLiGHT/mmore) from the official upstream image, pinned in `docker-compose.yml` and started with the rest of the stack — there is nothing extra to clone or build. The first start pulls ~1.5 GB of image and model weights, so give it a few minutes to report healthy.
 
 ## Agents
 
