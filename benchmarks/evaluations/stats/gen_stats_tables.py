@@ -45,7 +45,7 @@ MODEL_RANK = {"GPT-5-mini": 0, "Gemini-3-Flash": 1, "Qwen3-4B": 2, "Qwen3.5-4B":
 
 WF_STYLE = {
     "workflow-random": r"\textsc{W-Rand}",
-    "workflow-derived-params": r"\textsc{W-Deriv}",
+    "workflow-derived-params": r"\textsc{W-Derived}",
     "workflow-distractor": r"\textsc{W-Distract}",
     "workflow-conditional": r"\textsc{W-Cond}",
     "workflow-multi-export": r"\textsc{W-Multi}",
