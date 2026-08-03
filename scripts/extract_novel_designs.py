@@ -274,18 +274,16 @@ def sample_cgan_baseline(  # noqa: PLR0913
         )
         raise SystemExit(msg)
     ckpt = th.load(Path(art.download()) / "generator.pth", map_location=device)
-    latent_dim = int(run.config["latent_dim"])
+    latent_dim = int(cfg["latent_dim"])
     model = Generator(
         latent_dim=latent_dim,
         n_conds=len(problem.conditions_keys),
         design_shape=problem.design_space.shape,
-        generator_output_activation=run.config.get(
-            "generator_output_activation", "tanh"
-        ),
+        generator_output_activation=cfg.get("generator_output_activation", "tanh"),
     )
     model.load_state_dict(ckpt["generator"])
     model.eval().to(device)
-    z = th.randn((n_samples, latent_dim, 1, 1), device=device, dtype=th.float)
+    z = th.randn((n_samples, latent_dim, 1, 1), device=device, dtype=th.float32)
     c = conditions_tensor.reshape(n_samples, -1, 1, 1)  # cGAN wants (B, n_conds, 1, 1)
     gen = model(z, c).detach().cpu().numpy()
     gen = gen.reshape(n_samples, *tuple(problem.design_space.shape))
