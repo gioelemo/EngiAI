@@ -1,0 +1,33 @@
+From fa24033ee2bab8330aa1f1734b95e3ce790ee79f Mon Sep 17 00:00:00 2001
+From: Gioele Molinari <gioelemo@ethz.ch>
+Date: Fri, 5 Dec 2025 08:25:01 +0100
+Subject: [PATCH] Small fixes
+
+---
+ src/mmore/rag/retriever.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/mmore/rag/retriever.py b/src/mmore/rag/retriever.py
+index 3c51168..7933baa 100644
+--- a/src/mmore/rag/retriever.py
++++ b/src/mmore/rag/retriever.py
+@@ -271,6 +271,7 @@ class Retriever(BaseRetriever):
+         if not docs:
+             return []
+ 
++        device = "cuda" if torch.cuda.is_available() else "cpu"
+         scores = []
+ 
+         # Process documents in batches
+@@ -284,7 +285,7 @@ class Retriever(BaseRetriever):
+                 return_tensors="pt",
+                 padding=True,
+                 truncation=True,
+-            ).to("cuda")
++            ).to(device)
+ 
+             # Forward pass on the batch
+             with torch.no_grad():
+-- 
+2.50.1 (Apple Git-155)
+
