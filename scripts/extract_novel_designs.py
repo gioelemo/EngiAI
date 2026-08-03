@@ -76,7 +76,6 @@ def download_checkpoint(  # noqa: PLR0913
     is ``None`` if the run did not record it (then pass ``--latent-dim``).
     """
     import torch as th
-
     import wandb
 
     api = wandb.Api()
@@ -249,9 +248,8 @@ def sample_cgan_baseline(  # noqa: PLR0913
     """
     import numpy as np
     import torch as th
-    from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator
-
     import wandb
+    from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator
 
     ref = (
         f"{entity + '/' if entity else ''}{project}"

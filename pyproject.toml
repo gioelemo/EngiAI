@@ -190,6 +190,9 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 [tool.ruff.lint.isort]
 known-first-party = ["src", "config", "prusa_mcp_server", "services"]
+# Pin these as third-party so a local ``wandb/`` run dir doesn't get auto-detected
+# as first-party (which reorders imports differently from CI's clean checkout).
+known-third-party = ["wandb", "weave"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
