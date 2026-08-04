@@ -41,6 +41,34 @@
 ARG MMORE_BASE_IMAGE=ghcr.io/epflight/mmore:sha-0048cc6-cpu
 FROM ${MMORE_BASE_IMAGE}
 
+# Fix 0: install a system CA bundle.
+#
+# The upstream image ships none at all -- /etc/ssl/certs is empty and
+# ca-certificates is not installed. Python code mostly gets away with it
+# because requests bundles certifi, but anything reading the *system* trust
+# store fails hard:
+#
+#   * huggingface_hub's Rust downloader (hf-xet) panics mid-download --
+#       thread 'hf-xet-8' panicked ... called `Result::unwrap()` on an `Err`
+#       value: ... No CA certificates were loaded from the system
+#     leaving .incomplete blobs in the cache. The next load then reports the
+#     misleading "does not appear to have a file named pytorch_model.bin but
+#     there is a file for TensorFlow weights", and the service crash-loops.
+#   * NLTK downloads via stdlib urllib and fails with CERTIFICATE_VERIFY_FAILED.
+#
+# This only appears on a COLD model cache, which is why it survived earlier
+# testing: the cache carried over from the pre-migration stack, so nothing was
+# downloaded at run time. On a fresh machine the service cannot start at all.
+#
+# Installing the real bundle fixes every consumer at once rather than
+# threading SSL_CERT_FILE through each caller.
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && update-ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+USER mmoreuser
+
 # Fix 1: pin transformers (see the analysis above).
 RUN uv pip install --no-cache "transformers==4.51.3"
 
