@@ -27,6 +27,12 @@ dependencies = [
     "langchain-core==1.4.6",
     "langchain-google-genai==4.2.5",
     "langchain-mcp-adapters==0.3.0",
+    # Transitive via langchain-mcp-adapters, which asks only for mcp>=1.9.2 and
+    # so floats onto the 2.x major. mcp 2.0 renamed Tool.inputSchema to
+    # Tool.input_schema, which PrusaAgent._load_tools_sync reads, so a rebuild
+    # made every SupervisorAgent construction fail with
+    # AttributeError: 'Tool' object has no attribute 'inputSchema'.
+    "mcp<2",
     "langchain-ollama==1.1.0",
     "langchain-openai==1.3.0",
     "langchain-tavily==0.2.18",
