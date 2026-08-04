@@ -38,14 +38,25 @@ docker buildx imagetools inspect ghcr.io/epflight/mmore:sha-<new>-cpu
 
 # 3. edit the default in docker-compose.yml and the table above
 
-# 4. pull, restart, and gate the bump on the live contract test
-make mmore-pull
+# 4. rebuild the derived image against the new base, restart, and gate the
+#    bump on the live contract test
+make mmore-rebuild
 make test-mmore-live
 ```
+
+Note step 4 **rebuilds** rather than pulls. `docker compose pull` is a no-op
+for this service — it runs `engiai-mmore:local` with `pull_policy: never`, so
+pull just reports `Skipped`. The upstream pin reaches the image through the
+`MMORE_BASE_IMAGE` build arg, so it only takes effect on a rebuild.
 
 Step 4 is the important one. The rest of the test suite is fully mocked and
 would not notice an upstream API change — that is exactly how the v1→v2 switch
 from a synchronous `201` to an asynchronous `202` could have slipped through.
+
+Also re-check the three fixes in `Dockerfile` after a bump: the `sed` for
+`preload=False` fails the build loudly if upstream changes that line, but the
+`transformers` pin and the NLTK download will silently keep applying even if
+they are no longer needed. The condition for deleting each is recorded there.
 
 ## Files here
 

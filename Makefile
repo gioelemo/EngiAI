@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-pull mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-pull mmore-eval-logs mmore-eval-status mmore-eval-run sync-thesis sync-thesis-figures sync-thesis-tables sync-thesis-prompts sync-thesis-dry-run sync-thesis-commit sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
+.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-thesis sync-thesis-figures sync-thesis-tables sync-thesis-prompts sync-thesis-dry-run sync-thesis-commit sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
 
 help:  ## Show this help message
 	@echo "Available commands:"
@@ -82,8 +82,12 @@ docker-rebuild:  ## Rebuild and restart all Docker services
 docker-rebuild-chatbot:  ## Rebuild only the chatbot service
 	./docker-compose-wrapper.sh up -d --build chatbot
 
-mmore-pull:  ## Pull the pinned upstream MMORE image and restart the service
-	./docker-compose-wrapper.sh pull mmore-rag-service
+# `compose pull` is a no-op here: the service runs the derived image
+# engiai-mmore:local (pull_policy: never), so pull reports "Skipped" and
+# nothing changes. The upstream base is a build arg, so refreshing it means
+# rebuilding with --pull, which re-resolves MMORE_BASE_IMAGE from MMORE_IMAGE.
+mmore-rebuild:  ## Rebuild the derived MMORE image from the pinned upstream base and restart
+	./docker-compose-wrapper.sh build --pull mmore-rag-service
 	./docker-compose-wrapper.sh up -d mmore-rag-service
 
 docker-rebuild-prusa:  ## Rebuild only the Prusa MCP server
@@ -112,8 +116,8 @@ mmore-eval-up:  ## Start MMORE RAG service for evaluation (port 8001)
 mmore-eval-down:  ## Stop MMORE RAG evaluation service
 	$(MMORE_EVAL) down
 
-mmore-eval-pull:  ## Pull the pinned image and restart the MMORE RAG evaluation service
-	$(MMORE_EVAL) pull mmore-rag-eval
+mmore-eval-rebuild:  ## Rebuild the derived MMORE image and restart the evaluation service
+	$(MMORE_EVAL) build --pull mmore-rag-eval
 	$(MMORE_EVAL) up -d mmore-rag-eval
 
 mmore-eval-logs:  ## Show logs for MMORE RAG evaluation service

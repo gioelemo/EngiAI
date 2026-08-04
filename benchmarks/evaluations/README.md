@@ -400,7 +400,7 @@ MMORE_RAG_URL=http://localhost:8001 python benchmarks/evaluations/evaluate_agent
 |---------|-------------|
 | `make mmore-eval-up` | Start MMORE RAG service for evaluation (port 8001) |
 | `make mmore-eval-down` | Stop MMORE RAG evaluation service |
-| `make mmore-eval-pull` | Pull the pinned image and restart the evaluation service |
+| `make mmore-eval-rebuild` | Rebuild the derived image and restart the evaluation service |
 | `make mmore-eval-logs` | Show logs for MMORE RAG evaluation service |
 | `make mmore-eval-status` | Show status of MMORE RAG evaluation service |
 | `make mmore-index-eval` | Build/refresh and verify the evaluation index |
