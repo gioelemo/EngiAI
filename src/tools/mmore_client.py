@@ -42,6 +42,12 @@ DEFAULT_INDEX_TIMEOUT = 900.0  # seconds; large scanned PDFs on CPU are slow
 _POLL_INITIAL_INTERVAL = 1.0
 _POLL_BACKOFF = 1.5
 _POLL_MAX_INTERVAL = 5.0
+# Floor the backoff so it cannot stay at zero. Multiplying is not enough:
+# 0 * 1.5 is still 0, so a caller passing poll_interval=0 would busy-spin for
+# the whole timeout -- 900s of back-to-back requests against a live server.
+# The caller's interval is still honoured for the first sleep, so 0 keeps
+# meaning "re-poll immediately once"; every sleep after that is bounded.
+_POLL_MIN_INTERVAL = 0.05
 
 # Progress callback - set by UI to receive progress updates
 _progress_callback: Callable[[str, str], None] | None = None
@@ -300,7 +306,10 @@ class MMOREClient:
                 )
 
             time.sleep(min(interval, remaining))
-            interval = min(interval * _POLL_BACKOFF, _POLL_MAX_INTERVAL)
+            interval = min(
+                max(interval * _POLL_BACKOFF, _POLL_MIN_INTERVAL),
+                _POLL_MAX_INTERVAL,
+            )
 
     def replace_file(
         self,

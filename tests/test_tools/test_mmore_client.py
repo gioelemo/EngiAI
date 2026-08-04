@@ -26,7 +26,7 @@ from src.tools.mmore_client import (
 @pytest.fixture
 def mmore_client():
     """Create MMORE client instance."""
-    return MMOREClient(base_url="http://test-mmore:8000", poll_interval=0)
+    return MMOREClient(base_url="http://test-mmore:8000", poll_interval=0.001)
 
 
 def _accepted(job_id="job-1", file_id="test-file"):
@@ -218,7 +218,7 @@ class TestMMOREFileUpload:
     def test_upload_file_unknown_status_is_not_success(self, temp_file):
         """A status upstream might add later must not be read as completion."""
         client = MMOREClient(
-            base_url="http://test-mmore:8000", index_timeout=0.01, poll_interval=0
+            base_url="http://test-mmore:8000", index_timeout=0.01, poll_interval=0.001
         )
         with (
             patch("requests.post", return_value=_accepted()),
@@ -242,7 +242,7 @@ class TestMMOREFileUpload:
     def test_upload_file_poll_timeout_raises(self, temp_file):
         """A job that never finishes raises rather than hanging forever."""
         client = MMOREClient(
-            base_url="http://test-mmore:8000", index_timeout=0.01, poll_interval=0
+            base_url="http://test-mmore:8000", index_timeout=0.01, poll_interval=0.001
         )
         with (
             patch("requests.post", return_value=_accepted()),
@@ -250,6 +250,28 @@ class TestMMOREFileUpload:
             pytest.raises(MMOREIndexingTimeoutError),
         ):
             client.upload_file(str(temp_file))
+
+    def test_poll_backoff_cannot_stay_at_zero(self, temp_file):
+        """A zero poll interval must not busy-spin against the server.
+
+        Backoff is multiplicative, and 0 * 1.5 is still 0, so without a floor
+        a caller passing poll_interval=0 would issue back-to-back requests for
+        the entire timeout -- 900s of them by default. The first sleep still
+        honours the caller's interval; every one after that is floored.
+        """
+        client = MMOREClient(
+            base_url="http://test-mmore:8000", index_timeout=0.5, poll_interval=0
+        )
+        with (
+            patch("requests.post", return_value=_accepted()),
+            patch("requests.get", return_value=_job("processing")) as mock_get,
+            pytest.raises(MMOREIndexingTimeoutError),
+        ):
+            client.upload_file(str(temp_file))
+
+        # Floored at 50ms over a 500ms budget: a couple of dozen polls at the
+        # very most. Unfloored this was ~700 polls per 10ms.
+        assert mock_get.call_count < 30
 
     def test_upload_file_duplicate_raises(self, mmore_client, temp_file):
         """409 means the fileId is already indexed; do not poll a job."""
