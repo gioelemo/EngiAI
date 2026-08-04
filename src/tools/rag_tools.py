@@ -74,7 +74,7 @@ def _create_search_tool(mmore_client: MMOREClient):
             docs = mmore_client.retrieve(
                 query=query,
                 max_matches=num_results,
-                # Read per call so MMORE_MIN_SIMILARITY can be retuned
+                # Read per call so MMORE_MIN_SIMILARITY can be adjusted
                 # without a restart (see services/mmore/README.md).
                 min_similarity=default_min_similarity(),
             )
