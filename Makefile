@@ -98,7 +98,13 @@ docker-restart:  ## Restart Docker services without rebuilding
 # runs under its OWN compose project. That isolation is deliberate: with a
 # shared project, `make docker-down` would act on every service in the file
 # regardless of active profiles and kill a running multi-hour evaluation.
-MMORE_EVAL := docker compose -p engiai-mmore-eval --profile eval
+#
+# Goes through the wrapper, not `docker compose` directly: the wrapper creates
+# data/mmore/... and touches the mmore.db files. Docker replaces a missing
+# bind-mount source with a *directory*, so on a fresh checkout a bare
+# `docker compose up mmore-rag-eval` would put a directory where Milvus Lite
+# expects its database file, and the service would fail to start.
+MMORE_EVAL := ./docker-compose-wrapper.sh -p engiai-mmore-eval --profile eval
 
 mmore-eval-up:  ## Start MMORE RAG service for evaluation (port 8001)
 	$(MMORE_EVAL) up -d mmore-rag-eval
