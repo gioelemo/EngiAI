@@ -40,8 +40,12 @@ load_dotenv()
 # Add project root to path (must be before src imports)
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from scripts.import_local_papers import upload_with_retry  # noqa: E402
+from scripts.import_local_papers import (  # noqa: E402
+    replace_with_retry,
+    upload_with_retry,
+)
 from src.tools import MMOREClient  # noqa: E402
+from src.tools.mmore_client import empty_rag_enabled  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -180,7 +184,7 @@ def build_index(
             if file_id in existing:
                 # PUT replaces in place; a plain re-upload would 409.
                 logger.info(f"Replacing {file_id} from {path}")
-                client.replace_file(str(path), file_id)
+                replace_with_retry(client, path, file_id, label=file_id)
             else:
                 logger.info(f"Indexing {file_id} from {path}")
                 upload_with_retry(client, path, file_id, label=file_id)
@@ -285,6 +289,22 @@ def main() -> int:
         manifest = load_manifest(args.manifest)
     except ManifestError:
         logger.exception("manifest error")
+        return 1
+
+    # MMORE_EMPTY_RAG makes the client report an empty index no matter what is
+    # actually stored, which is the point of that control condition -- but this
+    # script both decides what to ingest and asserts what is present, so it
+    # would re-upload everything (each 409ing) and then declare the required
+    # documents missing when they are in fact indexed. Since
+    # run_rag_benchmark_suite.sh gates a multi-hour run on --verify-only, a
+    # stale MMORE_EMPTY_RAG=true in .env would read as a broken index.
+    if empty_rag_enabled():
+        logger.error(
+            "MMORE_EMPTY_RAG is set, which makes the client report an empty "
+            "index regardless of its real contents. This script cannot tell "
+            "what is indexed while that is true. Unset it (it belongs only to "
+            "`evaluate_agent.py --empty-rag`) and re-run."
+        )
         return 1
 
     client = MMOREClient(base_url=args.mmore_url)

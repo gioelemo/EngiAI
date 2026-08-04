@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Annotated
 import arxiv
 from langchain_core.tools import tool
 
+from src.tools.mmore_client import default_min_similarity
+
 if TYPE_CHECKING:
     from src.tools.mmore_client import MMOREClient
 
@@ -268,7 +270,7 @@ def create_ask_papers_tool(mmore_client: "MMOREClient"):
             docs = mmore_client.retrieve(
                 query=query,
                 max_matches=num_results,
-                min_similarity=0.3,  # Filter low-quality matches
+                min_similarity=default_min_similarity(),  # Filter low-quality matches
             )
 
             if not docs:

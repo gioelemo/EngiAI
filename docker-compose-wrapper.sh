@@ -1,6 +1,13 @@
 #!/bin/bash
 # Wrapper script to handle optional papers volume mount
 
+# Everything below is relative to the repo root, and so are the bind-mount
+# sources Compose resolves from docker-compose.yml. Run from anywhere else and
+# the mkdir/touch would land in the wrong tree, leaving Docker to create a
+# *directory* where Milvus Lite expects its database file -- which surfaces as
+# a bare "Start milvus-lite failed". Anchor to the script's own location.
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
+
 # Check if PAPERS_SOURCE_DIR is set and if the path exists
 if [ -n "$PAPERS_SOURCE_DIR" ] && [ ! -d "$PAPERS_SOURCE_DIR" ]; then
     echo "⚠️  WARNING: PAPERS_SOURCE_DIR is set to '$PAPERS_SOURCE_DIR' but path does not exist."

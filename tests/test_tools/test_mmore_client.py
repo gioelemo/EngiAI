@@ -18,6 +18,7 @@ from src.tools.mmore_client import (
     MMOREFileNotFoundError,
     MMOREIndexingError,
     MMOREIndexingTimeoutError,
+    default_min_similarity,
     get_mmore_progress_callback,
     set_mmore_progress_callback,
 )
@@ -250,6 +251,37 @@ class TestMMOREFileUpload:
             pytest.raises(MMOREIndexingTimeoutError),
         ):
             client.upload_file(str(temp_file))
+
+    def test_poll_tolerates_transient_errors(self, mmore_client, temp_file):
+        """A dropped connection mid-poll must not fail a healthy upload.
+
+        Indexing a large PDF takes minutes and job records are in-memory, so
+        treating one blip as fatal would abort work that is progressing fine.
+        """
+        with (
+            patch("requests.post", return_value=_accepted()),
+            patch(
+                "requests.get",
+                side_effect=[
+                    requests.ConnectionError("blip"),
+                    _job("processing"),
+                    requests.ConnectionError("blip"),
+                    _job("done"),
+                ],
+            ),
+        ):
+            result = mmore_client.upload_file(str(temp_file))
+
+        assert result["status"] == "done"
+
+    def test_poll_gives_up_on_persistent_errors(self, mmore_client, temp_file):
+        """Errors that do not clear still surface rather than looping forever."""
+        with (
+            patch("requests.post", return_value=_accepted()),
+            patch("requests.get", side_effect=requests.ConnectionError("down")),
+            pytest.raises(requests.ConnectionError),
+        ):
+            mmore_client.upload_file(str(temp_file))
 
     def test_poll_backoff_cannot_stay_at_zero(self, temp_file):
         """A zero poll interval must not busy-spin against the server.
@@ -530,6 +562,41 @@ class TestMMORERetrieve:
             docs = mmore_client.retrieve("query")
 
             assert len(docs) == 0
+
+
+class TestMinSimilarityKnob:
+    """MMORE_MIN_SIMILARITY must actually reach the search tool.
+
+    It was documented in .env.example and troubleshooting as a tunable floor
+    while both call sites hardcoded 0.3, so someone following the
+    "retrieval returns nothing" runbook would set it, see no change, and
+    wrongly rule the threshold out.
+    """
+
+    def test_default_when_unset(self, monkeypatch):
+        monkeypatch.delenv("MMORE_MIN_SIMILARITY", raising=False)
+        assert default_min_similarity() == 0.3
+
+    def test_override(self, monkeypatch):
+        monkeypatch.setenv("MMORE_MIN_SIMILARITY", "0.05")
+        assert default_min_similarity() == 0.05
+
+    def test_garbage_falls_back_rather_than_crashing(self, monkeypatch):
+        monkeypatch.setenv("MMORE_MIN_SIMILARITY", "not-a-number")
+        assert default_min_similarity() == 0.3
+
+    def test_search_documents_uses_the_override(self, monkeypatch):
+        """End to end through the tool the agent actually calls."""
+        from src.tools.rag_tools import create_rag_tools
+
+        monkeypatch.setenv("MMORE_MIN_SIMILARITY", "0.11")
+        client = Mock()
+        client.retrieve.return_value = []
+        search = create_rag_tools(client, read_only=True)[0]
+
+        search.invoke({"query": "anything"})
+
+        assert client.retrieve.call_args[1]["min_similarity"] == 0.11
 
 
 class TestMMOREListFiles:

@@ -48,7 +48,15 @@ docker buildx imagetools inspect ghcr.io/epflight/mmore:sha-<new>-cpu
 #    bump on the live contract test
 make mmore-rebuild
 make test-mmore-live
+
+# 5. if the evaluation service is in use, rebuild it too
+make mmore-eval-rebuild
 ```
+
+Step 5 is easy to forget. Both services share the `engiai-mmore:local` image
+but run under separate compose projects, so `make mmore-rebuild` leaves the
+eval container on the previous build — the two would quietly run different
+code until the eval service is recreated.
 
 Note step 4 **rebuilds** rather than pulls. `docker compose pull` is a no-op
 for this service — it runs `engiai-mmore:local` with `pull_policy: never`, so

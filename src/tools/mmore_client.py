@@ -49,8 +49,54 @@ _POLL_MAX_INTERVAL = 5.0
 # meaning "re-poll immediately once"; every sleep after that is bounded.
 _POLL_MIN_INTERVAL = 0.05
 
+# Retrieval
+DEFAULT_MIN_SIMILARITY = 0.3
+
+# How many consecutive transport errors to absorb while polling a job before
+# giving up. Job records live in memory and are lost on restart, so a service
+# bounce mid-index otherwise turns a healthy upload into a hard failure.
+_POLL_MAX_TRANSIENT_ERRORS = 3
+
 # Progress callback - set by UI to receive progress updates
 _progress_callback: Callable[[str, str], None] | None = None
+
+
+def empty_rag_enabled() -> bool:
+    """Whether the empty-RAG control condition is active.
+
+    In this mode the RAG tools are still created and offered to the agent, but
+    retrieval and listing return nothing, so the benchmark can measure whether
+    the mere availability of a retrieval tool changes agent behavior.
+
+    Read at call time, not cached: evaluation harnesses flip the variable after
+    this module is imported.
+
+    Note this deliberately makes the client *lie* about the index. Tooling that
+    needs the truth -- anything that decides what to ingest, or asserts that
+    documents are present -- must refuse to run while it is set rather than
+    trust the answer. See scripts/build_mmore_index.py.
+    """
+    return os.getenv("MMORE_EMPTY_RAG", "false").lower() == "true"
+
+
+def default_min_similarity() -> float:
+    """Score floor for agent-facing document search.
+
+    Overridable via MMORE_MIN_SIMILARITY. The floor is worth tuning if an
+    upstream bump shifts the similarity scale: too high and retrieval silently
+    returns nothing while the service looks perfectly healthy.
+    """
+    raw = os.getenv("MMORE_MIN_SIMILARITY")
+    if raw is None or not raw.strip():
+        return DEFAULT_MIN_SIMILARITY
+    try:
+        return float(raw)
+    except ValueError:
+        logger.warning(
+            f"MMORE_MIN_SIMILARITY={raw!r} is not a number; "
+            f"using {DEFAULT_MIN_SIMILARITY}"
+        )
+        return DEFAULT_MIN_SIMILARITY
 
 
 def set_mmore_progress_callback(callback: Callable[[str, str], None] | None) -> None:
@@ -271,13 +317,36 @@ class MMOREClient:
 
         Progress is reported on status *transitions* rather than on every poll,
         so a long job does not flood the UI with one message per second.
+
+        A few consecutive transport errors are absorbed rather than aborting
+        the wait. Indexing a large PDF takes minutes, and treating one dropped
+        connection as fatal would fail an upload that is in fact progressing
+        fine. Errors that persist still surface, and the overall deadline still
+        applies.
         """
         deadline = time.monotonic() + self.index_timeout
         interval = self.poll_interval
         last_status: str | None = None
+        transient_errors = 0
 
         while True:
-            snapshot = self.get_job(job_id)
+            try:
+                snapshot = self.get_job(job_id)
+            except requests.RequestException as e:
+                transient_errors += 1
+                if (
+                    transient_errors > _POLL_MAX_TRANSIENT_ERRORS
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+                logger.warning(
+                    f"MMORE job {job_id} poll failed "
+                    f"({transient_errors}/{_POLL_MAX_TRANSIENT_ERRORS}): {e}"
+                )
+                time.sleep(min(max(interval, _POLL_MIN_INTERVAL), _POLL_MAX_INTERVAL))
+                continue
+
+            transient_errors = 0
             status = str(snapshot.get("status", "")).strip().lower()
 
             if status != last_status:
@@ -389,7 +458,7 @@ class MMOREClient:
             requests.HTTPError: If retrieval fails
         """
         # Empty-RAG evaluation mode: tools are available but index is empty.
-        if os.getenv("MMORE_EMPTY_RAG", "false").lower() == "true":
+        if empty_rag_enabled():
             logger.debug("MMORE_EMPTY_RAG=true: returning empty results")
             return []
 
@@ -488,7 +557,7 @@ class MMOREClient:
             requests.HTTPError: If listing fails
         """
         # Empty-RAG evaluation mode: tools are available but index is empty.
-        if os.getenv("MMORE_EMPTY_RAG", "false").lower() == "true":
+        if empty_rag_enabled():
             logger.debug("MMORE_EMPTY_RAG=true: returning empty file list")
             return []
 
