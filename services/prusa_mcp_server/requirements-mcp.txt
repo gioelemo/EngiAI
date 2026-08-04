@@ -1,11 +1,10 @@
 # Requirements for Prusa MCP Server
-prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git
-# mcp 2.x restructured the package and removed mcp.server.fastmcp, which
-# server.py imports (TransportSecuritySettings). Nothing here pinned it, so a
-# rebuild resolved 2.0.0 and the container crash-looped on
-# ModuleNotFoundError: No module named 'mcp.server.fastmcp'.
-# Verified: <2 resolves to 1.29.0 and the import works.
-mcp<2
+# Pinned to a commit: this dependency is unpinned upstream, and an unpinned
+# resolve is what silently installed a breaking mcp major and crash-looped the
+# container. 23c07a1 is "feat!: migrate to MCP Python SDK v2".
+prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@23c07a117
+# prusa-mcp requires mcp[cli]>=2.0.0, so no ceiling here -- the previous
+# `mcp<2` pin would now conflict with it.
 starlette>=0.41.0
 uvicorn[standard]>=0.32.0
 nest-asyncio>=1.5.8

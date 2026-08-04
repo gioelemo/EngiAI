@@ -27,9 +27,16 @@ ENV PYTHONPATH=/app
 # Expose port
 EXPOSE 8765
 
-# Health check
+# Health check.
+#
+# A TCP connect rather than an HTTP GET: prusa-mcp v2 dropped httpx for httpx2,
+# so the old `import httpx` check would fail on every probe. Requesting /sse is
+# awkward anyway -- it is a stream, so a GET blocks until timeout -- and the
+# SDK's DNS-rebinding protection answers 421 unless the Host header exactly
+# matches an allowed entry. This mirrors the check in docker-compose.yml, which
+# overrides this one when running under compose.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import httpx; httpx.get('http://localhost:8765/sse', timeout=5.0)" || exit 1
+    CMD python -c "import socket; s=socket.socket(); s.settimeout(5); s.connect(('127.0.0.1', 8765)); s.close()" || exit 1
 
 # Run the server as a script (not as a module to avoid RuntimeWarning)
 CMD ["python", "/app/prusa_mcp_server/run_server.py"]
