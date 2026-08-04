@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-thesis sync-thesis-figures sync-thesis-tables sync-thesis-prompts sync-thesis-dry-run sync-thesis-commit sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
+.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-thesis sync-thesis-figures sync-thesis-tables sync-thesis-prompts sync-thesis-dry-run sync-thesis-commit sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
 
 help:  ## Show this help message
 	@echo "Available commands:"
@@ -82,8 +82,13 @@ docker-rebuild:  ## Rebuild and restart all Docker services
 docker-rebuild-chatbot:  ## Rebuild only the chatbot service
 	./docker-compose-wrapper.sh up -d --build chatbot
 
-docker-rebuild-mmore:  ## Rebuild only the MMORE RAG service
-	./docker-compose-wrapper.sh up -d --build mmore-rag-service
+# `compose pull` is a no-op here: the service runs the derived image
+# engiai-mmore:local (pull_policy: never), so pull reports "Skipped" and
+# nothing changes. The upstream base is a build arg, so refreshing it means
+# rebuilding with --pull, which re-resolves MMORE_BASE_IMAGE from MMORE_IMAGE.
+mmore-rebuild:  ## Rebuild the derived MMORE image from the pinned upstream base and restart
+	./docker-compose-wrapper.sh build --pull mmore-rag-service
+	./docker-compose-wrapper.sh up -d mmore-rag-service
 
 docker-rebuild-prusa:  ## Rebuild only the Prusa MCP server
 	./docker-compose-wrapper.sh up -d --build prusa-mcp-server
@@ -92,23 +97,52 @@ docker-restart:  ## Restart Docker services without rebuilding
 	docker-compose restart
 
 # MMORE RAG Evaluation (runs in parallel with main services)
+#
+# The eval service lives in docker-compose.yml behind the `eval` profile, but
+# runs under its OWN compose project. That isolation is deliberate: with a
+# shared project, `make docker-down` would act on every service in the file
+# regardless of active profiles and kill a running multi-hour evaluation.
+#
+# Goes through the wrapper, not `docker compose` directly: the wrapper creates
+# data/mmore/... and touches the mmore.db files. Docker replaces a missing
+# bind-mount source with a *directory*, so on a fresh checkout a bare
+# `docker compose up mmore-rag-eval` would put a directory where Milvus Lite
+# expects its database file, and the service would fail to start.
+MMORE_EVAL := ./docker-compose-wrapper.sh -p engiai-mmore-eval --profile eval
+
 mmore-eval-up:  ## Start MMORE RAG service for evaluation (port 8001)
-	docker compose -f docker-compose.mmore-eval.yml up -d
+	$(MMORE_EVAL) up -d mmore-rag-eval
 
 mmore-eval-down:  ## Stop MMORE RAG evaluation service
-	docker compose -f docker-compose.mmore-eval.yml down
+	$(MMORE_EVAL) down
 
-mmore-eval-rebuild:  ## Rebuild and restart MMORE RAG evaluation service
-	docker compose -f docker-compose.mmore-eval.yml up -d --build
+mmore-eval-rebuild:  ## Rebuild the derived MMORE image and restart the evaluation service
+	$(MMORE_EVAL) build --pull mmore-rag-eval
+	$(MMORE_EVAL) up -d mmore-rag-eval
 
 mmore-eval-logs:  ## Show logs for MMORE RAG evaluation service
-	docker compose -f docker-compose.mmore-eval.yml logs -f
+	$(MMORE_EVAL) logs -f mmore-rag-eval
 
 mmore-eval-status:  ## Show status of MMORE RAG evaluation service
-	docker compose -f docker-compose.mmore-eval.yml ps
+	$(MMORE_EVAL) ps
 
 mmore-eval-run:  ## Run evaluation with MMORE eval service (uses port 8001). Usage: make mmore-eval-run ARGS="--problem beams2d --samples 1"
 	MMORE_RAG_URL=http://localhost:8001 python benchmarks/evaluations/evaluate_agent.py --mmore $(ARGS)
+
+mmore-index:  ## Build/refresh the RAG index on the main service (port 8000)
+	python scripts/build_mmore_index.py --verify
+
+mmore-index-eval:  ## Build/refresh the RAG index on the eval service (port 8001)
+	MMORE_RAG_URL=http://localhost:8001 python scripts/build_mmore_index.py --verify
+
+mmore-index-verify:  ## Assert the eval-critical documents are indexed and answerable
+	python scripts/build_mmore_index.py --verify-only
+
+mmore-image-info:  ## Show the pinned MMORE image's digest and architectures
+	docker buildx imagetools inspect $${MMORE_IMAGE:-ghcr.io/epflight/mmore:sha-0048cc6-cpu}
+
+test-mmore-live:  ## Run the live MMORE contract test (requires a running service)
+	MMORE_LIVE_TESTS=true pytest tests/integration/test_mmore_live.py -v
 
 # Build documentation
 .PHONY: docs

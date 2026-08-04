@@ -8,23 +8,24 @@ Docker provides the easiest, most reliable installation with all dependencies is
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop) installed and running
 - Git installed on your system
-- **MMORE RAG Service** running locally (see step 1 below)
 
 ### Installation Steps
 
 #### 1. Set Up External Services
 
-Before installing EngiAI, you need to set up the required external services:
+**MMORE RAG Service**: nothing to do by hand. MMORE runs from the official
+upstream container image, pinned in `docker-compose.yml` and started by `make
+docker-up` alongside everything else. There is no repository to clone and no
+patches to apply.
 
-**MMORE RAG Service** (Required):
-```bash
-# Clone and start MMORE service
-# Contact the MMORE team or check internal documentation for repository access
-git clone <mmore-repository-url>
-cd mmore
-# Follow MMORE setup and deployment instructions
-# Ensure it's running at http://localhost:8000
-```
+`docker-up` does build a small local layer over the pinned image —
+`services/mmore/Dockerfile`, three `RUN` lines carrying fixes that upstream
+v2.0.0 needs before it will start. That takes seconds. What takes minutes is
+the first start pulling roughly 1.5 GB of base image plus model weights, so
+allow time before the service reports healthy. The cache is stored under
+`data/mmore/cache/`, so subsequent starts are fast. See
+[`services/mmore/README.md`](https://github.com/gioelemo/EngiAI/blob/main/services/mmore/README.md)
+for the pinned version and how to bump it.
 
 **Prusa Connect MCP** (Optional - for 3D printer integration):
 

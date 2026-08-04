@@ -26,7 +26,15 @@ def mock_mmore_client():
             metadata={"source": "eng_paper.pdf", "chunk_id": "1", "score": 0.92},
         )
     ]
-    mock.upload_file.return_value = {"status": "success", "fileId": "test_id"}
+    # MMORE v2 upload_file() returns the terminal indexing-job snapshot.
+    mock.upload_file.return_value = {
+        "jobId": "job-test",
+        "fileId": "test_id",
+        "filename": "eng_paper.pdf",
+        "status": "done",
+        "result": {"chunks": 3},
+        "error": None,
+    }
     mock.delete_file.return_value = {"status": "success"}
     mock.list_files.return_value = ["eng_paper.pdf", "design_guide.pdf"]
     return mock

@@ -400,10 +400,28 @@ MMORE_RAG_URL=http://localhost:8001 python benchmarks/evaluations/evaluate_agent
 |---------|-------------|
 | `make mmore-eval-up` | Start MMORE RAG service for evaluation (port 8001) |
 | `make mmore-eval-down` | Stop MMORE RAG evaluation service |
-| `make mmore-eval-rebuild` | Rebuild and restart MMORE RAG evaluation service |
+| `make mmore-eval-rebuild` | Rebuild the derived image and restart the evaluation service |
 | `make mmore-eval-logs` | Show logs for MMORE RAG evaluation service |
 | `make mmore-eval-status` | Show status of MMORE RAG evaluation service |
+| `make mmore-index-eval` | Build/refresh and verify the evaluation index |
 | `make mmore-eval-run ARGS="..."` | Run evaluation with MMORE enabled |
+
+The evaluation service has its own index at `data/mmore/index-eval/`, separate
+from the main service's, and runs under its own compose project so
+`make docker-down` cannot terminate a running evaluation.
+
+Before any RAG run, build the index and confirm it answers:
+
+```bash
+make mmore-eval-up
+make mmore-index-eval
+```
+
+`run_rag_benchmark_suite.sh` runs that verification itself as a preflight — a
+three-model, three-condition suite takes hours, and an empty index would
+produce a full run of zeros that reads as a model failure rather than a
+missing index. Which documents belong in the index, and under which
+`file_id`s, is declared in `services/mmore/index_manifest.yaml`.
 
 ### Comparing MMORE vs Non-MMORE
 

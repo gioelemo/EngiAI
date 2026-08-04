@@ -239,6 +239,38 @@ class Config:
         return self._hf_datasets_cache_remote
 
     @property
+    def mmore_rag_url(self) -> str:
+        """Base URL of the MMORE RAG service, without a trailing slash.
+
+        Read from the environment on every access rather than cached in
+        ``__init__``: evaluation harnesses mutate ``MMORE_RAG_URL`` after this
+        module's singleton ``config`` has already been constructed.
+        """
+        return os.getenv("MMORE_RAG_URL", "http://localhost:8000").rstrip("/")
+
+    @property
+    def mmore_empty_rag(self) -> bool:
+        """Whether the empty-RAG control condition is active.
+
+        In this mode the RAG tools are still created and offered to the agent,
+        but retrieval returns nothing. Used to test whether the mere presence
+        of a retrieval tool changes agent behavior.
+
+        Delegates rather than re-reading the environment, so the client and
+        anything displaying status cannot disagree about which mode is active.
+        """
+        from src.tools.mmore_client import empty_rag_enabled  # noqa: PLC0415
+
+        return empty_rag_enabled()
+
+    @property
+    def mmore_min_similarity(self) -> float:
+        """Score floor applied by the agent-facing document search tool."""
+        from src.tools.mmore_client import default_min_similarity  # noqa: PLC0415
+
+        return default_min_similarity()
+
+    @property
     def mmore_enabled(self) -> bool:
         """Check if MMORE RAG system is enabled and running.
 
@@ -262,7 +294,10 @@ class Config:
         try:
             import requests  # noqa: PLC0415
 
-            mmore_url = os.getenv("MMORE_RAG_URL", "http://localhost:8000").rstrip("/")
+            mmore_url = self.mmore_rag_url
+            # GET / is the health route on MMORE's live-retrieval app. Note it
+            # does NOT expose /health -- that belongs to the separate `mmore
+            # rag` generation server, which this project does not run.
             response = requests.get(f"{mmore_url}/", timeout=5)
             is_healthy = response.status_code == HTTP_OK
             if is_healthy:

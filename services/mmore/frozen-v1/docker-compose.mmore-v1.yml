@@ -1,0 +1,131 @@
+# ARCHIVED — DO NOT RUN AGAINST CURRENT UPSTREAM MMORE.
+#
+# This is a verbatim copy of the `mmore-rag-service` block from docker-compose.yml
+# and the `mmore-rag-eval` block from docker-compose.mmore-eval.yml as they stood
+# immediately before the migration to the official upstream v2 image.
+#
+# It is preserved for reproducibility of the RAG results reported in the EngiAI
+# papers. It will NOT build against current upstream `main`:
+#   * the root `Dockerfile` moved to `docker/ubuntu/Dockerfile`
+#   * the build arg `PLATFORM` was renamed `DEVICE`
+#   * `mmore.run_live_retrieval` is now reached as `mmore live-retrieval`
+# To use this file you must first reconstruct the pinned source tree — see
+# ../frozen-v1/README.md.
+#
+# Note the two oddities that are part of the frozen artifact and must be
+# reproduced faithfully:
+#   1. `pip install "setuptools<72"` at container start (the v1 tree declared no
+#      setuptools constraint, and pymilvus needs the deprecated pkg_resources).
+#      Present in the main service only; the eval service omitted it.
+#   2. BOTH services bind-mounted the SAME proc_demo.db file. Concurrent writes
+#      were unguarded. Runs were done one stack at a time.
+
+services:
+  mmore-rag-service:
+    build:
+      context: ${MMORE_PATH:-~/Desktop/mmore}
+      dockerfile: Dockerfile
+      args:
+        PLATFORM: cpu  # Use CPU-only build for macOS (smaller image, no GPU support)
+    image: mmore-rag-service:latest
+    pull_policy: never
+    container_name: mmore-rag-service
+    ports:
+      - "8000:8000"  # FastAPI server port
+    environment:
+      - MMORE_CONFIG_PATH=/app/config/retriever_config.yaml
+      - MMORE_API_HOST=0.0.0.0
+      - MMORE_API_PORT=8000
+    volumes:
+      # Persist Milvus Lite database
+      - ${MMORE_PATH:-~/Desktop/mmore}/proc_demo.db:/app/proc_demo.db
+      # Mount config
+      - ${MMORE_PATH:-~/Desktop/mmore}/examples/retriever_api/config.yaml:/app/config/retriever_config.yaml:ro
+      # Persist uploads and cache (correct path for mmoreuser home)
+      - mmore_uploads:/app/uploads
+      - mmore_cache:/home/mmoreuser/.cache
+    # Removed memory limits - let Docker use available resources for model loading
+    user: root  # Run as root to fix volume permissions, then switch to mmoreuser
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "chown -R mmoreuser:mmoreuser /app/uploads /home/mmoreuser/.cache &&
+      su mmoreuser -c 'cd /app && . .venv/bin/activate &&
+      pip install --quiet \"setuptools<72\" &&
+      python -m mmore.run_live_retrieval
+      --config-file /app/config/retriever_config.yaml
+      --host 0.0.0.0
+      --port 8000'"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/ || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 240s  # 4 minutes for model downloads on first start
+    networks:
+      - engiai
+
+  # From the (now deleted) docker-compose.mmore-eval.yml
+  mmore-rag-eval:
+    build:
+      context: ${MMORE_PATH:-~/Desktop/mmore}
+      dockerfile: Dockerfile
+      args:
+        PLATFORM: cpu  # Use CPU-only build for macOS
+    image: mmore-rag-service:latest
+    pull_policy: never
+    container_name: mmore-rag-eval
+    ports:
+      - "8001:8000"  # Different host port to avoid conflict with main service
+    environment:
+      - MMORE_CONFIG_PATH=/app/config/retriever_config.yaml
+      - MMORE_API_HOST=0.0.0.0
+      - MMORE_API_PORT=8000
+    volumes:
+      # Persist Milvus Lite database  (NOTE: same file as the main service)
+      - ${MMORE_PATH:-~/Desktop/mmore}/proc_demo.db:/app/proc_demo.db
+      # Mount config
+      - ${MMORE_PATH:-~/Desktop/mmore}/examples/retriever_api/config.yaml:/app/config/retriever_config.yaml:ro
+      # Use separate volumes for eval to avoid conflicts
+      - mmore_eval_uploads:/app/uploads
+      - mmore_eval_cache:/home/mmoreuser/.cache
+    user: root
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "chown -R mmoreuser:mmoreuser /app/uploads /home/mmoreuser/.cache &&
+      su mmoreuser -c 'cd /app && . .venv/bin/activate &&
+      python -m mmore.run_live_retrieval
+      --config-file /app/config/retriever_config.yaml
+      --host 0.0.0.0
+      --port 8000'"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/ || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 240s  # 4 minutes for model downloads on first start
+    networks:
+      - mmore-eval
+
+networks:
+  engiai:
+    driver: bridge
+  mmore-eval:
+    driver: bridge
+
+# All four were `external: true` and had to be created by hand with
+# `docker volume create` — nothing in the repo created them.
+volumes:
+  mmore_cache:
+    name: engiai_mmore_cache
+    external: true
+  mmore_uploads:
+    name: engiai_mmore_uploads
+    external: true
+  mmore_eval_uploads:
+    name: engiai_mmore_eval_uploads
+    external: true
+  mmore_eval_cache:
+    name: engiai_mmore_eval_cache
+    external: true

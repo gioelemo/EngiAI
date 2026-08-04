@@ -433,7 +433,7 @@ for file_id in file_ids:
 - Check `MMORE_RAG_URL` is correct in `.env` (default: `http://localhost:8000`)
 - Test MMORE health: `curl http://localhost:8000/`
 - For large files (>50MB), increase timeout or upload in smaller batches with `--max-files`
-- Check MMORE service logs: `docker logs mmore-service`
+- Check MMORE service logs: `docker logs mmore-rag-service`
 
 ### File Access Issues
 

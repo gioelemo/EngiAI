@@ -42,13 +42,25 @@ MMORE_RAG_URL=http://localhost:8000
 - **Tavily**: [https://tavily.com/](https://tavily.com/)
 
 **External Services:**
-- **MMORE**: Clone and deploy the MMORE service locally before starting EngiAI
-  ```bash
-  # Contact the MMORE team or check internal documentation for repository access
-  git clone <mmore-repository-url>
-  cd mmore
-  # Follow MMORE setup and deployment instructions
-  ```
+- **MMORE**: runs from the official upstream image as part of the Docker stack,
+  through a small local layer (`services/mmore/Dockerfile`). No clone, no
+  manual setup.
+
+**MMORE variables:**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `MMORE_RAG_URL` | `http://localhost:8000` | Where the app and scripts reach the service. Docker overrides it to `http://mmore-rag-service:8000` for the chatbot container; evaluations use port 8001. |
+| `MMORE_IMAGE` | pinned `sha-*` tag | Which upstream image to run. Read `services/mmore/README.md` before changing. Never use an `edge-*` tag: they move on every upstream push. |
+| `SKIP_MMORE` | `false` | Disable RAG entirely — the RAG tools are not created at all. |
+| `MMORE_EMPTY_RAG` | `false` | Benchmark control condition: the tools exist but the index answers nothing. Set automatically by `evaluate_agent.py --empty-rag`. |
+| `MMORE_INDEX_TIMEOUT` | `900` | Seconds to wait for a background indexing job. MMORE v2 indexes asynchronously, so uploads return a job id that the client polls. |
+| `MMORE_MIN_SIMILARITY` | `0.3` | Score floor for the `search_documents` tool. Retune if an upstream bump changes the score scale. |
+
+```{note}
+`MMORE_PATH` is obsolete — it pointed at a local MMORE checkout that no longer
+exists. Remove it from your `.env`.
+```
 
 ### Optional Variables
 

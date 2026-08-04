@@ -14,7 +14,11 @@ from urllib.parse import urlparse
 import requests
 from langchain_core.tools import tool
 
-from src.tools.mmore_client import MMOREClient, _report_progress
+from src.tools.mmore_client import (
+    MMOREClient,
+    _report_progress,
+    default_min_similarity,
+)
 from src.tools.web_crawler import WebCrawler
 
 logger = logging.getLogger(__name__)
@@ -70,7 +74,9 @@ def _create_search_tool(mmore_client: MMOREClient):
             docs = mmore_client.retrieve(
                 query=query,
                 max_matches=num_results,
-                min_similarity=0.3,
+                # Read per call so MMORE_MIN_SIMILARITY can be adjusted
+                # without a restart (see services/mmore/README.md).
+                min_similarity=default_min_similarity(),
             )
 
             if not docs:

@@ -66,7 +66,16 @@ def mock_mmore_client():
             metadata={"source": "test.pdf", "chunk_id": "1", "score": 0.95},
         )
     ]
-    mock.upload_file.return_value = {"status": "success", "fileId": "test_id"}
+    # MMORE v2 indexes asynchronously; upload_file() polls the job and returns
+    # the terminal snapshot, so callers still see "returned implies indexed".
+    mock.upload_file.return_value = {
+        "jobId": "job-test",
+        "fileId": "test_id",
+        "filename": "test.pdf",
+        "status": "done",
+        "result": {"chunks": 3},
+        "error": None,
+    }
     mock.delete_file.return_value = {"status": "success"}
     mock.list_files.return_value = ["test.pdf"]
     return mock

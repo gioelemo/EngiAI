@@ -26,9 +26,9 @@ class TestGetGithubRawUrl:
 
     def test_converts_github_blob_url(self):
         """Test conversion of GitHub blob URL to raw URL."""
-        github_url = "https://github.com/swiss-ai/mmore/blob/master/docs/process.md"
+        github_url = "https://github.com/EPFLiGHT/mmore/blob/master/docs/process.md"
         expected = (
-            "https://raw.githubusercontent.com/swiss-ai/mmore/master/docs/process.md"
+            "https://raw.githubusercontent.com/EPFLiGHT/mmore/master/docs/process.md"
         )
 
         result = get_github_raw_url(github_url)

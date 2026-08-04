@@ -1,0 +1,155 @@
+MMORE v1 — frozen artifact manifest
+===================================
+Frozen on:  2026-08-03
+Purpose:    Reproducibility of the RAG-axis results reported in the EngiAI
+            conference (arXiv) and JMD journal papers. Superseded for all
+            going-forward work by the official upstream v2 image; see
+            ../README.md.
+
+
+1. SOURCE TREE
+--------------
+upstream repo   https://github.com/swiss-ai/mmore
+                (renamed 2026-06-25 -> https://github.com/EPFLiGHT/mmore;
+                 git history is preserved across the rename)
+upstream base   6cd51f4   "Fix typing errors + better documentation (#214)"
+local HEAD      fa24033   "Small fixes"  (Gioele Molinari, 2025-12-05)
+                NOT present on any upstream branch -- a plain checkout of any
+                upstream ref does NOT reproduce this tree.
+git describe    v1.1.1-39-gfa24033
+
+patches in this directory, apply in order on top of 6cd51f4:
+  0001-cuda-device-autodetect.patch
+      == commit fa24033. Replaces a hardcoded `.to("cuda")` in the reranker
+      batch loop of src/mmore/rag/retriever.py (_rerank) with
+      `device = "cuda" if torch.cuda.is_available() else "cpu"`, so the
+      reranker runs on a CPU-only macOS host.
+  0002-worktree-milvus-lite-and-splade-scipy.patch
+      == uncommitted working-tree edits, never committed anywhere.
+      (a) pyproject.toml: adds "milvus-lite>=2.4,<3.0" to both `dependencies`
+          and the `rag` extra (the v1 tree pinned pymilvus==2.6.3 but did not
+          constrain milvus-lite).
+      (b) src/mmore/rag/model/sparse/splade.py: scipy coo_array compat --
+          embed_query uses `.col` when `.indices` is absent, and
+          embed_documents returns the raw scipy arrays the indexer reshapes.
+
+VERIFIED 2026-08-03: applying 0001 then 0002 on top of 6cd51f4 in a clean
+worktree reproduces git tree 470d0985f784b3569754aeaec1d7a2b96473db08, which is
+byte-identical to the tree of local HEAD fa24033. (The commit SHA after `git am`
+differs because the committer timestamp is regenerated; the tree is what
+matters.) Re-run the check with:
+    git -C <clone> worktree add --detach /tmp/chk 6cd51f4
+    cd /tmp/chk && git am 0001-*.patch && git apply 0002-*.patch
+    git rev-parse HEAD^{tree}      # must equal 470d0985f784b3569754aeaec1d7a2b96473db08
+
+runtime hotfix (NOT a patch -- applied in the container command:)
+    pip install "setuptools<72"
+    The v1 tree declared no runtime setuptools constraint, and pymilvus needs
+    the deprecated pkg_resources, which setuptools>=72 drops. Applied in the
+    main service only; the eval service omitted it.
+
+build command
+    docker build --build-arg PLATFORM=cpu -f Dockerfile .
+    (root Dockerfile. Upstream has since moved it to docker/ubuntu/Dockerfile
+     and renamed the build arg PLATFORM -> DEVICE, so this build no longer
+     works against current upstream.)
+
+serve command
+    python -m mmore.run_live_retrieval --config-file <cfg> --host 0.0.0.0 --port 8000
+    (now spelled `mmore live-retrieval` upstream)
+
+
+2. RETRIEVAL CONFIGURATION
+--------------------------
+retriever_config.yaml (in this directory) -- the file mounted into the container:
+    db.uri                 ./proc_demo.db
+    db.name                my_db
+    collection_name        my_docs
+    hybrid_search_weight   0.5
+    k                      5
+
+index_config.yaml (in this directory) -- the file used to build the index:
+    dense_model            sentence-transformers/all-MiniLM-L6-v2
+    sparse_model           splade
+
+Values NOT in either YAML but active at runtime, read from the v1
+RetrieverConfig dataclass defaults (src/mmore/rag/retriever.py):
+    reranker_model_name    BAAI/bge-reranker-base
+    use_web                False
+
+Index parameters as actually recorded inside proc_demo.db (collection_meta):
+    dense_embedding        IVF_FLAT, metric COSINE, dim 384, nlist 128,
+                           model sentence-transformers/all-MiniLM-L6-v2
+    sparse_embedding       SPARSE_INVERTED_INDEX, metric IP,
+                           model naver/splade-cocondenser-selfdistil
+
+These are the values behind the retrieval-pipeline description in the papers
+(hybrid dense/sparse at alpha=0.5, top-k=5, MiniLM-L6-v2 384-d cosine, SPLADE,
+bge-reranker-base, Milvus).
+
+
+3. INDEX CONTENTS
+-----------------
+db file        proc_demo.db
+size           1 736 704 bytes
+sha256         de179bbc708e4a7ca88caa56a959672a33b2b45bf84351541a210966343e19cd
+backend        Milvus Lite (sqlite3), collection "my_docs", database "my_db"
+total chunks   267
+
+chunks per document_id, counted directly from the collection:
+
+    100   arxiv_2507.08619     ingested by the ArXiv agent; not in papers/
+     64   soptx_paper          papers/2505.02438v1.pdf  (SOPTX, arXiv:2505.02438v1)
+     53   andreassen_88line    papers/s00158-010-0594-7.pdf
+                               (Andreassen et al., 88-line topology optimisation)
+     40   engibench_paper      papers/2508.00831v2.pdf  (EngiBench, arXiv:2508.00831v2)
+      8   test_mmore_readme    test artifact
+      1   pdf-test             test artifact
+      1   engibench            test artifact (stray single chunk)
+
+*** IMPORTANT FOR REPRODUCTION ***
+Only `engibench_paper` and `soptx_paper` are referenced by the rag_beams2d
+benchmark, but the agent's `search_documents` tool calls MMOREClient.retrieve()
+WITHOUT a file_ids filter (see src/tools/rag_tools.py::_create_search_tool), so
+retrieval ranked over ALL 267 chunks, not just the 104 belonging to the two
+target papers. An index rebuilt from only those two PDFs is therefore NOT
+equivalent to this artifact: the distractor set differs, which can change
+ranking and the top-k=5 cut.
+
+source PDF checksums (sha256):
+    3f70dc96b6e39895ae9b8b93c56ec93fd1825fcd2b01fbb6449a65ca148b232c  papers/2508.00831v2.pdf
+    7d91239c34505d2508f3cdd3d7bb2df5adb78191cdb2c46cba2c5d9e5f609fc5  papers/2505.02438v1.pdf
+    ecccfa1353d780b9057fa9222ca14372f024c8ed64c33dfb55dc1cb5e9242093  papers/s00158-010-0594-7.pdf
+    (arxiv_2507.08619 has no local PDF -- it was fetched and indexed by the
+     ArXiv agent at run time.)
+
+
+4. DB ARCHIVE
+-------------
+The .db file is not committed here: it exceeds the 500 kB
+check-added-large-files pre-commit limit, and it is a derived chunk store of
+third-party PDFs whose redistribution terms are not ours to assume. It is
+archived outside the repository instead.
+
+archive path   ~/Desktop/engiai-archive/mmore-v1-proc_demo.db.tar.gz
+size           1 013 243 bytes
+sha256         814f6e17313ae32f5fd05678eb59d5a1538b2135416e8f3357e4e9046c959db3
+contains       proc_demo.db (sha256 above)
+
+If this artifact is ever needed for a reviewer response, attach the tarball to
+a private GitHub release and record the URL here.
+
+
+5. CLIENT CONTRACT AT FREEZE TIME
+---------------------------------
+The v1 server indexed synchronously: POST /v1/files blocked until the document
+was searchable and returned 201. src/tools/mmore_client.py relied on that.
+MMORE v2 returns 202 + a jobId and indexes on a background queue, which is the
+breaking change that motivated this freeze.
+
+endpoints used by src/tools/mmore_client.py against v1:
+    GET    /                                 health (200)
+    POST   /v1/files                         multipart file + form fileId -> 201
+    POST   /v1/retrieve                      {query, fileIds, maxMatches, minSimilarity}
+    DELETE /v1/files/{fileId}
+    GET    /list_files?collection_name=my_docs

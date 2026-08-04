@@ -278,6 +278,120 @@ cat .env | grep API_KEY
 DATABASE_URL=sqlite:///data/conversations.db
 ```
 
+## MMORE / RAG Issues
+
+### MMORE takes forever to become healthy on first start
+
+**Expected.** A cold start pulls ~1.5 GB of image plus the embedding, SPLADE
+and reranker weights. The healthcheck allows 600s for this, and the chatbot
+waits on the service being healthy, so the whole stack appears to hang.
+
+```bash
+docker compose logs -f mmore-rag-service   # watch the model downloads
+```
+
+The cache lives in `data/mmore/cache/` and is shared with the evaluation
+service, so this cost is paid once. Start the main service and let it warm the
+cache *before* bringing up the eval service, rather than having both race the
+same download.
+
+### Search returns nothing, but the service is healthy
+
+The service starts fine with an empty index — health says nothing about
+content. Check what is actually indexed:
+
+```bash
+curl -s "http://localhost:8000/list_files?collection_name=my_docs"
+make mmore-index-verify
+```
+
+If it is empty, build it: `make mmore-index` (or `make mmore-index-eval` for
+port 8001).
+
+If documents *are* indexed but results still come back empty, the score
+threshold may be wrong for your MMORE version. The `search_documents` tool
+filters at `MMORE_MIN_SIMILARITY` (default `0.3`); if an upstream bump changed
+the score scale, that floor can silently suppress everything. Compare raw
+scores with no floor:
+
+```bash
+python scripts/inspect_mmore.py --retrieve "topology optimization" --max-matches 10
+```
+
+### `409 Conflict` when adding a document
+
+MMORE already holds that `fileId`. Upload does not overwrite. Either delete
+first, or replace in place:
+
+```bash
+curl -X DELETE http://localhost:8000/v1/files/<fileId>
+# or, for a manifest document:
+python scripts/build_mmore_index.py --only <file_id> --force
+```
+
+`scripts/import_local_papers.py` treats a 409 as "already imported" and moves
+on rather than retrying.
+
+### An upload seems to hang
+
+MMORE v2 indexes asynchronously, and `upload_file` blocks until the background
+job finishes — that is deliberate, so callers can assume "returned means
+searchable". Large scanned PDFs on CPU genuinely take minutes. Inspect the job:
+
+```bash
+curl -s http://localhost:8000/v1/jobs/<jobId>   # queued | processing | done | failed
+```
+
+Raise `MMORE_INDEX_TIMEOUT` (default 900s) if legitimate work is being cut off.
+Note job records live in memory, expire after two hours, and are lost on
+restart — the durable answer to "is it indexed?" is `/list_files`.
+
+### Upload dies with "Connection reset by peer"
+
+Almost always the container being OOM-killed mid-job (`docker inspect
+mmore-rag-service --format '{{.State.ExitCode}}'` returns `137`). Processing a
+PDF loads marker's six models plus the embedding and reranker models, which
+peaks at several GB on top of whatever is already resident.
+
+Two things make this much worse:
+
+- **Both services indexing at once.** The main and eval services each need the
+  full pipeline in memory. Build one index at a time.
+- **Models stay resident after a job.** A service that has processed a PDF
+  holds those models. `docker restart mmore-rag-service` releases them.
+
+The reliable sequence on a memory-constrained host is:
+
+```bash
+docker restart mmore-rag-service   # drop retained models
+make mmore-index
+docker restart mmore-rag-service
+make mmore-eval-up && make mmore-index-eval
+```
+
+If it still will not fit, raise Docker Desktop's memory limit
+(Settings → Resources) or index on a larger machine and copy
+`data/mmore/index/mmore.db` across — it is a single portable file.
+
+### Permission denied writing the index (Linux)
+
+The container runs as uid 1000. If your host user differs, the bind mounts
+under `data/mmore/` are not writable. Add a `docker-compose.override.yml`:
+
+```yaml
+services:
+  mmore-rag-service:
+    user: "${UID}:${GID}"
+```
+
+Docker Desktop on macOS and Windows does not have this problem.
+
+### `MMORE_PATH` no longer does anything
+
+It pointed at a local MMORE source checkout that the stack no longer needs.
+Remove it from your `.env`. MMORE now runs from a pinned upstream image; see
+`services/mmore/README.md`.
+
 ## Prusa MCP Issues
 
 ### MCP Connection Failed

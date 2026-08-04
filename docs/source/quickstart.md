@@ -4,17 +4,11 @@ This guide will get you up and running with EngiAI in 5 minutes.
 
 ## Prerequisites
 
-Before starting, you need to set up the **MMORE RAG service** (required for document retrieval):
+Docker Desktop, and the API keys listed below. Nothing else.
 
-```bash
-# Contact the MMORE team or check internal documentation for repository access
-git clone <mmore-repository-url>
-cd mmore
-# Follow MMORE setup and deployment instructions
-# Ensure it's running at http://localhost:8000
-```
+**What is MMORE?** A multimodal RAG (Retrieval-Augmented Generation) service that enables the assistant to search and answer questions about your uploaded documents (PDFs, papers, etc.). It runs from the official upstream image and starts with the rest of the stack — there is nothing to clone and no patches to apply. Docker builds a small local layer over the pinned image (`services/mmore/Dockerfile`, a few seconds) carrying fixes upstream v2.0.0 needs to start at all.
 
-**What is MMORE?** A multimodal RAG (Retrieval-Augmented Generation) service that enables the assistant to search and answer questions about your uploaded documents (PDFs, papers, etc.).
+Expect the first `make docker-up` to take several minutes: it pulls roughly 1.5 GB of image plus embedding and reranker weights. Later starts reuse the cache in `data/mmore/cache/`.
 
 ---
 

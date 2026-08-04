@@ -8,19 +8,17 @@ This guide explains how to deploy the EngiAI chatbot using Docker on Windows Ser
 - Docker Compose (optional, but recommended)
 - API keys for OpenAI and Tavily and Google
 
-### External Services (Required)
-
-The following services must be cloned locally and accessible to the Docker containers:
+### External Services
 
 1. **MMORE RAG Service** - Multimodal document retrieval system
-   ```bash
-   # Contact the MMORE team or check internal documentation for repository access
-   git clone <mmore-repository-url>
-   cd mmore
-   # Follow MMORE setup instructions
-   ```
-   - Default URL: `http://localhost:8000`
-   - Configure with `MMORE_RAG_URL` in `.env`
+   - Runs from the official upstream image, pinned in `docker-compose.yml`,
+     through a small local layer (`services/mmore/Dockerfile`) that carries
+     three fixes v2.0.0 needs before it will start. Nothing to clone and no
+     patches to apply: `docker compose up -d` pulls the base and builds it.
+   - Default URL: `http://localhost:8000`; override with `MMORE_RAG_URL` in `.env`
+   - Override the image with `MMORE_IMAGE`. See `services/mmore/README.md`
+     before bumping the pin.
+   - After the first start, build the index with `make mmore-index`.
 
 2. **Prusa Connect MCP Server** (Optional - only if using 3D printer integration)
    - Installed as a pip dependency from git
@@ -383,10 +381,22 @@ MMORE_RAG_URL=http://localhost:8001 python benchmarks/evaluations/evaluate_agent
 
 ### Service Comparison
 
-| Service | Compose File | Container | Host Port |
-|---------|-------------|-----------|-----------|
-| Main MMORE | `docker-compose.yml` | `mmore-rag-service` | 8000 |
-| Eval MMORE | `docker-compose.mmore-eval.yml` | `mmore-rag-eval` | 8001 |
+| Service | Started by | Container | Host Port | Index |
+|---------|-----------|-----------|-----------|-------|
+| Main MMORE | `make docker-up` | `mmore-rag-service` | 8000 | `data/mmore/index/` |
+| Eval MMORE | `make mmore-eval-up` | `mmore-rag-eval` | 8001 | `data/mmore/index-eval/` |
+
+Both are defined in `docker-compose.yml` from a shared YAML anchor, so they
+always run the same pinned image and config. The eval service sits behind the
+`eval` profile and starts under its own compose project
+(`engiai-mmore-eval`), which means `make docker-down` cannot terminate a
+running evaluation. They have separate index directories — earlier versions
+bind-mounted a single Milvus Lite file into both containers with unguarded
+concurrent writes.
+
+They share the model cache at `data/mmore/cache/`. Start the main service
+first and let it warm the cache, rather than having both race the same
+multi-gigabyte download.
 
 See `benchmarks/evaluations/README.md` for detailed evaluation documentation.
 
