@@ -1,14 +1,20 @@
 # MMORE RAG service
 
 EngiAI runs [MMORE](https://github.com/EPFLiGHT/mmore) from the official
-upstream container image. There is nothing to clone, patch or build: `make
-docker-up` pulls the pinned image and starts it.
+upstream container image, through a thin derived image built locally over a
+pinned digest. There is no repository to clone and no patches to apply by
+hand: `make docker-up` pulls the pinned base, builds the derived layer and
+starts the service.
 
-> **We do not run the upstream image directly.** `services/mmore/Dockerfile` is a
-> thin derived image over the pin below, applying three fixes without which
-> `mmore live-retrieval` either cannot start or cannot process a PDF. Each fix
-> is documented with its crash and its evidence in that file. Everything else
-> comes from upstream unchanged, and the base image is still pinned by digest.
+> **We do not run the upstream image directly.** `services/mmore/Dockerfile`
+> adds three fixes to the pin below, without which `mmore live-retrieval`
+> either cannot start or cannot process a PDF. Each is documented with its
+> crash and its evidence in that file, along with the condition for deleting
+> it. Everything else comes from upstream unchanged.
+>
+> The derived layer is three `RUN` lines and takes a few seconds. The slow part
+> of a first start is the base image (~1.4 GB) and the models it downloads at
+> run time, not the build.
 
 | | |
 |---|---|

@@ -42,8 +42,9 @@ MMORE_RAG_URL=http://localhost:8000
 - **Tavily**: [https://tavily.com/](https://tavily.com/)
 
 **External Services:**
-- **MMORE**: runs from the official upstream image as part of the Docker stack.
-  No clone, no build, no manual setup.
+- **MMORE**: runs from the official upstream image as part of the Docker stack,
+  through a small local layer (`services/mmore/Dockerfile`). No clone, no
+  manual setup.
 
 **MMORE variables:**
 

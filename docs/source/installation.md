@@ -13,13 +13,16 @@ Docker provides the easiest, most reliable installation with all dependencies is
 
 #### 1. Set Up External Services
 
-**MMORE RAG Service**: nothing to do. MMORE runs from the official upstream
-container image, pinned in `docker-compose.yml` and started by `make
-docker-up` alongside everything else. There is no repository to clone and
-nothing to build.
+**MMORE RAG Service**: nothing to do by hand. MMORE runs from the official
+upstream container image, pinned in `docker-compose.yml` and started by `make
+docker-up` alongside everything else. There is no repository to clone and no
+patches to apply.
 
-The first start pulls roughly 1.5 GB of image plus model weights, so allow
-several minutes before the service reports healthy. The cache is stored under
+`docker-up` does build a small local layer over the pinned image —
+`services/mmore/Dockerfile`, three `RUN` lines carrying fixes that upstream
+v2.0.0 needs before it will start. That takes seconds. What takes minutes is
+the first start pulling roughly 1.5 GB of base image plus model weights, so
+allow time before the service reports healthy. The cache is stored under
 `data/mmore/cache/`, so subsequent starts are fast. See
 [`services/mmore/README.md`](https://github.com/gioelemo/EngiAI/blob/main/services/mmore/README.md)
 for the pinned version and how to bump it.

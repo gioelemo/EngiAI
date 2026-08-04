@@ -32,7 +32,7 @@ make mmore-index           # ingest the RAG corpus (see services/mmore/)
 
 Then open <http://localhost:8501>.
 
-RAG runs on [MMORE](https://github.com/EPFLiGHT/mmore) from the official upstream image, pinned in `docker-compose.yml` and started with the rest of the stack — there is nothing extra to clone or build. The first start pulls ~1.5 GB of image and model weights, so give it a few minutes to report healthy.
+RAG runs on [MMORE](https://github.com/EPFLiGHT/mmore) from the official upstream image, pinned in `docker-compose.yml` and started with the rest of the stack — nothing extra to clone, no patches to apply. Docker builds a small local layer over the pin (see [services/mmore/](services/mmore/)) carrying fixes upstream v2.0.0 needs to start; that takes seconds. The first start also pulls ~1.5 GB of base image and model weights, so give it a few minutes to report healthy.
 
 ## Agents
 
