@@ -270,6 +270,11 @@ def hydrate_chat(chat_id: str) -> bool:
         # False so the retry in the chat view can try again.
         chat.update(
             {
+                # Every key the caller reads has to be present, or sync raises
+                # from inside itself -- before anything can draw the error or
+                # the Retry button, turning a failed load into a hard crash.
+                # No `agent` among them: it belongs to the session now, so a
+                # chat never carries one.
                 "messages": [],
                 "agent_state": {"messages": []},
                 "config": {"configurable": {"thread_id": chat_id}},
