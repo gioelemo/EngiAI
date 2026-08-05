@@ -98,26 +98,29 @@ The system uses a **unified problem registry** that makes adding new EngiBench p
 
 ### Step-by-Step Guide
 
-1. **Import the Problem Class** (in `src/tools/problems.py`):
-   ```python
-   from engibench import YourNewProblem
-   ```
+Both edits are in `src/tools/problems.py`.
 
-2. **Add to PROBLEM_CLASSES Registry**:
-   ```python
-   PROBLEM_CLASSES: dict[ProblemId, type[Problem]] = {
-       "beams2d": Beams2D,
-       "photonics2d": Photonics2D,
-       "yournewproblem": YourNewProblem,  # Add here
-   }
-   ```
-
-3. **Update ProblemId Type**:
+1. **Update the ProblemId Type**:
    ```python
    ProblemId = Literal["beams2d", "photonics2d", "yournewproblem"]
    ```
 
-4. **That's It!** The system automatically:
+2. **Add the engibench import path to `_PROBLEM_IMPORTS`**:
+   ```python
+   _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
+       "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
+       "photonics2d": ("engibench.problems.photonics2d.v0", "Photonics2D"),
+       "yournewproblem": ("engibench.problems.yours.v0", "YourNewProblem"),
+   }
+   ```
+
+   The module path and class name go here as **strings**. Do not add a
+   top-level `from engibench import ...` to this file: the classes are
+   imported lazily on first lookup, because importing engibench eagerly
+   puts ~2 s onto every Streamlit start and every agent process. A guard
+   test (`tests/test_tools/test_import_cost.py`) fails if that regresses.
+
+3. **That's It!** The system automatically:
    - ✅ Enables the problem in all tools
    - ✅ Updates documentation in prompts
    - ✅ Extracts objectives dynamically

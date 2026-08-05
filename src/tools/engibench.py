@@ -14,11 +14,11 @@ import contextvars
 import datetime
 import logging
 import random
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import matplotlib
-import matplotlib.pyplot as plt
 import numpy as np
 from langchain_core.tools import tool
 
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 EXPECTED_ARRAY_DIMENSIONS = 2  # For 2D beam design arrays
 
 # Build problem registry from problems.py - single source of truth
-PROBLEM_REGISTRY: dict[str, type] = PROBLEM_CLASSES
+PROBLEM_REGISTRY: Mapping[str, type] = PROBLEM_CLASSES
 
 # Context variable to store session ID for isolating state in batch evaluations
 # This prevents data corruption when multiple examples run in parallel or sequentially
@@ -889,6 +889,8 @@ def render_design(  # noqa: PLR0913
         fig, _ = _extract_figure_and_axis(render_result)
 
         # Save figure
+        import matplotlib.pyplot as plt  # noqa: PLC0415
+
         fig.savefig(str(full_save_path), dpi=150, bbox_inches="tight")
         plt.close(fig)
 

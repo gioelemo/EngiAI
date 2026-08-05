@@ -46,28 +46,26 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import torch as th
 from langchain_core.tools import tool
-from torch import nn
 
-from benchmarks.shared import contract_validator
-from benchmarks.shared.agent_contract import AgentContractError
-from benchmarks.shared.algorithm_contracts import (
-    ALGORITHM_MANIFEST,
-    AlgorithmContract,
-    resolve_algorithm_contract,
-)
-from benchmarks.shared.contract_validator import (
-    DEFAULT_CONTRACT,
-    DEFAULT_PROBLEM,
-    PROBE_LATENT_DIM,
-)
-from benchmarks.shared.family_handlers import get_handler
-from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST, ProblemContract
 from src.tools.algorithms import canonical_algorithm
 from src.tools.problems import harness_problem_id
+
+if TYPE_CHECKING:
+    from benchmarks.shared.algorithm_contracts import AlgorithmContract
+    from benchmarks.shared.problem_contracts import ProblemContract
+
+# ``torch`` (~0.6 s) and ``benchmarks.shared.*`` (~1.0 s: contract_validator and
+# family_handlers import torch, problem_contracts introspects -- and
+# *instantiates* -- every engibench problem at import) are imported lazily
+# inside the two functions that need them. This module is on the startup path of
+# every agent (SupervisorAgent -> HPCAgent), but nothing here is needed until a
+# training script is actually validated. Both deferred imports happen inside
+# ``validate_training_script`` / ``_check_family_and_forward``, which already
+# convert every failure into a structured result, so an ImportError surfaces the
+# same way a validation failure does rather than crashing startup.
 
 logger = logging.getLogger(__name__)
 
@@ -220,14 +218,14 @@ def _compile_check(src: str, path: Path) -> tuple[bool, str]:
     return True, "compiles without syntax errors"
 
 
-def _check_family_and_forward(  # noqa: PLR0913, PLR0911 -- one return per failure mode by design
+def _check_family_and_forward(  # noqa: PLR0913, PLR0911, PLR0912 -- one return per failure mode by design
     mod: Any,
     *,
-    latent_dim: int = PROBE_LATENT_DIM,
+    latent_dim: int | None = None,
     n_conds: int | None = None,
     design_shape: tuple[int, ...] | None = None,
-    contract: AlgorithmContract = DEFAULT_CONTRACT,
-    problem: ProblemContract = DEFAULT_PROBLEM,
+    contract: AlgorithmContract | None = None,
+    problem: ProblemContract | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the family check and the primary-model forward pass on an imported module.
 
@@ -249,7 +247,31 @@ def _check_family_and_forward(  # noqa: PLR0913, PLR0911 -- one return per failu
     pass explicit ``n_conds=`` / ``design_shape=`` to override
     (synthesised problem contracts honour those instead of mutating the
     default ``DEFAULT_PROBLEM`` -- the existing CLI uses this).
+
+    ``latent_dim`` / ``contract`` / ``problem`` default to ``None``, resolved
+    below to ``PROBE_LATENT_DIM`` / ``DEFAULT_CONTRACT`` / ``DEFAULT_PROBLEM``.
+    They are sentinels rather than literal defaults only so that importing this
+    module does not import ``benchmarks.shared`` (and through it torch and
+    engibench); the effective values are unchanged.
     """
+    import torch as th  # noqa: PLC0415
+    from torch import nn  # noqa: PLC0415
+
+    from benchmarks.shared.contract_validator import (  # noqa: PLC0415
+        DEFAULT_CONTRACT,
+        DEFAULT_PROBLEM,
+        PROBE_LATENT_DIM,
+    )
+    from benchmarks.shared.family_handlers import get_handler  # noqa: PLC0415
+    from benchmarks.shared.problem_contracts import ProblemContract  # noqa: PLC0415
+
+    if latent_dim is None:
+        latent_dim = PROBE_LATENT_DIM
+    if contract is None:
+        contract = DEFAULT_CONTRACT
+    if problem is None:
+        problem = DEFAULT_PROBLEM
+
     # Build the effective problem on the fly when the caller overrode
     # n_conds / design_shape so the handler sees a self-consistent contract.
     if n_conds is not None or design_shape is not None:
@@ -790,6 +812,19 @@ def validate_training_script(  # noqa: PLR0912, PLR0915
             "failed": ["file_found"],
             "message": f"Training script not found: {script_path}",
         }
+
+    # Deferred, and deliberately below the existence check: these pull engibench
+    # and torch (~2.5 s on a cold interpreter). An agent probing a wrong path is
+    # a common first call, and that answer needs none of this. Keeping the
+    # imports here also means a broken benchmarks/ install still returns a
+    # useful "file not found" instead of an import error.
+    from benchmarks.shared import contract_validator  # noqa: PLC0415
+    from benchmarks.shared.agent_contract import AgentContractError  # noqa: PLC0415
+    from benchmarks.shared.algorithm_contracts import (  # noqa: PLC0415
+        ALGORITHM_MANIFEST,
+        resolve_algorithm_contract,
+    )
+    from benchmarks.shared.problem_contracts import PROBLEM_MANIFEST  # noqa: PLC0415
 
     # Derive the algorithm from the candidate's filename stem when not given, so
     # validation matches generate_training_slurm's stem-based --algo derivation
