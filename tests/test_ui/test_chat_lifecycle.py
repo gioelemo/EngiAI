@@ -13,7 +13,10 @@ import pytest
 from src.ui.chat_management import (
     chat_is_listable,
     create_new_chat,
+    ensure_agent,
+    get_supervisor_init_error,
     hydrate_chat,
+    initialize_chat_state,
     load_chats_from_database,
     save_active_chat_to_storage,
     switch_to_chat,
@@ -448,3 +451,116 @@ def test_failed_hydration_leaves_the_chat_syncable():
     assert st.session_state.chat_load_error == "c2"
     assert st.session_state.messages == []
     assert st.session_state.chats["c2"]["hydrated"] is False
+
+
+# ============================================================================
+# One supervisor per session
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_ensure_agent_builds_once_and_reuses():
+    """The session's agent is built on first use and then reused."""
+    st = make_st()
+    built = MagicMock()
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.create_supervisor", return_value=built) as create,
+    ):
+        first = ensure_agent()
+        second = ensure_agent()
+
+    assert first is built
+    assert second is built
+    create.assert_called_once()
+
+
+@pytest.mark.unit
+def test_startup_builds_no_agents():
+    """Neither initialising state nor listing conversations may build an agent.
+
+    Regression guard, and the trap this change can silently fall into:
+    initialize_chat_state runs *before* load_chats_from_database, so if it kept
+    building an agent eagerly the whole saving would evaporate and ensure_agent
+    would become unreachable -- while every other test still passed.
+    """
+    db = _loading_db(["c1", "c2", "c3"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.create_supervisor") as create,
+    ):
+        initialize_chat_state()
+        load_chats_from_database()
+
+    create.assert_not_called()
+    assert st.session_state.agent is None
+
+
+@pytest.mark.unit
+def test_opening_chats_does_not_build_more_agents():
+    """Opening several conversations reuses the one session agent."""
+    db = _loading_db(["c1", "c2", "c3"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+    built = MagicMock()
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.create_supervisor", return_value=built) as create,
+    ):
+        load_chats_from_database()
+        ensure_agent()
+        switch_to_chat("c2")
+        switch_to_chat("c3")
+        ensure_agent()
+
+    create.assert_called_once()
+    for chat in st.session_state.chats.values():
+        assert "agent" not in chat, "the agent must not be stored per chat"
+
+
+@pytest.mark.unit
+def test_ensure_agent_retries_after_a_transient_failure():
+    """A failed build must not latch the session into an unusable state.
+
+    _try_create_supervisor records the error process-wide to avoid log spam.
+    With construction moved onto the interactive path, a brief MMORE or MCP
+    outage would otherwise leave every later send failing until restart.
+    """
+    st = make_st()
+    good = MagicMock()
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch(
+            "src.ui.chat_management.create_supervisor",
+            side_effect=[RuntimeError("mmore is down"), good],
+        ),
+    ):
+        assert ensure_agent() is None
+        assert get_supervisor_init_error() is not None
+        # Sending again retries rather than returning the latched failure.
+        assert ensure_agent() is good
+
+
+@pytest.mark.unit
+def test_ensure_agent_only_spins_while_building():
+    """The spinner must not flash on every message.
+
+    Construction is slow enough to need feedback, but every later call is a
+    dictionary lookup -- wrapping those too would blink a spinner on each
+    message sent.
+    """
+    st = make_st()
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.create_supervisor", return_value=MagicMock()),
+    ):
+        ensure_agent()
+        assert st.spinner.call_count == 1
+
+        ensure_agent()
+        assert st.spinner.call_count == 1, "spinner shown when nothing was built"

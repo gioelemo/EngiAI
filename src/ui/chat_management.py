@@ -24,23 +24,19 @@ logger = logging.getLogger(__name__)
 _CHAT_LIST_LOAD_ERROR = "__conversation_list__"
 
 
-def create_supervisor_for_chat() -> SupervisorAgent:
-    """Create a new SupervisorAgent instance for a chat.
+def create_supervisor() -> SupervisorAgent:
+    """Create a SupervisorAgent.
 
-    Creates a separate agent instance for each chat to maintain conversation
-    isolation. Each chat gets its own SupervisorAgent instance with independent
-    conversation state and sub-agents (RAG, ArXiv, etc.).
-
-    Knowledge persistence is now handled by MMORE which provides a shared
-    knowledge base across all chats via the database.
+    Conversations are kept apart by the ``thread_id`` in each chat's config
+    rather than by holding separate agents, so one instance serves the whole
+    session -- see :func:`ensure_agent`, which is what callers should use.
 
     Returns:
         New SupervisorAgent instance
     """
-    logger.info("Creating new SupervisorAgent for chat")
+    logger.info("Creating SupervisorAgent")
 
-    # Create new agent instance
-    # Each sub-agent (RAG, ArXiv) now uses MMORE which provides shared knowledge
+    # Each sub-agent (RAG, ArXiv) uses MMORE, which provides shared knowledge
     return SupervisorAgent()
 
 
@@ -61,11 +57,53 @@ def _try_create_supervisor() -> "SupervisorAgent | None":
     if _supervisor_state["init_error"] is not None:
         return None
     try:
-        return create_supervisor_for_chat()
+        return create_supervisor()
     except Exception as e:
         logger.exception("Failed to initialize SupervisorAgent")
         _supervisor_state["init_error"] = str(e)
         return None
+
+
+def ensure_agent() -> "SupervisorAgent | None":
+    """Return this session's SupervisorAgent, building it on first use.
+
+    One agent serves every chat. Agents hold nothing conversation-specific:
+    :meth:`SupervisorAgent.invoke` resets its loop-detection fields on entry,
+    and conversations are kept apart by the ``thread_id`` in each chat's config,
+    which the process-wide checkpointer keys on. Building one per chat was
+    therefore N copies of the same thing -- 7 sub-agents, ~8 LLM clients and two
+    blocking HTTP calls each, measured at 0.11 s per additional copy.
+
+    Session-scoped rather than a module global on purpose: Streamlit runs each
+    browser session in its own thread, so a module-level instance would share
+    one agent's in-flight routing state between concurrent users.
+
+    Returns:
+        The session's agent, or None if it could not be built.
+    """
+    agent = st.session_state.get("agent")
+    if agent is not None:
+        return agent
+
+    # Clear any previous failure first. _try_create_supervisor latches the error
+    # process-wide to avoid log spam when loading many chats, but construction
+    # now happens on the interactive path, where a transient outage -- MMORE or
+    # the MCP server briefly unreachable -- would otherwise wedge the session
+    # until restart, including making a pending confirmation impossible to
+    # answer. Clearing it lets sending again retry.
+    _supervisor_state["init_error"] = None
+
+    # The spinner lives here rather than around the call, so it appears only on
+    # the run that actually builds something. Construction takes ~0.6 s and
+    # makes two blocking HTTP calls, and it happens before the user's message is
+    # echoed -- without feedback the first send of a session looks like a dead
+    # click. Every later call returns the cached instance above and shows
+    # nothing.
+    with st.spinner("Starting the assistant..."):
+        agent = _try_create_supervisor()
+
+    st.session_state.agent = agent
+    return agent
 
 
 def generate_chat_title(user_message: str) -> str:
@@ -177,7 +215,6 @@ def create_new_chat(name: str | None = None) -> str:
         "created_at": datetime.datetime.now(),
         "messages": [],
         "agent_state": {"messages": []},
-        "agent": _try_create_supervisor(),  # Each chat gets its own agent instance
         "config": {"configurable": {"thread_id": session_id}},
         "waiting_for_confirmation": False,
         "messages_before_confirmation": 0,
@@ -241,15 +278,13 @@ def hydrate_chat(chat_id: str) -> bool:
         # False so the retry in the chat view can try again.
         chat.update(
             {
+                # Every key the caller reads has to be present, or sync raises
+                # from inside itself -- before anything can draw the error or
+                # the Retry button, turning a failed load into a hard crash.
+                # No `agent` among them: it belongs to the session now, so a
+                # chat never carries one.
                 "messages": [],
                 "agent_state": {"messages": []},
-                # Every key the caller reads must be present, including this
-                # one: sync_active_chat_to_session indexes `agent` directly, so
-                # omitting it raised KeyError from inside the sync -- before
-                # anything could draw the error or the Retry button, turning a
-                # failed load into a hard crash. None is handled downstream by
-                # the guard in process_user_input.
-                "agent": None,
                 "config": {"configurable": {"thread_id": chat_id}},
                 "waiting_for_confirmation": False,
                 "messages_before_confirmation": 0,
@@ -271,7 +306,6 @@ def hydrate_chat(chat_id: str) -> bool:
         {
             "messages": [_to_display_message(msg) for msg in messages],
             "agent_state": agent_state,
-            "agent": _try_create_supervisor(),
             "config": config,
             "waiting_for_confirmation": waiting_for_confirmation,
             # Everything loaded here is history, so a resumed confirmation
@@ -299,7 +333,6 @@ def sync_active_chat_to_session() -> None:
 
         active_chat = st.session_state.chats[st.session_state.active_chat_id]
         st.session_state.messages = active_chat["messages"]
-        st.session_state.agent = active_chat["agent"]
         st.session_state.agent_state = active_chat["agent_state"]
         st.session_state.config = active_chat["config"]
         st.session_state.waiting_for_confirmation = active_chat[
@@ -351,7 +384,6 @@ def save_active_chat_to_storage() -> None:
             return
 
         active_chat["messages"] = st.session_state.messages
-        active_chat["agent"] = st.session_state.agent
         active_chat["agent_state"] = st.session_state.agent_state
         active_chat["config"] = st.session_state.config
         active_chat["waiting_for_confirmation"] = (

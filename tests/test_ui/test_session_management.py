@@ -73,15 +73,20 @@ def test_sync_noop_when_active_chat_not_in_chats():
 
 @pytest.mark.unit
 def test_sync_copies_core_fields():
-    """Valid active chat → messages, agent, agent_state, config, waiting all synced."""
+    """Valid active chat → messages, agent_state, config, waiting all synced.
+
+    The agent is deliberately not among them: it belongs to the session, not to
+    a chat, so switching conversations must leave it alone.
+    """
     chat_id, chat = _sample_chat(messages=[{"role": "user", "content": "hi"}])
-    st = make_st(active_chat_id=chat_id, chats={chat_id: chat})
+    session_agent = MagicMock()
+    st = make_st(active_chat_id=chat_id, chats={chat_id: chat}, agent=session_agent)
 
     with patch("src.ui.chat_management.st", st):
         sync_active_chat_to_session()
 
     assert st.session_state.messages == chat["messages"]
-    assert st.session_state.agent is chat["agent"]
+    assert st.session_state.agent is session_agent
     assert st.session_state.agent_state == chat["agent_state"]
     assert st.session_state.config == chat["config"]
     assert st.session_state.waiting_for_confirmation is False
