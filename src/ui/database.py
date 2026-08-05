@@ -15,11 +15,13 @@ from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Index,
     Integer,
     String,
     Text,
     create_engine,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
@@ -28,6 +30,14 @@ logger = logging.getLogger(__name__)
 
 # Load environment variables
 load_dotenv()
+
+_MESSAGES_CONVERSATION_INDEX = "ix_messages_conversation_id_created_at"
+
+# Databases whose indexes have already been checked this process, keyed by
+# engine URL. Keyed rather than a bare boolean because DatabaseManager has a
+# PostgreSQL path and a SQLite fallback: a flag set by one would skip the check
+# for the other, and for test databases.
+_indexes_ensured: set[str] = set()
 
 
 def _utc_now() -> datetime:
@@ -160,6 +170,14 @@ class Message(Base):  # type: ignore[valid-type,misc]
     )  # Audio data (base64 encoded) for voice messages
     created_at = Column(DateTime, default=_utc_now)
 
+    # get_messages filters on conversation_id and orders by created_at, so the
+    # index covers both. create_all() builds this on new databases; existing
+    # ones are handled by _ensure_indexes, because create_all does not add
+    # indexes to tables that already exist.
+    __table_args__ = (
+        Index(_MESSAGES_CONVERSATION_INDEX, "conversation_id", "created_at"),
+    )
+
 
 class ConversationState(Base):  # type: ignore[valid-type,misc]
     """Model for storing agent state as JSON."""
@@ -228,6 +246,8 @@ class DatabaseManager:
                 else:
                     # Re-raise if it's a different error
                     raise
+
+            self._ensure_indexes()
         except Exception as e:
             # If PostgreSQL fails (permissions, connection, etc), fall back to SQLite
             logger.warning(
@@ -255,6 +275,41 @@ class DatabaseManager:
                     )
                 else:
                     raise
+
+            self._ensure_indexes()
+
+    def _ensure_indexes(self) -> None:
+        """Create indexes missing from an already-existing schema.
+
+        ``Base.metadata.create_all`` only creates whole tables, so a database
+        that predates an index declaration never gets it. ``CREATE INDEX IF NOT
+        EXISTS`` is supported by both PostgreSQL and SQLite and is idempotent,
+        so this is safe to run repeatedly; it is skipped after the first check
+        per engine URL simply to avoid a catalog lookup on every construction.
+
+        Never fatal: an index is an optimisation, and a database the app can
+        otherwise use should not be rejected because one could not be created
+        (a read-only role, for instance).
+        """
+        url = str(self.engine.url)
+        if url in _indexes_ensured:
+            return
+
+        try:
+            with self.engine.begin() as connection:
+                connection.execute(
+                    text(
+                        f"CREATE INDEX IF NOT EXISTS {_MESSAGES_CONVERSATION_INDEX} "
+                        "ON messages (conversation_id, created_at)"
+                    )
+                )
+            _indexes_ensured.add(url)
+        except Exception:
+            logger.warning(
+                "Could not ensure index %s; queries still work, just slower",
+                _MESSAGES_CONVERSATION_INDEX,
+                exc_info=True,
+            )
 
     def get_session(self) -> Session:
         """Get a new database session."""

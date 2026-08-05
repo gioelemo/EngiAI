@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy import create_engine, text
 
 from src.ui.database import Conversation, DatabaseManager
 
@@ -605,3 +606,92 @@ def test_recount_repairs_a_null_message_count(db_manager):
 
     assert db_manager.recount_conversation_messages() == {conv_id: (0, 1)}
     assert db_manager.get_conversation(conv_id)["message_count"] == 1
+
+
+# ============================================================================
+# INDEXES
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_new_database_gets_the_messages_index(tmp_path):
+    """A freshly created schema carries the index create_all builds."""
+    url = f"sqlite:///{tmp_path / 'fresh.db'}"
+    db = DatabaseManager(database_url=url)
+
+    with db.get_session() as session:
+        names = {
+            row[0]
+            for row in session.execute(
+                text("SELECT name FROM sqlite_master WHERE type='index'")
+            )
+        }
+
+    assert "ix_messages_conversation_id_created_at" in names
+
+
+@pytest.mark.unit
+def test_index_is_added_to_a_preexisting_table(tmp_path):
+    """A database that predates the index declaration still gets it.
+
+    This is the case create_all cannot handle: it creates whole tables, never
+    indexes on tables that already exist. Without _ensure_indexes, every
+    database created before this change would stay unindexed forever.
+    """
+    from src.ui import database as database_module
+
+    db_file = tmp_path / "legacy.db"
+    url = f"sqlite:///{db_file}"
+
+    # Build the table the way the old schema did: no index.
+    legacy = create_engine(url)
+    with legacy.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE messages ("
+                "id INTEGER PRIMARY KEY, conversation_id VARCHAR NOT NULL, "
+                "role VARCHAR NOT NULL, content TEXT NOT NULL, "
+                "images JSON, suggested_prompts JSON, audio JSON, created_at DATETIME)"
+            )
+        )
+    legacy.dispose()
+
+    probe = create_engine(url)
+    with probe.connect() as conn:
+        before = {
+            row[0]
+            for row in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type='index'")
+            )
+        }
+    probe.dispose()
+    assert "ix_messages_conversation_id_created_at" not in before
+
+    database_module._indexes_ensured.discard(url)
+    db = DatabaseManager(database_url=url)
+
+    with db.get_session() as session:
+        after = {
+            row[0]
+            for row in session.execute(
+                text("SELECT name FROM sqlite_master WHERE type='index'")
+            )
+        }
+    assert "ix_messages_conversation_id_created_at" in after
+
+
+@pytest.mark.unit
+def test_ensuring_indexes_twice_is_harmless(tmp_path):
+    """Constructing a second manager against the same database does not raise."""
+    from src.ui import database as database_module
+
+    url = f"sqlite:///{tmp_path / 'twice.db'}"
+    DatabaseManager(database_url=url)
+
+    # Force the work to actually run again rather than short-circuit.
+    database_module._indexes_ensured.discard(url)
+    db = DatabaseManager(database_url=url)
+
+    conv_id = db.create_conversation("Still working")
+    db.add_message(conv_id, "user", "hello")
+    assert len(db.get_messages(conv_id)) == 1
