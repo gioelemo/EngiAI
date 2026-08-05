@@ -169,6 +169,7 @@ def create_new_chat(name: str | None = None) -> str:
         "agent": _try_create_supervisor(),  # Each chat gets its own agent instance
         "config": {"configurable": {"thread_id": session_id}},
         "waiting_for_confirmation": False,
+        "messages_before_confirmation": 0,
         "saved_to_db": False,  # Track if this chat has been saved to DB yet
         "pinned": False,
         "voice_id": current_voice,  # Store voice selection
@@ -195,6 +196,14 @@ def sync_active_chat_to_session() -> None:
         st.session_state.waiting_for_confirmation = active_chat[
             "waiting_for_confirmation"
         ]
+        # Restored alongside waiting_for_confirmation: the two describe the same
+        # pending confirmation. Without this the offset would stay whatever the
+        # last-interrupted chat set, and resuming here would slice the wrong
+        # range out of this chat's history. `.get` because chat dicts built
+        # before this key existed are still valid.
+        st.session_state.messages_before_confirmation = active_chat.get(
+            "messages_before_confirmation", 0
+        )
         # Restore voice selection for this conversation
         if "voice_id" in active_chat and active_chat["voice_id"] is not None:
             st.session_state.voice_selected = active_chat["voice_id"]
@@ -220,6 +229,9 @@ def save_active_chat_to_storage() -> None:
         active_chat["config"] = st.session_state.config
         active_chat["waiting_for_confirmation"] = (
             st.session_state.waiting_for_confirmation
+        )
+        active_chat["messages_before_confirmation"] = st.session_state.get(
+            "messages_before_confirmation", 0
         )
         # Save current voice selection and provider
         active_chat["voice_id"] = st.session_state.get("voice_selected", None)
@@ -365,6 +377,11 @@ def load_chats_from_database() -> None:
                 "agent": _try_create_supervisor(),  # Each chat gets its own agent instance
                 "config": config,
                 "waiting_for_confirmation": waiting_for_confirmation,
+                # Everything restored from the database is history, so anything a
+                # resumed confirmation produces starts after it. Defaulting to 0
+                # here would make a resume re-render the whole conversation and
+                # append it again as one duplicate assistant message.
+                "messages_before_confirmation": len(agent_state.get("messages", [])),
                 "saved_to_db": True,  # Already in database
                 "pinned": conv.get("pinned", False),
                 "voice_id": conv.get("voice_id"),  # Restore voice selection
@@ -411,6 +428,7 @@ def initialize_chat_state() -> None:
         "agent_state": {"messages": []},
         "config": {"configurable": {"thread_id": "streamlit-session"}},
         "waiting_for_confirmation": False,
+        "messages_before_confirmation": 0,
     }
 
     for key, value in defaults.items():
