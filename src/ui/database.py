@@ -22,6 +22,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm.attributes import flag_modified
 
 logger = logging.getLogger(__name__)
 
@@ -338,7 +339,7 @@ class DatabaseManager:
                     "name": conv.name,
                     "created_at": conv.created_at,
                     "updated_at": conv.updated_at,
-                    "message_count": conv.message_count,
+                    "message_count": int(conv.message_count or 0),
                     "pinned": conv.pinned,
                     "voice_id": conv.voice_id,
                     "voice_provider": conv.voice_provider,
@@ -363,7 +364,7 @@ class DatabaseManager:
                     "name": conv.name,
                     "created_at": conv.created_at,
                     "updated_at": conv.updated_at,
-                    "message_count": conv.message_count,
+                    "message_count": int(conv.message_count or 0),
                     "pinned": conv.pinned,
                     "voice_id": conv.voice_id,
                     "voice_provider": conv.voice_provider,
@@ -445,7 +446,20 @@ class DatabaseManager:
                 stored = int(conv.message_count or 0)
                 if stored != actual:
                     corrected[str(conv.id)] = (stored, actual)
+
+                    # Correcting a count is maintenance, not conversation
+                    # activity, so updated_at must not move: get_all_conversations
+                    # orders by it, and bumping every row would change which
+                    # conversation opens at startup.
+                    #
+                    # Reassigning the same value is not enough on its own --
+                    # SQLAlchemy sees no change, leaves the column out of the
+                    # UPDATE, and the column's onupdate fires anyway. Marking it
+                    # modified forces the original value into the statement.
+                    previous_updated_at = conv.updated_at
                     conv.message_count = actual  # type: ignore[assignment]
+                    conv.updated_at = previous_updated_at  # type: ignore[assignment]
+                    flag_modified(conv, "updated_at")
 
             session.commit()
 
