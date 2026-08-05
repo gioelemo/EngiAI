@@ -41,6 +41,7 @@ from src.ui.chat_management import (  # noqa: E402
     chat_is_listable,
     create_new_chat,
     delete_chat,
+    ensure_agent,
     get_db,
     get_supervisor_init_error,
     initialize_chat_state,
@@ -500,7 +501,14 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
     Args:
         user_input: The user's message (string) or dict with 'text' and 'files' keys
     """
-    if st.session_state.get("agent") is None:
+    # Built here rather than at startup, so opening the app costs nothing when
+    # no message is sent. The spinner matters: construction takes ~0.6 s and
+    # makes two blocking HTTP calls, and this runs before the message is even
+    # echoed -- without it the first send looks like a dead click.
+    with st.spinner("Starting the assistant..."):
+        agent = ensure_agent()
+
+    if agent is None:
         init_error = get_supervisor_init_error()
         if init_error:
             st.error(
