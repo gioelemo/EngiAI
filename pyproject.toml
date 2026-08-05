@@ -38,7 +38,7 @@ dependencies = [
     "langgraph-checkpoint-postgres==3.1.1",
     "matplotlib==3.11.1",
     "nest-asyncio>=1.6.0",
-    "pillow==12.2.0",
+    "pillow==12.3.0",
     "psycopg[binary]>=3.2.0",
     "reportlab==5.0.0",
     "psycopg2-binary==2.9.12",
