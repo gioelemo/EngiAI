@@ -48,7 +48,7 @@ dependencies = [
     "scipy>=1.11",  # stats.false_discovery_control (BH) requires >= 1.11
     "sqlalchemy==2.0.50",
     "st-copy==2.0.0",
-    "streamlit==1.58.0",
+    "streamlit==1.60.0",
     "streamlit-excalidraw @ git+https://github.com/gioelemo/streamlit-excalidraw.git",
     "streamlit-adjustable-columns==0.2.1",
     "streamlit-stl==0.0.6",
