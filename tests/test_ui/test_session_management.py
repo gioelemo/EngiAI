@@ -11,7 +11,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.ui.chat_management import (
+    load_chats_from_database,
     save_active_chat_to_storage,
+    switch_to_chat,
     sync_active_chat_to_session,
 )
 from tests.test_ui.conftest import make_st
@@ -330,3 +332,156 @@ def test_save_always_calls_save_conversation_state():
         config=config,
         waiting_for_confirmation=False,
     )
+
+
+# ============================================================================
+# messages_before_confirmation — the per-chat confirmation offset
+# ============================================================================
+
+
+def _pending_chat(chat_id, title, offset):
+    """A chat sitting on a pending CLI confirmation."""
+    return {
+        "id": chat_id,
+        "title": title,
+        "messages": [{"role": "user", "content": "run something"}],
+        "agent": MagicMock(),
+        "agent_state": {"messages": ["m"] * offset},
+        "config": {"configurable": {"thread_id": chat_id}},
+        "waiting_for_confirmation": True,
+        "messages_before_confirmation": offset,
+        "saved_to_db": True,
+        "voice_id": None,
+        "voice_provider": None,
+    }
+
+
+@pytest.mark.unit
+def test_sync_restores_confirmation_offset():
+    """The offset comes back from the chat, not from whatever was last set."""
+    chat_id, chat = _sample_chat()
+    chat["messages_before_confirmation"] = 7
+    st = make_st(active_chat_id=chat_id, chats={chat_id: chat})
+
+    with patch("src.ui.chat_management.st", st):
+        sync_active_chat_to_session()
+
+    assert st.session_state.messages_before_confirmation == 7
+
+
+@pytest.mark.unit
+def test_sync_defaults_confirmation_offset_to_history_length():
+    """A chat dict predating this key falls back to its history length.
+
+    Session state survives a code reload, so a chat built before the key
+    existed can still be synced. Defaulting to 0 would make a chat restored
+    mid-confirmation re-render its whole history and append it again as one
+    duplicate message -- the opposite of what confirmation_handler does when
+    the key is absent.
+    """
+    chat_id, chat = _sample_chat()
+    chat["agent_state"] = {"messages": ["m1", "m2", "m3"]}
+    assert "messages_before_confirmation" not in chat
+    st = make_st(active_chat_id=chat_id, chats={chat_id: chat})
+
+    with patch("src.ui.chat_management.st", st):
+        sync_active_chat_to_session()
+
+    assert st.session_state.messages_before_confirmation == 3
+
+
+@pytest.mark.unit
+def test_save_stores_confirmation_offset_on_the_chat():
+    """The offset is written back even for a chat with no messages yet."""
+    chat_id, chat = _sample_chat(messages=[])
+    st = make_st(
+        active_chat_id=chat_id,
+        chats={chat_id: chat},
+        messages=[],
+        agent=MagicMock(),
+        agent_state={"messages": []},
+        config={},
+        waiting_for_confirmation=True,
+        messages_before_confirmation=4,
+    )
+
+    with patch("src.ui.chat_management.st", st):
+        save_active_chat_to_storage()
+
+    assert chat["messages_before_confirmation"] == 4
+
+
+@pytest.mark.unit
+def test_confirmation_offset_follows_the_chat():
+    """Two chats with pending confirmations must not share one offset.
+
+    Regression guard. ``messages_before_confirmation`` used to be a bare
+    session key while its twin ``waiting_for_confirmation`` was per-chat.
+    Interrupting in A, then interrupting in B, then returning to A left A
+    holding B's offset -- so resuming A sliced past the end of A's history,
+    the command executed, and its output was silently discarded.
+    """
+    chat_a = _pending_chat("chat-a", "Alpha", offset=4)
+    chat_b = _pending_chat("chat-b", "Beta", offset=30)
+
+    st = make_st(
+        active_chat_id="chat-a",
+        chats={"chat-a": chat_a, "chat-b": chat_b},
+        messages=chat_a["messages"],
+        agent=chat_a["agent"],
+        agent_state=chat_a["agent_state"],
+        config=chat_a["config"],
+        waiting_for_confirmation=True,
+        messages_before_confirmation=4,
+    )
+    mock_db = MagicMock()
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.get_db", return_value=mock_db),
+    ):
+        switch_to_chat("chat-b")
+        assert st.session_state.messages_before_confirmation == 30
+
+        switch_to_chat("chat-a")
+
+    # Back in A, the offset must be A's own -- not the 30 that B installed.
+    assert st.session_state.messages_before_confirmation == 4
+    assert chat_b["messages_before_confirmation"] == 30
+
+
+@pytest.mark.unit
+def test_loaded_chat_offset_starts_at_its_history_length():
+    """A chat restored from the database starts with the offset at the end.
+
+    Everything loaded is history, so a resumed confirmation should only render
+    what the resume itself produces. Defaulting to 0 would slice from the
+    beginning and re-append the entire conversation as one assistant message.
+    """
+    mock_db = MagicMock()
+    mock_db.get_all_conversations.return_value = [
+        {
+            "id": "chat-a",
+            "name": "Alpha",
+            "created_at": None,
+            "pinned": False,
+            "voice_id": None,
+            "voice_provider": None,
+        }
+    ]
+    mock_db.get_messages.return_value = []
+    mock_db.get_conversation_state.return_value = {
+        "agent_state": {"messages": ["m1", "m2", "m3"]},
+        "config": {"configurable": {"thread_id": "chat-a"}},
+        "waiting_for_confirmation": True,
+    }
+    st = make_st(chats={}, active_chat_id=None)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.get_db", return_value=mock_db),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()
+
+    assert st.session_state.chats["chat-a"]["messages_before_confirmation"] == 3
