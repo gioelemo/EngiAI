@@ -24,12 +24,31 @@ RUN pip install --no-cache-dir -r requirements-mcp.txt
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
 
-# Expose port
-EXPOSE 8765
+# The port is declared once, here, and everything else derives from it.
+#
+# server.py falls back to 8000 when PRUSA_MCP_PORT is unset, while this image
+# exposes and probes 8765 -- so a bare `docker run` used to bind 8000 and then
+# fail a healthcheck pointed at 8765. Setting it as an image default makes the
+# server, EXPOSE and the healthcheck agree, and `docker run -e PRUSA_MCP_PORT=…`
+# still overrides all three at once.
+ENV PRUSA_MCP_PORT=8765
 
-# Health check
+# Expose port
+EXPOSE ${PRUSA_MCP_PORT}
+
+# Health check.
+#
+# A TCP connect rather than an HTTP GET: prusa-mcp v2 dropped httpx for httpx2,
+# so the old `import httpx` check would fail on every probe. Requesting /sse is
+# awkward anyway -- it is a stream, so a GET blocks until timeout -- and the
+# SDK's DNS-rebinding protection answers 421 unless the Host header exactly
+# matches an allowed entry. This mirrors the check in docker-compose.yml, which
+# overrides this one when running under compose.
+#
+# The port is read at probe time rather than baked in, so an override reaches
+# the healthcheck too.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import httpx; httpx.get('http://localhost:8765/sse', timeout=5.0)" || exit 1
+    CMD python -c "import os, socket; s=socket.socket(); s.settimeout(5); s.connect(('127.0.0.1', int(os.environ['PRUSA_MCP_PORT']))); s.close()" || exit 1
 
 # Run the server as a script (not as a module to avoid RuntimeWarning)
 CMD ["python", "/app/prusa_mcp_server/run_server.py"]

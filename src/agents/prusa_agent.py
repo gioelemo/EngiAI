@@ -166,10 +166,10 @@ class PrusaAgent:
 
             # Create Pydantic model for arguments if schema is available
             args_schema = None
-            if mcp_tool.inputSchema and "properties" in mcp_tool.inputSchema:
+            if mcp_tool.input_schema and "properties" in mcp_tool.input_schema:
                 fields = {}
-                properties = mcp_tool.inputSchema["properties"]
-                required = mcp_tool.inputSchema.get("required", [])
+                properties = mcp_tool.input_schema["properties"]
+                required = mcp_tool.input_schema.get("required", [])
 
                 for prop_name, prop_schema in properties.items():
                     field_type = str  # Default to string
