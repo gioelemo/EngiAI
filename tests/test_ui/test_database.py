@@ -4,6 +4,7 @@ Tests for database module (conversations, messages, states, and settings).
 These tests use SQLite in-memory database for fast, isolated testing.
 """
 
+import time
 import uuid
 from unittest.mock import patch
 
@@ -537,4 +538,70 @@ def test_recount_ignores_orphaned_messages(db_manager):
     db_manager.add_message(conv_id, "user", "one")
 
     assert db_manager.recount_conversation_messages() == {}
+    assert db_manager.get_conversation(conv_id)["message_count"] == 1
+
+
+@pytest.mark.unit
+def test_recount_preserves_updated_at(db_manager):
+    """Correcting a count is maintenance and must not reorder conversations.
+
+    get_all_conversations orders by updated_at, and load_chats_from_database
+    opens the first row, so bumping every row during a recount would change
+    which conversation opens at startup.
+
+    Note this needs more than reassigning the same value: SQLAlchemy sees no
+    change, omits the column from the UPDATE, and the column's onupdate fires
+    anyway. The value has to be forced into the statement.
+    """
+    conv_id = db_manager.create_conversation("Drifted")
+    db_manager.add_message(conv_id, "user", "one")
+    db_manager.add_message(conv_id, "assistant", "two")
+
+    with db_manager.get_session() as session:
+        conv = session.query(Conversation).filter_by(id=conv_id).first()
+        conv.message_count = 0
+        session.commit()
+
+    before = db_manager.get_conversation(conv_id)["updated_at"]
+    time.sleep(0.01)
+
+    assert db_manager.recount_conversation_messages() == {conv_id: (0, 2)}
+
+    after = db_manager.get_conversation(conv_id)
+    assert after["message_count"] == 2
+    assert after["updated_at"] == before, "recount moved updated_at"
+
+
+@pytest.mark.unit
+def test_null_message_count_reads_as_zero(db_manager):
+    """message_count is nullable, so a NULL must not reach callers.
+
+    The column has only a Python-side default, so a row written by anything
+    other than the ORM can hold NULL -- which would crash the %d formatting in
+    scripts/fix_message_counts.py.
+    """
+    conv_id = db_manager.create_conversation("Null count")
+    with db_manager.get_session() as session:
+        session.query(Conversation).filter_by(id=conv_id).update(
+            {"message_count": None}, synchronize_session=False
+        )
+        session.commit()
+
+    assert db_manager.get_conversation(conv_id)["message_count"] == 0
+    listed = {c["id"]: c["message_count"] for c in db_manager.get_all_conversations()}
+    assert listed[conv_id] == 0
+
+
+@pytest.mark.unit
+def test_recount_repairs_a_null_message_count(db_manager):
+    """A NULL count is drift like any other and gets corrected."""
+    conv_id = db_manager.create_conversation("Null count")
+    db_manager.add_message(conv_id, "user", "one")
+    with db_manager.get_session() as session:
+        session.query(Conversation).filter_by(id=conv_id).update(
+            {"message_count": None}, synchronize_session=False
+        )
+        session.commit()
+
+    assert db_manager.recount_conversation_messages() == {conv_id: (0, 1)}
     assert db_manager.get_conversation(conv_id)["message_count"] == 1
