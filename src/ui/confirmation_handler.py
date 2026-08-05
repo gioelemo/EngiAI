@@ -233,9 +233,17 @@ def handle_confirmation_response(user_input: str) -> None:
                 st.session_state.waiting_for_confirmation = False
                 st.session_state.agent_state = result
 
-                # Use the stored messages_before count to display only new messages
+                # Use the stored messages_before count to display only new messages.
+                #
+                # The offset is per-chat (see sync_active_chat_to_session), so it
+                # always describes *this* conversation. The fallback is the
+                # current history length rather than 0: if the key were somehow
+                # missing, slicing from 0 would re-render the entire conversation
+                # and append it again as one duplicate assistant message, whereas
+                # slicing from the end merely shows nothing.
                 messages_before = st.session_state.get(
-                    "messages_before_confirmation", 0
+                    "messages_before_confirmation",
+                    len(st.session_state.agent_state["messages"]),
                 )
                 new_messages = st.session_state.agent_state["messages"][
                     messages_before:
