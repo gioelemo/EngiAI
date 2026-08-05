@@ -38,9 +38,22 @@ def _stub_mcp_sdk_boundary():
     fake_transport_security = types.ModuleType("mcp.server.transport_security")
     fake_transport_security.TransportSecuritySettings = MagicMock()  # type: ignore[attr-defined]
 
+    # The parent stubs carry an empty __path__ purely to mark them as packages.
+    # It is not needed for the import main() actually performs: the fully
+    # qualified "mcp.server.transport_security" is already in sys.modules, so
+    # the import short-circuits there and no parent __path__ is ever searched.
+    # It matters only if someone later makes server.py import an mcp.server
+    # submodule that is not stubbed here -- without it that fails with the
+    # misleading "'mcp.server' is not a package" rather than a plain
+    # "No module named ...", which points at the wrong problem.
+    mcp_stub = types.ModuleType("mcp")
+    mcp_stub.__path__ = []  # type: ignore[attr-defined]
+    mcp_server_stub = types.ModuleType("mcp.server")
+    mcp_server_stub.__path__ = []  # type: ignore[attr-defined]
+
     stub_modules = {
-        "mcp": types.ModuleType("mcp"),
-        "mcp.server": types.ModuleType("mcp.server"),
+        "mcp": mcp_stub,
+        "mcp.server": mcp_server_stub,
         "mcp.server.transport_security": fake_transport_security,
     }
     with patch.dict(sys.modules, stub_modules):
