@@ -19,8 +19,10 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    func,
 )
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm.attributes import flag_modified
 
 logger = logging.getLogger(__name__)
 
@@ -280,11 +282,26 @@ class DatabaseManager:
             session_id = str(uuid.uuid4())
 
         with self.get_session() as session:
+            # Count messages that already exist for this id rather than starting
+            # at 0. A conversation is deliberately not written to the database
+            # until it has its first exchange (see create_new_chat), so by the
+            # time we get here the opening user and assistant messages are
+            # already in `messages` -- and add_message could not count them,
+            # because it can only increment a conversation row that exists.
+            # Starting at 0 left every conversation short by exactly that
+            # opening pair.
+            existing_messages = (
+                session.query(func.count(Message.id))
+                .filter(Message.conversation_id == session_id)
+                .scalar()
+                or 0
+            )
+
             conversation = Conversation(
                 id=session_id,
                 name=name,
                 created_at=_utc_now(),
-                message_count=0,
+                message_count=existing_messages,
                 voice_id=voice_id,
                 voice_provider=voice_provider,
             )
@@ -322,7 +339,7 @@ class DatabaseManager:
                     "name": conv.name,
                     "created_at": conv.created_at,
                     "updated_at": conv.updated_at,
-                    "message_count": conv.message_count,
+                    "message_count": int(conv.message_count or 0),
                     "pinned": conv.pinned,
                     "voice_id": conv.voice_id,
                     "voice_provider": conv.voice_provider,
@@ -347,7 +364,7 @@ class DatabaseManager:
                     "name": conv.name,
                     "created_at": conv.created_at,
                     "updated_at": conv.updated_at,
-                    "message_count": conv.message_count,
+                    "message_count": int(conv.message_count or 0),
                     "pinned": conv.pinned,
                     "voice_id": conv.voice_id,
                     "voice_provider": conv.voice_provider,
@@ -392,8 +409,61 @@ class DatabaseManager:
             if conv:
                 conv.message_count = int((conv.message_count or 0) + 1)  # type: ignore[assignment]
                 conv.updated_at = _utc_now()  # type: ignore[assignment]
+            else:
+                # Expected for the opening exchange of a new chat, which is
+                # written before the conversation row exists; create_conversation
+                # picks these up by counting. Logged so that an unexpected
+                # occurrence (an orphaned write) is visible rather than silent.
+                logger.debug(
+                    "add_message: no conversation row for %s yet; "
+                    "message_count will be set when it is created",
+                    conversation_id,
+                )
 
             session.commit()
+
+    def recount_conversation_messages(self) -> dict[str, tuple[int, int]]:
+        """Reset every conversation's message_count to its real message total.
+
+        Idempotent maintenance helper for databases written before
+        create_conversation counted the opening exchange. Returns only the rows
+        it changed, mapping conversation id to ``(stored_before, corrected_to)``.
+        """
+        corrected: dict[str, tuple[int, int]] = {}
+
+        with self.get_session() as session:
+            actual_counts: dict[str, int] = {
+                str(conversation_id): int(count)
+                for conversation_id, count in session.query(
+                    Message.conversation_id, func.count(Message.id)
+                )
+                .group_by(Message.conversation_id)
+                .all()
+            }
+
+            for conv in session.query(Conversation).all():
+                actual = actual_counts.get(str(conv.id), 0)
+                stored = int(conv.message_count or 0)
+                if stored != actual:
+                    corrected[str(conv.id)] = (stored, actual)
+
+                    # Correcting a count is maintenance, not conversation
+                    # activity, so updated_at must not move: get_all_conversations
+                    # orders by it, and bumping every row would change which
+                    # conversation opens at startup.
+                    #
+                    # Reassigning the same value is not enough on its own --
+                    # SQLAlchemy sees no change, leaves the column out of the
+                    # UPDATE, and the column's onupdate fires anyway. Marking it
+                    # modified forces the original value into the statement.
+                    previous_updated_at = conv.updated_at
+                    conv.message_count = actual  # type: ignore[assignment]
+                    conv.updated_at = previous_updated_at  # type: ignore[assignment]
+                    flag_modified(conv, "updated_at")
+
+            session.commit()
+
+        return corrected
 
     def get_messages(self, conversation_id: str) -> list[dict[str, Any]]:
         """Get all messages for a conversation.

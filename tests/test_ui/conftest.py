@@ -2,6 +2,22 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
+from src.ui.database import DatabaseManager
+
+
+@pytest.fixture
+def db_manager():
+    """Create an in-memory SQLite database for testing."""
+    return DatabaseManager(database_url="sqlite:///:memory:")
+
+
+@pytest.fixture
+def sample_conversation_id(db_manager):
+    """Create a sample conversation and return its ID."""
+    return db_manager.create_conversation("Test Conversation")
+
 
 class FakeSessionState:
     """Minimal st.session_state substitute.
