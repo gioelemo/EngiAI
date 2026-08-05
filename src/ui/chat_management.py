@@ -395,8 +395,15 @@ def toggle_pin_chat(chat_id: str) -> None:
         # Update session state
         st.session_state.chats[chat_id]["pinned"] = new_status
 
-        # Reload chats to update order
-        load_chats_from_database()
+        # No reload: the sidebar sorts on `pinned` and `created_at`, both of which
+        # are already in session state, so re-reading every conversation (and
+        # rebuilding a SupervisorAgent for each one) would change nothing on
+        # screen. toggle_pin_conversation leaves `updated_at` alone, so even the
+        # database ordering is unaffected.
+        #
+        # The sync stays: it sets `_switching_chat`, which suppresses audio
+        # auto-play for the current assistant reply. Without it, starring a chat
+        # makes the last response speak again.
         sync_active_chat_to_session()
 
 
