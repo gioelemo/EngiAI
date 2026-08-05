@@ -375,16 +375,24 @@ def test_sync_restores_confirmation_offset():
 
 
 @pytest.mark.unit
-def test_sync_defaults_confirmation_offset_when_key_absent():
-    """A chat dict predating this key syncs to 0 rather than raising."""
+def test_sync_defaults_confirmation_offset_to_history_length():
+    """A chat dict predating this key falls back to its history length.
+
+    Session state survives a code reload, so a chat built before the key
+    existed can still be synced. Defaulting to 0 would make a chat restored
+    mid-confirmation re-render its whole history and append it again as one
+    duplicate message -- the opposite of what confirmation_handler does when
+    the key is absent.
+    """
     chat_id, chat = _sample_chat()
+    chat["agent_state"] = {"messages": ["m1", "m2", "m3"]}
     assert "messages_before_confirmation" not in chat
     st = make_st(active_chat_id=chat_id, chats={chat_id: chat})
 
     with patch("src.ui.chat_management.st", st):
         sync_active_chat_to_session()
 
-    assert st.session_state.messages_before_confirmation == 0
+    assert st.session_state.messages_before_confirmation == 3
 
 
 @pytest.mark.unit

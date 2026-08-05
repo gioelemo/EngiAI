@@ -4,9 +4,15 @@ Tests for src/ui/confirmation_handler.py — format_tool_calls_for_display.
 format_tool_calls_for_display is a pure function with no Streamlit dependency.
 """
 
+from unittest.mock import patch
+
 import pytest
 
-from src.ui.confirmation_handler import format_tool_calls_for_display
+from src.ui.confirmation_handler import (
+    format_tool_calls_for_display,
+    resolve_messages_before,
+)
+from tests.test_ui.conftest import make_st
 
 # --- empty / all-safe input ---
 
@@ -130,3 +136,54 @@ def test_safe_tool_mixed_with_cli_command():
 
     assert "make build" in result
     assert "open_gui_application" not in result
+
+
+# ============================================================================
+# resolve_messages_before
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_resolve_messages_before_uses_the_stored_offset():
+    """The stored per-chat offset wins when it is present."""
+    st = make_st(messages_before_confirmation=4, agent_state={"messages": ["a"] * 9})
+
+    with patch("src.ui.confirmation_handler.st", st):
+        assert resolve_messages_before() == 4
+
+
+@pytest.mark.unit
+def test_resolve_messages_before_accepts_a_zero_offset():
+    """0 is a real offset, not a missing one -- it must not trigger the fallback."""
+    st = make_st(messages_before_confirmation=0, agent_state={"messages": ["a"] * 9})
+
+    with patch("src.ui.confirmation_handler.st", st):
+        assert resolve_messages_before() == 0
+
+
+@pytest.mark.unit
+def test_resolve_messages_before_falls_back_to_the_history_length():
+    """With no stored offset, a resume shows nothing rather than everything.
+
+    Falling back to 0 would slice the entire conversation and append it again
+    as one duplicate assistant message.
+    """
+    st = make_st(agent_state={"messages": ["m1", "m2", "m3"]})
+
+    with patch("src.ui.confirmation_handler.st", st):
+        assert resolve_messages_before() == 3
+
+
+@pytest.mark.unit
+def test_resolve_messages_before_does_not_touch_agent_state_when_stored():
+    """The fallback must be lazy.
+
+    Regression guard. Passing the fallback as a `.get` default evaluated it
+    unconditionally, so a missing or malformed agent_state raised even on the
+    normal path where the offset is present -- the exact case the fallback is
+    there to survive.
+    """
+    st = make_st(messages_before_confirmation=4, agent_state=None)
+
+    with patch("src.ui.confirmation_handler.st", st):
+        assert resolve_messages_before() == 4

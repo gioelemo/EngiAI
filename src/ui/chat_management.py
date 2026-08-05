@@ -328,10 +328,17 @@ def sync_active_chat_to_session() -> None:
         # Restored alongside waiting_for_confirmation: the two describe the same
         # pending confirmation. Without this the offset would stay whatever the
         # last-interrupted chat set, and resuming here would slice the wrong
-        # range out of this chat's history. `.get` because chat dicts built
-        # before this key existed are still valid.
+        # range out of this chat's history.
+        #
+        # A chat dict built before this key existed -- session state survives a
+        # code reload -- falls back to the length of its history, matching what
+        # confirmation_handler does when the key is absent. Defaulting to 0 would
+        # mean a chat restored mid-confirmation re-renders its whole history and
+        # appends it again as one duplicate message. When no confirmation is
+        # pending the value is never read, so this is safe in every case.
         st.session_state.messages_before_confirmation = active_chat.get(
-            "messages_before_confirmation", 0
+            "messages_before_confirmation",
+            len(active_chat.get("agent_state", {}).get("messages", [])),
         )
         # Restore voice selection for this conversation
         if "voice_id" in active_chat and active_chat["voice_id"] is not None:

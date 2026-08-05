@@ -17,6 +17,31 @@ from src.ui.message_processing import format_and_display_messages
 logger = logging.getLogger(__name__)
 
 
+def resolve_messages_before() -> int:
+    """Index in ``agent_state["messages"]`` where a resumed reply begins.
+
+    The offset is stored per chat (see ``sync_active_chat_to_session``), so it
+    always describes the conversation being resumed.
+
+    If it is missing, fall back to the current history length rather than 0.
+    Slicing from 0 would re-render the whole conversation and append it again as
+    one duplicate assistant message; slicing from the end merely shows nothing,
+    which is the better way to be wrong.
+
+    The fallback is computed only when needed. Passing it as a ``.get`` default
+    would evaluate it on every call -- including the normal one where the key is
+    present -- and raise from the fallback if ``agent_state`` were missing or
+    malformed, which is exactly the case it exists to survive.
+
+    Returns:
+        The number of messages that were already present before the resume.
+    """
+    stored = st.session_state.get("messages_before_confirmation")
+    if stored is not None:
+        return int(stored)
+    return len(st.session_state.agent_state.get("messages", []))
+
+
 def check_streamlit_interrupt() -> tuple[bool, str]:
     """Check if graph execution was interrupted for confirmation.
 
@@ -233,18 +258,8 @@ def handle_confirmation_response(user_input: str) -> None:
                 st.session_state.waiting_for_confirmation = False
                 st.session_state.agent_state = result
 
-                # Use the stored messages_before count to display only new messages.
-                #
-                # The offset is per-chat (see sync_active_chat_to_session), so it
-                # always describes *this* conversation. The fallback is the
-                # current history length rather than 0: if the key were somehow
-                # missing, slicing from 0 would re-render the entire conversation
-                # and append it again as one duplicate assistant message, whereas
-                # slicing from the end merely shows nothing.
-                messages_before = st.session_state.get(
-                    "messages_before_confirmation",
-                    len(st.session_state.agent_state["messages"]),
-                )
+                # Display only what the resume produced.
+                messages_before = resolve_messages_before()
                 new_messages = st.session_state.agent_state["messages"][
                     messages_before:
                 ]
