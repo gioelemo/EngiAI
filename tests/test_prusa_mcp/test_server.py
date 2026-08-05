@@ -97,14 +97,29 @@ def test_main_starts_server(monkeypatch):
     assert mock_run.call_args[0][0] is fake_mcp.sse_app.return_value
 
 
+def _allowed_hosts_from_last_call():
+    """The allowed_hosts list handed to TransportSecuritySettings."""
+    settings_cls = sys.modules[
+        "mcp.server.transport_security"
+    ].TransportSecuritySettings
+    return settings_cls.call_args[1]["allowed_hosts"]
+
+
 @pytest.mark.unit
 def test_main_passes_transport_security(monkeypatch):
-    """The Docker service name must survive into the allowed-hosts list.
+    """Every default host must be allowed in BOTH bare and port-qualified form.
 
-    DNS-rebinding protection rejects the chatbot container otherwise, which is
-    the whole reason this wrapper exists rather than serving prusa_mcp directly.
+    Regression guard. The SDK matches allowed_hosts against the Host header
+    exactly, so "localhost" and "localhost:8765" are different entries. The
+    original list carried the bare names plus a single hard-coded
+    "prusa-mcp-server:8765", which meant a request to http://localhost:8765/sse
+    -- sending "Host: localhost:8765" -- was answered 421 Misdirected Request.
+
+    Asserting only the bare names would NOT catch that: they were present in
+    the broken list too.
     """
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("PRUSA_MCP_PORT", "8765")
     fake_mcp, modules = _fake_prusa_mcp()
 
     with (
@@ -116,12 +131,37 @@ def test_main_passes_transport_security(monkeypatch):
     fake_mcp.sse_app.assert_called_once()
     assert "transport_security" in fake_mcp.sse_app.call_args[1]
 
-    settings_cls = sys.modules[
-        "mcp.server.transport_security"
-    ].TransportSecuritySettings
-    allowed = settings_cls.call_args[1]["allowed_hosts"]
-    assert "prusa-mcp-server" in allowed
-    assert "localhost" in allowed
+    allowed = _allowed_hosts_from_last_call()
+    for name in ("localhost", "127.0.0.1", "prusa-mcp-server"):
+        assert name in allowed, f"bare {name!r} missing"
+        assert f"{name}:8765" in allowed, (
+            f"port-qualified {name}:8765 missing -- this is the 421 regression"
+        )
+
+
+@pytest.mark.unit
+def test_allowed_hosts_follow_the_configured_port(monkeypatch):
+    """The port-qualified entries track PRUSA_MCP_PORT rather than a literal.
+
+    The original list hard-coded ":8765", so running on any other port left the
+    port-qualified forms pointing at the wrong one.
+    """
+    monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("PRUSA_MCP_PORT", "9100")
+    _, modules = _fake_prusa_mcp()
+
+    with (
+        patch("prusa_mcp_server.server.uvicorn.run"),
+        patch.dict("sys.modules", modules),
+    ):
+        main()
+
+    allowed = _allowed_hosts_from_last_call()
+    assert "prusa-mcp-server:9100" in allowed
+    assert "localhost:9100" in allowed
+    assert not any(h.endswith(":8765") for h in allowed), (
+        f"stale hard-coded port leaked into {allowed}"
+    )
 
 
 @pytest.mark.unit
