@@ -15,6 +15,7 @@ from src.ui.canvas_bridge import (  # noqa: E402
     get_excalidraw_whiteboard,
     process_canvas_export,
 )
+from src.ui.chat_management import sync_active_chat_to_session  # noqa: E402
 from src.ui.message_processing import display_message  # noqa: E402
 from src.ui.streamlit_app import (  # noqa: E402
     add_job_to_monitor,
@@ -150,6 +151,24 @@ def _get_pending_inputs() -> tuple[str | dict | None, str | None]:
 
 def _render_chat_history() -> None:
     """Render chat message history or welcome message."""
+    # A conversation whose content could not be loaded has empty placeholders,
+    # so without this it would render as the welcome screen -- indistinguishable
+    # from a genuinely new chat, for a conversation with a full history in the
+    # database. Someone shown a welcome screen has no reason to suspect a
+    # failure, let alone to retry.
+    if st.session_state.get("chat_load_error") == st.session_state.get(
+        "active_chat_id"
+    ):
+        st.error(
+            "This conversation could not be loaded. Its messages are still "
+            "saved and nothing has been overwritten.",
+            icon="⚠️",
+        )
+        if st.button("Retry", key="retry_chat_load", type="primary"):
+            sync_active_chat_to_session()
+            st.rerun()
+        return
+
     if st.session_state.messages:
         # Display chat history
         for message_idx, message in enumerate(st.session_state.messages):

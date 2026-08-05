@@ -19,6 +19,10 @@ from src.ui.database import DatabaseManager
 
 logger = logging.getLogger(__name__)
 
+# Marks a failure to list conversations at all, as opposed to a failure to load
+# one particular chat (where `chat_load_error` holds that chat's id).
+_CHAT_LIST_LOAD_ERROR = "__conversation_list__"
+
 
 def create_supervisor_for_chat() -> SupervisorAgent:
     """Create a new SupervisorAgent instance for a chat.
@@ -139,10 +143,17 @@ def create_new_chat(name: str | None = None) -> str:
     if old_chat_id:
         save_active_chat_to_storage()
 
-        # Delete the old chat if it's empty (no messages)
+        # Delete the old chat if it's empty (no messages).
+        #
+        # `hydrated` is checked first: a listed-but-unopened conversation has no
+        # messages in memory and would otherwise look empty here and be dropped
+        # from the sidebar, even though it has a full history in the database.
         if old_chat_id in st.session_state.chats:
             old_chat = st.session_state.chats[old_chat_id]
-            if len(old_chat.get("messages", [])) == 0:
+            if (
+                old_chat.get("hydrated", True)
+                and len(old_chat.get("messages", [])) == 0
+            ):
                 # Delete empty chat from memory (not in DB since it was never saved)
                 del st.session_state.chats[old_chat_id]
 
@@ -182,12 +193,103 @@ def create_new_chat(name: str | None = None) -> str:
     return session_id
 
 
+def _to_display_message(msg: dict[str, Any]) -> dict[str, Any]:
+    """Convert a stored message row into the dict the chat view renders."""
+    display_msg: dict[str, Any] = {"role": msg["role"], "content": msg["content"]}
+    if msg.get("images"):
+        display_msg["images"] = msg["images"]
+    if msg.get("suggested_prompts"):
+        display_msg["suggested_prompts"] = msg["suggested_prompts"]
+    if msg.get("audio"):
+        display_msg["audio"] = msg["audio"]
+    return display_msg
+
+
+def hydrate_chat(chat_id: str) -> bool:
+    """Load a listed chat's messages and agent state from the database.
+
+    ``load_chats_from_database`` lists conversations from metadata alone, which
+    is all the sidebar draws. This fills in the parts that are only needed once
+    a conversation is actually opened.
+
+    Already-hydrated chats are returned untouched, so this is safe to call on
+    every sync.
+
+    Args:
+        chat_id: The chat to load.
+
+    Returns:
+        True if the chat is ready to use, False if loading failed.
+    """
+    chat = st.session_state.chats.get(chat_id)
+    if chat is None:
+        return False
+    if chat.get("hydrated", True):
+        return True
+
+    try:
+        db = get_db()
+        # Both reads complete before anything is written below, so a failure
+        # part-way through cannot leave the chat half-loaded.
+        messages = db.get_messages(chat_id)
+        state_data = db.get_conversation_state(chat_id)
+    except Exception:
+        logger.exception("Failed to load conversation %s", chat_id)
+        # Fresh containers, never another chat's: the caller is about to alias
+        # these into session state, and reusing an existing list would let
+        # edits made here write into a different conversation. `hydrated` stays
+        # False so the retry in the chat view can try again.
+        chat.update(
+            {
+                "messages": [],
+                "agent_state": {"messages": []},
+                "config": {"configurable": {"thread_id": chat_id}},
+                "waiting_for_confirmation": False,
+                "messages_before_confirmation": 0,
+            }
+        )
+        st.session_state.chat_load_error = chat_id
+        return False
+
+    if state_data:
+        agent_state = state_data["agent_state"]
+        config = state_data["config"]
+        waiting_for_confirmation = state_data["waiting_for_confirmation"]
+    else:
+        agent_state = {"messages": []}
+        config = {"configurable": {"thread_id": chat_id}}
+        waiting_for_confirmation = False
+
+    chat.update(
+        {
+            "messages": [_to_display_message(msg) for msg in messages],
+            "agent_state": agent_state,
+            "agent": _try_create_supervisor(),
+            "config": config,
+            "waiting_for_confirmation": waiting_for_confirmation,
+            # Everything loaded here is history, so a resumed confirmation
+            # renders only what the resume itself produces.
+            "messages_before_confirmation": len(agent_state.get("messages", [])),
+            "hydrated": True,
+        }
+    )
+    if st.session_state.get("chat_load_error") == chat_id:
+        st.session_state.chat_load_error = None
+    return True
+
+
 def sync_active_chat_to_session() -> None:
     """Sync the active chat data to session state for backward compatibility."""
     if (
         st.session_state.active_chat_id
         and st.session_state.active_chat_id in st.session_state.chats
     ):
+        # Load this chat's content before any of it is aliased below. The lists
+        # placed into session state *are* the chat's own lists, so hydration has
+        # to replace them first -- otherwise the aliases would point at the
+        # placeholders a stub never had.
+        hydrate_chat(st.session_state.active_chat_id)
+
         active_chat = st.session_state.chats[st.session_state.active_chat_id]
         st.session_state.messages = active_chat["messages"]
         st.session_state.agent = active_chat["agent"]
@@ -223,6 +325,17 @@ def save_active_chat_to_storage() -> None:
         and st.session_state.active_chat_id in st.session_state.chats
     ):
         active_chat = st.session_state.chats[st.session_state.active_chat_id]
+
+        # Never write a chat whose content failed to load. Its placeholders are
+        # empty, and persisting them would overwrite the real messages and agent
+        # state that are still safely in the database.
+        if not active_chat.get("hydrated", True):
+            logger.warning(
+                "Refusing to save chat %s: its content was never loaded",
+                st.session_state.active_chat_id,
+            )
+            return
+
         active_chat["messages"] = st.session_state.messages
         active_chat["agent"] = st.session_state.agent
         active_chat["agent_state"] = st.session_state.agent_state
@@ -335,67 +448,76 @@ def delete_chat(chat_id: str) -> None:
 
 
 def load_chats_from_database() -> None:
-    """Load all conversations from database into session state."""
+    """List conversations from the database into session state.
+
+    Metadata only -- title, timestamp, pin state and voice -- which is
+    everything the sidebar draws. A conversation's messages and agent state are
+    loaded by :func:`hydrate_chat` the first time it is opened, so startup cost
+    no longer grows with the number of saved chats.
+    """
     try:
         db = get_db()
         conversations = db.get_all_conversations()
-
-        for conv in conversations:
-            chat_id = conv["id"]
-
-            # Load messages
-            messages = db.get_messages(chat_id)
-            display_messages = []
-            for msg in messages:
-                display_msg = {"role": msg["role"], "content": msg["content"]}
-                if msg.get("images"):
-                    display_msg["images"] = msg["images"]
-                if msg.get("suggested_prompts"):
-                    display_msg["suggested_prompts"] = msg["suggested_prompts"]
-                if msg.get("audio"):
-                    display_msg["audio"] = msg["audio"]
-                display_messages.append(display_msg)
-
-            # Load state
-            state_data = db.get_conversation_state(chat_id)
-            if state_data:
-                agent_state = state_data["agent_state"]
-                config = state_data["config"]
-                waiting_for_confirmation = state_data["waiting_for_confirmation"]
-            else:
-                agent_state = {"messages": []}
-                config = {"configurable": {"thread_id": chat_id}}
-                waiting_for_confirmation = False
-
-            # Create chat data in session
-            st.session_state.chats[chat_id] = {
-                "id": chat_id,
-                "title": conv["name"],
-                "created_at": conv["created_at"],
-                "messages": display_messages,
-                "agent_state": agent_state,
-                "agent": _try_create_supervisor(),  # Each chat gets its own agent instance
-                "config": config,
-                "waiting_for_confirmation": waiting_for_confirmation,
-                # Everything restored from the database is history, so anything a
-                # resumed confirmation produces starts after it. Defaulting to 0
-                # here would make a resume re-render the whole conversation and
-                # append it again as one duplicate assistant message.
-                "messages_before_confirmation": len(agent_state.get("messages", [])),
-                "saved_to_db": True,  # Already in database
-                "pinned": conv.get("pinned", False),
-                "voice_id": conv.get("voice_id"),  # Restore voice selection
-                "voice_provider": conv.get("voice_provider"),  # Restore voice provider
-            }
-
-        # Set the most recently updated as active
-        if conversations and not st.session_state.active_chat_id:
-            st.session_state.active_chat_id = conversations[0]["id"]
-            sync_active_chat_to_session()
-
     except Exception:
-        # Silently fail - if loading fails, start fresh
-        pass
+        # Previously an empty `except: pass` around the whole function, which
+        # made any failure here indistinguishable from "you have no chats".
+        logger.exception("Failed to list conversations from the database")
+        st.session_state.chat_load_error = _CHAT_LIST_LOAD_ERROR
+        return
+
+    for conv in conversations:
+        chat_id = conv["id"]
+        metadata = {
+            "id": chat_id,
+            "title": conv["name"],
+            "created_at": conv["created_at"],
+            "saved_to_db": True,  # Already in database
+            "pinned": conv.get("pinned", False),
+            "voice_id": conv.get("voice_id"),  # Restore voice selection
+            "voice_provider": conv.get("voice_provider"),  # Restore voice provider
+        }
+
+        existing = st.session_state.chats.get(chat_id)
+        if existing is not None:
+            # Refresh what the sidebar shows without discarding anything already
+            # loaded. Only the startup path calls this today, but re-listing
+            # must never throw away a hydrated conversation.
+            existing.update(metadata)
+            continue
+
+        # A stub: no messages, agent_state, config or agent key. Their absence
+        # is deliberate -- reading one raises instead of quietly presenting an
+        # unloaded conversation as an empty one.
+        st.session_state.chats[chat_id] = {**metadata, "hydrated": False}
+
+    # Set the most recently updated as active
+    if conversations and not st.session_state.active_chat_id:
+        st.session_state.active_chat_id = conversations[0]["id"]
+        sync_active_chat_to_session()
+
+
+def chat_is_listable(
+    chat_id: str, chat: dict[str, Any], active_chat_id: str | None
+) -> bool:
+    """Whether a chat belongs in the sidebar, without needing its messages.
+
+    The sidebar used to test ``len(chat["messages"]) >= 1``, which forced every
+    conversation to be loaded before it could be listed. This gives the same
+    answer for every reachable state while only touching metadata.
+
+    A listed-but-unopened conversation is always shown: it can only have got
+    into the database by having at least one message, because a chat is not
+    persisted until its first exchange.
+
+    ``message_count`` is deliberately not used -- it disagreed with the real
+    totals on every row until it was repaired, so keying on it would have
+    hidden real conversations.
+    """
+    if chat_id == active_chat_id:
+        return True
+    if not chat.get("hydrated", True):
+        return True
+    return len(chat.get("messages", [])) >= 1
 
 
 def toggle_pin_chat(chat_id: str) -> None:
@@ -442,6 +564,10 @@ def initialize_chat_state() -> None:
         if key not in st.session_state:
             st.session_state[key] = value
 
-    # Initialize agent separately - each chat will get its own instance
+    # The agent belongs to a chat and is built when that chat is first opened
+    # (see hydrate_chat). Building one here would be wasted work: this runs
+    # before load_chats_from_database, and the instance was replaced moments
+    # later by the active chat's own. The key is still defined so the call
+    # sites that read st.session_state.agent resolve.
     if "agent" not in st.session_state:
-        st.session_state.agent = _try_create_supervisor()
+        st.session_state.agent = None

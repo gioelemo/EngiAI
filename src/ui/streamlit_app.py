@@ -38,6 +38,7 @@ from src.tools.hpc import (  # noqa: E402
 from src.tools.mmore_client import set_mmore_progress_callback  # noqa: E402
 from src.ui import chat, home, settings, wandb_report  # noqa: E402
 from src.ui.chat_management import (  # noqa: E402
+    chat_is_listable,
     create_new_chat,
     delete_chat,
     get_db,
@@ -46,6 +47,7 @@ from src.ui.chat_management import (  # noqa: E402
     load_chats_from_database,
     save_active_chat_to_storage,
     switch_to_chat,
+    sync_active_chat_to_session,
     toggle_pin_chat,
 )
 from src.ui.confirmation_handler import (  # noqa: E402
@@ -1330,12 +1332,12 @@ def render_sidebar() -> None:
     st.markdown("---")
 
     # Filter chats to only show those with at least 1 message OR the active chat
-    # (so that newly created empty chats are visible)
+    # (so that newly created empty chats are visible). The predicate works from
+    # metadata alone, so listing a conversation never requires loading it.
     chats_with_messages = {
         chat_id: chat_data
         for chat_id, chat_data in st.session_state.chats.items()
-        if len(chat_data.get("messages", [])) >= 1
-        or chat_id == st.session_state.active_chat_id
+        if chat_is_listable(chat_id, chat_data, st.session_state.active_chat_id)
     }
 
     # Sort chats: pinned first (by created_at desc), then unpinned (by created_at desc)
@@ -1393,7 +1395,13 @@ def render_sidebar() -> None:
                     switch_to_chat(chat_id)
                     st.rerun()
                 else:
-                    # Active chat clicked - just navigate to chat page
+                    # Active chat clicked - just navigate to chat page.
+                    # Sync first so that clicking it retries a load that failed:
+                    # switch_to_chat is never reached for the active chat, so
+                    # without this a chat that failed to load would stay broken
+                    # for as long as it remained active. Syncing an already
+                    # loaded chat costs nothing.
+                    sync_active_chat_to_session()
                     st.session_state._switch_to_chat_page = True
                     st.rerun()
 

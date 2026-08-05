@@ -10,7 +10,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.ui.chat_management import toggle_pin_chat
+from src.ui.chat_management import (
+    chat_is_listable,
+    create_new_chat,
+    hydrate_chat,
+    load_chats_from_database,
+    save_active_chat_to_storage,
+    switch_to_chat,
+    toggle_pin_chat,
+)
 from tests.test_ui.conftest import make_st
 
 # ============================================================================
@@ -115,3 +123,300 @@ def test_toggle_pin_ignores_unknown_chat():
         toggle_pin_chat("some-other-id")
 
     db.toggle_pin_conversation.assert_not_called()
+
+
+# ============================================================================
+# Lazy loading: load_chats_from_database / hydrate_chat
+# ============================================================================
+
+
+def _conv_row(chat_id, name="Conversation"):
+    return {
+        "id": chat_id,
+        "name": name,
+        "created_at": None,
+        "pinned": False,
+        "voice_id": None,
+        "voice_provider": None,
+    }
+
+
+def _loading_db(conv_ids, history_len=2):
+    """A database with `conv_ids` conversations, each with some history."""
+    db = MagicMock()
+    db.get_all_conversations.return_value = [_conv_row(c) for c in conv_ids]
+    db.get_messages.return_value = [
+        {
+            "role": "user",
+            "content": "hello",
+            "images": None,
+            "suggested_prompts": None,
+            "audio": None,
+        },
+    ]
+    db.get_conversation_state.return_value = {
+        "agent_state": {"messages": ["m"] * history_len},
+        "config": {"configurable": {"thread_id": "t"}},
+        "waiting_for_confirmation": False,
+    }
+    return db
+
+
+@pytest.mark.unit
+def test_startup_loads_messages_for_the_landing_chat_only():
+    """Listing conversations must not read every conversation's messages.
+
+    The whole point of the change: startup cost stops growing with the number
+    of saved chats. Only the conversation actually opened is read.
+    """
+    db = _loading_db(["c1", "c2", "c3"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()
+
+    assert len(st.session_state.chats) == 3
+    db.get_all_conversations.assert_called_once()
+    # Exactly one chat is opened at startup, so exactly one is read.
+    assert db.get_messages.call_count == 1
+    assert db.get_conversation_state.call_count == 1
+    assert db.get_messages.call_args[0][0] == "c1"
+
+
+@pytest.mark.unit
+def test_unopened_chats_are_stubs_without_content_keys():
+    """A listed conversation carries metadata only.
+
+    The content keys are absent rather than empty on purpose: reading one
+    raises instead of quietly presenting an unloaded conversation as empty.
+    """
+    db = _loading_db(["c1", "c2"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()
+
+    stub = st.session_state.chats["c2"]
+    assert stub["hydrated"] is False
+    assert stub["title"] == "Conversation"
+    assert stub["saved_to_db"] is True
+    for key in ("messages", "agent_state", "config", "agent"):
+        assert key not in stub
+
+
+@pytest.mark.unit
+def test_hydrate_loads_content_and_is_not_repeated():
+    """Opening a chat loads it once; opening it again costs nothing."""
+    db = _loading_db(["c1", "c2"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()
+        db.get_messages.reset_mock()
+
+        assert hydrate_chat("c2") is True
+        assert db.get_messages.call_count == 1
+
+        assert hydrate_chat("c2") is True
+        assert db.get_messages.call_count == 1  # no second read
+
+    chat = st.session_state.chats["c2"]
+    assert chat["hydrated"] is True
+    assert chat["messages"] == [{"role": "user", "content": "hello"}]
+
+
+@pytest.mark.unit
+def test_hydration_failure_is_recorded_and_not_marked_loaded():
+    """A failed load leaves the chat retryable and flags the error."""
+    db = _loading_db(["c1"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()
+        st.session_state.chats["c1"]["hydrated"] = False  # pretend it never loaded
+        db.get_messages.side_effect = RuntimeError("database is down")
+
+        assert hydrate_chat("c1") is False
+
+    chat = st.session_state.chats["c1"]
+    assert chat["hydrated"] is False  # so the retry button can try again
+    assert chat["messages"] == []  # placeholders, so sync can alias them
+    assert st.session_state.chat_load_error == "c1"
+
+
+@pytest.mark.unit
+def test_listing_failure_is_recorded_rather_than_swallowed():
+    """A failure to list conversations must not look like 'you have no chats'."""
+    db = MagicMock()
+    db.get_all_conversations.side_effect = RuntimeError("database is down")
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with patch("src.ui.chat_management.st", st):
+        load_chats_from_database()
+
+    assert st.session_state.chats == {}
+    assert st.session_state.chat_load_error is not None
+
+
+@pytest.mark.unit
+def test_relisting_does_not_discard_loaded_content():
+    """Re-listing refreshes metadata without throwing away a loaded chat."""
+    db = _loading_db(["c1"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()
+        assert st.session_state.chats["c1"]["hydrated"] is True
+
+        db.get_all_conversations.return_value = [_conv_row("c1", name="Renamed")]
+        load_chats_from_database()
+
+    chat = st.session_state.chats["c1"]
+    assert chat["hydrated"] is True
+    assert chat["messages"] == [{"role": "user", "content": "hello"}]
+    assert chat["title"] == "Renamed"
+
+
+# ============================================================================
+# Lazy loading: the places that assumed everything was already loaded
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_new_chat_does_not_delete_an_unopened_conversation():
+    """A listed-but-unopened chat must survive clicking '+ New Chat'.
+
+    Regression guard. create_new_chat prunes the outgoing chat when it has no
+    messages, on the assumption that means "never used". A stub also has no
+    messages in memory -- but a full history in the database -- so without the
+    hydrated check it would be dropped from the sidebar.
+    """
+    stub = {
+        "id": "c1",
+        "title": "Real conversation",
+        "created_at": None,
+        "pinned": False,
+        "saved_to_db": True,
+        "hydrated": False,
+    }
+    st = make_st(
+        active_chat_id="c1",
+        chats={"c1": stub},
+        chat_counter=0,
+        db_manager=MagicMock(),
+    )
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        create_new_chat()
+
+    assert "c1" in st.session_state.chats, "the unopened conversation was deleted"
+
+
+@pytest.mark.unit
+def test_save_refuses_to_write_a_chat_that_never_loaded():
+    """A failed load must not overwrite the real history with placeholders.
+
+    The dangerous moment is *after* the user types into a conversation whose
+    content failed to load: the chat then has a message, so the existing
+    "skip chats with no messages" early return no longer applies, and the
+    empty agent_state placeholder would be persisted over the real one.
+    """
+    typed = [{"role": "user", "content": "typed into a broken chat"}]
+    chat = {
+        "id": "c1",
+        "title": "Real conversation",
+        "messages": typed,
+        "agent_state": {"messages": []},  # placeholder from the failed load
+        "config": {},
+        "waiting_for_confirmation": False,
+        "saved_to_db": True,
+        "hydrated": False,
+    }
+    db = MagicMock()
+    st = make_st(
+        active_chat_id="c1",
+        chats={"c1": chat},
+        messages=typed,
+        agent=None,
+        agent_state={"messages": []},
+        config={},
+        waiting_for_confirmation=False,
+        db_manager=db,
+    )
+
+    with patch("src.ui.chat_management.st", st):
+        save_active_chat_to_storage()
+
+    db.save_conversation_state.assert_not_called()
+    db.update_conversation_voice.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("chat", "active_id", "expected", "why"),
+    [
+        ({"hydrated": False}, None, True, "unopened: in the db means it has messages"),
+        ({"hydrated": True, "messages": []}, None, False, "opened and genuinely empty"),
+        (
+            {"hydrated": True, "messages": [{"role": "user", "content": "x"}]},
+            None,
+            True,
+            "opened with content",
+        ),
+        (
+            {"hydrated": True, "messages": []},
+            "c1",
+            True,
+            "the active chat always shows",
+        ),
+        ({"messages": [{"role": "user", "content": "x"}]}, None, True, "legacy dict"),
+        ({"messages": []}, None, False, "legacy dict, empty"),
+    ],
+)
+def test_chat_is_listable_matches_the_old_filter(chat, active_id, expected, why):
+    """The metadata-only predicate agrees with len(messages) >= 1 everywhere."""
+    assert chat_is_listable("c1", chat, active_id) is expected, why
+
+
+@pytest.mark.unit
+def test_switching_away_and_back_keeps_messages_and_reloads_nothing():
+    """A→send→B→back-to-A: A's messages survive, and A is not re-read."""
+    db = _loading_db(["c1", "c2"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()  # lands on c1, hydrating it
+
+        # Send a message in c1, the way process_user_input does: the session
+        # list IS the chat's list, so appending mutates the stored chat.
+        st.session_state.messages.append({"role": "user", "content": "from c1"})
+
+        switch_to_chat("c2")
+        assert st.session_state.messages == [{"role": "user", "content": "hello"}]
+
+        db.get_messages.reset_mock()
+        switch_to_chat("c1")
+
+    assert st.session_state.messages[-1] == {"role": "user", "content": "from c1"}
+    db.get_messages.assert_not_called()  # already loaded: nothing re-read
