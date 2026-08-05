@@ -560,11 +560,15 @@ def toggle_pin_chat(chat_id: str) -> None:
         # Update session state
         st.session_state.chats[chat_id]["pinned"] = new_status
 
-        # No reload: the sidebar sorts on `pinned` and `created_at`, both of which
-        # are already in session state, so re-reading every conversation (and
-        # rebuilding a SupervisorAgent for each one) would change nothing on
-        # screen. toggle_pin_conversation leaves `updated_at` alone, so even the
-        # database ordering is unaffected.
+        # No reload: the sidebar sorts client-side on `pinned` and `created_at`,
+        # both of which are already in session state, so re-reading every
+        # conversation (and rebuilding a SupervisorAgent for each one) would
+        # change nothing on screen.
+        #
+        # Pinning does bump `updated_at` -- the column carries
+        # `onupdate=_utc_now`, which fires on the UPDATE that writes `pinned` --
+        # so the order `get_all_conversations` returns really does change here.
+        # Nothing renders from that order, which is why the reload is redundant.
         #
         # The sync stays: it sets `_switching_chat`, which suppresses audio
         # auto-play for the current assistant reply. Without it, starring a chat
