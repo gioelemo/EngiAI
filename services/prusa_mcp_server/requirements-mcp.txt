@@ -3,8 +3,13 @@
 # resolve is what silently installed a breaking mcp major and crash-looped the
 # container. 23c07a1 is "feat!: migrate to MCP Python SDK v2".
 prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@23c07a117
-# prusa-mcp requires mcp[cli]>=2.0.0, so no ceiling here -- the previous
-# `mcp<2` pin would now conflict with it.
+# prusa-mcp requires mcp[cli]>=2.0.0 with no ceiling, which is the same shape
+# that let mcp 2.0 install itself into this image and crash-loop the container.
+# Bound the major explicitly and keep it in step with the chatbot's pin in
+# pyproject.toml: client and server speak the same protocol, so they must not
+# drift onto different majors. The [cli] extra mirrors what prusa-mcp asks for,
+# so this only adds the ceiling.
+mcp[cli]>=2,<3
 starlette>=0.41.0
 uvicorn[standard]>=0.32.0
 nest-asyncio>=1.5.8
