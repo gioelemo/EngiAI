@@ -502,11 +502,9 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
         user_input: The user's message (string) or dict with 'text' and 'files' keys
     """
     # Built here rather than at startup, so opening the app costs nothing when
-    # no message is sent. The spinner matters: construction takes ~0.6 s and
-    # makes two blocking HTTP calls, and this runs before the message is even
-    # echoed -- without it the first send looks like a dead click.
-    with st.spinner("Starting the assistant..."):
-        agent = ensure_agent()
+    # no message is sent. Returns immediately once built; ensure_agent shows its
+    # own spinner on the run that actually constructs one.
+    agent = ensure_agent()
 
     if agent is None:
         init_error = get_supervisor_init_error()

@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 _CHAT_LIST_LOAD_ERROR = "__conversation_list__"
 
 
-def create_supervisor_for_chat() -> SupervisorAgent:
+def create_supervisor() -> SupervisorAgent:
     """Create a SupervisorAgent.
 
     Conversations are kept apart by the ``thread_id`` in each chat's config
@@ -57,7 +57,7 @@ def _try_create_supervisor() -> "SupervisorAgent | None":
     if _supervisor_state["init_error"] is not None:
         return None
     try:
-        return create_supervisor_for_chat()
+        return create_supervisor()
     except Exception as e:
         logger.exception("Failed to initialize SupervisorAgent")
         _supervisor_state["init_error"] = str(e)
@@ -93,7 +93,15 @@ def ensure_agent() -> "SupervisorAgent | None":
     # answer. Clearing it lets sending again retry.
     _supervisor_state["init_error"] = None
 
-    agent = _try_create_supervisor()
+    # The spinner lives here rather than around the call, so it appears only on
+    # the run that actually builds something. Construction takes ~0.6 s and
+    # makes two blocking HTTP calls, and it happens before the user's message is
+    # echoed -- without feedback the first send of a session looks like a dead
+    # click. Every later call returns the cached instance above and shows
+    # nothing.
+    with st.spinner("Starting the assistant..."):
+        agent = _try_create_supervisor()
+
     st.session_state.agent = agent
     return agent
 

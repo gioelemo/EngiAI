@@ -466,9 +466,7 @@ def test_ensure_agent_builds_once_and_reuses():
 
     with (
         patch("src.ui.chat_management.st", st),
-        patch(
-            "src.ui.chat_management.create_supervisor_for_chat", return_value=built
-        ) as create,
+        patch("src.ui.chat_management.create_supervisor", return_value=built) as create,
     ):
         first = ensure_agent()
         second = ensure_agent()
@@ -492,7 +490,7 @@ def test_startup_builds_no_agents():
 
     with (
         patch("src.ui.chat_management.st", st),
-        patch("src.ui.chat_management.create_supervisor_for_chat") as create,
+        patch("src.ui.chat_management.create_supervisor") as create,
     ):
         initialize_chat_state()
         load_chats_from_database()
@@ -510,9 +508,7 @@ def test_opening_chats_does_not_build_more_agents():
 
     with (
         patch("src.ui.chat_management.st", st),
-        patch(
-            "src.ui.chat_management.create_supervisor_for_chat", return_value=built
-        ) as create,
+        patch("src.ui.chat_management.create_supervisor", return_value=built) as create,
     ):
         load_chats_from_database()
         ensure_agent()
@@ -539,7 +535,7 @@ def test_ensure_agent_retries_after_a_transient_failure():
     with (
         patch("src.ui.chat_management.st", st),
         patch(
-            "src.ui.chat_management.create_supervisor_for_chat",
+            "src.ui.chat_management.create_supervisor",
             side_effect=[RuntimeError("mmore is down"), good],
         ),
     ):
@@ -547,3 +543,24 @@ def test_ensure_agent_retries_after_a_transient_failure():
         assert get_supervisor_init_error() is not None
         # Sending again retries rather than returning the latched failure.
         assert ensure_agent() is good
+
+
+@pytest.mark.unit
+def test_ensure_agent_only_spins_while_building():
+    """The spinner must not flash on every message.
+
+    Construction is slow enough to need feedback, but every later call is a
+    dictionary lookup -- wrapping those too would blink a spinner on each
+    message sent.
+    """
+    st = make_st()
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.create_supervisor", return_value=MagicMock()),
+    ):
+        ensure_agent()
+        assert st.spinner.call_count == 1
+
+        ensure_agent()
+        assert st.spinner.call_count == 1, "spinner shown when nothing was built"
