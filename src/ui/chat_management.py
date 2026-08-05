@@ -243,6 +243,13 @@ def hydrate_chat(chat_id: str) -> bool:
             {
                 "messages": [],
                 "agent_state": {"messages": []},
+                # Every key the caller reads must be present, including this
+                # one: sync_active_chat_to_session indexes `agent` directly, so
+                # omitting it raised KeyError from inside the sync -- before
+                # anything could draw the error or the Retry button, turning a
+                # failed load into a hard crash. None is handled downstream by
+                # the guard in process_user_input.
+                "agent": None,
                 "config": {"configurable": {"thread_id": chat_id}},
                 "waiting_for_confirmation": False,
                 "messages_before_confirmation": 0,

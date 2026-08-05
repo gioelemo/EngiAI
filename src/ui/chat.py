@@ -167,7 +167,13 @@ def _render_chat_history() -> None:
         if st.button("Retry", key="retry_chat_load", type="primary"):
             sync_active_chat_to_session()
             st.rerun()
-        return
+
+        # Stop the whole run rather than just this function. Returning would let
+        # render() go on to draw the chat input and hand anything typed to
+        # process_user_input, which would work against this conversation's empty
+        # placeholders. The Retry button above is already evaluated by this
+        # point, so it still responds on the next run.
+        st.stop()
 
     if st.session_state.messages:
         # Display chat history

@@ -17,6 +17,7 @@ from src.ui.chat_management import (
     load_chats_from_database,
     save_active_chat_to_storage,
     switch_to_chat,
+    sync_active_chat_to_session,
     toggle_pin_chat,
 )
 from tests.test_ui.conftest import make_st
@@ -420,3 +421,30 @@ def test_switching_away_and_back_keeps_messages_and_reloads_nothing():
 
     assert st.session_state.messages[-1] == {"role": "user", "content": "from c1"}
     db.get_messages.assert_not_called()  # already loaded: nothing re-read
+
+
+@pytest.mark.unit
+def test_failed_hydration_leaves_the_chat_syncable():
+    """A failed load must not break the sync that renders the retry UI.
+
+    Regression guard. sync_active_chat_to_session reads active_chat["agent"]
+    directly, so a failure path that installed placeholders without an "agent"
+    key raised KeyError -- from inside sync itself, before anything could draw
+    the error or the Retry button. The failure became a hard crash.
+    """
+    db = _loading_db(["c1", "c2"])
+    st = make_st(chats={}, active_chat_id=None, db_manager=db)
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management._try_create_supervisor", return_value=None),
+    ):
+        load_chats_from_database()
+        db.get_messages.side_effect = RuntimeError("database is down")
+
+        st.session_state.active_chat_id = "c2"
+        sync_active_chat_to_session()  # must not raise
+
+    assert st.session_state.chat_load_error == "c2"
+    assert st.session_state.messages == []
+    assert st.session_state.chats["c2"]["hydrated"] is False
