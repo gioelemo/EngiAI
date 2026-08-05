@@ -4,6 +4,7 @@ Tests for database module (conversations, messages, states, and settings).
 These tests use SQLite in-memory database for fast, isolated testing.
 """
 
+import time
 import uuid
 from unittest.mock import patch
 
@@ -11,24 +12,14 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import create_engine, text
 
-from src.ui.database import DatabaseManager
+from src.ui.database import Conversation, DatabaseManager
 
 # ============================================================================
 # FIXTURES
 # ============================================================================
-
-
-@pytest.fixture
-def db_manager():
-    """Create an in-memory SQLite database for testing."""
-    # Use in-memory SQLite database
-    return DatabaseManager(database_url="sqlite:///:memory:")
-
-
-@pytest.fixture
-def sample_conversation_id(db_manager):
-    """Create a sample conversation and return its ID."""
-    return db_manager.create_conversation("Test Conversation")
+#
+# `db_manager` and `sample_conversation_id` live in tests/test_ui/conftest.py
+# so the chat-management tests can share them.
 
 
 # ============================================================================
@@ -466,6 +457,155 @@ def test_multiple_conversations_isolation(db_manager):
     assert len(conv2_messages) == 1
     assert conv1_messages[0]["content"] == "Message in conv 1"
     assert conv2_messages[0]["content"] == "Message in conv 2"
+
+
+# ============================================================================
+# MESSAGE COUNT ACCURACY
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_message_count_includes_the_opening_exchange(db_manager):
+    """The pair written before the conversation row exists must still count.
+
+    Regression guard. A chat is not persisted until it has its first exchange,
+    so add_message inserts the opening user and assistant messages while no
+    conversation row exists -- and add_message can only increment a row that
+    exists. create_conversation used to start the counter at 0, which left
+    every conversation short by exactly this pair.
+    """
+    conv_id = "chat-written-before-its-row"
+    db_manager.add_message(conv_id, "user", "hello")
+    db_manager.add_message(conv_id, "assistant", "hi there")
+
+    # Only now is the conversation itself written, as the real flow does.
+    db_manager.create_conversation("Greeting", session_id=conv_id)
+
+    conv = db_manager.get_conversation(conv_id)
+    assert conv is not None
+    assert conv["message_count"] == 2
+    assert conv["message_count"] == len(db_manager.get_messages(conv_id))
+
+
+@pytest.mark.unit
+def test_message_count_keeps_counting_after_creation(db_manager):
+    """Messages added after the row exists still increment normally."""
+    conv_id = "chat-mixed"
+    db_manager.add_message(conv_id, "user", "first")
+    db_manager.create_conversation("Mixed", session_id=conv_id)
+    db_manager.add_message(conv_id, "assistant", "second")
+    db_manager.add_message(conv_id, "user", "third")
+
+    conv = db_manager.get_conversation(conv_id)
+    assert conv is not None
+    assert conv["message_count"] == 3
+    assert conv["message_count"] == len(db_manager.get_messages(conv_id))
+
+
+@pytest.mark.unit
+def test_recount_corrects_drifted_counts(db_manager):
+    """The maintenance helper repairs rows written before the fix."""
+    conv_id = db_manager.create_conversation("Drifted")
+    db_manager.add_message(conv_id, "user", "one")
+    db_manager.add_message(conv_id, "assistant", "two")
+
+    # Simulate the historical drift: stored count short of the real total.
+    with db_manager.get_session() as session:
+        conv = session.query(Conversation).filter_by(id=conv_id).first()
+        conv.message_count = 0
+        session.commit()
+
+    corrected = db_manager.recount_conversation_messages()
+
+    assert corrected == {conv_id: (0, 2)}
+    assert db_manager.get_conversation(conv_id)["message_count"] == 2
+
+
+@pytest.mark.unit
+def test_recount_is_idempotent(db_manager):
+    """A second run reports nothing to correct."""
+    conv_id = db_manager.create_conversation("Clean")
+    db_manager.add_message(conv_id, "user", "one")
+
+    assert db_manager.recount_conversation_messages() == {}
+    assert db_manager.get_conversation(conv_id)["message_count"] == 1
+
+
+@pytest.mark.unit
+def test_recount_ignores_orphaned_messages(db_manager):
+    """Messages whose conversation was deleted must not resurrect a count."""
+    db_manager.add_message("no-such-conversation", "user", "orphan")
+    conv_id = db_manager.create_conversation("Real")
+    db_manager.add_message(conv_id, "user", "one")
+
+    assert db_manager.recount_conversation_messages() == {}
+    assert db_manager.get_conversation(conv_id)["message_count"] == 1
+
+
+@pytest.mark.unit
+def test_recount_preserves_updated_at(db_manager):
+    """Correcting a count is maintenance and must not reorder conversations.
+
+    get_all_conversations orders by updated_at, and load_chats_from_database
+    opens the first row, so bumping every row during a recount would change
+    which conversation opens at startup.
+
+    Note this needs more than reassigning the same value: SQLAlchemy sees no
+    change, omits the column from the UPDATE, and the column's onupdate fires
+    anyway. The value has to be forced into the statement.
+    """
+    conv_id = db_manager.create_conversation("Drifted")
+    db_manager.add_message(conv_id, "user", "one")
+    db_manager.add_message(conv_id, "assistant", "two")
+
+    with db_manager.get_session() as session:
+        conv = session.query(Conversation).filter_by(id=conv_id).first()
+        conv.message_count = 0
+        session.commit()
+
+    before = db_manager.get_conversation(conv_id)["updated_at"]
+    time.sleep(0.01)
+
+    assert db_manager.recount_conversation_messages() == {conv_id: (0, 2)}
+
+    after = db_manager.get_conversation(conv_id)
+    assert after["message_count"] == 2
+    assert after["updated_at"] == before, "recount moved updated_at"
+
+
+@pytest.mark.unit
+def test_null_message_count_reads_as_zero(db_manager):
+    """message_count is nullable, so a NULL must not reach callers.
+
+    The column has only a Python-side default, so a row written by anything
+    other than the ORM can hold NULL -- which would crash the %d formatting in
+    scripts/fix_message_counts.py.
+    """
+    conv_id = db_manager.create_conversation("Null count")
+    with db_manager.get_session() as session:
+        session.query(Conversation).filter_by(id=conv_id).update(
+            {"message_count": None}, synchronize_session=False
+        )
+        session.commit()
+
+    assert db_manager.get_conversation(conv_id)["message_count"] == 0
+    listed = {c["id"]: c["message_count"] for c in db_manager.get_all_conversations()}
+    assert listed[conv_id] == 0
+
+
+@pytest.mark.unit
+def test_recount_repairs_a_null_message_count(db_manager):
+    """A NULL count is drift like any other and gets corrected."""
+    conv_id = db_manager.create_conversation("Null count")
+    db_manager.add_message(conv_id, "user", "one")
+    with db_manager.get_session() as session:
+        session.query(Conversation).filter_by(id=conv_id).update(
+            {"message_count": None}, synchronize_session=False
+        )
+        session.commit()
+
+    assert db_manager.recount_conversation_messages() == {conv_id: (0, 1)}
+    assert db_manager.get_conversation(conv_id)["message_count"] == 1
 
 
 # ============================================================================
