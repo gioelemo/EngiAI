@@ -20,6 +20,7 @@ import logging
 import os
 from collections.abc import Iterator, Mapping
 from importlib import import_module
+from importlib.util import find_spec
 from typing import TYPE_CHECKING, Literal, get_args
 
 if TYPE_CHECKING:
@@ -29,6 +30,24 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger(__name__)
+
+# engibench itself is checked here even though its problem classes are resolved
+# lazily below. Every tool that resolves one wraps its body in a broad
+# ``except`` that returns ``{"success": False}`` -- create_problem even carries
+# an ``except ImportError`` branch that was unreachable while this module
+# imported engibench eagerly. The benchmark scorer reads that same flag as the
+# agent's score, so a degraded install would otherwise be recorded as agent
+# failure rather than a broken environment, and create_problem gates every
+# downstream step of the engineering workflow. find_spec does not execute the
+# package, so this keeps the fail-loud property at no import cost.
+if find_spec("engibench") is None:  # pragma: no cover - install-time guard
+    _msg = (
+        "engibench is required by src.tools.problems but is not installed. It "
+        "is declared in pyproject.toml; the problem classes are imported "
+        "lazily, so without this check the failure would surface as a silent "
+        "tool error rather than a broken install."
+    )
+    raise ImportError(_msg)
 
 # Type alias for problem IDs - this is the single source of truth for supported problems
 ProblemId = Literal["beams2d", "photonics2d"]
@@ -50,9 +69,19 @@ class _LazyProblemClasses(Mapping[str, type]):
     ``PROBLEM_CLASSES[problem_id]`` imports and returns the real class.
     """
 
+    def __init__(self) -> None:
+        self._resolved: dict[str, type] = {}
+
     def __getitem__(self, key: str) -> type:
+        cached = self._resolved.get(key)
+        if cached is not None:
+            return cached
+        # KeyError for an unknown id is raised here, before import_module, so an
+        # invalid lookup never imports engibench.
         module_path, class_name = _PROBLEM_IMPORTS[key]
-        return getattr(import_module(module_path), class_name)  # type: ignore[no-any-return]
+        resolved: type = getattr(import_module(module_path), class_name)
+        self._resolved[key] = resolved
+        return resolved
 
     def __contains__(self, key: object) -> bool:
         # Override Mapping's default (which calls __getitem__ and would import

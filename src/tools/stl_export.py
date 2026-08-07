@@ -28,9 +28,15 @@ if TYPE_CHECKING:
 # guard a missing hard dependency would not crash: it would be reported as an
 # ordinary tool failure, and the benchmark scorer reads that same `success` flag
 # as the agent's score. A misconfigured environment would then produce a full
-# run of success_rate=0.0 that looks exactly like genuine agent failure. Failing
-# at import keeps that impossible. find_spec does not execute the module, so all
-# three checks together cost well under a millisecond.
+# run of success_rate=0.0 that looks exactly like genuine agent failure.
+# find_spec does not execute the module, so all three checks together cost well
+# under a millisecond.
+#
+# One honest caveat: the scipy check probes the top-level package while the
+# deferred import is scipy.ndimage. Probing the submodule would import scipy and
+# defeat the purpose, so a scipy present but missing ndimage would still reach
+# the silent path. That is far less likely than the package being absent, which
+# is why this guard makes the failure mode unlikely rather than impossible.
 for _required in ("xeltofab", "trimesh", "scipy"):
     if find_spec(_required) is None:  # pragma: no cover - install-time guard
         _msg = (
@@ -43,7 +49,19 @@ for _required in ("xeltofab", "trimesh", "scipy"):
 
 
 def __getattr__(name: str) -> Any:
-    """Lazily resolve the ``trimesh`` re-export (PEP 562)."""
+    """Lazily resolve the ``trimesh`` re-export (PEP 562).
+
+    This serves *attribute access on the module object* only --
+    ``src.tools.stl_export.trimesh`` from outside, and the tests that patch it.
+    It is not consulted for a bare ``trimesh`` name used inside this file: PEP
+    562 hooks module attribute lookup, not global name resolution.
+
+    So code added below must import trimesh inside its own function. Writing a
+    bare ``trimesh.load_mesh(...)`` here would raise NameError, and the broad
+    ``except Exception`` in convert_design_to_stl would report that as an
+    ordinary tool failure -- which the benchmark scorer records as the agent's
+    score. Same trap the find_spec guard above exists to close.
+    """
     if name == "trimesh":
         import trimesh as _trimesh  # noqa: PLC0415
 
