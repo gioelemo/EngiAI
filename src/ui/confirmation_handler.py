@@ -148,7 +148,7 @@ def extract_command_info() -> str:
                 # the preview is a nicety -- but the reason is worth recording:
                 # this path builds a throwaway CLIAgent and invokes it, so a
                 # failure here is a real problem, not a missing nicety.
-                logger.debug(
+                logger.warning(
                     "CLI command preview failed; falling back to the user request",
                     exc_info=True,
                 )

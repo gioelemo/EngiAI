@@ -53,7 +53,11 @@ _SUFFIXES = ("model", "generator", "cvae")
 _DEFAULT_SCRIPTS_DIR = REPO / "outputs" / "training_scripts" / "t6v2"
 
 
-logger = logging.getLogger(__name__)
+# Named explicitly rather than via __name__: run as a script -- which is how
+# these are documented and invoked -- __name__ is "__main__", a sibling of
+# "scripts" under root, so the handler configure_cli_logging installs would
+# never see these records and every info line would vanish.
+logger = logging.getLogger("scripts.extract_novel_designs")
 
 
 def configure_cli_logging() -> None:

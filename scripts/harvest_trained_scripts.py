@@ -53,7 +53,11 @@ from scripts.extract_novel_designs import (  # noqa: E402
 _FALLBACK_LATENT_DIMS = (32, 64, 128, 16, 256)
 
 
-logger = logging.getLogger(__name__)
+# Named explicitly rather than via __name__: run as a script -- which is how
+# these are documented and invoked -- __name__ is "__main__", a sibling of
+# "scripts" under root, so the handler configure_cli_logging installs would
+# never see these records and every info line would vanish.
+logger = logging.getLogger("scripts.harvest_trained_scripts")
 
 
 def _weave_from_wandb(entity: str, project: str) -> str:
