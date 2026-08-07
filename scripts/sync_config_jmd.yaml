@@ -13,4 +13,4 @@ sync:
 
 prompts:
   training_code:
-    tiers: [t2, t3, t4, t4-func, t5, t6]
+    tiers: [t2, t3, t4, t4-func, t5, t6v2]
