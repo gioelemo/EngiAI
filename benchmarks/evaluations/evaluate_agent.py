@@ -78,6 +78,15 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa
 from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
     TRAINING_CODE_STYLES,
 )
+
+# Imported for its import-time side effect, not for a name: contract_validator
+# raises RuntimeError if PROBLEM_MANIFEST or ALGORITHM_MANIFEST is missing its
+# default entry, which is how a degraded engibench install is caught before a
+# run starts rather than part-way through scoring. src.tools.training_code_gen
+# used to pull this in transitively; it now imports benchmarks.shared lazily so
+# that the Streamlit app does not pay for it, which left the harness -- the one
+# place that actually wants the check -- without it.
+from benchmarks.shared import contract_validator  # noqa: E402, F401
 from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
 from benchmarks.shared.scorers import (  # noqa: E402
     score_hpc_workflow,

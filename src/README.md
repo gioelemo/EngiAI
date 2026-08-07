@@ -179,26 +179,26 @@ The system uses a **unified problem registry** that makes adding new problems st
 
 **To add a new problem type:**
 
-1. **Import from EngiBench** (if available):
+Both edits are in `src/tools/problems.py`.
+
+1. **Update the ProblemId type**:
    ```python
-   # In src/tools/problems.py
-   from engibench import NewProblemClass
+   ProblemId = Literal["beams2d", "photonics2d", "newproblem"]
    ```
 
-2. **Add to PROBLEM_CLASSES registry**:
+2. **Add the engibench import path to `_PROBLEM_IMPORTS`**:
    ```python
-   PROBLEM_CLASSES: dict[ProblemId, type[Problem]] = {
-       "beams2d": Beams2D,
-       "thermoelastic2d": ThermoElastic2D,
-       "photonics2d": Photonics2D,
-       "newproblem": NewProblemClass,  # Add your problem here
+   _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
+       "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
+       "photonics2d": ("engibench.problems.photonics2d.v0", "Photonics2D"),
+       "newproblem": ("engibench.problems.yours.v0", "NewProblemClass"),
    }
    ```
 
-3. **Update ProblemId type**:
-   ```python
-   ProblemId = Literal["beams2d", "thermoelastic2d", "photonics2d", "newproblem"]
-   ```
+   Module path and class name as **strings** — the classes are resolved on
+   first lookup. Adding a top-level `from engibench import ...` here would put
+   ~2 s back onto every agent and Streamlit start; `tests/test_tools/
+   test_import_cost.py` fails if it happens.
 
 **That's it!** The system automatically:
 - ✅ Enables the problem in all tools (`engibench.py`, `engiopt.py`)

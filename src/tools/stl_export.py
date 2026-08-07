@@ -5,16 +5,82 @@ Converts 2D topology designs (numpy arrays) into watertight 3D STL meshes
 using xeltofab's marching-cubes extruder. Suitable for 3D printing or CAD.
 """
 
+from importlib.util import find_spec
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import trimesh
 from langchain_core.tools import tool
-from scipy.ndimage import label
-from xeltofab import extrude_2d
 
 from src.tools.engibench import _build_versioned_path
+
+if TYPE_CHECKING:
+    import trimesh
+
+# ``trimesh`` (~0.45 s: scipy.spatial + scipy.optimize + networkx), ``xeltofab``
+# (skimage) and ``scipy.ndimage`` are imported lazily. This module is on the
+# startup path of every agent (``src.tools.__init__`` re-exports
+# ``convert_design_to_stl``), but none of these are needed until an STL is
+# actually exported.
+#
+# Their presence is still checked here, at import, because convert_design_to_stl
+# wraps its whole body in `except Exception -> {"success": False}`. Without this
+# guard a missing hard dependency would not crash: it would be reported as an
+# ordinary tool failure, and the benchmark scorer reads that same `success` flag
+# as the agent's score. A misconfigured environment would then produce a full
+# run of success_rate=0.0 that looks exactly like genuine agent failure.
+# find_spec does not execute the module, so all three checks together cost well
+# under a millisecond.
+#
+# One honest caveat: the scipy check probes the top-level package while the
+# deferred import is scipy.ndimage. Probing the submodule would import scipy and
+# defeat the purpose, so a scipy present but missing ndimage would still reach
+# the silent path. That is far less likely than the package being absent, which
+# is why this guard makes the failure mode unlikely rather than impossible.
+for _required in ("xeltofab", "trimesh", "scipy"):
+    if find_spec(_required) is None:  # pragma: no cover - install-time guard
+        _msg = (
+            f"{_required} is required by src.tools.stl_export but is not "
+            "installed. It is declared in pyproject.toml; this module imports it "
+            "lazily, so the failure would otherwise surface as a silent tool "
+            "error rather than a broken install."
+        )
+        raise ImportError(_msg)
+
+
+def __getattr__(name: str) -> Any:
+    """Lazily resolve the ``trimesh`` re-export (PEP 562).
+
+    This serves *attribute access on the module object* only --
+    ``src.tools.stl_export.trimesh`` from outside, and the tests that patch it.
+    It is not consulted for a bare ``trimesh`` name used inside this file: PEP
+    562 hooks module attribute lookup, not global name resolution.
+
+    So code added below must import trimesh inside its own function. Writing a
+    bare ``trimesh.load_mesh(...)`` here would raise NameError, and the broad
+    ``except Exception`` in convert_design_to_stl would report that as an
+    ordinary tool failure -- which the benchmark scorer records as the agent's
+    score. Same trap the find_spec guard above exists to close.
+    """
+    if name == "trimesh":
+        import trimesh as _trimesh  # noqa: PLC0415
+
+        return _trimesh
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
+
+
+def extrude_2d(*args: Any, **kwargs: Any) -> Any:
+    """Lazy proxy for :func:`xeltofab.extrude_2d`.
+
+    A proxy rather than a module-level import so that importing this module does
+    not import xeltofab/skimage, while ``src.tools.stl_export.extrude_2d``
+    remains a patchable module attribute (the tests patch it).
+    """
+    from xeltofab import extrude_2d as _extrude_2d  # noqa: PLC0415
+
+    return _extrude_2d(*args, **kwargs)
+
 
 # Threshold for considering a cell as non-zero in the 2D connectivity report.
 CELL_THRESHOLD = 0.5
@@ -38,6 +104,8 @@ def _check_design_connectivity(
     Returns:
         Tuple of (is_connected, num_components)
     """
+    from scipy.ndimage import label  # noqa: PLC0415
+
     binary = (data >= threshold).astype(int)
     structure = np.ones((3, 3))  # 8-connectivity
     _, num_components = label(binary, structure=structure)

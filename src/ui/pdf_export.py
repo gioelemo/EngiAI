@@ -11,9 +11,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import matplotlib.pyplot as plt
-import trimesh
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from PIL import Image
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -600,6 +597,15 @@ def _render_stl_to_image(stl_path: Path, dpi: int = 150) -> bytes | None:
     Returns:
         Image bytes or None if failed
     """
+    # Deferred. Together trimesh and pyplot cost about 0.8 s and roughly 950
+    # modules -- trimesh alone drags in scipy.spatial, scipy.optimize and
+    # networkx -- and this module sits on the Streamlit startup path through
+    # src.ui.settings. Rendering an STL into a PDF is the only thing that needs
+    # them, and it is a rare, explicitly requested action.
+    import matplotlib.pyplot as plt  # noqa: PLC0415
+    import trimesh  # noqa: PLC0415
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection  # noqa: PLC0415
+
     try:
         # force="mesh" concatenates multi-body STLs into a single Trimesh; without
         # it, trimesh returns a Scene whose .vertices/.faces access would raise

@@ -10,7 +10,6 @@ Tests cover:
 - Integration workflows
 """
 
-import sys
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -18,11 +17,11 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from src.agents.supervisor_agent import RouteDecision, SupervisorAgent, SupervisorState
 
-# Mock heavy dependencies
-sys.modules["engibench"] = MagicMock()
-sys.modules["engibench.problems"] = MagicMock()
-sys.modules["engibench.problems.beams2d"] = MagicMock()
-sys.modules["engibench.problems.beams2d.v0"] = MagicMock()
+# NOTE: this module used to stub engibench into ``sys.modules`` here ("mock heavy
+# dependencies"). It never did anything -- the import above has already pulled in
+# whatever it needed -- but it permanently replaced the cached real modules with
+# MagicMocks for the rest of the session, so any *later* first-time import of an
+# engibench submodule failed. Removed.
 
 
 # ============================================================================
