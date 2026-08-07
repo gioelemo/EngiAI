@@ -1,6 +1,7 @@
 """Settings page for the EngiAI Streamlit app."""
 
 import json
+import logging
 import os
 import secrets
 import sys
@@ -35,6 +36,9 @@ from src.utils.api_usage import (  # noqa: E402
 
 # Constants
 SECONDS_PER_HOUR = 3600
+
+
+logger = logging.getLogger(__name__)
 
 
 def _inject_custom_css() -> None:
@@ -282,6 +286,10 @@ def _get_json_export_data(has_messages: bool) -> str:
         sanitized_messages = _sanitize_for_json(st.session_state.messages)
         return json.dumps(sanitized_messages, indent=2)
     except (TypeError, AttributeError):
+        # An empty export looks to the user exactly like an empty conversation,
+        # so the reason has to land somewhere. The fallback is kept: a download
+        # button that errors is worse than one that yields an empty array.
+        logger.exception("Could not serialise conversation for JSON export")
         return json.dumps([], indent=2)  # Fallback to empty array
 
 

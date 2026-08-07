@@ -5,12 +5,15 @@ Handles display of images, STL files, and log files in chat messages.
 """
 
 import contextlib
+import logging
 import re
 from pathlib import Path
 
 import streamlit as st
 from PIL import Image
 from streamlit_stl import stl_from_file  # type: ignore[import-untyped]
+
+logger = logging.getLogger(__name__)
 
 # Add project root to Python path
 project_root = Path(__file__).parent.parent.parent
@@ -223,6 +226,7 @@ def save_file_to_server(file_path: Path, save_dir_path: Path) -> bool:
         dest = save_dir_path / file_path.name
         dest.write_bytes(file_path.read_bytes())
     except Exception:
+        logger.exception("Failed to save %s to %s", file_path, save_dir_path)
         return False
     else:
         return True
@@ -236,7 +240,13 @@ def auto_save_if_enabled(file_path: Path) -> None:
     """
     if st.session_state.get("media_auto_save", False):
         save_dir = Path(st.session_state.media_save_dir)
-        save_file_to_server(file_path, save_dir)
+        # The return value is checked rather than dropped: auto-save runs with
+        # no UI of its own, so a failure here used to be completely invisible --
+        # the file simply was not there, and the user had no reason to think it
+        # would not be. save_file_to_server logs the cause; this records which
+        # file it was and that auto-save, not an explicit click, requested it.
+        if not save_file_to_server(file_path, save_dir):
+            logger.warning("Auto-save failed for %s (target %s)", file_path, save_dir)
 
 
 def render_download_save_controls(file_path: Path, button_key_prefix: str) -> None:

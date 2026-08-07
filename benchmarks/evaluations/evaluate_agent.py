@@ -1255,4 +1255,27 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
 
 
 if __name__ == "__main__":
+    # Configure logging only when run as a script.
+    #
+    # Nothing else on this path does: `grep basicConfig benchmarks/` was empty,
+    # so the root logger sat at WARNING with no handler and every logger.info /
+    # logger.debug in benchmarks/ -- 89 of them, including calls in all six
+    # scorers -- was discarded, while warnings fell out through logging's
+    # lastResort handler as bare text with no timestamp or module name.
+    #
+    # The Streamlit app does not need this: `streamlit run` configures the root
+    # logger itself, which is why src/ logging is already visible there.
+    #
+    # Under __main__ rather than at module scope because this module is also
+    # imported (tests/test_benchmarks/test_evaluate_agent.py and others), and
+    # configuring the root logger on import would hijack pytest's own capture.
+    #
+    # stderr, matching logging's default: the suite scripts and the eval CSVs
+    # read stdout, so diagnostics must not be interleaved into that stream.
+    logging.basicConfig(
+        level=os.getenv("ENGIAI_LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        stream=sys.stderr,
+    )
+
     asyncio.run(main())

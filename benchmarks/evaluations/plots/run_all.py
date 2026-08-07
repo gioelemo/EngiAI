@@ -17,6 +17,7 @@ Usage:
 """
 
 import argparse
+import logging
 import os
 import sys
 from pathlib import Path
@@ -541,4 +542,20 @@ def main():  # noqa: PLR0911, PLR0912, PLR0915
 
 
 if __name__ == "__main__":
+    # Give the diagnostics from plots.utils a level and a module name. Without
+    # this they still appear -- logging's lastResort handler emits WARNING and
+    # above -- but as bare text, indistinguishable from the figure-progress
+    # output on stdout.
+    #
+    # Scoped to this package rather than the root logger so that matplotlib,
+    # pandas and friends do not start narrating at INFO. stderr keeps the
+    # diagnostics out of the stdout stream the figure summaries use.
+    _plots_logger = logging.getLogger("benchmarks.evaluations.plots")
+    if not _plots_logger.handlers:
+        _handler = logging.StreamHandler(sys.stderr)
+        _handler.setFormatter(logging.Formatter("%(levelname)s [%(name)s] %(message)s"))
+        _plots_logger.addHandler(_handler)
+        _plots_logger.setLevel(logging.INFO)
+        _plots_logger.propagate = False
+
     main()

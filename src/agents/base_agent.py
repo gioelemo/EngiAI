@@ -163,6 +163,14 @@ class BaseAgent(ABC):
                 except Exception as e:
                     # CRITICAL: Always return a ToolMessage, even for errors
                     # Otherwise OpenAI API will fail with "tool_call_id did not have response"
+                    #
+                    # Logged as well as returned: the agent sees only the
+                    # formatted string and usually just retries, so without this
+                    # a tool failing every time is indistinguishable from the
+                    # model choosing not to use it.
+                    logger.exception(
+                        "Tool %s raised during execution", tool_call["name"]
+                    )
                     error_content = (
                         f"❌ Error executing tool '{tool_call['name']}': {e!s}"
                     )
