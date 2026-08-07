@@ -234,7 +234,7 @@ _TRAINING_CODE_LABELS: dict[str, str] = {
     "t4": "TC-T4",
     "t4-func": "TC-T4-Func",
     "t5": "TC-T5",
-    "t6": "TC-T6",
+    "t6v2": "TC-T6v2",
 }
 
 
