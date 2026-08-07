@@ -7,6 +7,7 @@ Shared utilities for plots.
 """
 
 import json
+import logging
 import re
 import shutil
 import sys
@@ -63,6 +64,9 @@ KNOWN_RAG_STATUSES = ["no_rag", "empty_rag", "rag"]
 
 # Minimum parts when parsing keys like "{model}_{prompt_style}_{problem}_{type}"
 MIN_KEY_PARTS = 3
+
+
+logger = logging.getLogger(__name__)
 
 
 def _discover_models_dir_paths() -> dict[str, Path]:
@@ -460,7 +464,7 @@ def _load_global_metrics(path, model, problem, prompt_style="full", rag_status=N
         return None
 
     if path.suffix != ".json":
-        print(f"Warning: Expected JSON file, got {path.suffix} for {path}")
+        logger.warning("Expected JSON file, got %s for %s", path.suffix, path)
         return None
 
     try:
@@ -469,7 +473,7 @@ def _load_global_metrics(path, model, problem, prompt_style="full", rag_status=N
 
         # Convert per_seed_metrics to DataFrame rows
         if "per_seed_metrics" not in data:
-            print(f"Warning: No per_seed_metrics in {path}")
+            logger.warning("No per_seed_metrics in %s", path)
             return None
 
         rows = []
@@ -491,8 +495,11 @@ def _load_global_metrics(path, model, problem, prompt_style="full", rag_status=N
 
         df = pd.DataFrame(rows)
 
-    except Exception as e:
-        print(f"Warning: Could not load {path}: {e}")
+    except Exception:
+        # logger.exception, not a formatted message: this returns None and the
+        # caller carries on, so the traceback is the only record of why a figure
+        # silently lost a data series.
+        logger.exception("Could not load %s", path)
         return None
 
     df["model"] = model
@@ -517,7 +524,7 @@ def _load_design_metrics(path, model, prompt_style="full", rag_status=None):
         return None
 
     if path.suffix != ".json":
-        print(f"Warning: Expected JSON file, got {path.suffix} for {path}")
+        logger.warning("Expected JSON file, got %s for %s", path.suffix, path)
         return None
 
     try:
@@ -570,8 +577,11 @@ def _load_design_metrics(path, model, prompt_style="full", rag_status=None):
         df = pd.DataFrame(rows)
         df = df.drop_duplicates(subset=["seed", "example_id"], keep="first")
 
-    except Exception as e:
-        print(f"Warning: Could not load {path}: {e}")
+    except Exception:
+        # logger.exception, not a formatted message: this returns None and the
+        # caller carries on, so the traceback is the only record of why a figure
+        # silently lost a data series.
+        logger.exception("Could not load %s", path)
         return None
 
     df["model"] = model
@@ -586,8 +596,11 @@ def _load_cgan_metrics(path):
         return None
     try:
         df = pd.read_csv(path, on_bad_lines="skip")
-    except Exception as e:
-        print(f"Warning: Could not load {path}: {e}")
+    except Exception:
+        # logger.exception, not a formatted message: this returns None and the
+        # caller carries on, so the traceback is the only record of why a figure
+        # silently lost a data series.
+        logger.exception("Could not load %s", path)
         return None
 
     # Rename columns for consistency

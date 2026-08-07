@@ -39,6 +39,7 @@ Offline pipeline check (no wandb, random weights) to verify sample+render::
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -52,8 +53,33 @@ _SUFFIXES = ("model", "generator", "cvae")
 _DEFAULT_SCRIPTS_DIR = REPO / "outputs" / "training_scripts" / "t6v2"
 
 
-def _log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
+# Named explicitly rather than via __name__: run as a script -- which is how
+# these are documented and invoked -- __name__ is "__main__", a sibling of
+# "scripts" under root, so the handler configure_cli_logging installs would
+# never see these records and every info line would vanish.
+logger = logging.getLogger("scripts.extract_novel_designs")
+
+
+def configure_cli_logging() -> None:
+    """Route this package's log records to stderr, and nothing else's.
+
+    A root ``basicConfig`` would also unmute every third-party library that logs
+    at INFO -- torch, wandb, huggingface -- turning a previously clean stderr
+    stream into noise. Scoping the handler to the ``scripts`` logger and turning
+    off propagation reproduces exactly the output these scripts had as prints.
+
+    Called from ``__main__`` only. At import scope it would hijack the logging
+    configuration of whatever imported the module -- harvest_trained_scripts
+    imports this one, and pytest imports both.
+    """
+    pkg_logger = logging.getLogger("scripts")
+    if pkg_logger.handlers:
+        return
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    pkg_logger.addHandler(handler)
+    pkg_logger.setLevel(logging.INFO)
+    pkg_logger.propagate = False
 
 
 # --------------------------------------------------------------------------- #
@@ -89,7 +115,7 @@ def download_checkpoint(  # noqa: PLR0913
             last_err = exc
             continue
         run = artifact.logged_by()
-        _log(f"  found {ref}  (run {getattr(run, 'name', '?')})")
+        logger.info(f"  found {ref}  (run {getattr(run, 'name', '?')})")
         artifact_dir = Path(artifact.download())
         pths = sorted(artifact_dir.glob("*.pth")) or sorted(artifact_dir.glob("*.pt"))
         if not pths:
@@ -161,7 +187,7 @@ def auto_match_candidate(
     class (identical duplicates are equivalent -- same weights, same samples).
     """
     candidates = sorted(scripts_dir.glob("*.py"))
-    _log(
+    logger.info(
         f"auto-matching authored class across {len(candidates)} scripts in {scripts_dir}"
     )
     for candidate in candidates:
@@ -171,7 +197,7 @@ def auto_match_candidate(
             )
         except Exception:  # wrong architecture / no CONTRACT / import error -> skip
             continue
-        _log(
+        logger.info(
             f"  matched {candidate.name}  (class {contract.class_names[contract.primary_model_type]})"
         )
         return candidate, module, model, contract
@@ -227,7 +253,7 @@ def render_panel(
             f"{out_stem}.{ext}", dpi=200, bbox_inches="tight", facecolor="white"
         )
     plt.close(fig)
-    _log(f"wrote {out_stem}.png and {out_stem}.pdf")
+    logger.info(f"wrote {out_stem}.png and {out_stem}.pdf")
 
 
 def sample_cgan_baseline(  # noqa: PLR0913
@@ -256,7 +282,7 @@ def sample_cgan_baseline(  # noqa: PLR0913
         f"{entity + '/' if entity else ''}{project}"
         f"/{problem_id}_cgan_cnn_2d_generator:seed_{seed}"
     )
-    _log(f"cGAN baseline: {ref}")
+    logger.info(f"cGAN baseline: {ref}")
     art = wandb.Api().artifact(ref, type="model")
     run = art.logged_by()
     # Provenance guard (mirrors functional_eval._download_checkpoint): the seed
@@ -393,10 +419,10 @@ def main() -> None:  # noqa: PLR0912, PLR0915
     )
 
     device = _select_device()
-    _log(f"device: {device}")
+    logger.info(f"device: {device}")
     problem = _build_problem(args.problem, args.seed)
     design_shape = tuple(problem.design_space.shape)
-    _log(f"problem {args.problem}  design_shape {design_shape}")
+    logger.info(f"problem {args.problem}  design_shape {design_shape}")
 
     # --- conditioning + (optional) real references -------------------------- #
     reference = None
@@ -405,7 +431,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915
 
         n_conds = len(problem.conditions_keys)
         conditions_tensor = th.rand(args.n_samples, n_conds, device=device)
-        _log(f"[smoke] random conditions {tuple(conditions_tensor.shape)}")
+        logger.info(f"[smoke] random conditions {tuple(conditions_tensor.shape)}")
     else:
         conditions_tensor, _sampled_conditions, real_designs = _sample_conditions(
             problem, args.n_samples, device, args.seed
@@ -484,7 +510,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915
             )
 
     for lbl, designs in novel_rows:
-        _log(
+        logger.info(
             f"{lbl}: {designs.shape}  range [{designs.min():.3f}, {designs.max():.3f}]"
         )
 
@@ -507,7 +533,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915
             )
             rows.append(("cGAN baseline", cgan))
         except Exception as exc:  # baseline missing -> render without it, not fatal
-            _log(f"cGAN baseline unavailable ({exc}); rendering without it")
+            logger.warning(f"cGAN baseline unavailable ({exc}); rendering without it")
 
     title = None if args.no_title else f"{args.problem} T6v2 - seed {args.seed}"
     render_panel(rows, args.out, title=title, cmap=args.cmap, ncols=args.ncols)
@@ -524,7 +550,7 @@ def fetch_weave_scripts(weave_project: str) -> Path:
 
     import weave
 
-    _log(f"fetching authored scripts from Weave: {weave_project}")
+    logger.info(f"fetching authored scripts from Weave: {weave_project}")
     wc = weave.init(weave_project)
     out = Path(tempfile.mkdtemp(prefix="weave_scripts_"))
     n = 0
@@ -535,7 +561,7 @@ def fetch_weave_scripts(weave_project: str) -> Path:
         if code:
             (out / f"weave_{n:03d}.py").write_text(str(code))
             n += 1
-    _log(f"  wrote {n} candidate scripts from Weave to {out}")
+    logger.info(f"  wrote {n} candidate scripts from Weave to {out}")
     return out
 
 
@@ -576,9 +602,9 @@ def _resolve_model(args, ckpt, latent_dim: int, *, project, device):
             )
         except SystemExit as exc:  # no strict-load match in this source
             last = exc
-            _log(f"no strict-load match in {label}")
+            logger.warning(f"no strict-load match in {label}")
         else:
-            _log(f"resolved authored class via {label}")
+            logger.info(f"resolved authored class via {label}")
             _candidate, module, model, contract = result
             return module, model, contract
     raise last if last is not None else SystemExit("no candidate source available")
@@ -605,7 +631,7 @@ def _novel_row(  # noqa: PLR0913
         latent_dim = args.latent_dim
         if latent_dim is None:
             raise SystemExit("run config had no latent_dim; pass --latent-dim")
-    _log(f"[{project}] checkpoint suffix={suffix}  latent_dim={latent_dim}")
+    logger.info(f"[{project}] checkpoint suffix={suffix}  latent_dim={latent_dim}")
     module, model, contract = _resolve_model(
         args, ckpt, latent_dim, project=project, device=device
     )
@@ -647,4 +673,5 @@ def _smoke_build(candidate: Path, latent_dim: int, *, problem_id: str, device):
 
 
 if __name__ == "__main__":
+    configure_cli_logging()
     main()

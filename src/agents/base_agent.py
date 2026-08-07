@@ -163,6 +163,22 @@ class BaseAgent(ABC):
                 except Exception as e:
                     # CRITICAL: Always return a ToolMessage, even for errors
                     # Otherwise OpenAI API will fail with "tool_call_id did not have response"
+                    #
+                    # Logged as well as returned: the agent sees only the
+                    # formatted string and usually just retries, so without this
+                    # a tool failing every time is indistinguishable from the
+                    # model choosing not to use it.
+                    # warning, not exception: the retry loop exists to absorb
+                    # these (malformed arguments from the model are routine), and
+                    # now that the eval harness configures logging an ERROR-level
+                    # traceback per occurrence would drown its stderr. exc_info
+                    # keeps the traceback for when it is a real failure.
+                    logger.warning(
+                        "Tool %s raised during execution: %s",
+                        tool_call["name"],
+                        e,
+                        exc_info=True,
+                    )
                     error_content = (
                         f"❌ Error executing tool '{tool_call['name']}': {e!s}"
                     )

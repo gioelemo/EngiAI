@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ if str(REPO) not in sys.path:
 from scripts.extract_novel_designs import (  # noqa: E402
     _SUFFIXES,
     build_from_candidate,
+    configure_cli_logging,
     download_checkpoint,
     fetch_weave_scripts,
 )
@@ -51,8 +53,11 @@ from scripts.extract_novel_designs import (  # noqa: E402
 _FALLBACK_LATENT_DIMS = (32, 64, 128, 16, 256)
 
 
-def _log(msg: str) -> None:
-    print(msg, file=sys.stderr, flush=True)
+# Named explicitly rather than via __name__: run as a script -- which is how
+# these are documented and invoked -- __name__ is "__main__", a sibling of
+# "scripts" under root, so the handler configure_cli_logging installs would
+# never see these records and every info line would vanish.
+logger = logging.getLogger("scripts.harvest_trained_scripts")
 
 
 def _weave_from_wandb(entity: str, project: str) -> str:
@@ -148,7 +153,9 @@ def harvest(  # noqa: PLR0913
     for label, project in projects:
         weave_dir = fetch_weave_scripts(_weave_from_wandb(entity, project))
         candidates = sorted(weave_dir.glob("*.py"))
-        _log(f"[{label}] {project}: {len(candidates)} weave scripts to match against")
+        logger.info(
+            f"[{label}] {project}: {len(candidates)} weave scripts to match against"
+        )
         for seed in seeds:
             row: dict[str, Any] = {
                 "problem": problem,
@@ -171,7 +178,7 @@ def harvest(  # noqa: PLR0913
                     suffixes=_SUFFIXES,
                 )
             except SystemExit as exc:
-                _log(f"  seed {seed}: no trained artifact ({exc})")
+                logger.warning(f"  seed {seed}: no trained artifact ({exc})")
                 row["source"] = "no-artifact"
                 rows.append(row)
                 continue
@@ -186,7 +193,9 @@ def harvest(  # noqa: PLR0913
                 design_shape=design_shape,
             )
             if cand is None:
-                _log(f"  seed {seed}: no strict-load match among {len(candidates)}")
+                logger.warning(
+                    f"  seed {seed}: no strict-load match among {len(candidates)}"
+                )
                 row["source"] = "no-match"
                 rows.append(row)
                 continue
@@ -195,7 +204,9 @@ def harvest(  # noqa: PLR0913
             out = out_dir / f"{label}_seed{seed}.py"
             out.write_text(content)
             tag = "" if runs else "  [load-only fallback, did not sample]"
-            _log(f"  seed {seed}: matched {cand.name} -> {out.name} (sha {sha8}){tag}")
+            logger.info(
+                f"  seed {seed}: matched {cand.name} -> {out.name} (sha {sha8}){tag}"
+            )
             row.update(resolved=1, runs=int(runs), sha8=sha8, source=cand.name)
             rows.append(row)
     return rows
@@ -262,13 +273,14 @@ def main() -> None:
     )
 
     n_ok = sum(r["resolved"] for r in rows)
-    _log(
+    logger.info(
         f"\nHARVEST {args.problem}: {n_ok}/{len(rows)} trials resolved to a trained script"
     )
     manifest = args.manifest or (args.out_dir / "manifest.csv")
     _write_manifest(rows, manifest)
-    _log(f"wrote manifest {manifest}")
+    logger.info(f"wrote manifest {manifest}")
 
 
 if __name__ == "__main__":
+    configure_cli_logging()
     main()

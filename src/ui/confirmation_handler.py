@@ -144,8 +144,14 @@ def extract_command_info() -> str:
                                 return format_tool_calls_for_display(msg.tool_calls)
 
             except Exception:
-                # Silently fail and fall back to showing user request
-                pass
+                # Falling back to the user's request is the right behaviour --
+                # the preview is a nicety -- but the reason is worth recording:
+                # this path builds a throwaway CLIAgent and invokes it, so a
+                # failure here is a real problem, not a missing nicety.
+                logger.warning(
+                    "CLI command preview failed; falling back to the user request",
+                    exc_info=True,
+                )
 
         # Fallback: Show the user's request
         messages = st.session_state.agent_state.get("messages", [])
@@ -161,8 +167,7 @@ def extract_command_info() -> str:
                 return format_tool_calls_for_display(msg.tool_calls)
 
     except Exception:
-        # Silently fail - just return empty string
-        pass
+        logger.debug("Could not extract command info", exc_info=True)
 
     return ""
 

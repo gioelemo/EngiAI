@@ -112,6 +112,9 @@ Optional feature flags:
 - `SKIP_MCP=true` - Disable Prusa integration
 - `SKIP_MMORE=true` - Disable RAG (graceful degradation)
 - `USE_WEAVE=true` - Enable Weave tracing for benchmarks
+- `ENGIAI_LOG_LEVEL` - Log level for the eval harness (default `INFO`). An
+  unrecognised value warns and falls back to `INFO` rather than aborting the run.
+  The Streamlit app takes its level from Streamlit's own logging configuration.
 
 ## Benchmarks
 

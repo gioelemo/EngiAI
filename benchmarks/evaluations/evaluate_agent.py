@@ -1255,4 +1255,42 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
 
 
 if __name__ == "__main__":
+    # Configure logging only when run as a script -- not at module scope, since
+    # tests import this module and configuring the root logger on import would
+    # hijack pytest's capture.
+    #
+    # force=True is load-bearing. By this point the agent-stack import above has
+    # already installed a root StreamHandler as a side effect, so a plain
+    # basicConfig() is a silent no-op and leaves the harness inheriting whatever
+    # a transitive dependency happened to set. Taking ownership here means the
+    # level and format are ours, and a dependency bump that drops that accidental
+    # configuration cannot silently take all harness logging with it.
+    #
+    # Root rather than a per-package handler because this module's own logger is
+    # "__main__" when run as a script, and the useful records come from three
+    # different trees (__main__, benchmarks.*, src.*). The cost is that noisy
+    # third parties would be unmuted at INFO too, so the ones that matter are
+    # pinned back to WARNING just below -- httpx alone would otherwise add one
+    # "HTTP Request: POST ... 200 OK" line per LLM call.
+    #
+    # stderr keeps diagnostics out of the stdout stream the suite scripts and
+    # eval CSVs read.
+    _level = os.getenv("ENGIAI_LOG_LEVEL", "INFO").upper()
+    if _level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+        # A convenience knob must not be able to abort a multi-hour grid run.
+        print(
+            f"Ignoring invalid ENGIAI_LOG_LEVEL={_level!r}; using INFO",
+            file=sys.stderr,
+        )
+        _level = "INFO"
+
+    logging.basicConfig(
+        level=_level,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        stream=sys.stderr,
+        force=True,
+    )
+    for _noisy in ("httpx", "httpcore", "urllib3", "weave", "wandb", "matplotlib"):
+        logging.getLogger(_noisy).setLevel(logging.WARNING)
+
     asyncio.run(main())
