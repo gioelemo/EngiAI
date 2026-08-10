@@ -31,13 +31,19 @@ This directory contains the externalized Prusa MCP server that can run as a stan
 **1. Install dependencies:**
 ```bash
 cd /path/to/engineer-assistant
-pip install -r requirements-mcp.txt
+pip install -r services/prusa_mcp_server/requirements-mcp.txt
 ```
 
 **2. Start the MCP server:**
 ```bash
-./services/prusa_mcp_server/run.sh
+PRUSA_MCP_PORT=8765 ./services/prusa_mcp_server/run.sh
 ```
+
+> **Why the explicit port?** `run.sh` computes `PORT` but passes it as an
+> argument, while `server.py`'s `main()` takes no arguments and reads
+> `PRUSA_MCP_PORT` from the environment, falling back to `8000`. Without the
+> variable exported, the script prints `Port: 8765` and the server binds `8000`,
+> so step 3 below cannot connect.
 
 **3. In another terminal, start your chatbot:**
 ```bash
@@ -58,7 +64,9 @@ ln -s ~/Desktop/prusa-mcp ./prusa-mcp
 
 **2. Start both services:**
 ```bash
-docker-compose up -d
+make docker-up   # or: ./docker-compose-wrapper.sh up -d
+# (the wrapper creates the MMORE bind-mount targets; a bare `docker compose up`
+#  leaves Milvus Lite with a directory where it needs a file)
 ```
 
 This will start:
@@ -68,15 +76,15 @@ This will start:
 **3. View logs:**
 ```bash
 # MCP Server logs
-docker-compose logs -f prusa-mcp-server
+./docker-compose-wrapper.sh logs -f prusa-mcp-server
 
 # Chatbot logs
-docker-compose logs -f chatbot
+./docker-compose-wrapper.sh logs -f chatbot
 ```
 
 **4. Stop services:**
 ```bash
-docker-compose down
+make docker-down   # or: ./docker-compose-wrapper.sh down
 ```
 
 ### Option 3: Separate Docker Containers (Advanced)
@@ -225,9 +233,8 @@ asyncio.run(test())
 
 **Solution**: Ensure `prusa-mcp` is installed:
 ```bash
-pip install -e ".[dev]"
+pip install -r services/prusa_mcp_server/requirements-mcp.txt
 ```
-Or set `PRUSA_MCP_PATH` to a custom location if needed.
 
 ### Connection refused
 

@@ -69,9 +69,8 @@ conda activate engiai
 Ensure the MMORE RAG service is running at `http://localhost:8000`:
 
 ```bash
-# Test MMORE service is responding
-curl http://localhost:8000/health
-# Should return: {"status": "healthy"} or similar
+# Test MMORE service is responding (GET / is the health route; there is no /health)
+curl http://localhost:8000/
 ```
 
 If MMORE is not running, see the [Installation Guide](installation.md) for setup instructions.
@@ -392,8 +391,8 @@ Just ask questions and the RAG system will search through all documents in MMORE
 # Show all uploaded documents
 python scripts/inspect_mmore.py
 
-# Get detailed stats
-python scripts/inspect_mmore.py --stats
+# List unique source files
+python scripts/inspect_mmore.py --sources
 
 # List all document IDs
 python scripts/inspect_mmore.py --list
@@ -617,7 +616,7 @@ For issues or questions:
 | `python scripts/import_local_papers.py --verbose` | Show detailed progress |
 | `python scripts/import_local_papers.py --max-files 10` | Import only first 10 files |
 | `python scripts/inspect_mmore.py` | List all uploaded documents |
-| `python scripts/inspect_mmore.py --stats` | Show upload statistics |
+| `python scripts/inspect_mmore.py --sources` | List unique source files |
 
 ### Key Files
 

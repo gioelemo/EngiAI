@@ -62,7 +62,7 @@ Account dashboard or delete the token file.
 Once tokens exist on disk, start the stack:
 
 ```bash
-docker-compose up -d
+./docker-compose-wrapper.sh up -d    # or: make docker-up
 ```
 
 This starts:
@@ -122,7 +122,7 @@ SKIP_MCP=true
 
 Then use the basic Docker deployment:
 ```bash
-docker-compose up -d
+./docker-compose-wrapper.sh up -d    # or: make docker-up
 ```
 
 ## Using the Prusa Agent
@@ -307,7 +307,7 @@ curl http://localhost:8765/sse
 2. Check `PRUSA_MCP_URL` is correct
 3. Restart Docker containers:
    ```bash
-   docker-compose restart
+   ./docker-compose-wrapper.sh restart
    ```
 
 ### Not Authenticated / Login Failed

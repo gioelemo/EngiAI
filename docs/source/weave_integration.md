@@ -174,20 +174,24 @@ done
 
 ### Programmatic Evaluation
 
-Run evaluations from Python code:
+`evaluate_agent.py` has no importable Python API — it is argparse-driven, and its only module-level entry point is the async `main()`. Drive it as a subprocess:
 
 ```python
-import weave
-from benchmarks.evaluations.evaluate_agent import run_evaluation
+import subprocess
 
-# Initialize Weave
-weave.init("engiai-benchmarks")
-
-# Run evaluation
-results = run_evaluation(problem="beams2d", num_samples=10, scorer="generic")
-
-print(f"Average compliance: {results['avg_compliance']}")
+subprocess.run(
+    [
+        "python",
+        "benchmarks/evaluations/evaluate_agent.py",
+        "--problem", "beams2d",
+        "--samples", "10",
+        "--scorers", "all",
+    ],
+    check=True,
+)
 ```
+
+Results are written under `benchmarks/evaluations/results/` and, when `USE_WEAVE=true`, tracked in the Weave UI.
 
 ## Adding New Problem Types
 
