@@ -187,9 +187,19 @@ networks:
     driver: bridge
 
 volumes:
+  # Deliberately NOT `external: true`. Compose refuses to create an external
+  # volume, so a fresh checkout could not start postgres -- and postgres is a
+  # hard dependency of the chatbot service. Nothing in the repo or the docs ran
+  # `docker volume create engiai_postgres_data`. Same failure the MMORE volumes
+  # had (see below and docker-compose-wrapper.sh).
+  #
+  # `name:` is pinned, so an existing engiai_postgres_data is adopted as-is and
+  # no data moves. The tradeoff: `docker compose down -v` can now delete this
+  # volume, and with it the conversation history. Use a plain `down` unless you
+  # mean to wipe the database. docker-compose.demo.yml:65 accepts the same
+  # tradeoff for engiai_demo_data.
   postgres_data:
     name: engiai_postgres_data
-    external: true
   # The MMORE volumes are gone: its index, uploads and model cache are now
   # repo-relative bind mounts under data/mmore/, created by
   # docker-compose-wrapper.sh. They previously needed `docker volume create`
