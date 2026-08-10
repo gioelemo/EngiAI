@@ -195,9 +195,12 @@ subprocess.run(
     [
         "python",
         "benchmarks/evaluations/evaluate_agent.py",
-        "--problem", "beams2d",
-        "--samples", "10",
-        "--scorers", "all",
+        "--problem",
+        "beams2d",
+        "--samples",
+        "10",
+        "--scorers",
+        "all",
     ],
     check=True,
 )

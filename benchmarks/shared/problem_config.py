@@ -153,8 +153,17 @@ class ProblemConfig:
     - ``"hpc_workflow"`` — HPC workflow-step-completion scorer
     """
 
-    prompt_file_template: str = "{problem}_prompts_{samples}_samples_{split}.json"
-    """Template for prompt file naming"""
+    prompt_file_template: str = (
+        "{problem}_prompts_{n_samples}_samples_{split}_{style}_seed{seed}.json"
+    )
+    """Template for prompt file naming.
+
+    Formatted by ``evaluate_agent.py`` with exactly these keys: ``problem``,
+    ``split``, ``style``, ``n_samples`` and ``seed``. The old default used
+    ``{samples}``, which raised ``KeyError('samples')`` for any problem that did
+    not override it -- i.e. every problem added by following the "Adding New
+    Problem Types" recipe.
+    """
 
     def __post_init__(self):
         """Validate configuration and compute derived properties."""
