@@ -114,7 +114,10 @@ The following scripts live in this directory but are not detailed above. Run eac
 
 **Paper import & MMORE management:**
 - `upload_url_to_mmore.py` — upload a URL-hosted paper to the MMORE RAG service
-- `test_url_upload.py` — smoke-test URL upload path
+- `smoke_url_upload.py` — operator smoke check for the URL upload path. Run by
+  hand (`python scripts/smoke_url_upload.py`); its last check uploads a real
+  document to whatever MMORE instance the environment points at, so it is
+  deliberately not named `test_*` and is not part of the test suite
 
 ---
 

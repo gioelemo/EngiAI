@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""
-Integration test script for URL upload functionality.
+"""Operator smoke check for the URL upload path.
 
-This script tests the URL upload process end-to-end with a real (or mock) MMORE instance.
-Run this to verify the upload_url_to_mmore.py script works correctly.
+Exercises upload_url_to_mmore.py end-to-end against a running MMORE instance:
+GitHub URL rewriting, service health, content download, and a real upload.
+
+Run it by hand; it is not part of the test suite:
+
+    python scripts/smoke_url_upload.py
+
+Deliberately not named ``test_*``. The last check uploads a document to
+whatever MMORE instance the environment points at, so this must never be
+picked up by pytest collection.
 """
 
 import logging
@@ -33,10 +40,10 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def test_github_url_conversion():
-    """Test GitHub URL conversion."""
+def _check_github_url_conversion():
+    """Check GitHub blob URLs are rewritten to raw URLs."""
     logger.info("=" * 60)
-    logger.info("Test 1: GitHub URL Conversion")
+    logger.info("Check 1: GitHub URL Conversion")
     logger.info("=" * 60)
 
     test_cases = [
@@ -66,10 +73,10 @@ def test_github_url_conversion():
     return all_passed
 
 
-def test_mmore_connection():
-    """Test MMORE service connection."""
+def _check_mmore_connection():
+    """Check the MMORE service is reachable."""
     logger.info("=" * 60)
-    logger.info("Test 2: MMORE Service Connection")
+    logger.info("Check 2: MMORE Service Connection")
     logger.info("=" * 60)
 
     try:
@@ -89,10 +96,10 @@ def test_mmore_connection():
         return False
 
 
-def test_download_content():
-    """Test downloading content from a URL."""
+def _check_download_content():
+    """Check content downloads from a URL."""
     logger.info("=" * 60)
-    logger.info("Test 3: Content Download")
+    logger.info("Check 3: Content Download")
     logger.info("=" * 60)
 
     # Use a simple, reliable test URL
@@ -120,16 +127,16 @@ def test_download_content():
         return False
 
 
-def test_full_upload_workflow():
-    """Test the complete upload workflow."""
+def _check_full_upload_workflow():
+    """Check the full upload workflow. Uploads a real document."""
     logger.info("=" * 60)
-    logger.info("Test 4: Full Upload Workflow (Dry Run)")
+    logger.info("Check 4: Full Upload Workflow")
     logger.info("=" * 60)
 
     # Use a small test file from GitHub
     test_url = "https://github.com/EPFLiGHT/mmore/blob/master/README.md"
 
-    logger.info("This test will upload a file to MMORE.")
+    logger.info("This check uploads a file to MMORE.")
     logger.info(f"Test URL: {test_url}")
 
     try:
@@ -137,7 +144,7 @@ def test_full_upload_workflow():
         client = MMOREClient()
         if not client.health_check():
             logger.warning("✗ SKIP: MMORE service not available")
-            logger.warning("  Start MMORE to run this test")
+            logger.warning("  Start MMORE to run this check")
             return None  # Skip, not fail
 
         logger.info("Attempting upload...")
@@ -159,25 +166,25 @@ def test_full_upload_workflow():
         return False
 
 
-def run_all_tests():
-    """Run all integration tests."""
+def run_all_checks():
+    """Run every smoke check and return a process exit code."""
     logger.info("\n")
     logger.info("=" * 60)
-    logger.info("URL Upload Integration Tests")
+    logger.info("URL Upload Smoke Checks")
     logger.info("=" * 60)
     logger.info("\n")
 
     results = {
-        "GitHub URL Conversion": test_github_url_conversion(),
-        "MMORE Connection": test_mmore_connection(),
-        "Content Download": test_download_content(),
-        "Full Upload Workflow": test_full_upload_workflow(),
+        "GitHub URL Conversion": _check_github_url_conversion(),
+        "MMORE Connection": _check_mmore_connection(),
+        "Content Download": _check_download_content(),
+        "Full Upload Workflow": _check_full_upload_workflow(),
     }
 
     # Print summary
     logger.info("\n")
     logger.info("=" * 60)
-    logger.info("Test Summary")
+    logger.info("Summary")
     logger.info("=" * 60)
 
     passed = sum(1 for r in results.values() if r is True)
@@ -185,14 +192,14 @@ def run_all_tests():
     skipped = sum(1 for r in results.values() if r is None)
     total = len(results)
 
-    for test_name, result in results.items():
+    for check_name, result in results.items():
         if result is True:
             status = "✓ PASS"
         elif result is False:
             status = "✗ FAIL"
         else:
             status = "⊘ SKIP"
-        logger.info(f"{status}: {test_name}")
+        logger.info(f"{status}: {check_name}")
 
     logger.info("-" * 60)
     logger.info(
@@ -205,5 +212,5 @@ def run_all_tests():
 
 
 if __name__ == "__main__":
-    exit_code = run_all_tests()
+    exit_code = run_all_checks()
     sys.exit(exit_code)
