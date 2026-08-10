@@ -37,11 +37,11 @@ clean-outputs:  ## Clean all files in the outputs folder
 	rm -rf outputs/*
 	@echo "✓ Outputs folder cleaned"
 
-clean-results:  ## Clean all files in the results folder
-	rm -rf results/*
-	@echo "✓ Results folder cleaned"
-
-clean-all: clean clean-outputs clean-results  ## Clean everything (cache, outputs, and results)
+# There is deliberately no clean-results target. The only results tree is
+# benchmarks/evaluations/results/, ~103 MB of extracted grid data behind the
+# JMD figures and tables, and it is gitignored — an rm -rf there is not
+# recoverable. Delete specific run directories by hand instead.
+clean-all: clean clean-outputs  ## Clean everything (cache and outputs)
 	@echo "✓ Full cleanup complete"
 
 run-ui:  ## Start the Streamlit UI
