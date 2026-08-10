@@ -57,7 +57,7 @@ This will start a local server at `http://localhost:8000` with live reload.
 ### View the Documentation
 
 ```bash
-# Serve locally on http://localhost:8000
+# Serve locally on http://localhost:8001 (override: make docs-serve DOCS_PORT=8002)
 make docs-serve
 
 # Or open directly

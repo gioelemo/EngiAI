@@ -545,18 +545,17 @@ PAPERS_SOURCE_DIR=/Volumes/OtherShare/Papers python scripts/import_local_papers.
 python scripts/import_local_papers.py /Volumes/OtherShare/Papers
 ```
 
-### Custom Collections
-
-Organize imports into separate collections:
+### Separating imports
 
 ```bash
-python scripts/import_local_papers.py \
-  /Volumes/Engineering/Papers \
-  --collection engineering_papers
+# The importer has no collection flag — every document goes into the single
+# MMORE collection configured in services/mmore/retriever_config.yaml
+# (`collection_name: my_docs`). Separate the runs by state file instead:
+python scripts/import_local_papers.py /Volumes/Engineering/Papers \
+  --state-file data/engineering_import_state.json
 
-python scripts/import_local_papers.py \
-  /Volumes/Research/Papers \
-  --collection research_papers
+python scripts/import_local_papers.py /Volumes/Research/Papers \
+  --state-file data/research_import_state.json
 ```
 
 ### Programmatic Usage

@@ -48,8 +48,12 @@ shasum -a 256 proc_demo.db   # must match MANIFEST.txt
 
 docker volume create engiai_mmore_cache
 docker volume create engiai_mmore_uploads
+# the compose file declares four external volumes; these two are for mmore-rag-eval
+docker volume create engiai_mmore_eval_uploads
+docker volume create engiai_mmore_eval_cache
 
-MMORE_PATH=$PWD docker compose \
+# then, from the engineer-assistant repo root
+MMORE_PATH=$PWD/../mmore-v1 docker compose \
   -f services/mmore/frozen-v1/docker-compose.mmore-v1.yml up -d mmore-rag-service
 ```
 
