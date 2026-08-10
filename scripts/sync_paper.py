@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml  # type: ignore[import-untyped]
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG = PROJECT_ROOT / "paper-revision" / "paper_revision_sync_config.yaml"
+DEFAULT_CONFIG = PROJECT_ROOT / "scripts" / "sync_config_jmd.yaml"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -92,9 +92,16 @@ def _replace_listing_after_textsc(tex: str, textsc_label: str, new_content: str)
 
 
 def load_config(config_path: Path) -> dict:
+    """Load the sync config, or exit.
+
+    A missing config is fatal rather than a warning. Falling back to defaults
+    used to leave the run indistinguishable from a genuinely in-sync paper: the
+    LaTeX file was never found, no prompt was written, and the script still
+    printed "No changes needed." and exited 0.
+    """
     if not config_path.exists():
-        log.warning("Config not found: %s (using defaults)", config_path)
-        return {}
+        log.error("Config not found: %s", config_path)
+        sys.exit(2)
     with config_path.open() as f:
         return yaml.safe_load(f) or {}
 
@@ -315,15 +322,27 @@ def _group_enabled(cfg: dict, group: str) -> bool:
 
 def sync_prompts(cfg: dict, *, dry_run: bool) -> list[dict]:  # noqa: PLR0912, PLR0915
     """Sync all prompts into the paper LaTeX file."""
-    paper_path = PROJECT_ROOT / cfg.get(
-        "paper_submodule_path", "paper-revision/asmeconf"
-    )
-    target_file = cfg.get("target_file", "asmeconf-template.tex")
-    tex_path = paper_path / target_file
+    # No defaults here on purpose: this function rewrites lstlisting blocks in
+    # place, so the paper it targets must come from the config, never a guess.
+    submodule = cfg.get("paper_submodule_path")
+    target_file = cfg.get("target_file")
+    if not submodule or not target_file:
+        missing = [
+            k
+            for k, v in (
+                ("paper_submodule_path", submodule),
+                ("target_file", target_file),
+            )
+            if not v
+        ]
+        log.error("Config is missing required key(s): %s", ", ".join(missing))
+        sys.exit(2)
+
+    tex_path = PROJECT_ROOT / submodule / target_file
 
     if not tex_path.exists():
-        log.warning("LaTeX file not found: %s", tex_path)
-        return []
+        log.error("LaTeX file not found: %s", tex_path)
+        sys.exit(2)
 
     tex = tex_path.read_text()
     actions: list[dict] = []
@@ -445,7 +464,7 @@ def main():
         "--config",
         type=Path,
         default=DEFAULT_CONFIG,
-        help="Path to config YAML (default: paper_sync_config.yaml)",
+        help="Path to config YAML (default: scripts/sync_config_jmd.yaml)",
     )
     args = parser.parse_args()
 
