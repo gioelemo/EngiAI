@@ -329,7 +329,7 @@ PROBLEMS = {
             "tool_efficiency": {"weight": 0.20, "efficiency_ratio": 1.0},
             "task_completion": {"weight": 0.15, "success_rate": 1.0},
         },
-        prompt_file_template="your_problem_prompts_50_samples_{split}.json",
+        prompt_file_template="your_problem_prompts_{n_samples}_samples_{split}_{style}_seed{seed}.json",
     ),
 }
 ```

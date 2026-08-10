@@ -3,7 +3,7 @@
 # the clean WandB project (engiopt-clean-100), 100 epochs, as a SLURM ARRAY job
 # on Euler. This is the INITIAL photonics baseline (the cross-problem counterpart
 # to the beams2d cGAN baseline). Each array task trains one seed and uploads a
-# `photonics2d_cgan_cnn_2d_model:seed_{SEED}` artifact. The eval (Step 2) runs
+# `photonics2d_cgan_cnn_2d_generator:seed_{SEED}` artifact. The eval (Step 2) runs
 # LOCALLY afterwards via generate_baselines.sh (defaults to seeds "1 2 3 4 5").
 #
 # Run on Euler (NOT locally): the agent grid also trains on Euler GPUs, so the

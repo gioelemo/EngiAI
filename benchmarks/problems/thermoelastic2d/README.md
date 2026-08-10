@@ -85,12 +85,13 @@ python -m benchmarks.shared.explore_dataset --problem thermoelastic2d
 
 The generic scorer evaluates designs across multiple dimensions:
 
-### 1. Design Similarity (60%)
-- **IoU** (Intersection over Union): 40% weight
-- **Pixel Accuracy**: 25% weight
-- **MSE** (Mean Squared Error): Computed but not weighted
+### 1. Design Quality (65% of the composite)
+Within that category: **IoU** 31%, **Pixel Accuracy** 19%, **Objective Match** 27%,
+**Connectivity** 12%, **Watertightness** 11%, **Constraint Match** 0% (no hard
+constraints). **MSE** is computed but not weighted.
+The other two categories are Tool Efficiency (20%) and Task Completion (15%).
 
-### 2. Objective Matching (35%)
+### 2. Objective Matching (27% within design quality, ≈18% of the composite)
 Multi-objective scoring with weighted combination:
 - **Structural compliance score**: 40% of objective score
 - **Thermal compliance score**: 40% of objective score

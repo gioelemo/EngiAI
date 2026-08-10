@@ -161,7 +161,6 @@ This generates:
 - Global metrics visualization (MMD, DPP, RVC, optimality gaps)
 - Per-design metrics analysis
 - Tool usage statistics
-- Token and latency analysis
 
 ### Metrics Output Format
 
@@ -345,7 +344,7 @@ To add a new problem type:
        dataset_name="IDEALLab/your_dataset_name",
        objectives=[...],
        conditions=[...],
-       design_metrics_weights={...},
+       score_categories={...},
    )
    ```
 

@@ -36,8 +36,10 @@ python benchmarks/problems/photonics2d/generate_prompts.py --split test --sample
 ```
 
 This will create prompt files in `data/generated/`:
-- `photonics2d_prompts_50_samples_test.json`
-- Or similar files for train/val splits
+- `photonics2d_prompts_50_samples_test_full_seed0.json`
+- Or similar files for other splits, `--style` values and `--seed`s
+  (pattern: `photonics2d_prompts_{samples}_samples_{split}_{style}_seed{seed}.json`;
+  an omitted `--seed` becomes `seed0`)
 
 ### Evaluate with Generic Scorer
 

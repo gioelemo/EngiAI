@@ -30,14 +30,19 @@ src/
 │   ├── connection.py           # SSH/HPC connection management
 │   ├── engibench.py            # Engineering benchmarks (problem-agnostic)
 │   ├── engiopt.py              # ML model training & optimization
+│   ├── evaluate_cgan_mmd_only.py # MMD-only eval of the cgan_cnn_2d reference model
+│   ├── functional_eval.py      # Functional eval of the agent's own sampler
 │   ├── hpc.py                  # HPC cluster operations
 │   ├── human_input.py          # Human-in-the-loop clarification
 │   ├── job_monitor.py          # SLURM job monitoring & notifications
+│   ├── mmd_eval.py             # MMD-only eval for training-code problems
 │   ├── mmore_client.py         # MMORE RAG service HTTP client
 │   ├── problems.py             # Problem registry (single source of truth)
 │   ├── rag_tools.py            # RAG retrieval tools
 │   ├── search.py               # Web search via Tavily
 │   ├── stl_export.py           # CAD file conversion to STL
+│   ├── training_code_gen.py    # Local tools for training-code generation
+│   ├── training_code_hpc.py    # Euler/SSH tools for training-code generation
 │   └── web_crawler.py          # Web crawling for research
 │
 ├── ui/                         # Web-based user interfaces (Streamlit)
@@ -61,7 +66,9 @@ src/
 │
 ├── utils/                      # Utility functions
 │   ├── __init__.py
-│   └── prompts.py              # System prompts for all agents
+│   ├── api_usage.py            # API usage monitoring / cost tracking
+│   ├── prompts.py              # System prompts for all agents
+│   └── weave_integration.py    # Weave tracing utilities for benchmarking
 │
 ├── checkpoint.py               # PostgreSQL/SQLite LangGraph checkpointing
 └── __init__.py
@@ -142,6 +149,8 @@ Utility functions and constants.
 
 **Current utilities:**
 - `prompts.py`: System prompts for different agents
+- `api_usage.py`: API usage monitoring and cost tracking
+- `weave_integration.py`: Weave tracing utilities for LLM benchmarking
 
 ## Usage
 

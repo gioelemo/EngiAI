@@ -44,7 +44,7 @@ Validates that generated prompts are well-formed and complete.
 python validate_prompts.py
 ```
 
-**Output:** `data/validated/validation_report.json`
+**Output:** `data/validated/beams2d_validation_report_{samples}_samples_{split}.json`
 
 **Checks:**
 - Required fields present
