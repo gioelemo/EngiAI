@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-paper sync-paper-dry-run build-arxiv build-arxiv-dry-run
+.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-paper sync-paper-dry-run
 
 help:  ## Show this help message
 	@echo "Available commands:"
@@ -185,9 +185,5 @@ sync-paper:  ## Sync prompts into the JMD paper submodule
 sync-paper-dry-run:  ## Preview what would be synced into the JMD paper submodule
 	python scripts/sync_paper.py --prompts --dry-run --config scripts/sync_config_jmd.yaml
 
-# arXiv build targets
-build-arxiv:  ## Generate the arXiv version from the IDETC revision
-	python scripts/build_arxiv.py
-
-build-arxiv-dry-run:  ## Preview what would be generated for the arXiv version
-	python scripts/build_arxiv.py --dry-run
+# No arXiv build targets: EngiAI---arXiv is hand-maintained now. See
+# scripts/README.md under "arXiv build" before running scripts/build_arxiv.py.
