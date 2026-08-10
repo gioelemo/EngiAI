@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
+.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-paper sync-paper-dry-run build-arxiv build-arxiv-dry-run
 
 help:  ## Show this help message
 	@echo "Available commands:"
@@ -175,12 +175,15 @@ install-docs:  ## Install documentation dependencies
 check-all: lint test  ## Run all checks (lint + test)
 	@echo "\n✓ All checks passed!"
 
-# Paper revision sync targets
-sync-paper-revision:  ## Sync prompts to paper revision submodule
-	python scripts/sync_paper.py --prompts --config paper-revision/paper_revision_sync_config.yaml
+# Paper sync targets
+#
+# The config is passed explicitly. sync_paper.py rewrites lstlisting blocks in
+# the paper submodule in place, so the target paper must never be implicit.
+sync-paper:  ## Sync prompts into the JMD paper submodule
+	python scripts/sync_paper.py --prompts --config scripts/sync_config_jmd.yaml
 
-sync-paper-revision-dry-run:  ## Preview what would be synced to paper revision
-	python scripts/sync_paper.py --prompts --dry-run --config paper-revision/paper_revision_sync_config.yaml
+sync-paper-dry-run:  ## Preview what would be synced into the JMD paper submodule
+	python scripts/sync_paper.py --prompts --dry-run --config scripts/sync_config_jmd.yaml
 
 # arXiv build targets
 build-arxiv:  ## Generate the arXiv version from the IDETC revision
