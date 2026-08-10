@@ -91,6 +91,27 @@ PRUSA_TOKEN_FILE=./data/prusa_tokens.json
 No `PRUSA_EMAIL`, `PRUSA_PASSWORD`, `HEADLESS`, or Playwright variables are
 used any more — delete them from your local `.env` if they are still there.
 
+### Transport security (`MCP_ALLOWED_HOSTS`)
+
+The standalone server binds `0.0.0.0` (override with `PRUSA_MCP_HOST`), so the
+SSE transport's Host-header allowlist is what keeps other machines from
+reaching it. By default that allowlist is `localhost`, `127.0.0.1` and
+`prusa-mcp-server`, each in bare and `:PORT` form — which covers local use and
+the Docker service name, and nothing else.
+
+`MCP_ALLOWED_HOSTS` **replaces** that list rather than extending it:
+
+```bash
+# Comma-separated. Include the :PORT forms as well as the bare names.
+MCP_ALLOWED_HOSTS=localhost,localhost:8000,my-host.local,my-host.local:8000
+```
+
+```{warning}
+Widen this only to a host you control, and list hosts explicitly. Setting it to
+a wildcard removes the only barrier between the printer-control tools and any
+machine that can reach the port.
+```
+
 ### Disabling Prusa Integration
 
 If you don't need 3D printing features, disable MCP:

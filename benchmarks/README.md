@@ -411,6 +411,31 @@ All benchmarks use the main project dependencies from `pyproject.toml`:
 - `langchain` - Agent framework
 - `langgraph` - Agent orchestration
 
+## Environment Variables (run levers)
+
+These are read by the harness and the plotting/table scripts but are **not**
+deployment settings, so they live here rather than in `.env.example`. Each is
+optional; set it inline for a single run rather than in `.env`.
+
+| Variable | Read by | Effect |
+|---|---|---|
+| `EVAL_MODE` | `evaluate_agent.py`, `src/utils/prompts.py` | Marks the run as an evaluation so the agent gets the benchmark system prompt instead of the interactive one. |
+| `EVAL_RESULTS_DIR` | `evaluate_agent.py`, `src/tools/engiopt.py` | Absolute output directory for a single evaluation run. |
+| `EVAL_RESULTS_BASE_DIR` | `evaluate_agent.py`, `compute_hpc_metrics.py` | Parent directory that per-run result folders are created under. Useful to keep a grid off the default tree. |
+| `TRAINING_CODE_EPOCHS` | `src/tools/training_code_hpc.py` | Caps epochs in generated training scripts. Lower it for smoke tests. |
+| `TC_PROBLEM` | `gen_tc_table.py`, `plot_tc_results.py` | Which problem the training-code figures and tables are built for (`beams2d`, `photonics2d`). |
+| `TC_ALGORITHM` | `plot_tc_results.py`, `plot_training_code.py` | Which algorithm subtree to read (`cgan_cnn_2d`, `diffusion_2d_cond`). |
+| `TC_RESULTS_MODELS` | `plot_training_code.py` | Overrides the models results directory the dev-grid plots read. |
+| `CONDA_PYTHON` | `run_full_benchmark.py` | Python interpreter used for spawned subprocesses when the default is not the conda one. |
+| `MMORE_LIVE_TESTS` | `tests/integration/test_mmore_live.py` | Set to `true` to run the live MMORE contract test; it skips otherwise. See `make test-mmore-live`. |
+
+Example:
+
+```bash
+TC_PROBLEM=photonics2d TC_ALGORITHM=cgan_cnn_2d \
+    python benchmarks/evaluations/plots/plot_tc_results.py
+```
+
 ## Troubleshooting
 
 ### "File not found" errors
