@@ -242,8 +242,6 @@ markers = [
     "unit: Unit tests (fast, isolated)",
     "integration: Integration tests (multiple components)",
     "slow: Slow tests (skip with -m 'not slow')",
-    "requires_api: Tests requiring real API keys",
-    "asyncio: Async tests",
     "e2e: Full-browser Playwright tests (require a running Streamlit server)",
 ]
 filterwarnings = [
