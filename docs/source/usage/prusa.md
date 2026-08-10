@@ -91,6 +91,7 @@ PRUSA_TOKEN_FILE=./data/prusa_tokens.json
 No `PRUSA_EMAIL`, `PRUSA_PASSWORD`, `HEADLESS`, or Playwright variables are
 used any more — delete them from your local `.env` if they are still there.
 
+(prusa-transport-security)=
 ### Transport security (`MCP_ALLOWED_HOSTS`)
 
 The standalone server binds `0.0.0.0` (override with `PRUSA_MCP_HOST`), so the

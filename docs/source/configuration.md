@@ -180,6 +180,32 @@ HOST_SERVICE_PORT=9999  # Port for opening GUI apps from Docker
 3. Monitor LLM calls, costs, and performance
 4. Debug conversation flows and tool usage
 
+**Weave and log level:**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `USE_WEAVE_CHATBOT` | `false` | Trace the interactive Streamlit app in Weave (benchmark runs are governed by `USE_WEAVE`). Read once per session at `src/ui/streamlit_app.py:1447`. |
+| `ENGIAI_LOG_LEVEL` | `INFO` | Root log level for the benchmark harness only — read in `evaluate_agent.py`'s `__main__`, not by the app or UI. Case-insensitive; an unrecognised value warns and falls back to `INFO` rather than aborting. |
+
+```{warning}
+`USE_WEAVE_CHATBOT` silently requires `USE_WEAVE`. It only decides whether
+`init_weave()` is *called*; `setup_weave_tracing()` returns immediately when
+`USE_WEAVE` is false (`src/utils/weave_integration.py:28`), and the return value
+is discarded, so setting `USE_WEAVE_CHATBOT=true` on its own traces nothing and
+reports no error.
+```
+
+### Agent availability flags
+
+Each disables one routing target on the supervisor. The benchmark harness sets
+them per run; set them here only to disable a route permanently.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `SKIP_SEARCH` | `false` | Disables web search. The `SearchAgent` is not constructed at all, and the routing prompt is told not to route to it (`src/agents/supervisor_agent.py:156,223`). |
+| `SKIP_ARXIV` | `false` | Disables the ArXiv route. Unlike `SKIP_SEARCH` the agent is still constructed; `_arxiv_node` returns an "unavailable" message and the routing prompt redirects paper lookups to RAG (`supervisor_agent.py:211,458`). |
+| `SKIP_MCP` | `false` | Disables the Prusa printer integration. Note `docker-compose.yml` sets this to `false` for the chatbot regardless of `.env`. |
+
 ### Hugging Face Integration
 
 For ML model downloads:
@@ -218,6 +244,24 @@ SLURM_CUDA_MODULE=cuda/12.8.0
 ```
 
 **Note:** Many SLURM settings can be configured via the Settings UI (⚙️ Settings > SLURM Cluster Configuration). Environment variables serve as fallback defaults.
+
+**Guardrails.** These are *caps*, not defaults: they never change what the agent
+asks for, they reject a request that exceeds them. All four are checked together
+in `_check_hard_limits()` (`src/tools/engiopt.py:1042-1066`), and the comparison
+is strictly greater-than, so a request equal to the cap passes.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `SLURM_MAX_GPUS` | `4` | Maximum GPUs the agent may request |
+| `SLURM_MAX_TIME_HOURS` | `24` | Maximum wall-clock hours |
+| `SLURM_MAX_CPUS` | `16` | Maximum CPUs |
+| `SLURM_MAX_MEM_PER_CPU_GB` | `16` | Maximum memory per CPU, in GB |
+| `SKIP_SLURM_EMAIL` | `false` | Omit `--mail-type`/`--mail-user` from generated job scripts. The harness forces this on for `hpc_train_*` and `training_code_*` runs so a grid does not send hundreds of emails. |
+
+```{warning}
+All four caps are parsed with a bare `int(os.getenv(...))`. A non-integer value
+raises `ValueError` when a job is validated, not at startup.
+```
 
 ## LLM Models
 
@@ -294,12 +338,40 @@ For experiment tracking:
    WANDB_ENTITY=your-username-or-team
    ```
 
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `WANDB_PROJECT` | `engiopt` | Project that HPC training runs log to |
+| `TRAINING_CODE_WANDB_PROJECT` | unset | Pins the project for the training-code-generation track, on both the submit and the evaluate side. Set it to isolate a grid: without it, `seed_{seed}` artifact aliases from different runs collide in one project. When set it also overrides the value the agent supplies. |
+
+## Prusa MCP
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `PRUSA_MCP_URL` | `http://localhost:8765` | Where the agent reaches the MCP server. Docker sets `http://prusa-mcp-server:8765`. Do not append `/sse` — the client adds it. |
+| `PRUSA_MCP_HOST` / `PRUSA_MCP_PORT` | `0.0.0.0` / `8765` | Bind address and port for the standalone server. `8765` is what `run.sh`, the Dockerfile and compose all use; `server.py`'s bare fallback is `8000`, which is why `run.sh` needs the variable set explicitly. |
+| `MCP_ALLOWED_HOSTS` | see below | Host-header allowlist for the SSE transport. |
+| `PRUSA_TOKEN_FILE` | `~/.config/prusa-mcp/tokens.json` | OAuth2 token file, written by `make prusa-login`. Docker sets `/app/data/prusa_tokens.json` and mounts `./data`, so the host login is reused by the container. |
+
+```{warning}
+`MCP_ALLOWED_HOSTS` **replaces** the default list rather than extending it. The
+default is `localhost`, `127.0.0.1` and `prusa-mcp-server`, each in bare and
+`:PORT` form. Since the server binds `0.0.0.0`, this allowlist is what stops
+other machines reaching the printer-control tools — widen it only to a host you
+control, and list hosts explicitly rather than using a wildcard. See
+[Transport security](prusa-transport-security).
+```
+
 ## Database Setup
 
 See the [Database Setup Guide](database_setup.md) for detailed instructions on:
 
 - Setting up PostgreSQL or SQLite for conversation history
 - Configuring the MMORE RAG service for document retrieval
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `POSTGRES_PASSWORD` | `change_me` | Consumed by `docker-compose.yml` only — no Python reads it. It sets the container's superuser password *and* is substituted into the fallback `DATABASE_URL`. Change it before deploying. |
+| `OLLAMA_NUM_CTX` | `32768` | Context window passed as `num_ctx` to Ollama-backed models. Applied only when `LLM_MODEL` starts with `ollama:`. Parsed at import time, so a non-integer value fails immediately. |
 
 ## VS Code Settings
 
