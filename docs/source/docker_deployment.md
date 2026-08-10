@@ -48,8 +48,14 @@ These services run as separate containers/processes and the EngiAI connects to t
 
 3. **Build and run with Docker Compose**:
    ```bash
-   docker-compose up -d
+   ./docker-compose-wrapper.sh up -d     # or: make docker-up
    ```
+   Always go through the wrapper (or `make docker-up`, which calls it) rather
+   than `docker compose` directly: the wrapper creates the `data/mmore/`
+   bind-mount targets and touches the Milvus Lite database files, without which
+   Docker substitutes a directory for the missing `data/mmore/index/mmore.db`
+   and the MMORE service — a health-gated dependency of the chatbot — cannot
+   start. (`make docker-up` also starts the host helper service on port 9999.)
 
 4. **Access the application**:
    Open your browser and navigate to `http://localhost:8501`

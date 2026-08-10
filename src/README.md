@@ -216,9 +216,9 @@ No need to modify `engibench.py`, `engiopt.py`, or `prompts.py` - they adapt aut
 pytest tests/
 
 # Run specific test modules
-pytest tests/test_example.py
-pytest tests/test_optimization_workflow.py
-pytest tests/test_notebook_comparison.py
+pytest tests/test_agents/
+pytest tests/test_tools/test_engibench.py
+pytest tests/test_ui/
 
 # Type checking
 mypy src/

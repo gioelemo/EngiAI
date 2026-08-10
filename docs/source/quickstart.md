@@ -40,7 +40,7 @@ Get API keys from:
 ### 3. Start the Application
 
 ```bash
-docker-compose up -d
+make docker-up
 ```
 
 ### 4. Access the UI
@@ -49,7 +49,7 @@ Open your browser: **http://localhost:8501**
 
 That's it! The complete AI assistant is now running with all dependencies isolated.
 
-**To stop**: `docker-compose down`
+**To stop**: `make docker-down`
 
 ---
 
@@ -62,10 +62,6 @@ For developers who want to modify the code:
 If you haven't already, set up the conda environment:
 
 ```bash
-# One-command setup (macOS/Linux)
-./setup.sh
-
-# Or manually
 conda create -n engiai python=3.13 -y
 conda activate engiai
 pip install -e ".[dev,test]"

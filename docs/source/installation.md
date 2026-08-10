@@ -64,7 +64,7 @@ Optional (for Prusa 3D printer integration):
 #### 4. Start with Docker Compose
 
 ```bash
-docker-compose up -d
+make docker-up
 ```
 
 #### 5. Verify Installation
@@ -98,9 +98,7 @@ docker-compose logs -f chatbot
 git pull origin main
 
 # Rebuild and restart
-docker-compose down
-docker-compose build
-docker-compose up -d
+make docker-rebuild
 ```
 
 ---

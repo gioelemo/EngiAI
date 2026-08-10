@@ -74,8 +74,9 @@ cp /mnt/c/Temp/prusa-mcp-server-v1.0.0.zip .
 unzip engiai-v1.0.0.zip -d engiai
 unzip prusa-mcp-server-v1.0.0.zip -d .
 
-# Navigate to the application directory
-cd EngiAI
+# Navigate to the application directory (match the -d target above; if the
+# archive nests a top-level folder, cd into that instead)
+cd engiai
 ```
 
 ### Step 3: Configure Environment Variables
@@ -137,14 +138,13 @@ make prusa-login
 ### Step 5: Build and Start the Application
 
 ```bash
-# Build the Docker images
-docker-compose build
-
-# Start all services
-docker-compose up -d
+# Build and start all services. Go through the wrapper: it creates the
+# MMORE bind-mount targets that a bare `docker compose` would turn into
+# directories, which kills the RAG service (and with it the chatbot).
+./docker-compose-wrapper.sh up -d --build
 
 # Check that all services are running
-docker-compose ps
+./docker-compose-wrapper.sh ps
 ```
 
 Expected output:
@@ -229,7 +229,7 @@ docker-compose down
 # Pull/extract new version
 cd ~/deployments
 unzip engiai-vX.X.X.zip -d engiai-new
-cd EngiAI-new
+cd engiai-new
 
 # Copy your .env file from the old version
 cp ../engiai/.env .

@@ -58,10 +58,10 @@ If you prefer to do it by hand:
 ssh euler
 module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.1.1
 git clone https://github.com/IDEALLab/EngiOpt.git ~/EngiOpt
-git -C ~/EngiOpt checkout 127a0469c98886f35e20a54a809278d864369cb5
+git -C ~/EngiOpt checkout fb8fb12cfd0945bea0d335f06f8147af700e3ba0
 python -m venv ~/venvs/engiai
 source ~/venvs/engiai/bin/activate
-pip install "engibench @ git+https://github.com/IDEALLab/EngiBench.git@5983750dd498cc01e926dc7199f455d928f338ec"
+pip install "engibench[all] @ git+https://github.com/IDEALLab/EngiBench.git@221605876556e23bb97ae3c73d58c74fa7338473"
 pip install -e ~/EngiOpt
 ```
 

@@ -26,7 +26,7 @@ EngiAI provides an AI-powered assistant for mechanical engineering design, integ
 git clone https://github.com/gioelemo/EngiAI.git
 cd EngiAI
 cp .env.example .env       # add OPENAI_API_KEY / GOOGLE_API_KEY / TAVILY_API_KEY
-docker compose up -d
+./docker-compose-wrapper.sh up -d   # or: make docker-up (also starts the host service)
 make mmore-index           # ingest the RAG corpus (see services/mmore/)
 ```
 
