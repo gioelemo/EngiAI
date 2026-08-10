@@ -242,6 +242,9 @@ def test_all_problem_types(problem_type):
 # All tests
 make test
 
+# Everything except the slow ones — this is what CI runs on a PR
+make test-fast
+
 # Specific file
 pytest tests/test_agents/test_arxiv_agent.py
 
@@ -250,6 +253,43 @@ make test-cov
 
 # Verbose output
 pytest -v
+```
+
+### Markers
+
+Four markers are registered, in `[tool.pytest.ini_options] markers` in
+`pyproject.toml`. That list is the whole set — anything else is a typo:
+
+| Marker | Meaning |
+|---|---|
+| `unit` | Fast, isolated. Applied by hand; never auto-applied. |
+| `integration` | Spans multiple components |
+| `slow` | Excluded by `make test-fast` and by CI's PR run |
+| `e2e` | Full-browser Playwright tests; needs a running Streamlit server |
+
+`tests/conftest.py` also applies some of these automatically, by **substring
+match on the test's node id** — which is worth knowing before you name a file:
+
+- node id contains `integration` → `integration`
+- node id contains `/e2e/` → both `e2e` and `slow`
+
+```{warning}
+The match is against the whole node id, path included. Putting a test anywhere
+under a path containing `integration`, or naming it `test_..._integration`,
+silently marks it — which changes whether it runs under `-m unit` or
+`-m "not slow"`. Note also that the directory `tests/integration/` contributes
+none of the `integration`-marked tests; the marks come from the substring rule
+elsewhere.
+```
+
+```{note}
+`pyproject.toml` sets `--strict-markers` in `addopts`, which is meant to turn an
+unregistered marker into a collection error. On pytest 9.0.3 it does not: passed
+via `addopts`, an unknown marker only raises `PytestUnknownMarkWarning` and the
+test still passes. Typing `--strict-markers` on the command line does error.
+So a typo'd marker will not be caught for you — `pytest --strict-markers` is
+worth running before you rely on a new one. (`pytest>=8.0.0` is the only pin and
+there is no lockfile, so this is specific to the resolved version.)
 ```
 
 ## Documentation
