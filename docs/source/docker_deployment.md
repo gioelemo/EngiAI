@@ -13,7 +13,7 @@ This guide explains how to deploy the EngiAI chatbot using Docker on Windows Ser
 1. **MMORE RAG Service** - Multimodal document retrieval system
    - Runs from the official upstream image, pinned in `docker-compose.yml`,
      through a small local layer (`services/mmore/Dockerfile`) that carries
-     three fixes v2.0.0 needs before it will start. Nothing to clone and no
+     four fixes v2.0.0 needs before it will start. Nothing to clone and no
      patches to apply: `docker compose up -d` pulls the base and builds it.
    - Default URL: `http://localhost:8000`; override with `MMORE_RAG_URL` in `.env`
    - Override the image with `MMORE_IMAGE`. See `services/mmore/README.md`
@@ -180,11 +180,11 @@ See `.env.example` in the project root for all available configuration options.
 The application includes optional integration with Prusa Connect via an MCP (Model Context Protocol) server for 3D printer management. For most deployments, this is not needed and should be disabled by setting `SKIP_MCP=true`.
 
 **To enable Prusa integration** (advanced):
-1. Set up the Prusa MCP server at the path specified in `PRUSA_MCP_PATH`
-2. Set `SKIP_MCP=false` in your `.env` file
-3. Configure `PRUSA_MCP_PATH` environment variable in your `.env` file
+1. Run the one-time OAuth2 login on the host with `make prusa-login` (writes `./data/prusa_tokens.json`, which the container mounts as `PRUSA_TOKEN_FILE=/app/data/prusa_tokens.json`)
+2. Set `SKIP_MCP=false` (docker-compose already forces this for the chatbot service)
+3. Point `PRUSA_MCP_URL` at the server — docker-compose sets `http://prusa-mcp-server:8765` automatically; use `http://localhost:8765` when running the server outside Docker via `make run-mcp`
 
-For basic chatbot functionality, keep `SKIP_MCP=true` (the default).
+In Docker the `.env` value is overridden: `docker-compose.yml` sets `SKIP_MCP=false` in the chatbot service's `environment:` block, and the chatbot additionally waits for `prusa-mcp-server` to become healthy. To run without the printer integration you must override both — e.g. a `docker-compose.override.yml` that sets `SKIP_MCP=true` on the chatbot and removes the `prusa-mcp-server` service together with its `depends_on` entry.
 
 ### About HPC Cluster Integration (SSH Access)
 

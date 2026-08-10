@@ -175,7 +175,7 @@ Tools are reusable functions that agents use to complete tasks.
 
 ### Models
 - **LLMs**: OpenAI GPT-4o/GPT-4.1, Google Gemini-3-Flash, Ollama (Qwen3, Qwen3.5)
-- **Embeddings**: text-embedding-3-small (OpenAI)
+- **Embeddings**: sentence-transformers/all-MiniLM-L6-v2 (384-d, dense) blended with SPLADE sparse embeddings inside MMORE, reranked by BAAI/bge-reranker-base
 
 ### Storage
 - **RAG Service**: MMORE (multimodal document retrieval)

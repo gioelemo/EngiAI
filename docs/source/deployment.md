@@ -51,8 +51,8 @@ Transfer the release archives to your Windows Server:
 
 ```powershell
 # Example using SCP (from your local machine)
-scp engiai-v1.0.0.zip user@server-ip:C:\Temp\
-scp prusa-mcp-server-v1.0.0.zip user@server-ip:C:\Temp\
+scp engiai-v1.1.0.zip user@server-ip:C:\Temp\
+scp prusa-mcp-server-v1.1.0.zip user@server-ip:C:\Temp\
 ```
 
 Or use any file transfer method (RDP, file share, etc.)
@@ -67,12 +67,12 @@ mkdir -p ~/deployments
 cd ~/deployments
 
 # Copy archives from Windows to WSL
-cp /mnt/c/Temp/engiai-v1.0.0.zip .
-cp /mnt/c/Temp/prusa-mcp-server-v1.0.0.zip .
+cp /mnt/c/Temp/engiai-v1.1.0.zip .
+cp /mnt/c/Temp/prusa-mcp-server-v1.1.0.zip .
 
 # Extract archives
-unzip engiai-v1.0.0.zip -d engiai
-unzip prusa-mcp-server-v1.0.0.zip -d .
+unzip engiai-v1.1.0.zip -d engiai
+unzip prusa-mcp-server-v1.1.0.zip -d .
 
 # Navigate to the application directory (match the -d target above; if the
 # archive nests a top-level folder, cd into that instead)
@@ -149,10 +149,11 @@ make prusa-login
 
 Expected output:
 ```
-NAME                          STATUS                   PORTS
-engiai-chatbot    Up (healthy)             0.0.0.0:8501->8501/tcp
-engiai-postgres   Up (healthy)             0.0.0.0:5432->5432/tcp
-prusa-mcp-server              Up (healthy)             0.0.0.0:8765->8765/tcp
+NAME                STATUS                   PORTS
+engiai-chatbot      Up (healthy)             0.0.0.0:8501->8501/tcp
+engiai-postgres     Up (healthy)             0.0.0.0:5432->5432/tcp
+mmore-rag-service   Up (healthy)             0.0.0.0:8000->8000/tcp
+prusa-mcp-server    Up (healthy)             0.0.0.0:8765->8765/tcp
 ```
 
 ### Step 6: Access the Application
@@ -436,4 +437,5 @@ For issues and support:
 
 ## Version
 
-This deployment guide is for EngiAI v1.0.0
+This deployment guide targets EngiAI v1.1.0 (the authoritative version is
+`version` in `pyproject.toml`; keep `release` in `docs/source/conf.py` in sync).

@@ -21,7 +21,7 @@ sys.path.insert(0, str(_project_root / "services"))
 project = "EngiAI"
 copyright = "2026, EngiAI Contributors"
 author = "Gioele Molinari"
-release = "1.0.0"
+release = "1.1.0"  # keep in sync with `version` in pyproject.toml
 
 # -- General configuration ---------------------------------------------------
 
