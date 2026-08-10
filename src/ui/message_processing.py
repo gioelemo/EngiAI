@@ -29,33 +29,6 @@ from src.ui.streaming import stream_text
 MIN_AI_RESPONSE_LENGTH = 100  # Minimum AI response length before showing CLI output
 
 
-def filter_rag_summary_only(response: str) -> str:
-    """Filter RAG response to show only the LLM summary, not retrieval results.
-
-    This removes the "Result 1", "Result 2", etc. section and keeps only
-    the final summary that comes after the retrieval results.
-
-    Args:
-        response: Full response text containing both retrieval results and summary
-
-    Returns:
-        Only the summary part, or the full response if no pattern is found
-    """
-    # Pattern to match the "📚 Found X relevant passage(s)" footer
-    # Everything after this is the LLM's summary
-    pattern = r"📚 Found \d+ relevant passage\(s\)[^\n]*\n*(.+)"
-    match = re.search(pattern, response, re.DOTALL)
-
-    if match:
-        # Return only the content after the footer
-        summary = match.group(1).strip()
-        if summary:
-            return summary
-
-    # If no pattern found, return the full response
-    return response
-
-
 def fix_latex_delimiters(text: str) -> str:
     """Fix LaTeX delimiters to be Streamlit-compatible.
 

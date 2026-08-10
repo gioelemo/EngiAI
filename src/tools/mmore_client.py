@@ -126,10 +126,6 @@ class MMOREFileNotFoundError(FileNotFoundError):
     """Exception raised when a file is not found for MMORE operations."""
 
 
-class MMOREValueError(ValueError):
-    """Exception raised for invalid MMORE operation arguments."""
-
-
 class MMOREDuplicateFileError(requests.HTTPError):
     """Raised when MMORE already holds a file with the requested ``fileId``.
 
