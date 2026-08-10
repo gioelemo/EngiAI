@@ -83,7 +83,6 @@ The following scripts live in this directory but are not detailed above. Run eac
 **Diagrams & figures:**
 - `generate_design_process_diagram.py` — design-process flow diagram
 - `generate_deployment_diagram.py`, `generate_deployment_diagram_en.py` — deployment topology diagrams
-- `generate_raw_scores_table.py` — LaTeX table of raw benchmark scores
 - `ahp_design_weights.py` — AHP weight computation for the design-quality scorer
 - `ahp_training_code_weights.py` — AHP weight computation for the training-code composite (Eq. A5)
 
