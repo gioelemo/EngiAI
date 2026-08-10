@@ -181,8 +181,8 @@ The problem is configured in `benchmarks/shared/problem_registry.py`:
 
 ## Notes
 
-### Generic Scorer
-This problem uses the generic scorer (`benchmarks/shared/generic_scorer.py`) which automatically:
+### Output Quality Scorer
+This problem uses the output quality scorer (`benchmarks/shared/scorers/output_quality_scorer.py`) which automatically:
 - Extracts all three objectives from tool messages
 - Computes weighted multi-objective scores
 - Handles the complex scoring logic
@@ -203,5 +203,5 @@ This problem uses the generic scorer (`benchmarks/shared/generic_scorer.py`) whi
 
 - [EngiBench Documentation](https://engibench.ethz.ch/problems/thermoelastic2d/)
 - [Dataset on HuggingFace](https://huggingface.co/datasets/IDEALLab/thermoelastic_2d_v0)
-- Generic Scorer: `benchmarks/shared/generic_scorer.py`
+- Output Quality Scorer: `benchmarks/shared/scorers/output_quality_scorer.py`
 - Problem Registry: `benchmarks/shared/problem_registry.py`

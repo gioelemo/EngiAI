@@ -54,13 +54,8 @@ streamlit run src/ui/streamlit_app.py
 
 ### Option 2: Docker Compose (Recommended for Production)
 
-**1. Ensure your prusa-mcp directory is available:**
-```bash
-# Copy or symlink prusa-mcp into the project directory
-cp -r ~/Desktop/prusa-mcp ./prusa-mcp
-# OR create a symlink
-ln -s ~/Desktop/prusa-mcp ./prusa-mcp
-```
+**1. Nothing to prepare:**
+The image installs `prusa-mcp` from GitHub at build time (see `services/prusa_mcp_server/requirements-mcp.txt`); no local `prusa-mcp` checkout is needed.
 
 **2. Start both services:**
 ```bash
@@ -185,7 +180,6 @@ env:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `PRUSA_MCP_PATH` | Optional override pointing to an external `prusa-mcp` source checkout (rarely needed — the server uses the pip-installed `prusa_mcp` package by default) | unset |
 | `PRUSA_MCP_HOST` | Host to bind the server to | `0.0.0.0` |
 | `PRUSA_MCP_PORT` | Port to run the server on (the Docker image sets `8765` as an image default; a bare local run falls back to `8000`) | `8000` |
 | `PRUSA_TOKEN_FILE` | OAuth2 token file (run `make prusa-login` on the host to populate) | `~/.config/prusa-mcp/tokens.json` |
@@ -245,15 +239,9 @@ pip install -r services/prusa_mcp_server/requirements-mcp.txt
 2. Check firewall rules
 3. Verify port is not in use: `lsof -i :8765`
 
-### Docker: Can't find prusa-mcp
+### Docker: prusa-mcp fails to install
 
-**Solution**: Copy or mount prusa-mcp into the build context:
-```bash
-# Copy
-cp -r ~/Desktop/prusa-mcp ./
-
-# Or update Dockerfile to mount from external location
-```
+**Solution**: The image clones `prusa-mcp` from GitHub at build time (`services/prusa_mcp_server/requirements-mcp.txt`). Check network access to github.com and that the pinned commit still exists, then rebuild with `make docker-rebuild-prusa`.
 
 ### Chatbot can't connect to MCP server
 

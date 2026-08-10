@@ -53,12 +53,12 @@ cp .env.example .env
 
 Required configuration:
 - **OpenAI API Key**: Get from [OpenAI Platform](https://platform.openai.com/api-keys)
-- **Google API Key**: Get from [Google Platform](https://google.com)
+- **Google API Key**: Get from [Google AI Studio](https://aistudio.google.com/apikey)
 - **Tavily API Key**: Get from [Tavily](https://tavily.com/)
 - **MMORE_RAG_URL**: URL to MMORE service (default: `http://localhost:8000`)
 
 Optional (for Prusa 3D printer integration):
-- **PRUSA_MCP_PATH**: Path to Prusa MCP server
+- **PRUSA_MCP_URL**: URL of the Prusa MCP server (default: `http://localhost:8765`)
 - **SKIP_MCP**: Set to `false` to enable (default: `true`)
 
 #### 4. Start with Docker Compose

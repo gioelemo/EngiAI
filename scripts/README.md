@@ -64,7 +64,7 @@ python inspect_mmore.py --list
 
 **Note**: MMORE replaces the legacy ChromaDB-based vector store with a more powerful multimodal RAG service.
 
-**See [Paper Import Guide](../docs/PAPER_IMPORT_GUIDE.md) for detailed documentation.**
+**See [Paper Import Guide](../docs/source/paper_import_guide.md) for detailed documentation.**
 
 ---
 
@@ -82,7 +82,8 @@ The following scripts live in this directory but are not detailed above. Run eac
 
 **Diagrams & figures:**
 - `generate_design_process_diagram.py` — design-process flow diagram
-- `generate_deployment_diagram.py`, `generate_deployment_diagram_en.py` — deployment topology diagrams
+- `generate_deployment_diagram.py`, `generate_deployment_full_diagram.py`,
+  `generate_deployment_simplified_diagram.py` — deployment topology diagrams
 - `ahp_design_weights.py` — AHP weight computation for the design-quality scorer
 - `ahp_training_code_weights.py` — AHP weight computation for the training-code composite (Eq. A5)
 

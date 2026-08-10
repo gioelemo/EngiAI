@@ -1,7 +1,7 @@
 # DCGAN feasibility spike
 
-Week-1 spike for the journal extension. The go/no-go gate from
-[`extension_report.pdf`](../../../../extension_report.pdf) §10:
+Week-1 spike for the journal extension. The go/no-go gate from the extension
+report §10 (an external document, not tracked in this repo):
 
 > Can GPT-5-mini produce a working DCGAN training script given the T5 skeleton?
 > If yes, T5 is in the stretch scope. If no, T5 is demoted to future work
