@@ -210,6 +210,33 @@ python scripts/import_local_papers.py --verbose
 6. **Update State**: Records imported files with metadata
 7. **Save State**: Persists state after each successful upload
 
+### Indexing is asynchronous
+
+Step 3 is not a single request. MMORE v2 accepts an upload with `202 Accepted`
+and a `jobId`, then indexes on a background queue; `MMOREClient.upload_file`
+polls `GET /v1/jobs/{jobId}` until the job reaches a terminal state so that the
+call still behaves synchronously from the caller's point of view.
+
+The wait is bounded by `MMORE_INDEX_TIMEOUT` (seconds, default `900`). A large
+scanned PDF on CPU can genuinely take minutes, so this is the setting to raise
+before concluding that an import is broken.
+
+```{note}
+**A timeout does not mean the document was rejected.** The client stops waiting;
+the server keeps indexing — nothing cancels the job. The importer then retries
+the upload, MMORE answers `409` because the `fileId` already exists, and the
+retry is logged as *"… is already indexed"*. So a slow file typically shows up
+as a long pause, a `Retrying in Ns…` warning and then an "already indexed"
+line — and ends up correctly indexed.
+
+Genuine failures look different: a job that reaches `failed` raises
+`MMOREIndexingError`, which is treated as non-retryable and stops that file
+immediately (unsupported media type, corrupt input).
+```
+
+Check what actually made it in with `python scripts/inspect_mmore.py --list`
+rather than inferring it from the import log.
+
 ### State Tracking
 
 The script maintains a state file (configured via `PAPERS_STATE_FILE` or default `data/local_import_state.json`) that tracks:
@@ -433,7 +460,10 @@ for file_id in file_ids:
 - Verify MMORE service is running: `docker ps | grep mmore`
 - Check `MMORE_RAG_URL` is correct in `.env` (default: `http://localhost:8000`)
 - Test MMORE health: `curl http://localhost:8000/`
-- For large files (>50MB), increase timeout or upload in smaller batches with `--max-files`
+- For large files (>50 MB), raise `MMORE_INDEX_TIMEOUT` (default `900` seconds) or
+  upload in smaller batches with `--max-files`. See
+  [Indexing is asynchronous](#indexing-is-asynchronous) — a timeout does not mean
+  the file was rejected.
 - Check MMORE service logs: `docker logs mmore-rag-service`
 
 ### File Access Issues

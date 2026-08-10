@@ -75,12 +75,22 @@ To build the docs locally: `make docs` (or `make docs-watch` for live preview).
 
 ```
 src/          # agents, tools, UI, models
+config.py     # environment-variable configuration, imported across the app
 benchmarks/   # evaluation framework and per-problem prompts
-services/     # standalone services (host_service, Prusa MCP)
+services/     # standalone services (MMORE RAG image, Prusa MCP, host_service)
 docs/         # full Sphinx documentation
 scripts/      # utility scripts
 tests/        # unit and integration tests
+assets/       # logos and the paper's generated diagrams
+papers/       # local PDF corpus for RAG import (contents gitignored)
 ```
+
+Two LaTeX submodules hold the papers: `EngiAI---arXiv/` (conference version) and
+`EngiAI-JMD-2026-Correct/` (journal extension).
+
+Three directories are created at runtime and gitignored — `data/` (databases,
+MMORE index and model cache), `outputs/` (generated designs, STL files, SLURM
+logs) and `artifacts/` (downloaded W&B models).
 
 ## Getting help
 
