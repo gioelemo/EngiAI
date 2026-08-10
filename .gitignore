@@ -248,6 +248,4 @@ papers/2505.02438v1.pdf
 papers/letto/
 benchmarks/artifacts/*
 
-# Thesis sync manifest (auto-generated)
-thesis/.sync_manifest.json
 .env.bak

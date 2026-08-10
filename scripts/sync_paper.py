@@ -2,7 +2,7 @@
 """Sync benchmark prompts from EngiAI into the ASME paper appendix.
 
 Extracts prompts from Python modules and injects them into lstlisting blocks
-in the paper LaTeX file, following the same pattern as sync_thesis.py.
+in the paper LaTeX file.
 
 Usage:
     python scripts/sync_paper.py --prompts
@@ -29,7 +29,7 @@ log = logging.getLogger("sync_paper")
 
 
 # ---------------------------------------------------------------------------
-# Unicode sanitization (same as sync_thesis.py)
+# Unicode sanitization
 # ---------------------------------------------------------------------------
 
 _UNICODE_REPLACEMENTS: list[tuple[str, str]] = [
