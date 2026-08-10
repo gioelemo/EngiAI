@@ -47,13 +47,24 @@ python evaluate_agent.py \
 
 ### Available Problem Types
 
-Three engineering optimization problems are available:
+The registry (`benchmarks/shared/problem_registry.py`) defines eight benchmark problems; `--problem` accepts any of them.
+
+**Design-optimization track**
 
 | Problem | Dataset | Design Space | Metrics |
 |---------|---------|--------------|---------|
-| **beams2d** | 50×100 grids | Structural beams | Compliance, volume fraction, binary |
-| **photonics2d** | 120×120 grids | Photonic devices | Transmission efficiency, volume |
-| **thermoelastic2d** | Variable size | Thermal structures | Compliance, thermal loss, volume |
+| **beams2d** | `IDEALLab/beams_2d_50_100_v0` | Structural beams, 50×100 | Compliance |
+| **photonics2d** | `IDEALLab/photonics_2d_120_120_v0` | Photonic devices, 120×120 | Total overlap |
+| **thermoelastic2d** | `IDEALLab/thermoelastic_2d_v0` | Thermal structures | Structural compliance, thermal compliance, volume fraction |
+
+```{note}
+thermoelastic2d is still registered as a benchmark problem, but the engineering
+agent's EngiBench tools currently support only beams2d and photonics2d
+(`src/tools/problems.py`), so evaluations against it will fail at
+`create_problem`.
+```
+
+**Other tracks**: `rag_beams2d` (retrieval), `hpc_train_beams2d` / `hpc_train_photonics2d` (SLURM training), `training_code_beams2d` / `training_code_photonics2d` (training-code generation).
 
 See [benchmarks/README.md](https://github.com/gioelemo/EngiAI/blob/main/benchmarks/README.md) for detailed problem descriptions.
 
@@ -70,7 +81,8 @@ python evaluate_agent.py --problem beams2d
 # Photonic device design
 python evaluate_agent.py --problem photonics2d
 
-# Thermoelastic optimization
+# Thermoelastic optimization — registered, but see the note above: the
+# engineering agent's tools do not currently support this problem
 python evaluate_agent.py --problem thermoelastic2d
 ```
 

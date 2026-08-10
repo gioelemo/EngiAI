@@ -92,8 +92,8 @@ Speak to the assistant and hear responses:
 
 Configure the assistant:
 
-- **API Keys**: Set LangChain, OpenAI, or other API keys
-- **Model Selection**: Choose LLM models
+- **API Usage Monitor**: Track external API usage and limits (tabbed, read-only)
+- **3D Viewer**: STL viewer display options
 - **Voice Interaction**:
   - Select voice provider (ElevenLabs or OpenAI)
   - Choose assistant voice
@@ -101,17 +101,12 @@ Configure the assistant:
   - Enable/disable voice responses
   - Toggle auto-play for responses
 - **HPC Configuration**: Set cluster credentials
-- **RAG Settings**: Configure MMORE service and retrieval
+- **SLURM Cluster Configuration**: Set the EngiOpt project path, virtual-environment path and job notification email
 - **Output Management**: Clear generated files from the outputs folder with one click
 
-### 8. Database Browser
+### 8. W&B Report
 
-Explore your knowledge base:
-
-- Browse imported papers
-- View document metadata
-- Search MMORE documents
-- Manage uploaded files
+A dedicated page that embeds the Weights & Biases report configured via `WANDB_REPORT_URL`, so training results can be reviewed without leaving the app.
 
 ## Usage Examples
 
@@ -145,45 +140,30 @@ Explore your knowledge base:
 
 ## Keyboard Shortcuts
 
-- **Ctrl/Cmd + Enter**: Send message
-- **Ctrl/Cmd + N**: New chat
-- **Ctrl/Cmd + S**: Save chat
-- **Ctrl/Cmd + K**: Clear chat
+- **Ctrl/Cmd + Enter**: Send the whiteboard canvas to chat
+- **Ctrl/Cmd + K**: New chat
 
 ## Configuration
 
-### Theme
+### 3D Viewer
 
-Change the appearance in Settings → Theme:
+Settings → Quick Settings → 3D Viewer controls how STL results are displayed.
 
-- Light mode
-- Dark mode
-- Auto (follows system)
+### Advanced
 
-### Layout
+Settings exposes two collapsible sections at the bottom of the page:
 
-Customize the interface:
+- **Paper Import (Advanced)** — configure the bulk paper import source directory and state file
+- **About** — build and environment information
 
-- Sidebar width
-- Chat message density
-- Code block theme
-
-### Advanced Settings
-
-Access advanced options in Settings → Advanced:
-
-- Temperature for LLM responses
-- Max tokens per message
-- RAG retrieval parameters
-- Agent timeout settings
+LLM model and temperature are configured through environment variables (`LLM_MODEL`, `LLM_TEMPERATURE`), not the Settings page. See the [configuration guide](../configuration.md).
 
 ## Persistence
 
 The UI automatically saves:
 
-- Chat history (in `data/chats/`)
-- Uploaded files (in `data/uploads/`)
-- User preferences (in `data/settings.json`)
+- Chat history (in the database — PostgreSQL via `DATABASE_URL`, or the SQLite fallback at `data/conversations.db`)
+- User preferences (in the same database, via the `settings` table)
 - MMORE document tracking (in database)
 
 ## Troubleshooting

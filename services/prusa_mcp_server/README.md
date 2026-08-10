@@ -187,14 +187,14 @@ env:
 |----------|-------------|---------|
 | `PRUSA_MCP_PATH` | Optional override pointing to an external `prusa-mcp` source checkout (rarely needed — the server uses the pip-installed `prusa_mcp` package by default) | unset |
 | `PRUSA_MCP_HOST` | Host to bind the server to | `0.0.0.0` |
-| `PRUSA_MCP_PORT` | Port to run the server on | `8765` |
+| `PRUSA_MCP_PORT` | Port to run the server on (the Docker image sets `8765` as an image default; a bare local run falls back to `8000`) | `8000` |
 | `PRUSA_TOKEN_FILE` | OAuth2 token file (run `make prusa-login` on the host to populate) | `~/.config/prusa-mcp/tokens.json` |
 
 ### Chatbot Client Variables
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SKIP_MCP` | Skip MCP integration | `true` |
+| `SKIP_MCP` | Skip MCP integration | `false` (but `.env.example` ships `SKIP_MCP=True`) |
 | `PRUSA_MCP_URL` | URL of external MCP server | `http://localhost:8765` |
 
 ## Testing the Connection

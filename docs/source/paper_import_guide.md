@@ -147,7 +147,9 @@ python scripts/import_local_papers.py /Volumes/ShareName/Papers
 **Configuration Priority:**
 1. Command-line argument (highest priority)
 2. `PAPERS_SOURCE_DIR` environment variable from `.env`
-3. Default: `./papers/` (relative to script location)
+3. `source_dir` in the JSON config file (default `scripts/local_import_config.json`, override with `--config`; not present in a clean checkout)
+
+If none of the three is set, the script logs "Missing source directory", prints help and exits 1 — there is no `./papers/` default.
 
 ### Dry-Run Mode
 
