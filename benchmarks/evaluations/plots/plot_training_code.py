@@ -908,7 +908,40 @@ def fig_tier_explainer(
 
 
 # --------------------------------------------------------------------------- #
+_PLACEHOLDER_MODEL_DIRS = {"test", "example", "dummy"}
+
+
+def _reject_placeholder_grid() -> None:
+    """Refuse to render paper figures from the scratch grid.
+
+    RESULTS_MODELS defaults to ``results/models``, which in a normal checkout is
+    a scratch tree holding a single data file and a model directory literally
+    named ``test``. Rendering it still writes ``tc_model_quality.png`` and
+    ``tc_two_track.png`` -- the paper's filenames -- into a gitignored output
+    directory, where nothing would flag that the contents are meaningless. Fail
+    loudly instead.
+    """
+    if not RESULTS_MODELS.exists():
+        return
+    placeholders = sorted(
+        d.name
+        for d in RESULTS_MODELS.iterdir()
+        if d.is_dir() and d.name in _PLACEHOLDER_MODEL_DIRS
+    )
+    if not placeholders:
+        return
+    real_grid = Path(__file__).parent.parent / "results" / "grid_100ep" / "models"
+    raise SystemExit(
+        f"Refusing to plot: {RESULTS_MODELS} looks like a scratch grid "
+        f"(placeholder model dir(s): {', '.join(placeholders)}).\n"
+        f"This script writes the paper's figure filenames, so point it at a real "
+        f"grid:\n\n    TC_RESULTS_MODELS={real_grid} \\\n"
+        f"        python {Path(__file__).name}\n"
+    )
+
+
 def main() -> None:
+    _reject_placeholder_grid()
     df = load_trials()
     cells = load_cells()
     if df.empty:

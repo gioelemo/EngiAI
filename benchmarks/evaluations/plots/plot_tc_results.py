@@ -140,7 +140,7 @@ def fig_model_quality(outdir: Path) -> None:
     ax.set_xlabel("")
     ax.legend(loc="upper center", ncol=2, fontsize=6, frameon=True, title=None)
     fig.tight_layout()
-    save_figure(fig, "tc_model_quality.png", outdir)
+    save_figure(fig, "tc_model_quality_grid100.png", outdir)
     plt.close(fig)
 
 
@@ -184,7 +184,7 @@ def fig_two_track(outdir: Path) -> None:
         fontsize=6,
     )
     fig.tight_layout()
-    save_figure(fig, "tc_two_track.png", outdir)
+    save_figure(fig, "tc_two_track_grid100.png", outdir)
     plt.close(fig)
 
 
@@ -197,7 +197,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     fig_model_quality(OUT)
     fig_two_track(OUT)
-    print("wrote tc_model_quality + tc_two_track to", OUT)
+    print("wrote tc_model_quality_grid100 + tc_two_track_grid100 to", OUT)
 
 
 if __name__ == "__main__":
