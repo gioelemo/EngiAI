@@ -19,7 +19,7 @@ docker-up` alongside everything else. There is no repository to clone and no
 patches to apply.
 
 `docker-up` does build a small local layer over the pinned image —
-`services/mmore/Dockerfile`, three `RUN` lines carrying fixes that upstream
+`services/mmore/Dockerfile`, four `RUN` lines carrying fixes that upstream
 v2.0.0 needs before it will start. That takes seconds. What takes minutes is
 the first start pulling roughly 1.5 GB of base image plus model weights, so
 allow time before the service reports healthy. The cache is stored under

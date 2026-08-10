@@ -299,26 +299,7 @@ jobs:
 ## Tips
 
 1. **Preview changes**: Use `make docs-serve` to preview locally
-2. **Watch mode**: Use `sphinx-autobuild` for live reload
-   ```bash
-   pip install sphinx-autobuild
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-python@v4
-        with:
-          python-version: '3.13'
-      - name: Install dependencies
-        run: |
-          pip install -e ".[docs]"
-      - name: Build documentation
-        run: make docs
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs/build/dirhtml
-```
+2. **Watch mode**: Run `make docs-watch` for live reload (`sphinx-autobuild` ships in the `[docs]` extra)
 
 ## Best Practices
 

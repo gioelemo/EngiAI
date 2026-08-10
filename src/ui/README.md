@@ -10,7 +10,7 @@ This directory contains the web-based user interface for the EngiAI chatbot.
 - 📸 **Inline Images**: Images mentioned in messages are automatically displayed
 - 🎨 **3D Model Viewer**: Interactive STL file visualization with auto-rotate and zoom controls
 - 🏛️ **3D Model Gallery**: Browse and interact with all 3D printable models in the sidebar
-- � **File Downloads**: Download generated designs and outputs directly from the UI
+- 📥 **File Downloads**: Download generated designs and outputs directly from the UI
 - 🗑️ **Conversation Management**: Clear and restart conversations as needed
 - 🎨 **Responsive Design**: Works on desktop and mobile browsers
 

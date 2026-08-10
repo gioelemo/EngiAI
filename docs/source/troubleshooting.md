@@ -651,10 +651,11 @@ If your issue isn't covered here:
 1. **Check logs**:
    ```bash
    # Docker
-   docker-compose logs -f chatbot
+   docker compose logs -f chatbot
 
-   # Local
-   tail -f data/*.log
+   # Local: the app logs to the terminal running Streamlit — there is no
+   # application log file. (`data/local_import.log` is written only by
+   # scripts/import_local_papers.py.)
    ```
 
 2. **Search GitHub Issues**: https://github.com/gioelemo/EngiAI/issues
