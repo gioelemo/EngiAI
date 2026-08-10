@@ -143,7 +143,7 @@ docker rmi $(docker images -q)
    conda env remove -n engiai
    conda create -n engiai python=3.13 -y
    conda activate engiai
-   pip install -e .[dev]
+   pip install -e ".[dev,test]"
    ```
 
 ### Import Errors

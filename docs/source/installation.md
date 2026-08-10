@@ -151,10 +151,12 @@ conda activate engiai
 #### Step 4: Install Dependencies
 
 ```bash
-pip install -e .[dev]
+pip install -e ".[dev,test]"
 ```
 
-This installs the package in editable mode along with all dependencies from `pyproject.toml`.
+This installs the package in editable mode along with all dependencies from
+`pyproject.toml`. The `dev` extra brings the lint and type-check tooling, `test`
+brings the pytest runner; quote the argument so zsh does not glob the brackets.
 
 #### Step 5: Install Pre-commit Hooks
 

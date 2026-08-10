@@ -10,7 +10,7 @@ EngiAI is an AI-powered multi-agent system for mechanical engineering design, fe
 
 ```bash
 # Install dependencies
-make install              # pip install -e .[dev]
+make install              # pip install -e ".[dev,test]"
 pip install -e ".[all]"   # Install all optional deps (test, docs)
 
 # Run tests
