@@ -17,9 +17,11 @@ blanker (`../../blanker.py`) derives each tier's blanked template on the fly fro
 the tagged source (so `# REGION <id>` blocks become `# BLANK <id>` markers), and
 `generate_prompts.py` embeds the result inline in the prompt. The eval companion
 is the installed `engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d` (no local copy);
-`model_quality` is a binary "evaluate_model succeeded" check, so no
-`baseline_metrics.json` is needed (value-vs-baseline calibration is a possible
-later refinement noted in `training_code_scorer.py`).
+`model_quality` is GRADED in [0, 1] against the per-seed reference MMD:
+`training_code_scorer.py::_baseline_mmd` reads the `mmd` column of
+`../../data/baseline/{algorithm}_seed{seed}_metrics.csv` and scores
+`clip(baseline_mmd / agent_mmd, 0, 1)`. A missing baseline row falls back to the
+ungraded liveness score (`model_quality_graded=False`).
 
 ## Rename map
 

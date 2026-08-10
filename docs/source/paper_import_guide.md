@@ -13,13 +13,13 @@ The paper import workflow allows you to:
 The import script (`scripts/import_local_papers.py`) provides automatic importing with:
 
 - **Incremental Updates**: Only processes new or modified files
-- **State Tracking**: Remembers which files have been imported (in database)
+- **State Tracking**: Remembers which files have been imported (in a JSON state file)
 - **Error Handling**: Continues processing even if individual files fail
 - **Retry Logic**: Automatic retry with exponential backoff for failed uploads (3 attempts)
 - **Recursive Directory Scanning**: Processes PDFs in subdirectories
-- **Metadata Tracking**: Tags documents with source information in database
+- **Metadata Tracking**: Tags documents with source information in MMORE
 - **Dry-Run Mode**: Preview what will be imported without making changes
-- **Large File Support**: Handles files up to 100MB with progress tracking
+- **Large File Support**: No size cap — files over 50 MB log a warning that processing may take a while, then upload normally
 
 ## Workflow
 
@@ -45,7 +45,7 @@ The import script (`scripts/import_local_papers.py`) provides automatic importin
          │               └─────────────────┘
          ▼
 ┌─────────────────┐
-│ Database        │
+│ JSON state file │
 │ (Track State)   │
 └─────────────────┘
 ```
@@ -97,9 +97,9 @@ MMORE_RAG_URL=http://localhost:8000  # MMORE service URL
 
 **Important Notes:**
 
-- **State Tracking**: The script uses both the state file AND the database to track uploads
-  - State file: Quick lookup for file metadata (size, mtime)
-  - Database: Authoritative record of successfully uploaded documents
+- **State Tracking**: The script tracks uploads in a JSON state file only
+  - State file: file path, size, mtime, import timestamp and the MMORE file id
+  - The authoritative record of what is indexed is MMORE itself — query it with `MMOREClient.list_files()` or `python scripts/inspect_mmore.py --list`
 - **File Size Limit**: Files larger than 50MB will trigger a warning but still upload
 - **Network Shares**: Works with any mounted filesystem (NFS, SMB, AFP, etc.)
 
@@ -132,7 +132,7 @@ python scripts/import_local_papers.py
 # 1. Scan PAPERS_SOURCE_DIR for PDFs
 # 2. Compare with previously imported files
 # 3. Upload only new or modified files to MMORE
-# 4. Update database with document metadata
+# 4. Record the MMORE file id and metadata in the state file
 # 5. Save progress to PAPERS_STATE_FILE
 ```
 
@@ -206,7 +206,7 @@ python scripts/import_local_papers.py --verbose
 2. **Filter New Files**: Compares against state file to find new/modified files
 3. **Upload to MMORE**: Sends PDF file to MMORE service for processing
 4. **Retry on Failure**: Automatically retries failed uploads with exponential backoff (3 attempts)
-5. **Track in Database**: Records uploaded files in local SQLite database
+5. **Record the file id**: Stores the MMORE file_id and file metadata in the JSON state file
 6. **Update State**: Records imported files with metadata
 7. **Save State**: Persists state after each successful upload
 
@@ -400,7 +400,7 @@ python scripts/inspect_mmore.py --sources
 python scripts/inspect_mmore.py --list
 ```
 
-### Via Database Query
+### Via the MMORE client
 
 Check the files indexed in MMORE:
 
@@ -625,7 +625,6 @@ For issues or questions:
 |------|---------|
 | `.env` | Configuration (PAPERS_SOURCE_DIR, MMORE_RAG_URL) |
 | `data/local_import_state.json` | Tracks file metadata and upload status |
-| `data/conversations.db` | Database with document records |
 | `data/local_import.log` | Import operation logs |
 | `scripts/import_local_papers.py` | Main import script |
 | `scripts/inspect_mmore.py` | Document inspection tool |

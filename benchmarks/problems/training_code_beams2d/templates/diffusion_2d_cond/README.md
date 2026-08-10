@@ -78,6 +78,6 @@ introspection can't infer, so it's set explicitly).
 B1a (imports/Args) and B8 (checkpoint) are never blanked. B9 (`sample()`) is
 present only in the functional tiers and stripped for the others, so the fill
 tiers' blanked templates are byte-identical to a source without it. The
-tier→region map lives in `generate_prompts.py`'s `_DIFFUSION_TIERS` (t2: B2/B6/B7;
-t3: B4a/B4b/B5; t4: B3; t5: everything between B1 and B8; the `*-func` tiers add
-`B9.sample`).
+tier→region map lives in `generate_prompts.py`'s `_DIFFUSION_TIERS` (t2: B6/B7;
+t3: B4a/B4b/B5; t4: B3; t5: B1c/B3/B4a/B4b/B5/B6/B7 — B1a, B2 and B8 are always
+preserved; the `*-func` tiers add `B9.sample`).

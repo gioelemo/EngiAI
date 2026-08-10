@@ -7,12 +7,12 @@ hand: `make docker-up` pulls the pinned base, builds the derived layer and
 starts the service.
 
 > **We do not run the upstream image directly.** `services/mmore/Dockerfile`
-> adds three fixes to the pin below, without which `mmore live-retrieval`
+> adds four fixes to the pin below, without which `mmore live-retrieval`
 > either cannot start or cannot process a PDF. Each is documented with its
 > crash and its evidence in that file, along with the condition for deleting
 > it. Everything else comes from upstream unchanged.
 >
-> The derived layer is three `RUN` lines and takes a few seconds. The slow part
+> The derived layer is four `RUN` lines and takes a few seconds. The slow part
 > of a first start is the base image (~1.4 GB) and the models it downloads at
 > run time, not the build.
 
@@ -67,10 +67,11 @@ Step 4 is the important one. The rest of the test suite is fully mocked and
 would not notice an upstream API change — that is exactly how the v1→v2 switch
 from a synchronous `201` to an asynchronous `202` could have slipped through.
 
-Also re-check the three fixes in `Dockerfile` after a bump: the `sed` for
+Also re-check the four fixes in `Dockerfile` after a bump: the `sed` for
 `preload=False` fails the build loudly if upstream changes that line, but the
-`transformers` pin and the NLTK download will silently keep applying even if
-they are no longer needed. The condition for deleting each is recorded there.
+CA-certificate install, the `transformers` pin and the NLTK download will
+silently keep applying even if they are no longer needed. The condition for
+deleting each is recorded there.
 
 ## Files here
 
