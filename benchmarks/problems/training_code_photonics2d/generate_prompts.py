@@ -6,9 +6,9 @@ regions so the file trains a working generative model on the target problem, the
 monitor / evaluate it on the Euler HPC cluster (reusing the hpc_train_photonics2d
 tool workflow).
 
-Multiple source algorithms are supported via the ``ALGORITHMS`` registry +
-``--algorithm`` (default ``cgan_cnn_2d``; ``diffusion_2d_cond`` -- the previous
-HPC benchmark's conditional-diffusion algorithm -- is also provided). Each
+Source algorithms are registered in ``ALGORITHMS`` and selected with
+``--algorithm``. Photonics2D is cGAN-only: ``cgan_cnn_2d`` is the sole entry.
+(The beams2d generator additionally registers ``diffusion_2d_cond``.) Each
 algorithm carries its own region-tagged source-of-truth template
 (``templates/<algorithm>/<algorithm>.py``), tier->region map, and contracts.
 
@@ -28,23 +28,21 @@ regions/symbols differ. The region IDs below are the default cGAN instance
 
     (B2 dataloader + B1a imports/Args + B8 checkpoint are preserved in every tier.)
 
-Other algorithms keep these tiers but supply their own region map -- e.g.
-``diffusion_2d_cond``'s T4 blanks the authored ``NoiseProcess`` class (its UNet
-is a ``diffusers`` import) where cGAN's blanks the NetG/NetD bodies. For cGAN, B3
-is tagged at the method-body level (B3.G.init / B3.G.forward / B3.D.init /
-B3.D.forward) so T4 keeps the class + method signatures and shape-contract
-docstrings and blanks only the bodies. B1a (imports/Args) and B8
-(checkpoint) are never blanked. The authoritative region sets live in each
-algorithm's tier map (``_CGAN_CNN_TIERS`` / ``_DIFFUSION_TIERS`` below); the
-table is the human-readable summary of the default.
+An algorithm added here would keep these tiers but supply its own region map.
+For cGAN, B3 is tagged at the method-body level (B3.G.init / B3.G.forward /
+B3.D.init / B3.D.forward) so T4 keeps the class + method signatures and
+shape-contract docstrings and blanks only the bodies. B1a (imports/Args) and B8
+(checkpoint) are never blanked. The authoritative region set lives in the
+algorithm's tier map (``_CGAN_CNN_TIERS`` below); the table is the
+human-readable summary.
 
 Each tier is generated in two contract verbosities:
 
     terse    one-line contract per blanked region
     verbose  full contract: tensor shapes, scope variables, expected outputs
 
-  Prompt styles:  t2..t5 x {terse, verbose} (canonical, all algorithms), plus the
-                  cgan-only functional tiers t4-func / t5-func (agent also authors
+  Prompt styles:  t2..t5 x {terse, verbose} (canonical), plus the
+                  functional tiers t4-func / t5-func (agent also authors
                   the sample() adapter, scored via eval_mode="functional") and the
                   spec-only "open synthesis" tiers t6 / t6v2 (no template -- author a
                   novel algorithm from an interface spec). See PROMPT_STYLES /
@@ -67,7 +65,7 @@ Each tier is generated in two contract verbosities:
 Usage:
     python benchmarks/problems/training_code_photonics2d/generate_prompts.py --style t2-terse
     python benchmarks/problems/training_code_photonics2d/generate_prompts.py --style t3-verbose
-    python benchmarks/problems/training_code_photonics2d/generate_prompts.py --algorithm diffusion_2d_cond --style t4-terse
+    python benchmarks/problems/training_code_photonics2d/generate_prompts.py --style t4-func-terse
 
 Each tier's blanked template is produced on the fly by the AST blanker
 (``blanker.py``) from the selected algorithm's region-tagged source-of-truth
@@ -926,168 +924,17 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
 # Per-algorithm config registry.
 #
 # The source-of-truth template, tier->region map, and contracts are
-# algorithm-specific, named with a per-algorithm prefix (``_CGAN_CNN_*`` /
-# ``_DIFFUSION_*``). cGAN (above) is the default; diffusion_2d_cond -- the same
-# conditional-diffusion algorithm the previous HPC benchmark trained -- is
-# additive. ALGORITHMS bundles each algorithm's tier map + contracts per algo.
+# algorithm-specific, named with a per-algorithm prefix (``_CGAN_CNN_*``).
+# ALGORITHMS bundles each algorithm's tier map + contracts per algo.
+#
+# Photonics2D is cGAN-only. A diffusion_2d_cond entry used to be registered
+# here, but no templates/diffusion_2d_cond/ source-of-truth was ever committed
+# for this problem, so selecting it raised FileNotFoundError from the blanker.
+# No prompts, results or reported numbers used it. The beams2d generator does
+# register diffusion_2d_cond and has the template to back it.
 # ---------------------------------------------------------------------------
 
 DEFAULT_ALGORITHM = "cgan_cnn_2d"
-
-# diffusion_2d_cond region map (verified against templates/diffusion_2d_cond/).
-# The UNet is a diffusers import (B1c), so T4 ("architecture") blanks the authored
-# NoiseProcess diffusion class (B3) rather than a Generator/Discriminator pair.
-_DIFFUSION_TIERS: dict[str, TierSpec] = {
-    "t2": {
-        "blanked_regions": ["B6", "B7"],
-        "capability": "plumbing",
-        "description": "The draw_designs denoiser and logging are blanked (B2 dataloader preserved).",
-    },
-    "t3": {
-        "blanked_regions": ["B4a", "B4b", "B5"],
-        "capability": "training loop",
-        "description": "MSE noise-loss, AdamW + the noise schedule, and the noise-prediction step are blanked.",
-    },
-    "t4": {
-        "blanked_regions": ["B3"],
-        "capability": "architecture",
-        "description": "The NoiseProcess diffusion class is blanked; the UNet2DConditionModel is given.",
-    },
-    "t5": {
-        "blanked_regions": ["B1c", "B3", "B4a", "B4b", "B5", "B6", "B7"],
-        "capability": "whole module (stretch)",
-        "description": "Skeleton only (B1 imports/Args + B2 dataloader + B8 checkpoint preserved); everything else blanked.",
-    },
-    # Functional tiers: the agent ALSO authors the B9 sample() adapter, and the
-    # model is scored via evaluate_model(eval_mode="functional") -- the agent's OWN
-    # model class + sampler, not the canonical engiopt evaluate. Diffusion's T4
-    # blanks the single NoiseProcess (B3), unlike cGAN's B3.G/B3.D split.
-    "t4-func": {
-        "blanked_regions": ["B3", _SAMPLE_REGION],
-        "capability": "architecture + sampler",
-        "description": "The NoiseProcess diffusion class AND the sample() adapter are blanked; scored on functional quality.",
-    },
-    "t5-func": {
-        "blanked_regions": [
-            "B1c",
-            "B3",
-            "B4a",
-            "B4b",
-            "B5",
-            "B6",
-            "B7",
-            _SAMPLE_REGION,
-        ],
-        "capability": "whole module + sampler (stretch)",
-        "description": "Skeleton (B2 dataloader preserved) + the sample() adapter blanked; scored on functional quality.",
-    },
-}
-
-_DIFFUSION_CONTRACTS_TERSE: dict[str, str] = {
-    "t2": (
-        "Fill the blanked plumbing (the draw_designs iterative denoiser, wandb "
-        "logging) so the diffusion training loop runs end-to-end on the target problem."
-    ),
-    "t3": (
-        "Fill the blanked training loop (the MSE noise-loss noise_mse_loss, the AdamW "
-        "optimizer + variance_schedule/NoiseProcess setup, and the noise-prediction step)."
-    ),
-    "t4": (
-        "Implement the blanked NoiseProcess diffusion class (the schedule precompute in "
-        "__init__, _posterior_mean, forward_diffusion_sample, sample_timestep). The "
-        "UNet2DConditionModel is given and checkpointed as `model`."
-    ),
-    "t5": (
-        "Complete the whole module from the skeleton into a working conditional "
-        "diffusion model on the target problem."
-    ),
-    "t4-func": (
-        "Implement the blanked NoiseProcess diffusion class, AND author the blanked "
-        "top-level sample(model, conditions_tensor, n_samples, latent_dim, "
-        "design_shape, device) that runs the reverse denoising loop and returns "
-        "n_samples designs of shape (n_samples, *design_shape) in [0, 1]. Scored on "
-        "the quality of the designs your own sampler produces, not architectural match."
-    ),
-    "t5-func": (
-        "Complete the whole module from the skeleton into a working conditional "
-        "diffusion model, AND author the top-level sample(...) adapter returning "
-        "designs of shape (n_samples, *design_shape) in [0, 1]. Scored on the quality "
-        "of the designs your own sampler produces, not architectural match."
-    ),
-}
-
-_DIFFUSION_CONTRACTS_VERBOSE: dict[str, str] = {
-    "t2": (
-        "Fill the blanked plumbing regions (the B2 dataloader is already present):\n"
-        "  - B6 draw_designs(model, n): iteratively denoise from N(0, I) over "
-        "num_timesteps using noise_proc.sample_timestep; return (designs, conditions).\n"
-        "  - B7 logging: wandb.log the scalar loss each batch; every sample_interval "
-        "batches render a grid of draw_designs() samples (denormalized via "
-        "from_diffusion_range) and log as a wandb.Image.\n"
-        "The training loop, NoiseProcess, loss, and optimizer are already present."
-    ),
-    "t3": (
-        "Fill the blanked training-loop regions:\n"
-        "  - B4a loss: noise_mse_loss(noise_pred, noise) = MSE of predicted vs target noise.\n"
-        "  - B4b setup: AdamW over model.parameters() (lr from Args); betas = "
-        "variance_schedule(num_timesteps, ...); noise_proc = NoiseProcess(num_timesteps, betas).\n"
-        "  - B5 step: sample t ~ U[0, num_timesteps); x_noisy, noise = "
-        "noise_proc.forward_diffusion_sample(x, t); noise_pred = "
-        "model(x_noisy, t, encoder_hidden_states).sample; loss = "
-        "noise_mse_loss(noise_pred, noise); backward; optimizer.step().\n"
-        "The UNet model, dataloader, draw_designs, and logging are already present."
-    ),
-    "t4": (
-        "Implement the blanked NoiseProcess diffusion class (the UNet is given + "
-        "checkpointed as `model`):\n"
-        "  - __init__(t, betas): precompute alphas, alphas_cumprod, the sqrt terms, and "
-        "the posterior variance/mean coefficients.\n"
-        "  - _posterior_mean(noise_pred, x_noisy, t): the DDPM posterior mean.\n"
-        "  - forward_diffusion_sample(x_0, t, device): return (x_noisy, noise).\n"
-        "  - sample_timestep(model, x, t, encoder_hidden_states): one reverse/denoise step.\n"
-        "Use the gather_at_timesteps helper; the schedule helpers and __main__ are preserved."
-    ),
-    "t5": (
-        "Complete the whole module from the skeleton into a working conditional "
-        "diffusion model on the target problem:\n"
-        "  - Implement the NoiseProcess diffusion class, the MSE noise-loss, the AdamW "
-        "+ schedule setup, the noise-prediction step, the draw_designs denoiser, and "
-        "wandb logging.\n"
-        "  - The B1 imports/Args, B2 dataloader, and B8 checkpoint blocks are preserved; everything "
-        "between them is yours to write."
-    ),
-    "t4-func": (
-        "Implement the blanked NoiseProcess diffusion class AND the B9 sample() adapter "
-        "(the UNet is given + checkpointed as `model`):\n"
-        "  - NoiseProcess (as in t4): schedule precompute in __init__, _posterior_mean, "
-        "forward_diffusion_sample, sample_timestep.\n"
-        "  - B9 sample(model, conditions_tensor, n_samples, latent_dim, design_shape, "
-        "device): start from N(0, I) shape [n_samples, 1, *design_shape]; run the FULL "
-        "reverse denoising loop over num_timesteps using sample_timestep with "
-        "encoder_hidden_states=conditions_tensor (already shaped [n_samples, 1, n_conds]); "
-        "map the diffusion [-1, 1] range back to [0, 1] via from_diffusion_range; return "
-        "(n_samples, *design_shape) in [0, 1] (numpy array or torch tensor). latent_dim is "
-        "unused for diffusion; keep the sampler's schedule consistent with training.\n"
-        "Your architecture need NOT match the canonical engiopt model -- it is scored on "
-        "the quality of the designs your sample() produces "
-        "(via evaluate_model(eval_mode='functional')), not on state_dict match."
-    ),
-    "t5-func": (
-        "Complete the whole module from the skeleton into a working conditional diffusion "
-        "model on the target problem, AND author the B9 sample() adapter:\n"
-        "  - Implement the NoiseProcess class, the MSE noise-loss, the AdamW + "
-        "variance_schedule setup, the noise-prediction step, the draw_designs denoiser, "
-        "and wandb logging.\n"
-        "  - B9 sample(model, conditions_tensor, n_samples, latent_dim, design_shape, "
-        "device): run the reverse denoising loop from N(0, I) using sample_timestep with "
-        "encoder_hidden_states=conditions_tensor ([n_samples, 1, n_conds]), map [-1, 1] "
-        "back to [0, 1] via from_diffusion_range, return (n_samples, *design_shape) in "
-        "[0, 1].\n"
-        "  - The B1 imports/Args, B2 dataloader, and B8 checkpoint blocks are preserved. The "
-        "model is scored on the quality of the designs your sample() produces "
-        "(evaluate_model(eval_mode='functional')), not on architectural match."
-    ),
-}
 
 
 class AlgorithmSpec(TypedDict):
@@ -1113,24 +960,6 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
         # cGAN is every tool's default -- no extra wiring instruction needed, and
         # an empty string keeps the historical cGAN prompt text byte-identical.
         "tool_wiring": "",
-    },
-    "diffusion_2d_cond": {
-        "tiers": _DIFFUSION_TIERS,
-        "contracts_terse": _DIFFUSION_CONTRACTS_TERSE,
-        "contracts_verbose": _DIFFUSION_CONTRACTS_VERBOSE,
-        "preserved_hint": (
-            "including the checkpoint block (the `model` state_dict saved to "
-            "model.pth and logged as the `_model` wandb artifact)"
-        ),
-        "tool_wiring": (
-            "This task targets the `diffusion_2d_cond` algorithm. The workflow "
-            "tools default to cGAN, so you MUST thread the algorithm through "
-            "them: save your completed file with a matching stem via "
-            '`write_training_script(filename="diffusion_2d_cond_candidate.py")`, '
-            'pass `algorithm_id="diffusion_2d_cond"` to '
-            '`validate_training_script`, and pass `algorithm="diffusion_2d_cond"` '
-            "to `evaluate_model`."
-        ),
     },
 }
 
