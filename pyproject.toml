@@ -77,21 +77,16 @@ test = [
 docs = [
     "myst-parser>=2.0.0",
     "sphinx>=7.0.0",
+    # Must stay in sync with html_theme in docs/source/conf.py.
     "sphinx-book-theme>=1.0.0",
+    # Required by `make docs-watch`.
+    "sphinx-autobuild>=2021.3.14",
 ]
-all = [
-  "mypy",
-  "ruff>=0.16.0,<0.17",
-  "pre-commit",
-  "types-requests",
-  "pytest>=8.0.0",
-  "pytest-cov>=4.1.0",
-  "pytest-mock>=3.12.0",
-  "pytest-playwright>=0.6.0",
-  "sphinx>=7.0.0",
-  "sphinx-rtd-theme>=2.0.0",
-  "myst-parser>=2.0.0",
-]
+# Composed from the other extras rather than restating them. The previous hand
+# written copy had drifted: it shipped sphinx-rtd-theme while docs/source/conf.py
+# asks for sphinx_book_theme, so `pip install -e ".[all]"` produced an
+# environment where `make docs` could not build.
+all = ["engiai[dev,test,docs]"]
 
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.
