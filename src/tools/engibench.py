@@ -185,13 +185,12 @@ def create_problem(
     Create an optimization problem using EngiBench.
 
     This unified tool works with any problem type available in EngiBench.
-    Currently supported: 'beams2d', 'thermoelastic2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'thermoelastic2d', etc.)
+        problem_type: Type of problem ('beams2d', 'photonics2d')
         problem_config: Problem-specific configuration parameters (optional)
             For beams2d: {"volfrac": 0.35, "rmin": 2.0, "forcedist": 0.2}
-            For thermoelastic2d: {"volfrac": 0.3, "weight": 0.5, "rmin": 1.1}
             For photonics2d: {"lambda1": 1.2, "lambda2": 1.3, "blur_radius": 2.0}
         seed: Random seed for reproducibility (default: 0)
 
@@ -273,10 +272,10 @@ def simulate_design(  # noqa: PLR0913
     """
     Simulate a design and return its performance metrics.
 
-    Currently supported: 'beams2d', 'thermoelastic2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'thermoelastic2d', 'photonics2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d')
         design_description: Which design to simulate ("random design", "optimized design", "last design")
         seed: Random seed for reproducibility
 
@@ -286,7 +285,6 @@ def simulate_design(  # noqa: PLR0913
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
-        - weight: Objective weight for thermoelastic2d
 
         problem_config: Alternative: pass all config as a dict
 
@@ -384,7 +382,7 @@ def _build_problem_config_from_flat_params(
     normalizes them to the correct config keys.
 
     Args:
-        problem_type: Type of problem (beams2d, photonics2d, thermoelastic2d)
+        problem_type: Type of problem (beams2d, photonics2d)
         problem_config: Existing problem_config dict (may contain aliased keys)
         **kwargs: Flat parameters that may use aliases
 
@@ -476,13 +474,13 @@ def optimize_design(  # noqa: PLR0913
     Optimize a design using physics-based gradient optimization.
 
     This is the PRIMARY tool for all optimization and design tasks.
-    Currently supported: 'beams2d', 'thermoelastic2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d'.
 
     The optimized design is always saved to outputs/ directory to reduce context
     consumption. Use np.load(design_path) to load the design array.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'thermoelastic2d', 'photonics2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d')
         seed: Random seed for optimization (default: 0)
 
         Configuration parameters (pass directly OR in problem_config dict):
@@ -491,7 +489,6 @@ def optimize_design(  # noqa: PLR0913
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
-        - weight: Objective weight for thermoelastic2d
 
         problem_config: Alternative: pass all config as a dict (e.g., {"volfrac": 0.4, "rmin": 2.0})
 
@@ -790,10 +787,10 @@ def render_design(  # noqa: PLR0913
     """
     Render a design as a visual heatmap and save it as an image file.
 
-    Currently supported: 'beams2d', 'thermoelastic2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'thermoelastic2d', 'photonics2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d')
         design_description: Which design to render ("random design", "optimized design", "initial design")
         save_path: Base filename for the image (saved in outputs/ directory)
         seed: Random seed for reproducibility (None = use random seed)
@@ -804,7 +801,6 @@ def render_design(  # noqa: PLR0913
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
-        - weight: Objective weight for thermoelastic2d
 
         problem_config: Alternative: pass all config as a dict
 
@@ -930,7 +926,7 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
     source of problem specifications.
 
     Args:
-        problem_type: Type of problem ("beams2d", "thermoelastic2d", "photonics2d", etc.)
+        problem_type: Type of problem ("beams2d", "photonics2d")
             Default: "beams2d"
 
     Returns:
@@ -1004,7 +1000,7 @@ def get_dataset_info(problem_type: str = "beams2d") -> dict[str, Any]:
     and their corresponding parameters.
 
     Args:
-        problem_type: Type of problem ("beams2d", "thermoelastic2d", "photonics2d", etc.)
+        problem_type: Type of problem ("beams2d", "photonics2d")
             Default: "beams2d"
 
     Returns:

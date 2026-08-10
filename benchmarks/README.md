@@ -489,13 +489,8 @@ This is helpful for diagnosing issues and understanding agent behavior.
 
 ## Citation
 
-If you use these benchmarks in your research, please cite:
+If you use these benchmarks in your research, please cite the EngiAI paper:
+<https://arxiv.org/abs/2605.19743>
 
-```bibtex
-@software{engiai_benchmarks,
-  title = {EngiAI Benchmarks},
-  author = {Your Name},
-  year = {2024},
-  url = {https://github.com/gioelemo/EngiAI}
-}
-```
+The arXiv page carries the canonical BibTeX entry, so it is not duplicated here
+where it would drift out of sync with the paper's author list and year.

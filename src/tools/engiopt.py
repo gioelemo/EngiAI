@@ -112,7 +112,7 @@ def download_wandb_model(  # noqa: PLR0913
     then falls back to official benchmark models. No project specification needed!
 
     Args:
-        problem_id: Engineering problem identifier. Supported: "beams2d", "thermoelastic2d", "photonics2d"
+        problem_id: Engineering problem identifier. Supported: "beams2d", "photonics2d"
         algorithm: Model architecture to download. Options:
             - cgan_cnn_2d: Conditional GAN + CNN (2D) [default]
             - diffusion_2d_cond: Conditional Diffusion (2D)
@@ -532,7 +532,7 @@ def load_wandb_model(  # noqa: PLR0913
     Args:
         checkpoint_path: Path to the model checkpoint file
             (e.g., discriminator.pth, generator.pth, or model.pth for diffusion)
-        problem_id: Engineering problem identifier. Supported: "beams2d", "thermoelastic2d", "photonics2d"
+        problem_id: Engineering problem identifier. Supported: "beams2d", "photonics2d"
         algorithm: Model architecture type (default: "cgan_cnn_2d")
         model_type: Type of model to load:
             - discriminator: Load discriminator model [default] (for GANs)
@@ -1297,11 +1297,10 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
     Args:
         checkpoint_path: Path to the generator.pth checkpoint file. If None, will auto-select
             or download a model (default: None)
-        problem_id: Engineering problem identifier. Supported: "beams2d", "thermoelastic2d", "photonics2d"
+        problem_id: Engineering problem identifier. Supported: "beams2d", "photonics2d"
         algorithm: Model architecture type (default: "cgan_cnn_2d")
         conditions: List of condition dictionaries for conditional models. Each dict should have:
             For beams2d: volfrac, rmin, forcedist, overhang_constraint (bool)
-            For thermoelastic2d: volfrac, rmin, weight
             For photonics2d: lambda1, lambda2, blur_radius
             IMPORTANT: Must be a list[dict[str, float | bool]], NOT a Conditions object.
             Do NOT pass problem.conditions directly - convert to list of dicts first.
@@ -1878,7 +1877,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
     the ground truth dataset designs.
 
     Args:
-        problem_id: Engineering problem identifier. Supported: "beams2d", "thermoelastic2d", "photonics2d"
+        problem_id: Engineering problem identifier. Supported: "beams2d", "photonics2d"
         algorithm: Model architecture. Options include:
             - cgan_cnn_2d: Conditional GAN + CNN (2D) [default]
             - cgan_2d, cgan_1d, cgan_cnn_3d, cgan_vae: Other cGAN variants
