@@ -249,28 +249,6 @@ class Config:
         return os.getenv("MMORE_RAG_URL", "http://localhost:8000").rstrip("/")
 
     @property
-    def mmore_empty_rag(self) -> bool:
-        """Whether the empty-RAG control condition is active.
-
-        In this mode the RAG tools are still created and offered to the agent,
-        but retrieval returns nothing. Used to test whether the mere presence
-        of a retrieval tool changes agent behavior.
-
-        Delegates rather than re-reading the environment, so the client and
-        anything displaying status cannot disagree about which mode is active.
-        """
-        from src.tools.mmore_client import empty_rag_enabled  # noqa: PLC0415
-
-        return empty_rag_enabled()
-
-    @property
-    def mmore_min_similarity(self) -> float:
-        """Score floor applied by the agent-facing document search tool."""
-        from src.tools.mmore_client import default_min_similarity  # noqa: PLC0415
-
-        return default_min_similarity()
-
-    @property
     def mmore_enabled(self) -> bool:
         """Check if MMORE RAG system is enabled and running.
 

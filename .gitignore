@@ -72,7 +72,6 @@ instance/
 docs/_build/
 docs/build/
 docs/source/_build/
-docs/source/auto_examples/
 
 # PyBuilder
 .pybuilder/
@@ -200,23 +199,16 @@ outputs/
 
 # Chat data (user conversations)
 data/chats/
-data/conversations.db
-data/*.db
 *.db
 
 # Paper import state and logs
 data/local_import_state.json
-data/*.log
 data/connect_state.json
 data/prusa_tokens.json
 data/mmore/
 
-# Dataset generation (large files)
-data/datasets/
-
-# Benchmark evaluation results (comparison images, model outputs)
-benchmarks/evaluations/results/
-benchmarks/evaluations/plots/figures/
+# Benchmark evaluation results (comparison images, model outputs).
+# The trailing * also covers the bare directories and any suffixed variant.
 benchmarks/evaluations/results*/
 benchmarks/evaluations/plots/figures*/
 
@@ -224,7 +216,6 @@ benchmarks/evaluations/plots/figures*/
 benchmarks/problems/*/data/raw/
 benchmarks/problems/*/data/generated/
 
-# All env vars should go in root .env (already gitignored above)
 *.zip
 # Generated diagram assets (re-created by scripts/generate_*_diagram.py)
 assets/architecture_simplified.pdf
@@ -236,18 +227,17 @@ assets/deployment_full.png
 assets/design_process.pdf
 assets/design_process.png
 
-# Node.js / Custom Components
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-src/ui/components/*/frontend/build/
 papers/2508.00831v2.pdf
 papers/s00158-010-0594-7.pdf
 papers/2505.02438v1.pdf
 papers/letto/
-benchmarks/artifacts/*
 
-# Thesis sync manifest (auto-generated)
-thesis/.sync_manifest.json
 .env.bak
+
+# Entire session data. .entire/.gitignore excludes these too, but that file is
+# owned by the tool and could be rewritten; these are the backstop. Note
+# .entire/settings.json and .entire/.gitignore are deliberately tracked.
+.entire/logs/
+.entire/metadata/
+.entire/tmp/
+.entire/settings.local.json

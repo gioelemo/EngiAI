@@ -1,12 +1,19 @@
 """Training-code grid result figures for the JMD paper.
 
-Reads the calibrated grid (grid_100ep) directly and emits two paper figures:
+Reads the calibrated grid (grid_100ep) directly and emits two figures:
 
-  * ``tc_model_quality`` -- graded model_quality by tier x model (the headline
-    discrimination). Uses ``model_quality_score`` (the graded 0..1 term), NOT the
-    binary ``model_quality_passed``.
-  * ``tc_two_track`` -- canonical vs functional model_quality for T4 and T5 (the
-    functional-oracle story: GPT's T4 is rescued, its T5 collapses; Gemini flat).
+  * ``tc_model_quality_grid100`` -- graded model_quality by tier x model (the
+    headline discrimination). Uses ``model_quality_score`` (the graded 0..1 term),
+    NOT the binary ``model_quality_passed``.
+  * ``tc_two_track_grid100`` -- canonical vs functional model_quality for T4 and
+    T5 (the functional-oracle story: GPT's T4 is rescued, its T5 collapses;
+    Gemini flat).
+
+The ``_grid100`` suffix is deliberate. The figures currently in the paper,
+``tc_model_quality`` and ``tc_two_track``, are produced by
+``plot_training_code.py``; both scripts write into the same gitignored output
+directory, so the unsuffixed names are reserved for it and these two must not
+reclaim them.
 
 Styled via ``utils.setup_style`` so the fonts/colours match the paper. Run:
     python benchmarks/evaluations/plots/plot_tc_results.py
@@ -140,7 +147,7 @@ def fig_model_quality(outdir: Path) -> None:
     ax.set_xlabel("")
     ax.legend(loc="upper center", ncol=2, fontsize=6, frameon=True, title=None)
     fig.tight_layout()
-    save_figure(fig, "tc_model_quality.png", outdir)
+    save_figure(fig, "tc_model_quality_grid100.png", outdir)
     plt.close(fig)
 
 
@@ -184,7 +191,7 @@ def fig_two_track(outdir: Path) -> None:
         fontsize=6,
     )
     fig.tight_layout()
-    save_figure(fig, "tc_two_track.png", outdir)
+    save_figure(fig, "tc_two_track_grid100.png", outdir)
     plt.close(fig)
 
 
@@ -197,7 +204,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     fig_model_quality(OUT)
     fig_two_track(OUT)
-    print("wrote tc_model_quality + tc_two_track to", OUT)
+    print("wrote tc_model_quality_grid100 + tc_two_track_grid100 to", OUT)
 
 
 if __name__ == "__main__":

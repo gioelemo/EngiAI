@@ -151,10 +151,19 @@ conda activate engiai
 #### Step 4: Install Dependencies
 
 ```bash
-pip install -e .[dev]
+pip install -e ".[dev,test]"
 ```
 
-This installs the package in editable mode along with all dependencies from `pyproject.toml`.
+This installs the package in editable mode along with all dependencies from
+`pyproject.toml`. The `dev` extra brings the lint and type-check tooling, `test`
+brings the pytest runner; quote the argument so zsh does not glob the brackets.
+
+```{note}
+`.[all]` is defined as `engiai[dev,test,docs]`, a PEP 508 self-reference, so it
+needs pip 21.2 or newer (`pip install --upgrade pip`). uv resolves it too. Any
+pip recent enough to install this project already qualifies; the note is here
+only for very old environments.
+```
 
 #### Step 5: Install Pre-commit Hooks
 

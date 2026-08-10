@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import NoReturn
 
 import matplotlib
 
@@ -908,12 +909,67 @@ def fig_tier_explainer(
 
 
 # --------------------------------------------------------------------------- #
+_PLACEHOLDER_MODEL_DIRS = {"test", "example", "dummy"}
+_GRID_ENV_VAR = "TC_RESULTS_MODELS"
+
+
+def _example_grid() -> Path:
+    return Path(__file__).parent.parent / "results" / "grid_100ep" / "models"
+
+
+def _refuse(reason: str) -> NoReturn:
+    raise SystemExit(
+        f"Refusing to plot: {reason}\n"
+        f"This script writes the paper's figure filenames "
+        f"(tc_model_quality, tc_two_track) into a gitignored directory, so the "
+        f"grid must be chosen deliberately:\n\n"
+        f"    {_GRID_ENV_VAR}={_example_grid()} \\\n"
+        f"        python {Path(__file__).name}\n"
+    )
+
+
+def _require_deliberate_grid() -> None:
+    """Refuse to render the paper's figure filenames from an unintended grid.
+
+    Structural, not name-based: the grid must be chosen explicitly via
+    ``TC_RESULTS_MODELS`` and must exist and contain model directories. The
+    default, ``results/models``, is a scratch tree -- in a normal checkout a
+    single data file and a model directory literally named ``test`` -- and
+    rendering it still produced the paper's filenames, into a gitignored
+    directory where nothing would flag that the contents were meaningless.
+
+    The placeholder-name check below is a convenience on top: it catches an
+    explicitly-set path that still points at a scratch tree, and names why.
+    """
+    if not os.environ.get(_GRID_ENV_VAR, "").strip():
+        _refuse(
+            f"{_GRID_ENV_VAR} is unset or empty, so the grid defaulted to "
+            f"{RESULTS_MODELS}, which is a scratch tree."
+        )
+    if not RESULTS_MODELS.exists():
+        _refuse(f"{RESULTS_MODELS} does not exist.")
+    model_dirs = sorted(d for d in RESULTS_MODELS.iterdir() if d.is_dir())
+    if not model_dirs:
+        _refuse(f"{RESULTS_MODELS} contains no model directories.")
+    placeholders = sorted(
+        d.name for d in model_dirs if d.name in _PLACEHOLDER_MODEL_DIRS
+    )
+    if placeholders:
+        _refuse(
+            f"{RESULTS_MODELS} holds placeholder model dir(s): "
+            f"{', '.join(placeholders)}."
+        )
+
+
 def main() -> None:
+    _require_deliberate_grid()
     df = load_trials()
     cells = load_cells()
     if df.empty:
-        print("No training_code grid data found under", RESULTS_MODELS)
-        return
+        # Not just "nothing to do": the grid was chosen explicitly, so an empty
+        # load means it was the wrong one. Refusing keeps a stale set of paper
+        # figures in the output directory from being read as current.
+        _refuse(f"no training_code grid data found under {RESULTS_MODELS}.")
     outdir = _out_dir()
     print(
         f"Loaded {len(df)} trials across "

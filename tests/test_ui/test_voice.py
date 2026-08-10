@@ -16,19 +16,6 @@ import base64
 
 import pytest
 
-from src.ui.database import DatabaseManager
-
-# ============================================================================
-# FIXTURES
-# ============================================================================
-
-
-@pytest.fixture
-def db_manager():
-    """Create an in-memory SQLite database for testing."""
-    return DatabaseManager(database_url="sqlite:///:memory:")
-
-
 # ============================================================================
 # DATABASE VOICE PROVIDER TESTS
 # ============================================================================

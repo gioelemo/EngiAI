@@ -421,16 +421,6 @@ def test_get_active_jobs_summary_default_host(mock_hpc_connection, _mock_config)
 
 
 # ============================================================================
-# GENERATE SLURM SCRIPT WITH NOTIFICATIONS TESTS
-# ============================================================================
-
-
-@pytest.mark.unit
-def test_generate_script_add_notifications(tmp_path):
-    """Test adding email notifications to a script."""
-
-
-# ============================================================================
 # EDGE CASES AND INTEGRATION
 # ============================================================================
 

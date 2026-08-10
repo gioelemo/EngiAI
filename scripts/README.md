@@ -83,17 +83,41 @@ The following scripts live in this directory but are not detailed above. Run eac
 **Diagrams & figures:**
 - `generate_design_process_diagram.py` — design-process flow diagram
 - `generate_deployment_diagram.py`, `generate_deployment_diagram_en.py` — deployment topology diagrams
-- `generate_raw_scores_table.py` — LaTeX table of raw benchmark scores
 - `ahp_design_weights.py` — AHP weight computation for the design-quality scorer
 - `ahp_training_code_weights.py` — AHP weight computation for the training-code composite (Eq. A5)
 
-**Thesis / paper sync** (driven by `make sync-thesis*` / `make sync-paper-revision*`):
-- `sync_thesis.py` — sync figures, tables, and prompts into the `thesis` submodule
-- `sync_paper.py` — sync prompts into the `paper-revision` submodule
+**Paper sync** (driven by `make sync-paper` / `make sync-paper-dry-run`):
+- `sync_paper.py` — sync prompts into the JMD paper submodule; the config
+  (`scripts/sync_config_jmd.yaml`) selects the target paper and prompt groups
+
+**arXiv build** (no make target — do not run without reading this):
+- `build_arxiv.py` — generated the arXiv version by extracting the abstract and
+  body from the IDETC revision and injecting them into `EngiAI---arXiv/main.tex`
+  between marker comments.
+
+  It cannot run today. Its config, `EngiAI---arXiv/arxiv_build_config.yaml`,
+  reads the source paper, figures, tables and `references.bib` from
+  `paper-revision/`, which was removed with that private submodule in `a77afd2`.
+
+  `EngiAI---arXiv` is **hand-maintained** now, and its `main.tex` still carries
+  the `BEGIN/END ABSTRACT` and `BEGIN/END BODY` markers. Edits made directly in
+  the submodule since the split — the abstract wording in `cebfa47`, the `\rev`
+  no-op in `0bfb556`, the author block in `7fd39ad`, the figure widths in
+  `bc16e21` and `e509fa1` — sit inside or around those regions and **would be
+  overwritten by a rebuild**. Repointing the config at the JMD paper would also
+  change which paper gets posted, from the conference version to the journal
+  one.
+
+  The script is kept as the starting point should a journal-version arXiv
+  posting ever be wanted; that would need a fresh config and a re-check of the
+  hand edits above.
 
 **Paper import & MMORE management:**
 - `upload_url_to_mmore.py` — upload a URL-hosted paper to the MMORE RAG service
-- `test_url_upload.py` — smoke-test URL upload path
+- `smoke_url_upload.py` — operator smoke check for the URL upload path. Run by
+  hand (`python scripts/smoke_url_upload.py`); its last check uploads a real
+  document to whatever MMORE instance the environment points at, so it is
+  deliberately not named `test_*` and is not part of the test suite
 
 ---
 

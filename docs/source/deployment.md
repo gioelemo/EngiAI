@@ -244,10 +244,17 @@ docker-compose up -d
 ### Data Persistence
 
 The application stores data in:
-- **Database**: PostgreSQL volume `postgres_data`
+- **Database**: PostgreSQL volume `postgres_data` (named `engiai_postgres_data`)
 - **Conversations**: `./data/conversations.db` (if using SQLite)
 - **Papers**: `./data/` directory
 - **Outputs**: `./outputs/` directory
+
+```{warning}
+`docker compose down -v` **deletes** the `engiai_postgres_data` volume and with
+it the whole conversation history. Use a plain `docker compose down` (or
+`make docker-down`) to stop the stack; pass `-v` only when you intend to wipe
+the database. Back up first — see below.
+```
 
 ### Backup Data
 

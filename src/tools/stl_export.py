@@ -51,8 +51,8 @@ for _required in ("xeltofab", "trimesh", "scipy"):
 def __getattr__(name: str) -> Any:
     """Lazily resolve the ``trimesh`` re-export (PEP 562).
 
-    This serves *attribute access on the module object* only --
-    ``src.tools.stl_export.trimesh`` from outside, and the tests that patch it.
+    This serves *attribute access on the module object* only, i.e.
+    ``src.tools.stl_export.trimesh`` from outside the module.
     It is not consulted for a bare ``trimesh`` name used inside this file: PEP
     562 hooks module attribute lookup, not global name resolution.
 

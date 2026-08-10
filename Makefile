@@ -1,11 +1,24 @@
-.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-thesis sync-thesis-figures sync-thesis-tables sync-thesis-prompts sync-thesis-dry-run sync-thesis-commit sync-paper sync-paper-dry-run sync-paper-revision sync-paper-revision-dry-run build-arxiv build-arxiv-dry-run
+# Every target is phony (none produces a file of its own name). Keep this list
+# as the single declaration -- per-target .PHONY lines further down drifted out
+# of sync with the targets they were meant to cover.
+.PHONY: help install test test-fast test-cov lint format \
+        clean clean-outputs clean-all \
+        run-ui run-mcp prusa-login \
+        docker-up docker-down docker-restart \
+        docker-rebuild docker-rebuild-chatbot docker-rebuild-prusa \
+        mmore-rebuild mmore-image-info test-mmore-live \
+        mmore-eval-up mmore-eval-down mmore-eval-rebuild \
+        mmore-eval-logs mmore-eval-status mmore-eval-run \
+        mmore-index mmore-index-eval mmore-index-verify \
+        docs docs-api docs-watch docs-serve docs-clean install-docs \
+        check-all sync-paper sync-paper-dry-run
 
 help:  ## Show this help message
 	@echo "Available commands:"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
-install:  ## Install dependencies
-	pip install -e .[dev]
+install:  ## Install dependencies (dev tooling + test runner)
+	pip install -e ".[dev,test]"
 
 test:  ## Run all tests
 	pytest
@@ -19,6 +32,7 @@ test-cov:  ## Run tests with coverage report
 
 lint:  ## Check code quality with ruff and mypy
 	ruff check .
+	ruff format --check .
 	mypy .
 
 format:  ## Format code with ruff
@@ -37,11 +51,11 @@ clean-outputs:  ## Clean all files in the outputs folder
 	rm -rf outputs/*
 	@echo "✓ Outputs folder cleaned"
 
-clean-results:  ## Clean all files in the results folder
-	rm -rf results/*
-	@echo "✓ Results folder cleaned"
-
-clean-all: clean clean-outputs clean-results  ## Clean everything (cache, outputs, and results)
+# There is deliberately no clean-results target. The only results tree is
+# benchmarks/evaluations/results/, ~103 MB of extracted grid data behind the
+# JMD figures and tables, and it is gitignored — an rm -rf there is not
+# recoverable. Delete specific run directories by hand instead.
+clean-all: clean clean-outputs  ## Clean everything (cache and outputs)
 	@echo "✓ Full cleanup complete"
 
 run-ui:  ## Start the Streamlit UI
@@ -94,7 +108,7 @@ docker-rebuild-prusa:  ## Rebuild only the Prusa MCP server
 	./docker-compose-wrapper.sh up -d --build prusa-mcp-server
 
 docker-restart:  ## Restart Docker services without rebuilding
-	docker-compose restart
+	./docker-compose-wrapper.sh restart
 
 # MMORE RAG Evaluation (runs in parallel with main services)
 #
@@ -144,27 +158,22 @@ mmore-image-info:  ## Show the pinned MMORE image's digest and architectures
 test-mmore-live:  ## Run the live MMORE contract test (requires a running service)
 	MMORE_LIVE_TESTS=true pytest tests/integration/test_mmore_live.py -v
 
-# Build documentation
-.PHONY: docs
-docs:
+docs:  ## Build the documentation (regenerates docs/source/api/*.rst)
 	python docs/generate_api_docs.py
 	cd docs && $(MAKE) dirhtml
 
-# Generate API documentation only
-.PHONY: docs-api
 docs-api:  ## Generate API documentation from source code
 	python docs/generate_api_docs.py
 
-# Serve documentation with live reload (recommended for development)
-.PHONY: docs-watch
-docs-watch:
+docs-watch:  ## Build docs and rebuild on change (recommended for development)
 	python docs/generate_api_docs.py
 	sphinx-autobuild -b dirhtml docs/source docs/build/dirhtml
 
-# Serve documentation locally
-.PHONY: docs-serve
-docs-serve:
-	cd docs/build/dirhtml && python -m http.server 8001
+# Port 8001 collides with the mmore-rag-eval service (docker-compose.yml:128).
+# Stop that service, or override: make docs-serve DOCS_PORT=8002
+DOCS_PORT ?= 8001
+docs-serve:  ## Serve the built docs locally (DOCS_PORT, default 8001)
+	cd docs/build/dirhtml && python -m http.server $(DOCS_PORT)
 
 docs-clean:  ## Clean documentation build files
 	cd docs && $(MAKE) clean
@@ -175,35 +184,15 @@ install-docs:  ## Install documentation dependencies
 check-all: lint test  ## Run all checks (lint + test)
 	@echo "\n✓ All checks passed!"
 
-# Thesis sync targets
-sync-thesis:  ## Sync all content (figures, tables, prompts) to thesis submodule
-	python scripts/sync_thesis.py --all
+# Paper sync targets
+#
+# The config is passed explicitly. sync_paper.py rewrites lstlisting blocks in
+# the paper submodule in place, so the target paper must never be implicit.
+sync-paper:  ## Sync prompts into the JMD paper submodule
+	python scripts/sync_paper.py --prompts --config scripts/sync_config_jmd.yaml
 
-sync-thesis-figures:  ## Sync only figures to thesis submodule
-	python scripts/sync_thesis.py --figures
+sync-paper-dry-run:  ## Preview what would be synced into the JMD paper submodule
+	python scripts/sync_paper.py --prompts --dry-run --config scripts/sync_config_jmd.yaml
 
-sync-thesis-tables:  ## Sync only tables to thesis submodule
-	python scripts/sync_thesis.py --tables
-
-sync-thesis-prompts:  ## Sync only prompts to thesis submodule
-	python scripts/sync_thesis.py --prompts
-
-sync-thesis-dry-run:  ## Preview what would be synced (no changes)
-	python scripts/sync_thesis.py --all --dry-run
-
-sync-thesis-commit:  ## Sync all content and auto-commit in thesis submodule
-	python scripts/sync_thesis.py --all --auto-commit
-
-# Paper revision sync targets
-sync-paper-revision:  ## Sync prompts to paper revision submodule
-	python scripts/sync_paper.py --prompts --config paper-revision/paper_revision_sync_config.yaml
-
-sync-paper-revision-dry-run:  ## Preview what would be synced to paper revision
-	python scripts/sync_paper.py --prompts --dry-run --config paper-revision/paper_revision_sync_config.yaml
-
-# arXiv build targets
-build-arxiv:  ## Generate the arXiv version from the IDETC revision
-	python scripts/build_arxiv.py
-
-build-arxiv-dry-run:  ## Preview what would be generated for the arXiv version
-	python scripts/build_arxiv.py --dry-run
+# No arXiv build targets: EngiAI---arXiv is hand-maintained now. See
+# scripts/README.md under "arXiv build" before running scripts/build_arxiv.py.

@@ -68,7 +68,7 @@ If you haven't already, set up the conda environment:
 # Or manually
 conda create -n engiai python=3.13 -y
 conda activate engiai
-pip install -e .[dev]
+pip install -e ".[dev,test]"
 pre-commit install
 ```
 

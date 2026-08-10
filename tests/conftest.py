@@ -18,26 +18,12 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 
 def pytest_configure(config):
-    """Configure custom pytest markers and settings."""
-    # Register custom markers
-    config.addinivalue_line(
-        "markers", "slow: marks tests as slow (deselect with '-m \"not slow\"')"
-    )
-    config.addinivalue_line("markers", "unit: marks tests as unit tests")
-    config.addinivalue_line("markers", "integration: marks tests as integration tests")
-    config.addinivalue_line(
-        "markers",
-        "requires_api: marks tests that require real API keys (skip in CI)",
-    )
-    config.addinivalue_line(
-        "markers",
-        "smoke: marks tests as smoke tests (quick sanity checks)",
-    )
-    config.addinivalue_line(
-        "markers",
-        "e2e: Full-browser Playwright tests (require a running Streamlit server)",
-    )
+    """Configure pytest settings.
 
+    Markers are declared in ``pyproject.toml`` under
+    ``[tool.pytest.ini_options] markers``; re-registering them here would
+    duplicate that list and let the two drift.
+    """
     # Filter known warnings from async test mocking
     config.addinivalue_line(
         "filterwarnings",
