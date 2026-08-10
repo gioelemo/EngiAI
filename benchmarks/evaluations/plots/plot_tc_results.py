@@ -1,12 +1,19 @@
 """Training-code grid result figures for the JMD paper.
 
-Reads the calibrated grid (grid_100ep) directly and emits two paper figures:
+Reads the calibrated grid (grid_100ep) directly and emits two figures:
 
-  * ``tc_model_quality`` -- graded model_quality by tier x model (the headline
-    discrimination). Uses ``model_quality_score`` (the graded 0..1 term), NOT the
-    binary ``model_quality_passed``.
-  * ``tc_two_track`` -- canonical vs functional model_quality for T4 and T5 (the
-    functional-oracle story: GPT's T4 is rescued, its T5 collapses; Gemini flat).
+  * ``tc_model_quality_grid100`` -- graded model_quality by tier x model (the
+    headline discrimination). Uses ``model_quality_score`` (the graded 0..1 term),
+    NOT the binary ``model_quality_passed``.
+  * ``tc_two_track_grid100`` -- canonical vs functional model_quality for T4 and
+    T5 (the functional-oracle story: GPT's T4 is rescued, its T5 collapses;
+    Gemini flat).
+
+The ``_grid100`` suffix is deliberate. The figures currently in the paper,
+``tc_model_quality`` and ``tc_two_track``, are produced by
+``plot_training_code.py``; both scripts write into the same gitignored output
+directory, so the unsuffixed names are reserved for it and these two must not
+reclaim them.
 
 Styled via ``utils.setup_style`` so the fonts/colours match the paper. Run:
     python benchmarks/evaluations/plots/plot_tc_results.py

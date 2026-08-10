@@ -97,7 +97,11 @@ def test_something():
         # test code
 ```
 
-Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.requires_api`
+Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
+
+These are the only registered markers (`[tool.pytest.ini_options] markers` in
+`pyproject.toml`). `--strict-markers` is on, so applying any other marker makes
+collection fail.
 
 ## Configuration
 

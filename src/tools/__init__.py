@@ -37,7 +37,7 @@ from src.tools.stl_export import convert_design_to_stl
 #
 # This narrows the package's public surface only. It does NOT disable the
 # tools: engineering_agent.py imports all three straight from the submodules
-# (:11-25) and binds them in get_engineering_tools (:64, :65, :72), so the
+# (:11-25) and binds them in EngineeringAgent._create_tools (:64, :65, :72), so the
 # agent offers them exactly like the rest. Earlier comments here claimed they
 # were "disabled to reduce LLM context", which was wrong in a way worth being
 # explicit about -- acting on it by unbinding them in the agent would change
