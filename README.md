@@ -86,4 +86,4 @@ tests/        # unit and integration tests
 
 - [Troubleshooting guide](docs/source/troubleshooting.md)
 - [GitHub Issues](https://github.com/gioelemo/EngiAI/issues)
-- Container logs: `docker compose logs -f`
+- Container logs: `./docker-compose-wrapper.sh logs -f`

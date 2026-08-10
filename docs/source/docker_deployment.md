@@ -14,7 +14,7 @@ This guide explains how to deploy the EngiAI chatbot using Docker on Windows Ser
    - Runs from the official upstream image, pinned in `docker-compose.yml`,
      through a small local layer (`services/mmore/Dockerfile`) that carries
      four fixes v2.0.0 needs before it will start. Nothing to clone and no
-     patches to apply: `docker compose up -d` pulls the base and builds it.
+     patches to apply: `./docker-compose-wrapper.sh up -d` pulls the base and builds it.
    - Default URL: `http://localhost:8000`; override with `MMORE_RAG_URL` in `.env`
    - Override the image with `MMORE_IMAGE`. See `services/mmore/README.md`
      before bumping the pin.
@@ -62,12 +62,12 @@ These services run as separate containers/processes and the EngiAI connects to t
 
 5. **View logs**:
    ```bash
-   docker-compose logs -f chatbot
+   ./docker-compose-wrapper.sh logs -f chatbot
    ```
 
 6. **Stop the application**:
    ```bash
-   docker-compose down
+   ./docker-compose-wrapper.sh down
    ```
 
 ### Option 2: Using Docker CLI
@@ -220,7 +220,7 @@ If your SSH key is protected with a passphrase, you need to use SSH agent forwar
 
 2. **Start the container** (the SSH agent socket is automatically mounted):
    ```bash
-   docker-compose up -d
+   ./docker-compose-wrapper.sh up -d
    ```
 
 3. **The container will use your host's SSH agent** - no passphrase required!
@@ -275,7 +275,7 @@ docker run -p 8080:8501 ...  # Access on http://localhost:8080
 
 ```bash
 # Using Docker Compose
-docker-compose logs -f chatbot
+./docker-compose-wrapper.sh logs -f chatbot
 
 # Using Docker CLI
 docker logs -f engiai
@@ -285,7 +285,7 @@ docker logs -f engiai
 
 ```bash
 # Using Docker Compose
-docker-compose restart
+./docker-compose-wrapper.sh restart
 
 # Using Docker CLI
 docker restart engiai
@@ -304,11 +304,11 @@ curl http://localhost:8501/_stcore/health
 1. **Pull latest code** from your repository
 2. **Rebuild the image**:
    ```bash
-   docker-compose build
+   ./docker-compose-wrapper.sh build
    ```
 3. **Restart the container**:
    ```bash
-   docker-compose up -d
+   ./docker-compose-wrapper.sh up -d
    ```
 
 ## Security Best Practices

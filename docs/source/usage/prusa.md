@@ -296,7 +296,7 @@ streamlit run src/ui/streamlit_app.py
 **Check MCP server is running**:
 ```bash
 # Docker
-docker-compose ps prusa-mcp-server
+./docker-compose-wrapper.sh ps prusa-mcp-server
 
 # Test endpoint
 curl http://localhost:8765/sse

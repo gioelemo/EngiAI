@@ -199,33 +199,33 @@ New-NetFirewallRule -DisplayName "EngiAI" -Direction Inbound -LocalPort 8501 -Pr
 
 ```bash
 # View all logs
-docker-compose logs
+./docker-compose-wrapper.sh logs
 
 # View specific service logs
-docker-compose logs chatbot
-docker-compose logs prusa-mcp-server
+./docker-compose-wrapper.sh logs chatbot
+./docker-compose-wrapper.sh logs prusa-mcp-server
 
 # Follow logs in real-time
-docker-compose logs -f
+./docker-compose-wrapper.sh logs -f
 ```
 
 ### Stop the Application
 
 ```bash
-docker-compose down
+./docker-compose-wrapper.sh down
 ```
 
 ### Restart the Application
 
 ```bash
-docker-compose restart
+./docker-compose-wrapper.sh restart
 ```
 
 ### Update the Application
 
 ```bash
 # Stop the current version
-docker-compose down
+./docker-compose-wrapper.sh down
 
 # Pull/extract new version
 cd ~/deployments
@@ -236,8 +236,8 @@ cd engiai-new
 cp ../engiai/.env .
 
 # Rebuild and start
-docker-compose build
-docker-compose up -d
+./docker-compose-wrapper.sh build
+./docker-compose-wrapper.sh up -d
 ```
 
 ## Persistence and Backups
@@ -286,7 +286,7 @@ tar -xzf data-backup-20250117.tar.gz
 
 Check logs:
 ```bash
-docker-compose logs
+./docker-compose-wrapper.sh logs
 ```
 
 ### Network Issues
@@ -301,8 +301,8 @@ docker network inspect engiai_engiai
 
 Restart all services:
 ```bash
-docker-compose down
-docker-compose up -d
+./docker-compose-wrapper.sh down
+./docker-compose-wrapper.sh up -d
 ```
 
 ### WSL Memory Issues
@@ -404,8 +404,8 @@ After=docker.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/home/your-user/deployments/engiai
-ExecStart=/usr/bin/docker-compose up -d
-ExecStop=/usr/bin/docker-compose down
+ExecStart=/home/your-user/deployments/engiai/docker-compose-wrapper.sh up -d
+ExecStop=/home/your-user/deployments/engiai/docker-compose-wrapper.sh down
 User=your-user
 
 [Install]

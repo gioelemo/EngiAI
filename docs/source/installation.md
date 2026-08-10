@@ -73,13 +73,13 @@ Access the UI at: **http://localhost:8501**
 
 Check containers are running:
 ```bash
-docker-compose ps
+./docker-compose-wrapper.sh ps
 ```
 
 #### 6. View Logs
 
 ```bash
-docker-compose logs -f chatbot
+./docker-compose-wrapper.sh logs -f chatbot
 ```
 
 ### Benefits of Docker
@@ -243,7 +243,7 @@ lsof -i :8501
 #### Container won't start
 ```bash
 # Check logs
-docker-compose logs -f chatbot
+./docker-compose-wrapper.sh logs -f chatbot
 
 # Common causes:
 # - Missing API keys in .env
