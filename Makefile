@@ -1,4 +1,17 @@
-.PHONY: help install test lint format clean run-ui docs docs-serve docs-clean mmore-index mmore-index-eval mmore-index-verify mmore-rebuild mmore-image-info test-mmore-live mmore-eval-up mmore-eval-down mmore-eval-rebuild mmore-eval-logs mmore-eval-status mmore-eval-run sync-paper sync-paper-dry-run
+# Every target is phony (none produces a file of its own name). Keep this list
+# as the single declaration -- per-target .PHONY lines further down drifted out
+# of sync with the targets they were meant to cover.
+.PHONY: help install test test-fast test-cov lint format \
+        clean clean-outputs clean-all \
+        run-ui run-mcp prusa-login \
+        docker-up docker-down docker-restart \
+        docker-rebuild docker-rebuild-chatbot docker-rebuild-prusa \
+        mmore-rebuild mmore-image-info test-mmore-live \
+        mmore-eval-up mmore-eval-down mmore-eval-rebuild \
+        mmore-eval-logs mmore-eval-status mmore-eval-run \
+        mmore-index mmore-index-eval mmore-index-verify \
+        docs docs-api docs-watch docs-serve docs-clean install-docs \
+        check-all sync-paper sync-paper-dry-run
 
 help:  ## Show this help message
 	@echo "Available commands:"
@@ -19,6 +32,7 @@ test-cov:  ## Run tests with coverage report
 
 lint:  ## Check code quality with ruff and mypy
 	ruff check .
+	ruff format --check .
 	mypy .
 
 format:  ## Format code with ruff
@@ -94,7 +108,7 @@ docker-rebuild-prusa:  ## Rebuild only the Prusa MCP server
 	./docker-compose-wrapper.sh up -d --build prusa-mcp-server
 
 docker-restart:  ## Restart Docker services without rebuilding
-	docker-compose restart
+	./docker-compose-wrapper.sh restart
 
 # MMORE RAG Evaluation (runs in parallel with main services)
 #
@@ -144,27 +158,22 @@ mmore-image-info:  ## Show the pinned MMORE image's digest and architectures
 test-mmore-live:  ## Run the live MMORE contract test (requires a running service)
 	MMORE_LIVE_TESTS=true pytest tests/integration/test_mmore_live.py -v
 
-# Build documentation
-.PHONY: docs
-docs:
+docs:  ## Build the documentation (regenerates docs/source/api/*.rst)
 	python docs/generate_api_docs.py
 	cd docs && $(MAKE) dirhtml
 
-# Generate API documentation only
-.PHONY: docs-api
 docs-api:  ## Generate API documentation from source code
 	python docs/generate_api_docs.py
 
-# Serve documentation with live reload (recommended for development)
-.PHONY: docs-watch
-docs-watch:
+docs-watch:  ## Build docs and rebuild on change (recommended for development)
 	python docs/generate_api_docs.py
 	sphinx-autobuild -b dirhtml docs/source docs/build/dirhtml
 
-# Serve documentation locally
-.PHONY: docs-serve
-docs-serve:
-	cd docs/build/dirhtml && python -m http.server 8001
+# Port 8001 collides with the mmore-rag-eval service (docker-compose.yml:128).
+# Stop that service, or override: make docs-serve DOCS_PORT=8002
+DOCS_PORT ?= 8001
+docs-serve:  ## Serve the built docs locally (DOCS_PORT, default 8001)
+	cd docs/build/dirhtml && python -m http.server $(DOCS_PORT)
 
 docs-clean:  ## Clean documentation build files
 	cd docs && $(MAKE) clean
