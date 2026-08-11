@@ -39,6 +39,7 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa
     DEFAULT_ALGORITHM,
     TRAINING_CODE_STYLES,
 )
+from benchmarks.shared.problem_registry import list_problems  # noqa: E402
 from config import config  # noqa: E402
 
 # Results root for agent eval CSVs. EVAL_RESULTS_BASE_DIR lets a throwaway / smoke
@@ -214,6 +215,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915
     parser.add_argument(
         "--problem",
         default="hpc_train_beams2d",
+        choices=list_problems(),
         help="Problem type (default: hpc_train_beams2d)",
     )
     parser.add_argument(

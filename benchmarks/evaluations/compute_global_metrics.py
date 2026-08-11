@@ -33,7 +33,10 @@ from benchmarks.shared.metrics import (  # noqa: E402
     mmd,
     optimality_gap,
 )
-from benchmarks.shared.problem_registry import get_problem_config  # noqa: E402
+from benchmarks.shared.problem_registry import (  # noqa: E402
+    get_problem_config,
+    list_problems,
+)
 from benchmarks.shared.utils import get_hf_dataset  # noqa: E402
 from config import config  # noqa: E402
 
@@ -348,7 +351,8 @@ def main() -> None:  # noqa: PLR0912, PLR0915
     parser.add_argument(
         "--problem",
         required=True,
-        help="Problem type (beams2d, photonics2d, thermoelastic2d)",
+        choices=list_problems(),
+        help="Problem type",
     )
     parser.add_argument(
         "--prompt-style",

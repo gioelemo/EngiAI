@@ -38,6 +38,7 @@ from benchmarks.evaluations.plots.utils import (
     save_figure,
     setup_style,
 )
+from benchmarks.shared.problem_registry import list_problems
 from benchmarks.shared.scorers.rag_scorer import (
     COMPONENT_WEIGHTS_DOUBLE,
     COMPONENT_WEIGHTS_RMIN,
@@ -920,7 +921,7 @@ if __name__ == "__main__":
     )
 
     parser = argparse.ArgumentParser(description="Generate RAG evaluation plots")
-    parser.add_argument("--problem", default="rag_beams2d")
+    parser.add_argument("--problem", default="rag_beams2d", choices=list_problems())
     parser.add_argument("--prompt-style", default="rag-eval")
     parser.add_argument("--rag-status", default=None)
     args = parser.parse_args()

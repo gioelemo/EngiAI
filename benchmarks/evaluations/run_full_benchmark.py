@@ -30,7 +30,7 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa
     DEFAULT_ALGORITHM,
     TRAINING_CODE_STYLES,
 )
-from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
+from benchmarks.shared.problem_registry import PROBLEMS, list_problems  # noqa: E402
 from config import config  # noqa: E402
 from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 
@@ -147,7 +147,7 @@ def main() -> None:  # noqa: PLR0915
         "--problem",
         type=str,
         default="beams2d",
-        choices=list(PROBLEMS.keys()),
+        choices=list_problems(),
         help="Problem type to evaluate (default: beams2d)",
     )
     parser.add_argument(

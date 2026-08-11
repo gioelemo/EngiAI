@@ -19,6 +19,12 @@ from pathlib import Path
 
 import numpy as np
 
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from benchmarks.shared.problem_registry import list_problems  # noqa: E402
+
 # ── Configuration ────────────────────────────────────────────────────────────
 
 # Threshold for switching to tighter table formatting (footnotesize + reduced tabcolsep)
@@ -449,7 +455,9 @@ def main():
     parser = argparse.ArgumentParser(
         description="Generate LaTeX summary table from evaluation results"
     )
-    parser.add_argument("--problem", required=True, help="Problem (beams2d)")
+    parser.add_argument(
+        "--problem", required=True, choices=list_problems(), help="Problem"
+    )
     parser.add_argument(
         "--rag-status",
         default="no_rag",

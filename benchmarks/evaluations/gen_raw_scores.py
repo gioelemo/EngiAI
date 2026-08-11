@@ -32,6 +32,7 @@ from benchmarks.evaluations.generate_latex_table import (  # noqa: E402
     STYLE_LABELS,
     STYLE_ORDER,
 )
+from benchmarks.shared.problem_registry import list_problems  # noqa: E402
 
 # (design_data field, column header). Booleans (connected_design, is_watertight)
 # map True/False -> 1/0; None is dropped, so an all-None cell renders "---".
@@ -144,7 +145,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--problem", required=True, help="beams2d | photonics2d")
+    parser.add_argument(
+        "--problem", required=True, choices=list_problems(), help="Problem"
+    )
     parser.add_argument(
         "--results-dir",
         type=Path,

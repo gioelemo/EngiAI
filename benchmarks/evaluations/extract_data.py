@@ -24,7 +24,10 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa
     DEFAULT_ALGORITHM,
     TRAINING_CODE_STYLES,
 )
-from benchmarks.shared.problem_registry import get_problem_config  # noqa: E402
+from benchmarks.shared.problem_registry import (  # noqa: E402
+    get_problem_config,
+    list_problems,
+)
 from benchmarks.shared.scorers.rag_scorer import RAG_OUTPUT_FIELDS  # noqa: E402
 from config import config  # noqa: E402
 
@@ -1179,7 +1182,9 @@ def main():
         default=None,
         help="Model ID (openai:gpt-5.1). Defaults to config.llm_model",
     )
-    parser.add_argument("--problem", required=True, help="Problem (beams2d)")
+    parser.add_argument(
+        "--problem", required=True, choices=list_problems(), help="Problem"
+    )
     parser.add_argument(
         "--algorithm",
         default=DEFAULT_ALGORITHM,

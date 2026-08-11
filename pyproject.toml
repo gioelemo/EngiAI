@@ -69,7 +69,12 @@ dev = [
   "types-requests",
 ]
 test = [
-  "pytest>=8.0.0",
+  # >=9.0: `strict_markers` / `strict_config` only exist as ini options from
+  # pytest 9. On 8.x they are unknown keys (warning, no enforcement) while the
+  # `--strict-markers` addopts form -- inert on 9.x -- is what works instead.
+  # The two forms are mutually exclusive across that boundary, so the floor has
+  # to match the form declared in [tool.pytest.ini_options] below.
+  "pytest>=9.0.0",
   "pytest-cov>=4.1.0",
   "pytest-mock>=3.12.0",
   "pytest-playwright>=0.6.0",
@@ -229,10 +234,15 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = [
     "-ra",
-    "--strict-markers",
-    "--strict-config",
     "--showlocals",
 ]
+# Declared as ini keys, NOT as "--strict-markers"/"--strict-config" in addopts.
+# On pytest 9.0.3 the addopts form is silently inert: it sets `option.strict_markers`
+# but the collection-time check reads `getini("strict_markers")`, which stays unset,
+# so an unregistered marker only warns and the test still passes. Typed on the
+# command line both flags do error, which is what made this easy to miss.
+strict_markers = true
+strict_config = true
 markers = [
     "unit: Unit tests (fast, isolated)",
     "integration: Integration tests (multiple components)",

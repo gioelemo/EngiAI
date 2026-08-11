@@ -105,10 +105,16 @@ other six agent modules inherit it through `BaseAgent`, so
 Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
 
 These are the only registered markers (`[tool.pytest.ini_options] markers` in
-`pyproject.toml`). Note that `--strict-markers` is set in `addopts` but does
-**not** take effect there on the resolved pytest (9.0.3) — an unregistered
-marker only warns and the test still passes. Run `pytest --strict-markers`
-explicitly to catch a typo'd marker.
+`pyproject.toml`), and using any other one is a collection error. That enforcement
+depends on `strict_markers = true` being declared as an **ini key**: as
+`--strict-markers` in `addopts` it is silently inert on pytest 9, where an
+unregistered marker only warns and the test still passes. Same for `strict_config`.
+
+The two forms are mutually exclusive across the major version: on pytest 8 the ini
+keys are unknown options and only `addopts` enforces; on pytest 9 it is the exact
+reverse. That is why the `test` extra pins `pytest>=9.0` — on 8.x this config
+silently loses marker validation. `tests/test_scripts/test_pytest_config.py`
+guards both settings.
 
 ## Configuration
 
@@ -138,8 +144,11 @@ make mmore-eval-run ARGS="--problem beams2d --samples 1"
 ```
 
 `benchmarks/shared/problem_registry.py` registers **eight** problems, in three
-families. Adding an entry to `PROBLEMS` auto-exposes it in `evaluate_agent.py`'s
-`--problem` choices.
+families. Adding an entry to `PROBLEMS` auto-exposes it in every `--problem`
+choice list, and a name that is not registered is rejected by argparse rather
+than failing somewhere downstream. New CLIs must keep that true by passing
+`choices=list_problems()`; `tests/test_benchmarks/test_problem_cli_choices.py`
+fails on any `--problem` argument declared without `choices`.
 
 | Family | Problems | Measures | Scorer |
 |---|---|---|---|
