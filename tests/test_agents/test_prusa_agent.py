@@ -476,16 +476,10 @@ def test_tool_node_preserves_tool_call_id():
     assert result["messages"][0].tool_call_id == "call_123"
 
 
-@pytest.mark.unit
-def test_initialization_with_nest_asyncio():
-    """Test that nest_asyncio is applied if available."""
-    with patch("src.agents.prusa_agent.NEST_ASYNCIO_AVAILABLE", True):
-        with patch("src.agents.prusa_agent.nest_asyncio") as mock_nest:
-            agent = PrusaAgent(skip_mcp=True)
-
-            # nest_asyncio.apply() should be called during init
-            # (this happens in _initialize_mcp_client when not skipped)
-            assert agent is not None
+# The nest_asyncio behaviour this file used to assert vacuously ("assert agent
+# is not None") now lives with the code: the event-loop handling moved to
+# src/tools/mcp_tools.py, and tests/test_tools/test_mcp_tools.py asserts that
+# nest_asyncio.apply() is actually called on a running loop.
 
 
 @pytest.mark.unit
