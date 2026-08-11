@@ -222,13 +222,55 @@ def test_server_specific_var_wins_over_legacy(monkeypatch):
 
 
 @pytest.mark.unit
-def test_empty_allowed_hosts_override_falls_back_to_defaults(monkeypatch):
-    """An empty value is not an allowlist of nothing -- that would 421 everything."""
+def test_namespaced_var_alone_does_not_warn(monkeypatch, caplog):
+    """The deprecation notice must be specific to the legacy name.
+
+    Guards against someone later hoisting the warning out of its branch, which
+    would train people to ignore it.
+    """
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
-    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", "")
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", "specific.internal")
+
+    with caplog.at_level(logging.WARNING, logger="prusa_mcp_server.server"):
+        _run_main_and_get_allowed_hosts()
+
+    assert "deprecated" not in caplog.text.lower()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("blank", ["", "   ", ",", " , ,"])
+def test_blank_allowed_hosts_override_falls_back_to_defaults(monkeypatch, blank):
+    """A value that parses to no entries is not an allowlist of nothing.
+
+    The SDK's _validate_host returns False for every host when allowed_hosts is
+    empty, so passing [] through would make the server answer 421 to everything
+    -- including its own healthcheck. A trailing comma left behind while editing
+    a list down to one entry is an ordinary way to produce this.
+    """
+    monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", blank)
     monkeypatch.setenv("PRUSA_MCP_PORT", "8765")
 
     assert "prusa-mcp-server:8765" in _run_main_and_get_allowed_hosts()
+
+
+@pytest.mark.unit
+def test_blank_namespaced_var_does_not_discard_a_set_legacy_var(monkeypatch):
+    """A half-done migration must not silently drop the configured allowlist.
+
+    Adding the new name blank while the old one is still populated is exactly
+    what the documented migration path produces. Treating "set but empty" as an
+    override would fall back to the defaults -- narrower than what the user
+    configured -- and log nothing pointing at the cause, so their host would
+    start answering 421 for no visible reason.
+    """
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "my-host.local,my-host.local:8765")
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", "")
+
+    assert _run_main_and_get_allowed_hosts() == [
+        "my-host.local",
+        "my-host.local:8765",
+    ]
 
 
 @pytest.mark.unit
