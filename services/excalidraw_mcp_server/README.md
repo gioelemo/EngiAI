@@ -47,10 +47,17 @@ model as a string anyway — with a schema that lies about it. Taking `elements`
 as a JSON string is the honest version, and it matches upstream's own
 `create_view(elements: string)`.
 
-`canvas_id` and `source` are **injected by the agent, not chosen by the model**
-— see the `hidden_args` hook in `src/tools/mcp_tools.py`. The model never sees a
-conversation UUID it could not know, and cannot redirect a write by inventing
-one.
+`canvas_id` and `source` are **injected by the agent** via the `hidden_args`
+hook in `src/tools/mcp_tools.py`: they are stripped from the schema the model
+sees, and the injected values win over anything the model supplies, so it can
+neither redirect a write to another conversation nor claim a sync that did not
+happen.
+
+That protection lives in the *agent*, though, not here. This server validates
+`source` against `agent`/`user` but cannot tell who is calling — any client
+holding the connection can pass either value, because there is no per-caller
+authentication (see [Security posture](#security-posture)). `synced_from_ui_at`
+is therefore only as trustworthy as the clients allowed to reach the port.
 
 ## Running
 
@@ -101,5 +108,14 @@ you expose it deliberately, put something in front that authenticates.
 - `get_canvas` reports `synced_from_ui_at`, which only moves when the UI pushes
   the user's drawing across (on "Send to Chat"). A null value means the agent is
   seeing only its own elements.
-- Reads never create a canvas: an entry created by `get_canvas` would count
-  towards `CANVAS_MAX_SCENES` and could evict a real drawing.
+- Reads never create a canvas, and neither do `delete_elements` or
+  `clear_canvas` on an id that has never been drawn on: an entry created that
+  way would count towards `CANVAS_MAX_SCENES` and could evict a real drawing.
+- **Eviction is a disk bound as well as a memory one.** Passing
+  `CANVAS_MAX_SCENES` drops the least recently used canvas *and deletes its
+  state file*, so with the default of 64 the 65th conversation permanently
+  erases the first one's whiteboard. That is deliberate — otherwise the state
+  directory grows without limit — but it means "scenes survive a restart" holds
+  only for the most recent `CANVAS_MAX_SCENES` conversations. Durable
+  per-conversation storage lives on the EngiAI side, not here. Raise the cap if
+  you want a longer tail.

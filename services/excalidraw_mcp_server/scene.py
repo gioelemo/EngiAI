@@ -30,15 +30,39 @@ SUPPORTED_TYPES = frozenset(
     {"rectangle", "ellipse", "diamond", "arrow", "line", "text"}
 )
 
+VALID_SOURCES = frozenset({"agent", "user"})
+
 # Numeric geometry keys coerced to float, so an LLM writing "100" instead of 100
 # does not produce an element the frontend quietly drops.
 _NUMERIC_KEYS = ("x", "y", "width", "height", "angle")
 
+# An arrow or line needs at least a start and an end, each an [x, y] pair.
+_MIN_POINTS = 2
+_POINT_LEN = 2
+
+
+def _int_env(name: str, default: int) -> int:
+    """Read an int from the environment, warning rather than crashing on junk.
+
+    These are read at import, so a typo like CANVAS_MAX_SCENES=64x would
+    otherwise take the container down at start with a bare traceback and leave
+    it restart-looping.
+    """
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning("%s=%r is not an integer; using %d", name, raw, default)
+        return default
+
+
 # Caps. An LLM can emit an arbitrarily large payload, and this process holds
 # every canvas in memory for the lifetime of the container.
-MAX_SCENES = int(os.getenv("CANVAS_MAX_SCENES", "64"))
-MAX_ELEMENTS = int(os.getenv("CANVAS_MAX_ELEMENTS", "2000"))
-MAX_BYTES = int(os.getenv("CANVAS_MAX_BYTES", "2000000"))
+MAX_SCENES = _int_env("CANVAS_MAX_SCENES", 64)
+MAX_ELEMENTS = _int_env("CANVAS_MAX_ELEMENTS", 2000)
+MAX_BYTES = _int_env("CANVAS_MAX_BYTES", 2_000_000)
 
 
 class SceneError(ValueError):
@@ -163,9 +187,60 @@ def parse_elements(elements_json: str) -> list[dict[str, Any]]:
                         f"element {index} has non-numeric {key}={el[key]!r}"
                     ) from exc
 
+        if "points" in el:
+            el["points"] = _clean_points(index, el["points"])
+
         out.append(el)
 
     return out
+
+
+def _clean_points(index: int, points: Any) -> list[list[float]]:
+    """Validate an arrow/line's points, which escape the x/y/width coercion."""
+    if not isinstance(points, list) or len(points) < _MIN_POINTS:
+        raise SceneError(
+            f"element {index} has points={points!r}; expected at least two "
+            "[x, y] pairs, e.g. [[0,0],[100,0]]"
+        )
+    cleaned: list[list[float]] = []
+    for pair in points:
+        if not isinstance(pair, list | tuple) or len(pair) != _POINT_LEN:
+            raise SceneError(
+                f"element {index} has a malformed point {pair!r}; each point is "
+                "an [x, y] pair"
+            )
+        try:
+            cleaned.append([float(pair[0]), float(pair[1])])
+        except (TypeError, ValueError) as exc:
+            raise SceneError(
+                f"element {index} has a non-numeric point {pair!r}"
+            ) from exc
+    return cleaned
+
+
+def check_bindings(elements: list[dict[str, Any]]) -> None:
+    """Reject arrows bound to ids that are not on the canvas.
+
+    The cheatsheet pushes startBinding/endBinding hard, so a hallucinated
+    elementId is among the likeliest things to go wrong -- and without this it
+    is the one failure that returns success, drawing an arrow bound to nothing
+    while reporting ok. Checked against the assembled scene, so an arrow may
+    legitimately reference a shape that appears later in the same payload.
+    """
+    known = {str(el.get("id")) for el in elements if el.get("id") is not None}
+    for el in elements:
+        for side in ("startBinding", "endBinding"):
+            binding = el.get(side)
+            if not isinstance(binding, dict):
+                continue
+            target = binding.get("elementId")
+            if target is not None and str(target) not in known:
+                raise SceneError(
+                    f"element {el.get('id')!r} has {side} pointing at "
+                    f"{target!r}, which is not on the canvas. Bind only to ids "
+                    "you supplied in this call or got back from a previous "
+                    "draw_elements/get_canvas."
+                )
 
 
 class SceneStore:
@@ -250,23 +325,45 @@ class SceneStore:
     def _load_from_disk(self) -> None:
         if self._state_dir is None or not self._state_dir.is_dir():
             return
+        restored: dict[str, Scene] = {}
         for path in sorted(self._state_dir.glob("*.json")):
             try:
                 payload = json.loads(path.read_text())
-                self._scenes[path.stem] = Scene(
-                    elements=payload.get("elements", []),
+                # Re-validated rather than trusted. A truncated or hand-edited
+                # scene carrying a non-numeric x would otherwise turn every
+                # later get_canvas into an uncaught ValueError out of
+                # Scene.bounds() -- a bare transport error, which is the thing
+                # the rest of this surface works to avoid.
+                elements = parse_elements(json.dumps(payload.get("elements", [])))
+                restored[path.stem] = Scene(
+                    elements=elements,
                     version=payload.get("version", 0),
                     updated_at=payload.get("updated_at", ""),
                     source=payload.get("source", "agent"),
                     synced_from_ui_at=payload.get("synced_from_ui_at"),
                 )
-            except (OSError, json.JSONDecodeError, AttributeError):
+            except (OSError, json.JSONDecodeError, AttributeError, SceneError):
                 logger.warning(
                     "Ignoring unreadable canvas file %s", path, exc_info=True
                 )
+
+        # Newest last, and no more than the cap: restoring every file would
+        # leave a process holding more canvases than max_scenes, which _touch
+        # only trims when a *new* canvas is created. Sorting by updated_at also
+        # means the reconstructed LRU order matches real use rather than
+        # filename order, so the first eviction after a restart does not drop
+        # the most recently used drawing.
+        keep = sorted(restored.items(), key=lambda kv: kv[1].updated_at)
+        for canvas_id, restored_scene in keep[-self._max_scenes :]:
+            self._scenes[canvas_id] = restored_scene
+
         if self._scenes:
+            dropped = len(restored) - len(self._scenes)
             logger.info(
-                "Restored %d canvas(es) from %s", len(self._scenes), self._state_dir
+                "Restored %d canvas(es) from %s%s",
+                len(self._scenes),
+                self._state_dir,
+                f" ({dropped} older left on disk)" if dropped else "",
             )
 
     # -- public API --------------------------------------------------------
@@ -297,19 +394,41 @@ class SceneStore:
         """Add or replace elements. Returns the ids assigned, for later edits."""
         if mode not in ("append", "replace"):
             raise SceneError(f"mode must be 'append' or 'replace', got {mode!r}")
+        if source not in VALID_SOURCES:
+            # Validated for the same reason as mode, and it matters more:
+            # _commit treats source="user" as "the UI pushed the user's drawing
+            # across" and stamps synced_from_ui_at. A model that sets it would
+            # make get_canvas report a sync that never happened, and the agent
+            # would then believe it had seen hand-drawn content it never saw.
+            # The agent injects this via hidden_args; nothing should be able to
+            # set it from the model side even so.
+            raise SceneError(
+                f"source must be one of {', '.join(sorted(VALID_SOURCES))}, "
+                f"got {source!r}"
+            )
 
         with self._lock:
-            scene = self._touch(canvas_id)
-            existing = [] if mode == "replace" else list(scene.elements)
-            taken = {str(el.get("id")) for el in existing if el.get("id")}
-
-            total = len(existing) + len(elements)
+            # Counted BEFORE _touch: _touch creates on miss and evicts to stay
+            # under max_scenes, so rejecting here afterwards would mean an
+            # over-size payload could still have destroyed somebody's canvas on
+            # its way to being refused.
+            existing_scene = self._scenes.get(canvas_id)
+            existing_count = (
+                0
+                if existing_scene is None or mode == "replace"
+                else len(existing_scene.elements)
+            )
+            total = existing_count + len(elements)
             if total > MAX_ELEMENTS:
                 raise SceneError(
                     f"that would put {total} elements on the canvas, over the "
                     f"{MAX_ELEMENTS} limit. Use clear_canvas or "
                     "delete_elements first, or draw a simpler diagram."
                 )
+
+            scene = self._touch(canvas_id)
+            existing = [] if mode == "replace" else list(scene.elements)
+            taken = {str(el.get("id")) for el in existing if el.get("id")}
 
             assigned: list[str] = []
             counter = len(existing)
@@ -322,6 +441,10 @@ class SceneStore:
                 el["id"] = el_id
                 taken.add(el_id)
                 assigned.append(el_id)
+
+            # Against the assembled scene, so an arrow may reference a shape
+            # that appears later in the same payload, or one already drawn.
+            check_bindings(existing + elements)
 
             scene.elements = existing + elements
             self._commit(scene, canvas_id, source)
@@ -336,14 +459,26 @@ class SceneStore:
             }
 
     def delete(self, canvas_id: str, ids: list[str]) -> dict[str, Any]:
-        with self._lock:
-            scene = self._touch(canvas_id)
-            wanted = {i.strip() for i in ids if i.strip()}
-            if not wanted:
-                raise SceneError(
-                    "no ids given; pass a comma-separated list, e.g. 'el-1,el-2'"
-                )
+        wanted = {i.strip() for i in ids if i.strip()}
+        if not wanted:
+            raise SceneError(
+                "no ids given; pass a comma-separated list, e.g. 'el-1,el-2'"
+            )
 
+        with self._lock:
+            # Removing from a canvas that does not exist is a no-op, not a
+            # reason to create one. _touch would insert an entry, count it
+            # towards max_scenes and potentially evict a real drawing -- the
+            # same hazard get() was changed to avoid.
+            if canvas_id not in self._scenes:
+                return {
+                    "ok": True,
+                    "deleted": 0,
+                    "missing": sorted(wanted),
+                    "total": 0,
+                }
+
+            scene = self._touch(canvas_id)
             kept = [el for el in scene.elements if str(el.get("id")) not in wanted]
             deleted = len(scene.elements) - len(kept)
             present = {str(el.get("id")) for el in scene.elements}
@@ -360,6 +495,12 @@ class SceneStore:
 
     def clear(self, canvas_id: str) -> dict[str, Any]:
         with self._lock:
+            # As in delete(): clearing a canvas that was never drawn on is
+            # already true. Creating one here would also persist an empty file
+            # for it, on top of the eviction hazard.
+            if canvas_id not in self._scenes:
+                return {"ok": True, "cleared": 0, "total": 0}
+
             scene = self._touch(canvas_id)
             cleared = len(scene.elements)
             scene.elements = []

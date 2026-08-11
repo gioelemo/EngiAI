@@ -15,6 +15,7 @@ from excalidraw_mcp_server.scene import SceneStore
 from excalidraw_mcp_server.server import (
     DEFAULT_ALLOWED_HOST_NAMES,
     _allowed_hosts,
+    _default_allowed_hosts,
     main,
 )
 
@@ -131,8 +132,10 @@ def test_the_legacy_shared_var_is_ignored(monkeypatch):
     fix for.
     """
     monkeypatch.setenv("MCP_ALLOWED_HOSTS", "prusa-only.internal")
-    assert _allowed_hosts(8766) == list(_allowed_hosts(8766))
-    assert "prusa-only.internal" not in _allowed_hosts(8766)
+
+    allowed = _allowed_hosts(8766)
+    assert "prusa-only.internal" not in allowed
+    assert allowed == _default_allowed_hosts(8766)
 
 
 # --------------------------------------------------------------------------

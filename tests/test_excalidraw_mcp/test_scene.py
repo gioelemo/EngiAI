@@ -337,6 +337,243 @@ def test_a_read_only_state_dir_does_not_break_drawing(tmp_path, monkeypatch):
 
 @pytest.mark.unit
 def test_no_state_dir_means_memory_only(tmp_path):
+    """With state_dir unset, nothing is written and nothing is read back.
+
+    The read-back half matters: a store that quietly picked up a directory
+    would leak scenes between unrelated runs.
+    """
+    (tmp_path / "pre-existing.json").write_text(json.dumps({"elements": [RECT]}))
+
     store = SceneStore()
     store.draw("c", parse_elements(dumps(RECT)))
+
+    assert list(tmp_path.glob("*.json")) == [tmp_path / "pre-existing.json"]
+    assert store.get("pre-existing").elements == []
+
+
+# --------------------------------------------------------------------------
+# mutations must not create canvases either (review of #379)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_delete_on_an_unknown_canvas_does_not_evict_a_real_one():
+    """Same hazard get() was fixed for: _touch creates, and creating evicts.
+
+    delete_elements(canvas_id="typo") would otherwise insert an entry, count it
+    towards max_scenes, and drop somebody's drawing.
+    """
+    store = SceneStore(max_scenes=2)
+    store.draw("a", parse_elements(dumps(RECT)))
+    store.draw("b", parse_elements(dumps(RECT)))
+
+    result = store.delete("typo-id", ["el-0"])
+
+    assert result == {"ok": True, "deleted": 0, "missing": ["el-0"], "total": 0}
+    assert len(store.get("a").elements) == 1
+    assert len(store.get("b").elements) == 1
+
+
+@pytest.mark.unit
+def test_clear_on_an_unknown_canvas_does_not_evict_a_real_one():
+    store = SceneStore(max_scenes=2)
+    store.draw("a", parse_elements(dumps(RECT)))
+    store.draw("b", parse_elements(dumps(RECT)))
+
+    assert store.clear("never-drawn-on") == {"ok": True, "cleared": 0, "total": 0}
+    assert len(store.get("a").elements) == 1
+    assert len(store.get("b").elements) == 1
+
+
+@pytest.mark.unit
+def test_clear_on_an_unknown_canvas_writes_no_state_file(tmp_path):
+    """It would otherwise persist an empty scene for a canvas that never was."""
+    store = SceneStore(state_dir=str(tmp_path))
+    store.clear("never-drawn-on")
     assert not list(tmp_path.glob("*.json"))
+
+
+@pytest.mark.unit
+def test_a_rejected_oversize_draw_does_not_evict(monkeypatch):
+    """The cap is checked before _touch, so a refused payload costs nothing."""
+    monkeypatch.setattr(scene_mod, "MAX_ELEMENTS", 2)
+    store = SceneStore(max_scenes=2)
+    store.draw("a", parse_elements(dumps(RECT)))
+    store.draw("b", parse_elements(dumps(RECT)))
+
+    with pytest.raises(SceneError, match="over the 2 limit"):
+        store.draw("c", parse_elements(dumps(RECT, RECT, RECT)))
+
+    assert len(store.get("a").elements) == 1
+    assert len(store.get("b").elements) == 1
+
+
+# --------------------------------------------------------------------------
+# source validation
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_an_unknown_source_is_rejected():
+    """source drives synced_from_ui_at, so a model must not be able to set it.
+
+    Claiming source="user" would make get_canvas report a sync that never
+    happened, and the agent would believe it had seen the user's drawing.
+    """
+    store = SceneStore()
+    with pytest.raises(SceneError, match="source must be one of"):
+        store.draw("c", parse_elements(dumps(RECT)), source="the-user-i-promise")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source", ["agent", "user"])
+def test_valid_sources_are_accepted(source):
+    store = SceneStore()
+    assert store.draw("c", parse_elements(dumps(RECT)), source=source)["ok"] is True
+
+
+# --------------------------------------------------------------------------
+# restore bounds and ordering
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_restore_is_capped_at_max_scenes(tmp_path):
+    """_touch only trims when a NEW canvas is created, so an unbounded restore
+    would leave a process permanently over the cap."""
+    seed = SceneStore(state_dir=str(tmp_path))
+    for i in range(5):
+        seed.draw(f"c{i}", parse_elements(dumps(RECT)))
+
+    restored = SceneStore(max_scenes=2, state_dir=str(tmp_path))
+    assert len(restored._scenes) == 2
+
+
+@pytest.mark.unit
+def test_restore_keeps_the_most_recently_updated(tmp_path):
+    """Filename order would be arbitrary, so the first eviction after a restart
+    could drop the drawing the user was just working on."""
+    seed = SceneStore(state_dir=str(tmp_path))
+    for name in ("zebra", "apple"):  # 'apple' sorts first but is written last
+        seed.draw(name, parse_elements(dumps(RECT)))
+
+    restored = SceneStore(max_scenes=1, state_dir=str(tmp_path))
+    assert list(restored._scenes) == ["apple"]
+
+
+@pytest.mark.unit
+def test_a_state_file_with_invalid_elements_is_skipped(tmp_path):
+    """Trusting the file would make every later get_canvas raise from bounds()."""
+    (tmp_path / "corrupt.json").write_text(
+        json.dumps({"elements": [{"type": "rectangle", "x": "not-a-number"}]})
+    )
+    (tmp_path / "fine.json").write_text(json.dumps({"elements": [RECT]}))
+
+    store = SceneStore(state_dir=str(tmp_path))
+
+    assert store.get("corrupt").elements == []
+    assert len(store.get("fine").elements) == 1
+    store.get("fine").bounds()  # must not raise
+
+
+# --------------------------------------------------------------------------
+# env parsing
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("junk", ["64x", "", "   ", "lots"])
+def test_a_malformed_cap_falls_back_instead_of_crashing(monkeypatch, junk):
+    """These are read at import; raising would restart-loop the container."""
+    monkeypatch.setenv("CANVAS_MAX_SCENES", junk)
+    assert scene_mod._int_env("CANVAS_MAX_SCENES", 64) == 64
+
+
+@pytest.mark.unit
+def test_a_valid_cap_is_honoured(monkeypatch):
+    monkeypatch.setenv("CANVAS_MAX_SCENES", "7")
+    assert scene_mod._int_env("CANVAS_MAX_SCENES", 64) == 7
+
+
+# --------------------------------------------------------------------------
+# bindings and points (review of #379)
+# --------------------------------------------------------------------------
+
+ARROW = {
+    "type": "arrow",
+    "x": 0,
+    "y": 0,
+    "width": 100,
+    "height": 0,
+    "points": [[0, 0], [100, 0]],
+}
+
+
+@pytest.mark.unit
+def test_an_arrow_bound_to_an_unknown_id_is_rejected():
+    """The likeliest real failure, and the only one that used to report ok.
+
+    The cheatsheet pushes bindings hard, so a hallucinated elementId is easy to
+    produce -- and an arrow bound to nothing renders as a stray line while the
+    tool claims success.
+    """
+    store = SceneStore()
+    els = parse_elements(
+        json.dumps([{**ARROW, "startBinding": {"elementId": "ghost"}}])
+    )
+    with pytest.raises(SceneError, match="not on the canvas"):
+        store.draw("c", els)
+
+
+@pytest.mark.unit
+def test_an_arrow_may_bind_to_a_shape_later_in_the_same_payload():
+    """Elements arrive as one array; ordering within it should not matter."""
+    store = SceneStore()
+    els = parse_elements(
+        json.dumps(
+            [
+                {**ARROW, "id": "a1", "endBinding": {"elementId": "b1"}},
+                {**RECT, "id": "b1"},
+            ]
+        )
+    )
+    assert store.draw("c", els)["ok"] is True
+
+
+@pytest.mark.unit
+def test_an_arrow_may_bind_to_a_shape_already_on_the_canvas():
+    store = SceneStore()
+    store.draw("c", parse_elements(json.dumps([{**RECT, "id": "b1"}])))
+    els = parse_elements(json.dumps([{**ARROW, "endBinding": {"elementId": "b1"}}]))
+    assert store.draw("c", els)["ok"] is True
+
+
+@pytest.mark.unit
+def test_replace_invalidates_bindings_to_elements_it_removed():
+    """Otherwise replace could leave an arrow bound to something now gone."""
+    store = SceneStore()
+    store.draw("c", parse_elements(json.dumps([{**RECT, "id": "b1"}])))
+    els = parse_elements(json.dumps([{**ARROW, "endBinding": {"elementId": "b1"}}]))
+    with pytest.raises(SceneError, match="not on the canvas"):
+        store.draw("c", els, mode="replace")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("points", "expected"),
+    [
+        ([[0, 0]], "at least two"),
+        ("nope", "at least two"),
+        ([[0, 0], [1]], "malformed point"),
+        ([[0, 0], ["a", 1]], "non-numeric point"),
+    ],
+)
+def test_malformed_points_are_rejected(points, expected):
+    with pytest.raises(SceneError, match=expected):
+        parse_elements(json.dumps([{**ARROW, "points": points}]))
+
+
+@pytest.mark.unit
+def test_numeric_strings_in_points_are_coerced():
+    el = parse_elements(json.dumps([{**ARROW, "points": [["0", "0"], ["10", "5"]]}]))[0]
+    assert el["points"] == [[0.0, 0.0], [10.0, 5.0]]
