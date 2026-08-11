@@ -48,6 +48,29 @@ The application will open automatically in your default browser at `http://local
 3. **Download Outputs**: Use the sidebar to download any generated files (`.npy` designs)
 4. **Clear Conversation**: Click the "Clear Conversation" button in the sidebar to start fresh
 
+## Pages
+
+`streamlit_app.py` registers four navigation pages: **Home**, **Chat**,
+**W&B Report** and **Settings**.
+
+The Settings page (`settings.py`) opens with a Quick Settings card grid — Chat &
+UI, 3D Viewer, Voice Interaction, Media Saving (with File Management nested
+inside it) — followed by HPC Connection, SLURM Cluster Configuration and the API
+Usage Monitor, then two collapsible sections: Paper Import (Advanced) and About.
+LLM model and temperature are **not** here; they come from `LLM_MODEL` and
+`LLM_TEMPERATURE`.
+
+## Supporting modules
+
+Beyond the chat pipeline, four modules back distinct features:
+
+| Module | Backs | Needs |
+|---|---|---|
+| `voices.py` | Speech-to-text and text-to-speech provider/voice configuration. Constants only — read from the environment at import, no API calls. | `VOICE_PROVIDER` (default `elevenlabs`), plus the provider's API key |
+| `pdf_export.py` | "Export conversation to PDF". Renders messages with ReportLab, embeds uploaded and path-referenced images, and rasterises STL files to a 3D matplotlib preview. | `reportlab`, `matplotlib` (both project dependencies) |
+| `canvas_bridge.py` | The Excalidraw whiteboard. Converts an exported base64 PNG into a file object the normal chat image path accepts, so a drawing enters the conversation like an upload. | `streamlit-excalidraw` (pip dependency from git) |
+| `wandb_report.py` | The **W&B Report** page — embeds a Weights & Biases report in an iframe. | `WANDB_REPORT_URL` |
+
 ## Configuration
 
 The UI automatically uses the configuration from `config.py`. Make sure your environment variables are set:

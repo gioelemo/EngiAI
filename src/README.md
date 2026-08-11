@@ -117,6 +117,38 @@ Contains LangChain tools that agents can use. Each tool is decorated with `@tool
 - **`stl_export.py`**: Watertight STL generation from 2D topology optimization results (xeltofab marching-cubes backend)
 - **`web_crawler.py`**: Web crawling for scientific article/content retrieval
 
+#### Training-code generation
+
+Five modules back the `training_code_*` benchmark, where the agent authors a
+training script rather than calling a pre-built optimizer. Every tool below is
+bound to **`HPCAgent`** — deliberately, so the whole run appears as one agent's
+tool sequence rather than a trace fragmented across two agents.
+
+- **`training_code_gen.py`**: local authoring and gating. `write_training_script`
+  saves the agent's code verbatim to a uniquely timestamped file under
+  `outputs/training_scripts/` (never overwriting a previous attempt) and rejects
+  obvious placeholders; `validate_training_script` is the gate before any cluster
+  time is spent — syntax, cross-file contracts, a forward pass, and a local
+  one-epoch dry run against the real dataset.
+- **`training_code_hpc.py`**: the cluster half. `generate_training_slurm` uploads
+  the script and writes the job file, `validate_slurm_script` checks it,
+  `dryrun_training_script` runs a one-epoch job on SLURM, and
+  `diagnose_job_failure` is the recovery path.
+- **`functional_eval.py`**: scores a model through the agent's *own* `sample()`
+  adapter instead of the reference interface, so a model that works but does not
+  match the reference architecture is still measurable. This is what the
+  `*-func` and `t6v2` tiers use.
+- **`mmd_eval.py`** / **`evaluate_cgan_mmd_only.py`**: MMD-only evaluation for
+  the training-code problems and for the `cgan_cnn_2d` reference model
+  respectively — the distribution comparison behind the graded `model_quality`
+  term.
+
+The canonical order is *write → validate → generate SLURM → validate SLURM →
+dryrun → submit → monitor → evaluate*, with `diagnose_job_failure` on failure.
+Note two different things share the word "dryrun": `validate_training_script`
+runs a **local** one-epoch subprocess with no SSH, while `dryrun_training_script`
+submits a **one-epoch SLURM job**. Submission itself uses the generic
+`submit_slurm_job` from `hpc.py`; there is no training-code-specific submit tool.
 
 ### `models/`
 Defines state schemas and custom types used throughout the application.
