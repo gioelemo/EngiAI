@@ -43,10 +43,13 @@ from src.utils.api_usage import UNLIMITED_LIMIT_VALUE  # noqa: E402
 # and its assertions quietly stop meaning anything -- which depends on
 # collection order, so it fails on some runs and not others.
 #
-# streamlit_app already holds its own references to what it imported, so
-# removing these does not affect the tests below.
-for _mod in _STUBBED:
-    del sys.modules[_mod]
+# src.ui.streamlit_app goes too: it was *constructed* while those stubs were in
+# place, so the cached module object is wired to mocks. Leaving it would be the
+# same landmine one level up, for anyone who later tests streamlit_app itself.
+# The names this file needs are already bound above, so nothing here is
+# affected.
+for _mod in [*_STUBBED, "src.ui.streamlit_app"]:
+    sys.modules.pop(_mod, None)
 
 # ============================================================================
 # streamlit_app.py — extract_job_id_from_response

@@ -43,6 +43,14 @@ def get_excalidraw_whiteboard(
     dict or None
         ``None`` until an export is triggered, then a dict with ``png``,
         ``elements`` and ``exported_at`` -- see :func:`normalize_component_value`.
+
+    Raises
+    ------
+    InvalidCanvasDataError
+        If the component returns something that is neither the 0.2.0 dict nor a
+        0.1.x string. Deliberately not caught: it means the installed component
+        does not match this code, and failing loudly beats rendering a canvas
+        that silently cannot export.
     """
     return normalize_component_value(
         excalidraw_whiteboard(
