@@ -161,7 +161,6 @@ This generates:
 - Global metrics visualization (MMD, DPP, RVC, optimality gaps)
 - Per-design metrics analysis
 - Tool usage statistics
-- Token and latency analysis
 
 ### Metrics Output Format
 
@@ -220,6 +219,78 @@ python evaluations/evaluate_agent.py --problem photonics2d --samples 10
 ```bash
 python evaluations/evaluate_agent.py --problem thermoelastic2d --samples 10
 ```
+
+> **Registered but not currently runnable.** The agent's EngiBench tools support
+> only `beams2d` and `photonics2d` (`src/tools/problems.py`), so an evaluation
+> against `thermoelastic2d` fails at `create_problem`. The problem stays
+> registered, and its prompts and scoring config are maintained.
+
+## Beyond design optimization
+
+The three problems above compare a produced design against a ground-truth one.
+The registry holds five more that evaluate *capabilities* instead, and they are
+shaped differently: `dataset_name=""` and `objectives=[]`, which
+`ProblemConfig` permits because the objectives requirement is conditional on
+having a dataset. Each brings its own scorer and its own `score_categories`
+rather than the shared design-quality/tool-efficiency/task-completion split.
+
+All eight are valid `--problem` values.
+
+### RAG retrieval — `rag_beams2d`
+
+Does the agent *look up* engineering parameters in the indexed paper corpus and
+apply them, rather than guessing defaults?
+
+Scored by `rag_scorer.py` (`primary_scorer="rag_evaluation"`), which selects one
+of four weightings depending on how many parameters the prompt hides. The rule
+that makes it a retrieval test: **parameter accuracy only counts when
+`search_documents` was actually called** — get the right number without
+retrieving and you score zero on it.
+
+Requires a running MMORE service with the papers indexed. `SKIP_ARXIV` is forced
+on for these runs so the ArXiv agent cannot be used as a back door.
+
+```bash
+python benchmarks/problems/rag_beams2d/generate_prompts.py --style rag-eval
+python benchmarks/evaluations/evaluate_agent.py --problem rag_beams2d \
+    --prompt-style rag-eval --mmore
+```
+
+### HPC orchestration — `hpc_train_beams2d`, `hpc_train_photonics2d`
+
+Can the agent drive a training run end to end on Euler: build the command with
+the right seed/epochs/algorithm, submit it, monitor to completion, and evaluate
+the result?
+
+Scored by `hpc_workflow_scorer.py` against a fixed four-step sequence —
+`generate_training_command` → `submit_slurm_job` → `monitor_job_until_complete`
+→ `evaluate_model` — weighted 0.80 workflow completion, 0.20 tool efficiency.
+The two problems are the same benchmark on different datasets.
+
+Requires working SSH access to the cluster.
+
+### Training-code generation — `training_code_beams2d`, `training_code_photonics2d`
+
+Can the agent *author* the missing parts of a training script — and at the top
+tier, a whole novel algorithm — then validate it, wrap it in SLURM, submit it and
+produce a model that samples well?
+
+This is the benchmark behind the journal extension. Scored by
+`training_code_scorer.py` across six weighted terms: model_quality 0.55,
+code_quality 0.15, job_completion 0.10, dryrun 0.10, syntax 0.05,
+slurm_accepted 0.05.
+
+`model_quality` is **graded, not binary**: `clip(baseline_mmd / agent_mmd, 0, 1)`
+against the committed per-seed engiopt baseline, so matching or beating the
+reference scores 1.0. With no baseline committed for that `(algorithm, seed)` it
+falls back to an ungraded liveness value and records
+`model_quality_graded=False`.
+
+Difficulty is a tier ladder (`--style t2-terse` … `t6v2-verbose`), each tier
+blanking more of the reference file; the `t6v2` tiers supply no template at all
+and let the agent declare its own interface. See
+[problems/training_code_beams2d/](problems/training_code_beams2d/) for the tier
+definitions and the agent-facing contract.
 
 ### Future Problems
 
@@ -345,7 +416,7 @@ To add a new problem type:
        dataset_name="IDEALLab/your_dataset_name",
        objectives=[...],
        conditions=[...],
-       design_metrics_weights={...},
+       score_categories={...},
    )
    ```
 
@@ -490,13 +561,8 @@ This is helpful for diagnosing issues and understanding agent behavior.
 
 ## Citation
 
-If you use these benchmarks in your research, please cite:
+If you use these benchmarks in your research, please cite the EngiAI paper:
+<https://arxiv.org/abs/2605.19743>
 
-```bibtex
-@software{engiai_benchmarks,
-  title = {EngiAI Benchmarks},
-  author = {Your Name},
-  year = {2024},
-  url = {https://github.com/gioelemo/EngiAI}
-}
-```
+The arXiv page carries the canonical BibTeX entry, so it is not duplicated here
+where it would drift out of sync with the paper's author list and year.

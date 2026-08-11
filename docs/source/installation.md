@@ -19,7 +19,7 @@ docker-up` alongside everything else. There is no repository to clone and no
 patches to apply.
 
 `docker-up` does build a small local layer over the pinned image —
-`services/mmore/Dockerfile`, three `RUN` lines carrying fixes that upstream
+`services/mmore/Dockerfile`, four `RUN` lines carrying fixes that upstream
 v2.0.0 needs before it will start. That takes seconds. What takes minutes is
 the first start pulling roughly 1.5 GB of base image plus model weights, so
 allow time before the service reports healthy. The cache is stored under
@@ -53,18 +53,18 @@ cp .env.example .env
 
 Required configuration:
 - **OpenAI API Key**: Get from [OpenAI Platform](https://platform.openai.com/api-keys)
-- **Google API Key**: Get from [Google Platform](https://google.com)
+- **Google API Key**: Get from [Google AI Studio](https://aistudio.google.com/apikey)
 - **Tavily API Key**: Get from [Tavily](https://tavily.com/)
 - **MMORE_RAG_URL**: URL to MMORE service (default: `http://localhost:8000`)
 
 Optional (for Prusa 3D printer integration):
-- **PRUSA_MCP_PATH**: Path to Prusa MCP server
+- **PRUSA_MCP_URL**: URL of the Prusa MCP server (default: `http://localhost:8765`)
 - **SKIP_MCP**: Set to `false` to enable (default: `true`)
 
 #### 4. Start with Docker Compose
 
 ```bash
-docker-compose up -d
+make docker-up
 ```
 
 #### 5. Verify Installation
@@ -73,13 +73,13 @@ Access the UI at: **http://localhost:8501**
 
 Check containers are running:
 ```bash
-docker-compose ps
+./docker-compose-wrapper.sh ps
 ```
 
 #### 6. View Logs
 
 ```bash
-docker-compose logs -f chatbot
+./docker-compose-wrapper.sh logs -f chatbot
 ```
 
 ### Benefits of Docker
@@ -98,9 +98,7 @@ docker-compose logs -f chatbot
 git pull origin main
 
 # Rebuild and restart
-docker-compose down
-docker-compose build
-docker-compose up -d
+make docker-rebuild
 ```
 
 ---
@@ -245,7 +243,7 @@ lsof -i :8501
 #### Container won't start
 ```bash
 # Check logs
-docker-compose logs -f chatbot
+./docker-compose-wrapper.sh logs -f chatbot
 
 # Common causes:
 # - Missing API keys in .env

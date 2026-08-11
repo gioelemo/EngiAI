@@ -21,7 +21,7 @@ sys.path.insert(0, str(_project_root / "services"))
 project = "EngiAI"
 copyright = "2026, EngiAI Contributors"
 author = "Gioele Molinari"
-release = "1.0.0"
+release = "1.1.0"  # keep in sync with `version` in pyproject.toml
 
 # -- General configuration ---------------------------------------------------
 
@@ -65,6 +65,11 @@ myst_enable_extensions = [
     "dollarmath",
     "amsmath",
 ]
+
+# Generate anchors for h1-h3 so `[text](file.md#heading-slug)` and same-page
+# `[text](#heading-slug)` links resolve. Without this MyST defaults to 0 and
+# every such link is a build warning that renders as a dead link.
+myst_heading_anchors = 3
 
 # -- Options for HTML output -------------------------------------------------
 

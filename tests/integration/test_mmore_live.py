@@ -35,7 +35,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.slow]
 if os.getenv("MMORE_LIVE_TESTS", "").lower() != "true":
     pytest.skip(
         "set MMORE_LIVE_TESTS=true with a MMORE service running "
-        "(make mmore-eval-up, or docker compose up -d mmore-rag-service)",
+        "(make mmore-eval-up, or "
+        "./docker-compose-wrapper.sh up -d mmore-rag-service)",
         allow_module_level=True,
     )
 

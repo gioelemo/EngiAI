@@ -13,13 +13,13 @@ The paper import workflow allows you to:
 The import script (`scripts/import_local_papers.py`) provides automatic importing with:
 
 - **Incremental Updates**: Only processes new or modified files
-- **State Tracking**: Remembers which files have been imported (in database)
+- **State Tracking**: Remembers which files have been imported (in a JSON state file)
 - **Error Handling**: Continues processing even if individual files fail
 - **Retry Logic**: Automatic retry with exponential backoff for failed uploads (3 attempts)
 - **Recursive Directory Scanning**: Processes PDFs in subdirectories
-- **Metadata Tracking**: Tags documents with source information in database
+- **Metadata Tracking**: Tags documents with source information in MMORE
 - **Dry-Run Mode**: Preview what will be imported without making changes
-- **Large File Support**: Handles files up to 100MB with progress tracking
+- **Large File Support**: No size cap — files over 50 MB log a warning that processing may take a while, then upload normally
 
 ## Workflow
 
@@ -45,7 +45,7 @@ The import script (`scripts/import_local_papers.py`) provides automatic importin
          │               └─────────────────┘
          ▼
 ┌─────────────────┐
-│ Database        │
+│ JSON state file │
 │ (Track State)   │
 └─────────────────┘
 ```
@@ -69,9 +69,8 @@ conda activate engiai
 Ensure the MMORE RAG service is running at `http://localhost:8000`:
 
 ```bash
-# Test MMORE service is responding
-curl http://localhost:8000/health
-# Should return: {"status": "healthy"} or similar
+# Test MMORE service is responding (GET / is the health route; there is no /health)
+curl http://localhost:8000/
 ```
 
 If MMORE is not running, see the [Installation Guide](installation.md) for setup instructions.
@@ -98,9 +97,9 @@ MMORE_RAG_URL=http://localhost:8000  # MMORE service URL
 
 **Important Notes:**
 
-- **State Tracking**: The script uses both the state file AND the database to track uploads
-  - State file: Quick lookup for file metadata (size, mtime)
-  - Database: Authoritative record of successfully uploaded documents
+- **State Tracking**: The script tracks uploads in a JSON state file only
+  - State file: file path, size, mtime, import timestamp and the MMORE file id
+  - The authoritative record of what is indexed is MMORE itself — query it with `MMOREClient.list_files()` or `python scripts/inspect_mmore.py --list`
 - **File Size Limit**: Files larger than 50MB will trigger a warning but still upload
 - **Network Shares**: Works with any mounted filesystem (NFS, SMB, AFP, etc.)
 
@@ -133,7 +132,7 @@ python scripts/import_local_papers.py
 # 1. Scan PAPERS_SOURCE_DIR for PDFs
 # 2. Compare with previously imported files
 # 3. Upload only new or modified files to MMORE
-# 4. Update database with document metadata
+# 4. Record the MMORE file id and metadata in the state file
 # 5. Save progress to PAPERS_STATE_FILE
 ```
 
@@ -148,7 +147,9 @@ python scripts/import_local_papers.py /Volumes/ShareName/Papers
 **Configuration Priority:**
 1. Command-line argument (highest priority)
 2. `PAPERS_SOURCE_DIR` environment variable from `.env`
-3. Default: `./papers/` (relative to script location)
+3. `source_dir` in the JSON config file (default `scripts/local_import_config.json`, override with `--config`; not present in a clean checkout)
+
+If none of the three is set, the script logs "Missing source directory", prints help and exits 1 — there is no `./papers/` default.
 
 ### Dry-Run Mode
 
@@ -205,9 +206,36 @@ python scripts/import_local_papers.py --verbose
 2. **Filter New Files**: Compares against state file to find new/modified files
 3. **Upload to MMORE**: Sends PDF file to MMORE service for processing
 4. **Retry on Failure**: Automatically retries failed uploads with exponential backoff (3 attempts)
-5. **Track in Database**: Records uploaded files in local SQLite database
+5. **Record the file id**: Stores the MMORE file_id and file metadata in the JSON state file
 6. **Update State**: Records imported files with metadata
 7. **Save State**: Persists state after each successful upload
+
+### Indexing is asynchronous
+
+Step 3 is not a single request. MMORE v2 accepts an upload with `202 Accepted`
+and a `jobId`, then indexes on a background queue; `MMOREClient.upload_file`
+polls `GET /v1/jobs/{jobId}` until the job reaches a terminal state so that the
+call still behaves synchronously from the caller's point of view.
+
+The wait is bounded by `MMORE_INDEX_TIMEOUT` (seconds, default `900`). A large
+scanned PDF on CPU can genuinely take minutes, so this is the setting to raise
+before concluding that an import is broken.
+
+```{note}
+**A timeout does not mean the document was rejected.** The client stops waiting;
+the server keeps indexing — nothing cancels the job. The importer then retries
+the upload, MMORE answers `409` because the `fileId` already exists, and the
+retry is logged as *"… is already indexed"*. So a slow file typically shows up
+as a long pause, a `Retrying in Ns…` warning and then an "already indexed"
+line — and ends up correctly indexed.
+
+Genuine failures look different: a job that reaches `failed` raises
+`MMOREIndexingError`, which is treated as non-retryable and stops that file
+immediately (unsupported media type, corrupt input).
+```
+
+Check what actually made it in with `python scripts/inspect_mmore.py --list`
+rather than inferring it from the import log.
 
 ### State Tracking
 
@@ -392,14 +420,14 @@ Just ask questions and the RAG system will search through all documents in MMORE
 # Show all uploaded documents
 python scripts/inspect_mmore.py
 
-# Get detailed stats
-python scripts/inspect_mmore.py --stats
+# List unique source files
+python scripts/inspect_mmore.py --sources
 
 # List all document IDs
 python scripts/inspect_mmore.py --list
 ```
 
-### Via Database Query
+### Via the MMORE client
 
 Check the files indexed in MMORE:
 
@@ -432,7 +460,10 @@ for file_id in file_ids:
 - Verify MMORE service is running: `docker ps | grep mmore`
 - Check `MMORE_RAG_URL` is correct in `.env` (default: `http://localhost:8000`)
 - Test MMORE health: `curl http://localhost:8000/`
-- For large files (>50MB), increase timeout or upload in smaller batches with `--max-files`
+- For large files (>50 MB), raise `MMORE_INDEX_TIMEOUT` (default `900` seconds) or
+  upload in smaller batches with `--max-files`. See
+  [Indexing is asynchronous](#indexing-is-asynchronous) — a timeout does not mean
+  the file was rejected.
 - Check MMORE service logs: `docker logs mmore-rag-service`
 
 ### File Access Issues
@@ -546,18 +577,17 @@ PAPERS_SOURCE_DIR=/Volumes/OtherShare/Papers python scripts/import_local_papers.
 python scripts/import_local_papers.py /Volumes/OtherShare/Papers
 ```
 
-### Custom Collections
-
-Organize imports into separate collections:
+### Separating imports
 
 ```bash
-python scripts/import_local_papers.py \
-  /Volumes/Engineering/Papers \
-  --collection engineering_papers
+# The importer has no collection flag — every document goes into the single
+# MMORE collection configured in services/mmore/retriever_config.yaml
+# (`collection_name: my_docs`). Separate the runs by state file instead:
+python scripts/import_local_papers.py /Volumes/Engineering/Papers \
+  --state-file data/engineering_import_state.json
 
-python scripts/import_local_papers.py \
-  /Volumes/Research/Papers \
-  --collection research_papers
+python scripts/import_local_papers.py /Volumes/Research/Papers \
+  --state-file data/research_import_state.json
 ```
 
 ### Programmatic Usage
@@ -617,7 +647,7 @@ For issues or questions:
 | `python scripts/import_local_papers.py --verbose` | Show detailed progress |
 | `python scripts/import_local_papers.py --max-files 10` | Import only first 10 files |
 | `python scripts/inspect_mmore.py` | List all uploaded documents |
-| `python scripts/inspect_mmore.py --stats` | Show upload statistics |
+| `python scripts/inspect_mmore.py --sources` | List unique source files |
 
 ### Key Files
 
@@ -625,7 +655,6 @@ For issues or questions:
 |------|---------|
 | `.env` | Configuration (PAPERS_SOURCE_DIR, MMORE_RAG_URL) |
 | `data/local_import_state.json` | Tracks file metadata and upload status |
-| `data/conversations.db` | Database with document records |
 | `data/local_import.log` | Import operation logs |
 | `scripts/import_local_papers.py` | Main import script |
 | `scripts/inspect_mmore.py` | Document inspection tool |

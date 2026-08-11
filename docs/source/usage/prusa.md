@@ -62,7 +62,7 @@ Account dashboard or delete the token file.
 Once tokens exist on disk, start the stack:
 
 ```bash
-docker-compose up -d
+./docker-compose-wrapper.sh up -d    # or: make docker-up
 ```
 
 This starts:
@@ -91,6 +91,7 @@ PRUSA_TOKEN_FILE=./data/prusa_tokens.json
 No `PRUSA_EMAIL`, `PRUSA_PASSWORD`, `HEADLESS`, or Playwright variables are
 used any more — delete them from your local `.env` if they are still there.
 
+(prusa-transport-security)=
 ### Transport security (`MCP_ALLOWED_HOSTS`)
 
 The standalone server binds `0.0.0.0` (override with `PRUSA_MCP_HOST`), so the
@@ -122,7 +123,7 @@ SKIP_MCP=true
 
 Then use the basic Docker deployment:
 ```bash
-docker-compose up -d
+./docker-compose-wrapper.sh up -d    # or: make docker-up
 ```
 
 ## Using the Prusa Agent
@@ -296,7 +297,7 @@ streamlit run src/ui/streamlit_app.py
 **Check MCP server is running**:
 ```bash
 # Docker
-docker-compose ps prusa-mcp-server
+./docker-compose-wrapper.sh ps prusa-mcp-server
 
 # Test endpoint
 curl http://localhost:8765/sse
@@ -307,7 +308,7 @@ curl http://localhost:8765/sse
 2. Check `PRUSA_MCP_URL` is correct
 3. Restart Docker containers:
    ```bash
-   docker-compose restart
+   ./docker-compose-wrapper.sh restart
    ```
 
 ### Not Authenticated / Login Failed

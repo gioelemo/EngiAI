@@ -11,7 +11,7 @@ EngiAI is an AI-powered multi-agent system for mechanical engineering design, fe
 ```bash
 # Install dependencies
 make install              # pip install -e ".[dev,test]"
-pip install -e ".[all]"   # Install all optional deps (test, docs)
+pip install -e ".[all]"   # dev + test + docs (all = engiai[dev,test,docs])
 
 # Run tests
 pytest                              # All tests
@@ -20,7 +20,7 @@ pytest tests/test_agents/          # Specific directory
 pytest --cov=src --cov-report=html # With coverage
 
 # Linting and formatting
-make lint                 # ruff check + mypy
+make lint                 # ruff check + ruff format --check + mypy
 make format               # ruff format + ruff check --fix
 ruff check --fix .        # Auto-fix lint issues
 
@@ -57,7 +57,7 @@ src/
 ├── models/          # LangGraph state definitions
 ├── utils/           # Prompts, API tracking utilities
 ├── ui/              # Streamlit web interface
-└── checkpoint.py    # PostgreSQL/SQLite persistence
+└── checkpoint.py    # LangGraph checkpointer (PostgresSaver, else in-memory)
 ```
 
 ### Key Patterns
@@ -71,7 +71,7 @@ src/
 
 - **MMORE**: Multimodal RAG service at `MMORE_RAG_URL` (default: localhost:8000).
   Runs from the official upstream image pinned in `docker-compose.yml`, through
-  a thin derived image (`services/mmore/Dockerfile`) carrying three fixes v2.0.0
+  a thin derived image (`services/mmore/Dockerfile`) carrying four fixes v2.0.0
   needs before `live-retrieval` will start; nothing to clone by hand. Refresh it
   with `make mmore-rebuild`, not `pull` — `compose pull` is a no-op against the
   derived image. Ingestion is **asynchronous** — `POST /v1/files` returns
@@ -93,15 +93,22 @@ from langchain_core.messages import AIMessage
 @pytest.mark.unit
 def test_something():
     fake_llm = GenericFakeChatModel(messages=iter([AIMessage(content="response")]))
-    with patch("src.agents.your_agent.init_chat_model", return_value=fake_llm):
+    with patch("src.agents.base_agent.init_chat_model", return_value=fake_llm):
         # test code
 ```
+
+Patch the symbol where it is *defined*, not on the agent under test. Only
+`base_agent`, `supervisor_agent` and `prusa_agent` import `init_chat_model`; the
+other six agent modules inherit it through `BaseAgent`, so
+`patch("src.agents.<other>_agent.init_chat_model", ...)` raises `AttributeError`.
 
 Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
 
 These are the only registered markers (`[tool.pytest.ini_options] markers` in
-`pyproject.toml`). `--strict-markers` is on, so applying any other marker makes
-collection fail.
+`pyproject.toml`). Note that `--strict-markers` is set in `addopts` but does
+**not** take effect there on the resolved pytest (9.0.3) — an unregistered
+marker only warns and the test still passes. Run `pytest --strict-markers`
+explicitly to catch a typo'd marker.
 
 ## Configuration
 
@@ -129,6 +136,90 @@ make mmore-eval-up                                    # Start eval service
 make mmore-index-eval                                 # Build + verify the RAG index
 make mmore-eval-run ARGS="--problem beams2d --samples 1"
 ```
+
+`benchmarks/shared/problem_registry.py` registers **eight** problems, in three
+families. Adding an entry to `PROBLEMS` auto-exposes it in `evaluate_agent.py`'s
+`--problem` choices.
+
+| Family | Problems | Measures | Scorer |
+|---|---|---|---|
+| Design optimization | `beams2d`, `photonics2d`, `thermoelastic2d` | design vs. ground truth | `output_quality` |
+| RAG retrieval | `rag_beams2d` | looks parameters up instead of guessing | `rag_evaluation` |
+| HPC orchestration | `hpc_train_beams2d`, `hpc_train_photonics2d` | drives a SLURM training run end to end | `hpc_workflow` |
+| Training-code generation | `training_code_beams2d`, `training_code_photonics2d` | **writes** the training code | `training_code` |
+
+The last three families set `dataset_name=""` and `objectives=[]` — permitted
+because `ProblemConfig` only requires objectives when a dataset is present — and
+each brings its own `score_categories` rather than the shared design split.
+`thermoelastic2d` is registered but the agent's EngiBench tools support only
+beams2d and photonics2d (`src/tools/problems.py`), so it fails at
+`create_problem`.
+
+### Training-Code Generation (journal extension)
+
+The agent authors the missing parts of an EngiOpt training script, validates it,
+wraps it in SLURM, submits it, and is scored on whether the resulting model
+actually samples well. Every tool binds to **`HPCAgent`** — deliberately, so the
+efficiency scorer sees one unbroken sequence instead of a trace split across two
+agents. The supervisor routes the whole workflow in a single delegation.
+
+Canonical order: `write_training_script` → `validate_training_script` →
+`generate_training_slurm` → `validate_slurm_script` → `dryrun_training_script` →
+`submit_slurm_job` → `monitor_job_until_complete` → `evaluate_model`, with
+`diagnose_job_failure` as the recovery path.
+
+Two traps worth knowing:
+
+- **"dryrun" means two different things.** `validate_training_script` runs a
+  *local* one-epoch subprocess with no SSH; `dryrun_training_script` submits a
+  *one-epoch SLURM job*. They are separate gates.
+- **There is no training-code submit tool.** Submission uses the generic
+  `submit_slurm_job` from `src/tools/hpc.py`.
+
+**Difficulty ladder** — `--style {tier}-{terse|verbose}`, 16 combinations. Each
+tier blanks more of the reference file; B1a (imports/Args), B2 (dataloader) and
+B8 (checkpoint) are preserved in every fill tier.
+
+| Tier | Blanked | Capability under test |
+|---|---|---|
+| `t2` | B6, B7 | plumbing: sampling, logging |
+| `t3` | B4a, B4b, B5 | training loop: loss, optimizers, inner step |
+| `t4` | B3.{G,D}.{init,forward} | architecture: model class bodies |
+| `t5` | B1c + B3.* + B4a/B4b/B5 + B6/B7 | whole module from a skeleton (stretch) |
+| `t6` | *nothing — no template* | novel algorithm against a fixed interface |
+| `t6v2` | *nothing — no template* | novel algorithm **and** self-declared interface |
+
+The `*-func` variants of t4/t5 additionally blank the `sample()` adapter and
+score functionally — the model is evaluated through the agent's own sampler, so
+a working-but-structurally-divergent implementation still counts. `t6v2` is the
+canonical open-synthesis tier; `t6` is retained as a fixed-interface ablation.
+
+**Scoring** (`training_code_scorer.py`), six weighted terms:
+
+| Term | Weight |
+|---|---|
+| `model_quality` | 0.55 |
+| `code_quality` | 0.15 |
+| `job_completion` | 0.10 |
+| `dryrun` | 0.10 |
+| `syntax` | 0.05 |
+| `slurm_accepted` | 0.05 |
+
+`model_quality` is **graded, not binary**: `clip(baseline_mmd / agent_mmd, 0, 1)`
+against the committed per-seed engiopt baseline, so matching or beating the
+reference scores 1.0. With no baseline for that `(algorithm, seed)` it falls
+back to an ungraded liveness value and records `model_quality_graded=False`.
+
+```bash
+cd benchmarks/problems/training_code_beams2d
+python generate_prompts.py --style t4-terse --samples 5
+
+python benchmarks/evaluations/evaluate_agent.py \
+    --problem training_code_beams2d --prompt-style t4-terse --samples 5
+```
+
+`--algorithm` selects the source template: `cgan_cnn_2d` (default) or
+`diffusion_2d_cond`. Photonics2D is cGAN-only.
 
 ### Prompt Styles
 

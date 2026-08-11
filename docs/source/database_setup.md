@@ -148,6 +148,42 @@ Stores user settings as key-value pairs:
    - Most recently updated conversation becomes active
    - Messages and state restored
 
+## Two things read `DATABASE_URL`
+
+`DATABASE_URL` configures two unrelated subsystems, which parse it separately
+and can end up in different states from the same value:
+
+1. **Chat history** — the SQLAlchemy store above (`src/ui/database.py`). Works on
+   both SQLite and PostgreSQL; this is what the tables on this page describe.
+2. **The LangGraph checkpointer** (`src/checkpoint.py`) — `PostgresSaver` only
+   when the URL starts with `postgresql://` or `postgres://`. **Every other
+   value, SQLite included, gets `MemorySaver`**, which is in-process and does not
+   survive a restart. There is no SQLite saver.
+
+### What that actually costs on SQLite
+
+Less than it sounds, but it is not nothing.
+
+**Not lost:** conversation history. Messages and agent state are written to the
+`messages` and `conversation_states` tables and replayed into the graph when a
+chat is reopened, so "SQLite is fine for local development" remains true for
+everyday use.
+
+**Lost:** a *pending* human-in-the-loop interrupt. The graphs compile with
+`interrupt_before=["cli_agent"]` and `interrupt_before=["tool_node"]`, and that
+paused position lives only in the checkpointer. Restart the app while a
+confirmation prompt is open and the graph resumes with nothing pending — the
+awaiting tool call is dropped rather than re-offered.
+
+```{warning}
+PostgreSQL does not guarantee a durable checkpointer either. If building
+`PostgresSaver` raises for any reason — connection refused, bad credentials, a
+failed `setup()` — `src/checkpoint.py` catches it and falls back to
+`MemorySaver`. The only signal is a `WARNING` log line; the app starts normally.
+If durable checkpoints matter, check the startup log rather than assuming the
+URL was honoured.
+```
+
 ## Environment Variables
 
 ```bash

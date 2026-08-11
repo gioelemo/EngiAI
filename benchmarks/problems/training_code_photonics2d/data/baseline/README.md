@@ -34,8 +34,9 @@ epochs, so `--n-epochs 100` is pinned to match the grid (`TRAINING_CODE_EPOCHS` 
 the tool default).
 
 **Step 1 — retrain the reference on Euler (GPU).** Uploads a
-`photonics2d_cgan_cnn_2d_model:seed_{SEED}` artifact per seed to
-`engiopt-clean-100`. Submit the array job from this directory:
+`photonics2d_cgan_cnn_2d_generator:seed_{SEED}` artifact per seed (plus the
+matching `_discriminator`) to `engiopt-clean-100`. Submit the array job from this
+directory:
 
 ```bash
 sbatch retrain_cgan_baseline.slurm     # SLURM array 1-5, 100 epochs, rtx_4090

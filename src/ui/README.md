@@ -10,7 +10,7 @@ This directory contains the web-based user interface for the EngiAI chatbot.
 - 📸 **Inline Images**: Images mentioned in messages are automatically displayed
 - 🎨 **3D Model Viewer**: Interactive STL file visualization with auto-rotate and zoom controls
 - 🏛️ **3D Model Gallery**: Browse and interact with all 3D printable models in the sidebar
-- � **File Downloads**: Download generated designs and outputs directly from the UI
+- 📥 **File Downloads**: Download generated designs and outputs directly from the UI
 - 🗑️ **Conversation Management**: Clear and restart conversations as needed
 - 🎨 **Responsive Design**: Works on desktop and mobile browsers
 
@@ -47,6 +47,29 @@ The application will open automatically in your default browser at `http://local
 2. **View Responses**: See the agent's responses, including tool usage and results
 3. **Download Outputs**: Use the sidebar to download any generated files (`.npy` designs)
 4. **Clear Conversation**: Click the "Clear Conversation" button in the sidebar to start fresh
+
+## Pages
+
+`streamlit_app.py` registers four navigation pages: **Home**, **Chat**,
+**W&B Report** and **Settings**.
+
+The Settings page (`settings.py`) opens with a Quick Settings card grid — Chat &
+UI, 3D Viewer, Voice Interaction, Media Saving (with File Management nested
+inside it) — followed by HPC Connection, SLURM Cluster Configuration and the API
+Usage Monitor, then two collapsible sections: Paper Import (Advanced) and About.
+LLM model and temperature are **not** here; they come from `LLM_MODEL` and
+`LLM_TEMPERATURE`.
+
+## Supporting modules
+
+Beyond the chat pipeline, four modules back distinct features:
+
+| Module | Backs | Needs |
+|---|---|---|
+| `voices.py` | Speech-to-text and text-to-speech provider/voice configuration. Constants only — read from the environment at import, no API calls. | `VOICE_PROVIDER` (default `elevenlabs`), plus the provider's API key |
+| `pdf_export.py` | "Export conversation to PDF". Renders messages with ReportLab, embeds uploaded and path-referenced images, and rasterises STL files to a 3D matplotlib preview. | `reportlab`, `matplotlib` (both project dependencies) |
+| `canvas_bridge.py` | The Excalidraw whiteboard. Converts an exported base64 PNG into a file object the normal chat image path accepts, so a drawing enters the conversation like an upload. | `streamlit-excalidraw` (pip dependency from git) |
+| `wandb_report.py` | The **W&B Report** page — embeds a Weights & Biases report in an iframe. | `WANDB_REPORT_URL` |
 
 ## Configuration
 

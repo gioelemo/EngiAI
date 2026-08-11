@@ -63,6 +63,12 @@ Options:
 
 ### 2. Run Evaluation
 
+> **Registered but not currently runnable.** The agent's EngiBench tools support
+> only `beams2d` and `photonics2d` (`src/tools/problems.py`), so the command
+> below fails at `create_problem`. Everything else on this page — the dataset,
+> the prompts, the scoring config — is maintained and correct; only the agent
+> path is closed.
+
 Evaluate an agent on thermoelastic2d:
 
 ```bash
@@ -85,12 +91,13 @@ python -m benchmarks.shared.explore_dataset --problem thermoelastic2d
 
 The generic scorer evaluates designs across multiple dimensions:
 
-### 1. Design Similarity (60%)
-- **IoU** (Intersection over Union): 40% weight
-- **Pixel Accuracy**: 25% weight
-- **MSE** (Mean Squared Error): Computed but not weighted
+### 1. Design Quality (65% of the composite)
+Within that category: **IoU** 31%, **Pixel Accuracy** 19%, **Objective Match** 27%,
+**Connectivity** 12%, **Watertightness** 11%, **Constraint Match** 0% (no hard
+constraints). **MSE** is computed but not weighted.
+The other two categories are Tool Efficiency (20%) and Task Completion (15%).
 
-### 2. Objective Matching (35%)
+### 2. Objective Matching (27% within design quality, ≈18% of the composite)
 Multi-objective scoring with weighted combination:
 - **Structural compliance score**: 40% of objective score
 - **Thermal compliance score**: 40% of objective score
@@ -162,19 +169,26 @@ The problem is configured in `benchmarks/shared/problem_registry.py`:
             relative_error_threshold=0.1,
         ),
     ],
-    design_metrics_weights={
-        "iou": 0.4,
-        "pixel_accuracy": 0.25,
-        "constraint_match": 0.0,
-        "objective_match": 0.35,
+    score_categories={
+        "design_quality": {
+            "weight": 0.65,
+            "iou": 0.31,
+            "pixel_accuracy": 0.19,
+            "constraint_match": 0.0,
+            "objective_match": 0.27,
+            "connectivity": 0.12,
+            "watertightness": 0.11,
+        },
+        "tool_efficiency": {"weight": 0.20, "efficiency_ratio": 1.0},
+        "task_completion": {"weight": 0.15, "success_rate": 1.0},
     },
 )
 ```
 
 ## Notes
 
-### Generic Scorer
-This problem uses the generic scorer (`benchmarks/shared/generic_scorer.py`) which automatically:
+### Output Quality Scorer
+This problem uses the output quality scorer (`benchmarks/shared/scorers/output_quality_scorer.py`) which automatically:
 - Extracts all three objectives from tool messages
 - Computes weighted multi-objective scores
 - Handles the complex scoring logic
@@ -195,5 +209,5 @@ This problem uses the generic scorer (`benchmarks/shared/generic_scorer.py`) whi
 
 - [EngiBench Documentation](https://engibench.ethz.ch/problems/thermoelastic2d/)
 - [Dataset on HuggingFace](https://huggingface.co/datasets/IDEALLab/thermoelastic_2d_v0)
-- Generic Scorer: `benchmarks/shared/generic_scorer.py`
+- Output Quality Scorer: `benchmarks/shared/scorers/output_quality_scorer.py`
 - Problem Registry: `benchmarks/shared/problem_registry.py`

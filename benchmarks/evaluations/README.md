@@ -248,7 +248,7 @@ Metric definitions are configured per problem in `benchmarks/shared/problem_regi
 
 ### EngiBench Global Metrics
 
-Global metrics computed after evaluation completes (use `--scorers engibench` or `--scorers all`):
+Global metrics computed offline after evaluation completes, by `compute_global_metrics.py`:
 
 - **MMD** (Maximum Mean Discrepancy) - Measures how similar the distribution of generated designs is to the dataset distribution (lower is better)
 - **DPP Diversity** - Design variability using Determinantal Point Process kernel (higher is better)
@@ -316,13 +316,20 @@ PROBLEMS = {
                 tolerance=0.01,
             )
         ],
-        design_metrics_weights={
-            "iou": 0.4,
-            "pixel_accuracy": 0.25,
-            "constraint_match": 0.15,
-            "objective_match": 0.2,
+        score_categories={
+            "design_quality": {
+                "weight": 0.65,
+                "iou": 0.31,
+                "pixel_accuracy": 0.19,
+                "constraint_match": 0.12,
+                "objective_match": 0.15,
+                "connectivity": 0.12,
+                "watertightness": 0.11,
+            },
+            "tool_efficiency": {"weight": 0.20, "efficiency_ratio": 1.0},
+            "task_completion": {"weight": 0.15, "success_rate": 1.0},
         },
-        prompt_file_template="your_problem_prompts_50_samples_{split}.json",
+        prompt_file_template="your_problem_prompts_{n_samples}_samples_{split}_{style}_seed{seed}.json",
     ),
 }
 ```

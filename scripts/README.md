@@ -64,7 +64,7 @@ python inspect_mmore.py --list
 
 **Note**: MMORE replaces the legacy ChromaDB-based vector store with a more powerful multimodal RAG service.
 
-**See [Paper Import Guide](../docs/PAPER_IMPORT_GUIDE.md) for detailed documentation.**
+**See [Paper Import Guide](../docs/source/paper_import_guide.md) for detailed documentation.**
 
 ---
 
@@ -82,7 +82,8 @@ The following scripts live in this directory but are not detailed above. Run eac
 
 **Diagrams & figures:**
 - `generate_design_process_diagram.py` — design-process flow diagram
-- `generate_deployment_diagram.py`, `generate_deployment_diagram_en.py` — deployment topology diagrams
+- `generate_deployment_diagram.py`, `generate_deployment_full_diagram.py`,
+  `generate_deployment_simplified_diagram.py` — deployment topology diagrams
 - `ahp_design_weights.py` — AHP weight computation for the design-quality scorer
 - `ahp_training_code_weights.py` — AHP weight computation for the training-code composite (Eq. A5)
 
@@ -118,6 +119,25 @@ The following scripts live in this directory but are not detailed above. Run eac
   hand (`python scripts/smoke_url_upload.py`); its last check uploads a real
   document to whatever MMORE instance the environment points at, so it is
   deliberately not named `test_*` and is not part of the test suite
+- `build_mmore_index.py` — builds/refreshes the index from
+  `services/mmore/index_manifest.yaml`; backs `make mmore-index`,
+  `mmore-index-eval` and `mmore-index-verify`. Full documentation:
+  [rag_index.md](../docs/source/rag_index.md)
+
+**Journal-extension analysis** (each produces a number or figure in the paper;
+none is wired to a make target, so they are run by hand):
+- `extract_novel_designs.py` — downloads a T6v2 trial's trained checkpoint from
+  W&B, finds the agent-authored model class that strict-loads it, and renders the
+  novel-design figure
+- `harvest_trained_scripts.py` — pulls from Weave the exact per-trial T6v2 script
+  behind each trained checkpoint, one `.py` per (model, seed) plus a CSV
+  manifest. Produces the input set `portability_probe.py` consumes
+- `portability_probe.py` — runs each harvested script twice, a control pass on
+  its source problem and a real pass on a target problem, and classifies the
+  outcome. Backs the cross-problem portability counts in the appendix
+- `fix_message_counts.py` — one-off, idempotent database repair that recomputes
+  `conversation.message_count` for rows written before the counting bug was
+  fixed. Supports `--dry-run`; historical, not part of any workflow
 
 ---
 

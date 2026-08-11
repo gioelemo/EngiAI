@@ -26,7 +26,7 @@ EngiAI provides an AI-powered assistant for mechanical engineering design, integ
 git clone https://github.com/gioelemo/EngiAI.git
 cd EngiAI
 cp .env.example .env       # add OPENAI_API_KEY / GOOGLE_API_KEY / TAVILY_API_KEY
-docker compose up -d
+./docker-compose-wrapper.sh up -d   # or: make docker-up (also starts the host service)
 make mmore-index           # ingest the RAG corpus (see services/mmore/)
 ```
 
@@ -38,7 +38,7 @@ RAG runs on [MMORE](https://github.com/EPFLiGHT/mmore) from the official upstrea
 
 The supervisor routes requests to specialized agents:
 
-- **Engineering** — topology optimization with EngiBench (beams2d, ThermoElastic2D, Photonics2D)
+- **Engineering** — topology optimization with EngiBench (beams2d, Photonics2D)
 - **Search** — web research via Tavily
 - **RAG** — document Q&A with MMORE multimodal RAG
 - **ArXiv** — scientific paper search and analysis
@@ -75,15 +75,25 @@ To build the docs locally: `make docs` (or `make docs-watch` for live preview).
 
 ```
 src/          # agents, tools, UI, models
+config.py     # environment-variable configuration, imported across the app
 benchmarks/   # evaluation framework and per-problem prompts
-services/     # standalone services (host_service, Prusa MCP)
+services/     # standalone services (MMORE RAG image, Prusa MCP, host_service)
 docs/         # full Sphinx documentation
 scripts/      # utility scripts
 tests/        # unit and integration tests
+assets/       # logos and the paper's generated diagrams
+papers/       # local PDF corpus for RAG import (contents gitignored)
 ```
+
+Two LaTeX submodules hold the papers: `EngiAI---arXiv/` (conference version) and
+`EngiAI-JMD-2026-Correct/` (journal extension).
+
+Three directories are created at runtime and gitignored — `data/` (databases,
+MMORE index and model cache), `outputs/` (generated designs, STL files, SLURM
+logs) and `artifacts/` (downloaded W&B models).
 
 ## Getting help
 
 - [Troubleshooting guide](docs/source/troubleshooting.md)
 - [GitHub Issues](https://github.com/gioelemo/EngiAI/issues)
-- Container logs: `docker compose logs -f`
+- Container logs: `./docker-compose-wrapper.sh logs -f`

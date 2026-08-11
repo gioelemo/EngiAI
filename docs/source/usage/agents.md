@@ -28,7 +28,7 @@ The supervisor analyzes the user's message and routes it to the appropriate spec
 
 ### Engineering Agent
 
-Handles structural design and topology optimization using EngiBench problems (beams2d, photonics2d, thermoelastic2d).
+Handles structural design and topology optimization using EngiBench problems (beams2d, photonics2d).
 
 **Tools available:**
 - `create_problem` — Initialize a problem instance
@@ -89,7 +89,11 @@ Manages high-performance computing workflows on SLURM clusters.
 - `monitor_job_until_complete` — Wait for job completion
 - `cancel_slurm_job` — Cancel a running job
 - `download_job_outputs` — Retrieve results
-- `generate_training_command` / `evaluate_model` — ML training pipeline tools
+- `write_training_script` / `validate_training_script` / `generate_training_slurm` / `validate_slurm_script` / `dryrun_training_script` / `diagnose_job_failure` / `evaluate_model` — training-code generation and evaluation pipeline
+- `check_job_status_change` — detect a change in a job's cached state
+- `get_active_jobs_summary` — summarize all tracked jobs
+
+(`generate_training_command`, for built-in engiopt algorithms, lives on the Engineering Agent.)
 
 **Example queries:**
 ```

@@ -51,8 +51,8 @@ Transfer the release archives to your Windows Server:
 
 ```powershell
 # Example using SCP (from your local machine)
-scp engiai-v1.0.0.zip user@server-ip:C:\Temp\
-scp prusa-mcp-server-v1.0.0.zip user@server-ip:C:\Temp\
+scp engiai-v1.1.0.zip user@server-ip:C:\Temp\
+scp prusa-mcp-server-v1.1.0.zip user@server-ip:C:\Temp\
 ```
 
 Or use any file transfer method (RDP, file share, etc.)
@@ -67,15 +67,16 @@ mkdir -p ~/deployments
 cd ~/deployments
 
 # Copy archives from Windows to WSL
-cp /mnt/c/Temp/engiai-v1.0.0.zip .
-cp /mnt/c/Temp/prusa-mcp-server-v1.0.0.zip .
+cp /mnt/c/Temp/engiai-v1.1.0.zip .
+cp /mnt/c/Temp/prusa-mcp-server-v1.1.0.zip .
 
 # Extract archives
-unzip engiai-v1.0.0.zip -d engiai
-unzip prusa-mcp-server-v1.0.0.zip -d .
+unzip engiai-v1.1.0.zip -d engiai
+unzip prusa-mcp-server-v1.1.0.zip -d .
 
-# Navigate to the application directory
-cd EngiAI
+# Navigate to the application directory (match the -d target above; if the
+# archive nests a top-level folder, cd into that instead)
+cd engiai
 ```
 
 ### Step 3: Configure Environment Variables
@@ -137,22 +138,22 @@ make prusa-login
 ### Step 5: Build and Start the Application
 
 ```bash
-# Build the Docker images
-docker-compose build
-
-# Start all services
-docker-compose up -d
+# Build and start all services. Go through the wrapper: it creates the
+# MMORE bind-mount targets that a bare `docker compose` would turn into
+# directories, which kills the RAG service (and with it the chatbot).
+./docker-compose-wrapper.sh up -d --build
 
 # Check that all services are running
-docker-compose ps
+./docker-compose-wrapper.sh ps
 ```
 
 Expected output:
 ```
-NAME                          STATUS                   PORTS
-engiai-chatbot    Up (healthy)             0.0.0.0:8501->8501/tcp
-engiai-postgres   Up (healthy)             0.0.0.0:5432->5432/tcp
-prusa-mcp-server              Up (healthy)             0.0.0.0:8765->8765/tcp
+NAME                STATUS                   PORTS
+engiai-chatbot      Up (healthy)             0.0.0.0:8501->8501/tcp
+engiai-postgres     Up (healthy)             0.0.0.0:5432->5432/tcp
+mmore-rag-service   Up (healthy)             0.0.0.0:8000->8000/tcp
+prusa-mcp-server    Up (healthy)             0.0.0.0:8765->8765/tcp
 ```
 
 ### Step 6: Access the Application
@@ -198,45 +199,45 @@ New-NetFirewallRule -DisplayName "EngiAI" -Direction Inbound -LocalPort 8501 -Pr
 
 ```bash
 # View all logs
-docker-compose logs
+./docker-compose-wrapper.sh logs
 
 # View specific service logs
-docker-compose logs chatbot
-docker-compose logs prusa-mcp-server
+./docker-compose-wrapper.sh logs chatbot
+./docker-compose-wrapper.sh logs prusa-mcp-server
 
 # Follow logs in real-time
-docker-compose logs -f
+./docker-compose-wrapper.sh logs -f
 ```
 
 ### Stop the Application
 
 ```bash
-docker-compose down
+./docker-compose-wrapper.sh down
 ```
 
 ### Restart the Application
 
 ```bash
-docker-compose restart
+./docker-compose-wrapper.sh restart
 ```
 
 ### Update the Application
 
 ```bash
 # Stop the current version
-docker-compose down
+./docker-compose-wrapper.sh down
 
 # Pull/extract new version
 cd ~/deployments
 unzip engiai-vX.X.X.zip -d engiai-new
-cd EngiAI-new
+cd engiai-new
 
 # Copy your .env file from the old version
 cp ../engiai/.env .
 
 # Rebuild and start
-docker-compose build
-docker-compose up -d
+./docker-compose-wrapper.sh build
+./docker-compose-wrapper.sh up -d
 ```
 
 ## Persistence and Backups
@@ -285,7 +286,7 @@ tar -xzf data-backup-20250117.tar.gz
 
 Check logs:
 ```bash
-docker-compose logs
+./docker-compose-wrapper.sh logs
 ```
 
 ### Network Issues
@@ -300,8 +301,8 @@ docker network inspect engiai_engiai
 
 Restart all services:
 ```bash
-docker-compose down
-docker-compose up -d
+./docker-compose-wrapper.sh down
+./docker-compose-wrapper.sh up -d
 ```
 
 ### WSL Memory Issues
@@ -403,8 +404,8 @@ After=docker.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/home/your-user/deployments/engiai
-ExecStart=/usr/bin/docker-compose up -d
-ExecStop=/usr/bin/docker-compose down
+ExecStart=/home/your-user/deployments/engiai/docker-compose-wrapper.sh up -d
+ExecStop=/home/your-user/deployments/engiai/docker-compose-wrapper.sh down
 User=your-user
 
 [Install]
@@ -436,4 +437,5 @@ For issues and support:
 
 ## Version
 
-This deployment guide is for EngiAI v1.0.0
+This deployment guide targets EngiAI v1.1.0 (the authoritative version is
+`version` in `pyproject.toml`; keep `release` in `docs/source/conf.py` in sync).

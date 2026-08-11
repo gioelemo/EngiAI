@@ -31,13 +31,19 @@ This directory contains the externalized Prusa MCP server that can run as a stan
 **1. Install dependencies:**
 ```bash
 cd /path/to/engineer-assistant
-pip install -r requirements-mcp.txt
+pip install -r services/prusa_mcp_server/requirements-mcp.txt
 ```
 
 **2. Start the MCP server:**
 ```bash
-./services/prusa_mcp_server/run.sh
+PRUSA_MCP_PORT=8765 ./services/prusa_mcp_server/run.sh
 ```
+
+> **Why the explicit port?** `run.sh` computes `PORT` but passes it as an
+> argument, while `server.py`'s `main()` takes no arguments and reads
+> `PRUSA_MCP_PORT` from the environment, falling back to `8000`. Without the
+> variable exported, the script prints `Port: 8765` and the server binds `8000`,
+> so step 3 below cannot connect.
 
 **3. In another terminal, start your chatbot:**
 ```bash
@@ -48,17 +54,14 @@ streamlit run src/ui/streamlit_app.py
 
 ### Option 2: Docker Compose (Recommended for Production)
 
-**1. Ensure your prusa-mcp directory is available:**
-```bash
-# Copy or symlink prusa-mcp into the project directory
-cp -r ~/Desktop/prusa-mcp ./prusa-mcp
-# OR create a symlink
-ln -s ~/Desktop/prusa-mcp ./prusa-mcp
-```
+**1. Nothing to prepare:**
+The image installs `prusa-mcp` from GitHub at build time (see `services/prusa_mcp_server/requirements-mcp.txt`); no local `prusa-mcp` checkout is needed.
 
 **2. Start both services:**
 ```bash
-docker-compose up -d
+make docker-up   # or: ./docker-compose-wrapper.sh up -d
+# (the wrapper creates the MMORE bind-mount targets; a bare `docker compose up`
+#  leaves Milvus Lite with a directory where it needs a file)
 ```
 
 This will start:
@@ -68,15 +71,15 @@ This will start:
 **3. View logs:**
 ```bash
 # MCP Server logs
-docker-compose logs -f prusa-mcp-server
+./docker-compose-wrapper.sh logs -f prusa-mcp-server
 
 # Chatbot logs
-docker-compose logs -f chatbot
+./docker-compose-wrapper.sh logs -f chatbot
 ```
 
 **4. Stop services:**
 ```bash
-docker-compose down
+make docker-down   # or: ./docker-compose-wrapper.sh down
 ```
 
 ### Option 3: Separate Docker Containers (Advanced)
@@ -177,16 +180,15 @@ env:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `PRUSA_MCP_PATH` | Optional override pointing to an external `prusa-mcp` source checkout (rarely needed — the server uses the pip-installed `prusa_mcp` package by default) | unset |
 | `PRUSA_MCP_HOST` | Host to bind the server to | `0.0.0.0` |
-| `PRUSA_MCP_PORT` | Port to run the server on | `8765` |
+| `PRUSA_MCP_PORT` | Port to run the server on (the Docker image sets `8765` as an image default; a bare local run falls back to `8000`) | `8000` |
 | `PRUSA_TOKEN_FILE` | OAuth2 token file (run `make prusa-login` on the host to populate) | `~/.config/prusa-mcp/tokens.json` |
 
 ### Chatbot Client Variables
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SKIP_MCP` | Skip MCP integration | `true` |
+| `SKIP_MCP` | Skip MCP integration | `false` (but `.env.example` ships `SKIP_MCP=True`) |
 | `PRUSA_MCP_URL` | URL of external MCP server | `http://localhost:8765` |
 
 ## Testing the Connection
@@ -225,9 +227,8 @@ asyncio.run(test())
 
 **Solution**: Ensure `prusa-mcp` is installed:
 ```bash
-pip install -e ".[dev]"
+pip install -r services/prusa_mcp_server/requirements-mcp.txt
 ```
-Or set `PRUSA_MCP_PATH` to a custom location if needed.
 
 ### Connection refused
 
@@ -238,15 +239,9 @@ Or set `PRUSA_MCP_PATH` to a custom location if needed.
 2. Check firewall rules
 3. Verify port is not in use: `lsof -i :8765`
 
-### Docker: Can't find prusa-mcp
+### Docker: prusa-mcp fails to install
 
-**Solution**: Copy or mount prusa-mcp into the build context:
-```bash
-# Copy
-cp -r ~/Desktop/prusa-mcp ./
-
-# Or update Dockerfile to mount from external location
-```
+**Solution**: The image clones `prusa-mcp` from GitHub at build time (`services/prusa_mcp_server/requirements-mcp.txt`). Check network access to github.com and that the pinned commit still exists, then rebuild with `make docker-rebuild-prusa`.
 
 ### Chatbot can't connect to MCP server
 

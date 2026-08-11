@@ -36,8 +36,10 @@ python benchmarks/problems/photonics2d/generate_prompts.py --split test --sample
 ```
 
 This will create prompt files in `data/generated/`:
-- `photonics2d_prompts_50_samples_test.json`
-- Or similar files for train/val splits
+- `photonics2d_prompts_50_samples_test_full_seed0.json`
+- Or similar files for other splits, `--style` values and `--seed`s
+  (pattern: `photonics2d_prompts_{samples}_samples_{split}_{style}_seed{seed}.json`;
+  an omitted `--seed` becomes `seed0`)
 
 ### Evaluate with Generic Scorer
 
@@ -61,6 +63,10 @@ Photonics2D is fully supported by the generic scorer (`score_output_quality`) vi
 
 ```python
 "photonics2d": ProblemConfig(
+    name="photonics2d",
+    dataset_name="IDEALLab/photonics_2d_120_120_v0",
+    design_field="optimal_design",
+    tool_name="simulate_design",
     objectives=[
         ObjectiveConfig(
             name="total_overlap",
@@ -68,16 +74,15 @@ Photonics2D is fully supported by the generic scorer (`score_output_quality`) vi
             target_field="total_overlap",
             direction="maximize",
             relative_error_threshold=0.2,
-            aliases=["overlap", "field_overlap"],
+            aliases=["overlap"],
         )
     ],
     conditions=[
-        ConditionConfig("lambda1", "lambda1", "parameter"),
-        ConditionConfig("lambda2", "lambda2", "parameter"),
-        ConditionConfig("blur_radius", "blur_radius", "parameter"),
+        ConditionConfig(name="lambda1", field_name="lambda1", constraint_type="none"),
+        ConditionConfig(name="lambda2", field_name="lambda2", constraint_type="none"),
+        ConditionConfig(name="blur_radius", field_name="blur_radius", constraint_type="none"),
     ],
-    dataset_name="IDEALLab/photonics_2d",
-    design_field="design",
+    # score_categories=... (design_quality 0.65 / tool_efficiency 0.20 / task_completion 0.15)
 )
 ```
 
