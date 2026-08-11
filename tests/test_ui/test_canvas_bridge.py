@@ -6,6 +6,7 @@ import pytest
 
 from src.ui.canvas_bridge import (
     InvalidCanvasDataError,
+    normalize_component_value,
     process_canvas_export,
 )
 
@@ -63,3 +64,76 @@ def test_process_canvas_export_empty_data():
 def test_process_canvas_export_no_comma():
     with pytest.raises(InvalidCanvasDataError):
         process_canvas_export("baddata_no_comma")
+
+
+# --------------------------------------------------------------------------
+# component 0.2.0 return shape
+# --------------------------------------------------------------------------
+
+_V2 = {"png": _B64_DATA, "elements": "[]", "exported_at": "2026-08-11T00:00:00Z"}
+
+
+@pytest.mark.unit
+def test_process_canvas_export_accepts_the_dict_shape():
+    result = process_canvas_export(_V2)
+    assert result["files"][0].getvalue() == _TINY_PNG
+
+
+@pytest.mark.unit
+def test_process_canvas_export_still_accepts_a_bare_string():
+    """0.1.x shape. A stale wheel must not crash the chat page mid-render."""
+    assert process_canvas_export(_B64_DATA)["files"][0].getvalue() == _TINY_PNG
+
+
+@pytest.mark.unit
+def test_an_empty_canvas_export_is_rejected():
+    """0.2.0 reports an empty canvas as png=None rather than returning None.
+
+    Without this, the PNG-less dict would be truthy, reach the chat pipeline,
+    and fail somewhere less obvious.
+    """
+    with pytest.raises(InvalidCanvasDataError):
+        process_canvas_export({"png": None, "elements": "[]", "exported_at": "x"})
+
+
+@pytest.mark.unit
+def test_normalize_passes_through_the_new_shape():
+    assert normalize_component_value(_V2) == _V2
+
+
+@pytest.mark.unit
+def test_normalize_upgrades_the_legacy_string():
+    assert normalize_component_value(_B64_DATA) == {
+        "png": _B64_DATA,
+        "elements": "[]",
+        "exported_at": None,
+    }
+
+
+@pytest.mark.unit
+def test_normalize_treats_an_empty_legacy_string_as_no_image():
+    normalized = normalize_component_value("")
+    assert normalized is not None
+    assert normalized["png"] is None
+
+
+@pytest.mark.unit
+def test_normalize_passes_none_through():
+    """The component returns None until an export is triggered."""
+    assert normalize_component_value(None) is None
+
+
+@pytest.mark.unit
+def test_normalize_fills_in_missing_keys():
+    """A partial payload must not KeyError somewhere downstream."""
+    assert normalize_component_value({"png": _B64_DATA}) == {
+        "png": _B64_DATA,
+        "elements": "[]",
+        "exported_at": None,
+    }
+
+
+@pytest.mark.unit
+def test_normalize_rejects_an_unusable_type():
+    with pytest.raises(InvalidCanvasDataError):
+        normalize_component_value(42)

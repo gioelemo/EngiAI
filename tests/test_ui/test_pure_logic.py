@@ -16,9 +16,11 @@ import pytest
 # streamlit_app.py has a circular import chain (chat ↔ streamlit_app).
 # Break it by pre-loading lightweight mock modules before the real import.
 # ---------------------------------------------------------------------------
+_STUBBED = []
 for _mod in ("src.ui.chat", "src.ui.home", "src.ui.wandb_report"):
     if _mod not in sys.modules:
         sys.modules[_mod] = MagicMock()
+        _STUBBED.append(_mod)
 
 # settings.py imports cleanly — no circular issues
 from src.ui.settings import (  # noqa: E402
@@ -34,6 +36,20 @@ from src.ui.streamlit_app import (  # noqa: E402
     extract_job_id_from_response,
 )
 from src.utils.api_usage import UNLIMITED_LIMIT_VALUE  # noqa: E402
+
+# Drop the stubs now the circular import is resolved. Leaving them installed
+# makes sys.modules["src.ui.chat"] a MagicMock for the rest of the session, so
+# any later module that tests chat.py gets the mock instead of the real thing
+# and its assertions quietly stop meaning anything -- which depends on
+# collection order, so it fails on some runs and not others.
+#
+# src.ui.streamlit_app goes too: it was *constructed* while those stubs were in
+# place, so the cached module object is wired to mocks. Leaving it would be the
+# same landmine one level up, for anyone who later tests streamlit_app itself.
+# The names this file needs are already bound above, so nothing here is
+# affected.
+for _mod in [*_STUBBED, "src.ui.streamlit_app"]:
+    sys.modules.pop(_mod, None)
 
 # ============================================================================
 # streamlit_app.py — extract_job_id_from_response

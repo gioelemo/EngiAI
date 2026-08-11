@@ -23,6 +23,11 @@ from src.ui.streamlit_app import (  # noqa: E402
     render_job_monitor_compact,
 )
 
+# Sentinel for "no export has been processed yet". A plain None cannot serve:
+# a legacy 0.1.x empty export normalizes to exported_at=None, which would
+# compare equal to the default and be treated as already handled.
+_UNSET = object()
+
 
 def _render_job_monitoring_prompt() -> None:
     """Render a prompt asking user if they want to monitor submitted jobs."""
@@ -79,15 +84,30 @@ def _render_canvas_column() -> None:
         height=650, key="excalidraw_main", trigger_export=trigger_export
     )
 
-    # If we received data and it's different from what we last processed, store it
     if export_data:
-        last_processed = st.session_state.get("last_processed_export")
-        if export_data != last_processed:
-            st.session_state.pending_canvas_export = export_data
-            st.session_state.last_processed_export = export_data
-    elif trigger_export:
-        # Canvas was empty when export was triggered
-        st.warning("Canvas is empty! Draw something first.")
+        # Keyed on exported_at, which is unique per export, rather than on the
+        # payload: comparing the whole thing meant sending the SAME unmodified
+        # drawing twice silently did nothing at all -- no message, and not the
+        # warning below either, since that only fires when the value is falsy.
+        #
+        # _UNSET rather than None as the "nothing processed yet" default: a
+        # 0.1.x empty export normalizes to exported_at=None and png=None, so a
+        # None default would compare equal to it and skip the block -- swallowing
+        # the empty-canvas warning again, on the one path the compat shim exists
+        # to keep sane.
+        last_processed = st.session_state.get("last_processed_export", _UNSET)
+        stamp = export_data.get("exported_at") or export_data.get("png")
+        if stamp != last_processed:
+            st.session_state.last_processed_export = stamp
+            if export_data.get("png"):
+                st.session_state.pending_canvas_export = export_data
+            else:
+                # An export that produced no image: the canvas was empty. 0.2.0
+                # reports this as png=None rather than returning None outright,
+                # which is what finally makes this branch reachable -- under
+                # 0.1.x the trigger flag had already been consumed by the time
+                # the falsy value came back, so the warning could never show.
+                st.warning("Canvas is empty! Draw something first.")
 
     # Add text input for custom message
     canvas_message = st.text_input(
@@ -105,9 +125,13 @@ def _render_canvas_column() -> None:
         type="primary",
         shortcut="Ctrl+Enter",
     ):
-        # Store the custom message if provided
-        if canvas_message:
-            st.session_state.canvas_custom_message = canvas_message
+        # Assigned unconditionally, including when the box is empty. The old
+        # guard only wrote a non-empty value, and the message is cleared only
+        # after a SUCCESSFUL export -- so typing "hello", sending on an empty
+        # canvas, then clearing the box and sending a real drawing attached the
+        # stale "hello" to it. Newly reachable now that an empty send warns
+        # instead of doing nothing, which is a state users will actually land in.
+        st.session_state.canvas_custom_message = canvas_message or None
         # Trigger export by setting a flag
         st.session_state.trigger_canvas_export = True
         st.rerun()

@@ -174,12 +174,17 @@ class TestStreamlitUI:
         msg_input.fill("describe this truss structure")
         expect(msg_input).to_have_value("describe this truss structure")
 
-    def test_send_to_chat_button_triggers_page_update(self, live_page: Page) -> None:
-        """Clicking 'Send to Chat' must trigger a page rerun and keep the UI responsive.
+    def test_send_to_chat_on_an_empty_canvas_warns(self, live_page: Page) -> None:
+        """Sending an empty canvas must warn, and leave the page working.
 
-        Note: the 'Canvas is empty' warning path is not tested here because the
-        Excalidraw component returns truthy data (empty-but-valid JSON) even for a
-        blank canvas, so the warning branch is never reached through the UI.
+        This branch was unreachable until the component started reporting an
+        empty export as ``png=None`` inside a truthy payload: the trigger flag
+        is consumed before the component renders, so the old falsy return
+        arrived a rerun too late to tell "empty" from "nothing happened", and
+        pressing the button did nothing at all.
+
+        The unit tests cover the handshake against a mocked component; this is
+        the only place it is checked against the real one.
         """
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
@@ -191,7 +196,11 @@ class TestStreamlitUI:
         ).click()
         live_page.wait_for_load_state("networkidle")
 
-        # After the rerun the chat input must still be present — page didn't crash
+        expect(
+            live_page.get_by_text(re.compile("canvas is empty", re.IGNORECASE))
+        ).to_be_visible(timeout=15_000)
+
+        # ...and the rerun left the page responsive rather than crashing.
         expect(
             live_page.get_by_placeholder(re.compile("ask me anything", re.IGNORECASE))
         ).to_be_visible(timeout=10_000)
