@@ -145,7 +145,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--problem", required=True, choices=list_problems())
+    parser.add_argument(
+        "--problem", required=True, choices=list_problems(), help="Problem"
+    )
     parser.add_argument(
         "--results-dir",
         type=Path,

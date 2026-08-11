@@ -87,7 +87,7 @@ from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa
 # that the Streamlit app does not pay for it, which left the harness -- the one
 # place that actually wants the check -- without it.
 from benchmarks.shared import contract_validator  # noqa: E402, F401
-from benchmarks.shared.problem_registry import PROBLEMS  # noqa: E402
+from benchmarks.shared.problem_registry import PROBLEMS, list_problems  # noqa: E402
 from benchmarks.shared.scorers import (  # noqa: E402
     score_hpc_workflow,
     score_output_quality,
@@ -534,7 +534,7 @@ def parse_arguments() -> argparse.Namespace:
         "--problem",
         type=str,
         default="beams2d",
-        choices=list(PROBLEM_CONFIGS.keys()),
+        choices=list_problems(),
         help="Problem type to evaluate",
     )
     parser.add_argument(

@@ -302,7 +302,11 @@ Examples:
     input_group.add_argument(
         "--problem",
         type=str,
-        choices=sorted(PROBLEMS),
+        # Only the problems that actually carry a dataset. The RAG, HPC and
+        # training-code families set dataset_name="" -- offering them here would
+        # send load_dataset("") off to fail as "list index out of range", which
+        # is exactly the late, confusing failure choices= exists to prevent.
+        choices=sorted(name for name, cfg in PROBLEMS.items() if cfg.dataset_name),
         help="Problem name - reads dataset from registry",
     )
     input_group.add_argument(
@@ -353,14 +357,9 @@ Examples:
             print(f"  Conditions: {', '.join(cond.name for cond in config.conditions)}")
         return
 
-    # Determine dataset name
+    # Determine dataset name. No membership check needed: argparse's choices=
+    # already rejects anything unregistered (and anything without a dataset).
     if args.problem:
-        if args.problem not in PROBLEMS:
-            print(f"❌ Error: Problem '{args.problem}' not found in registry.")
-            print(f"Available problems: {', '.join(PROBLEMS.keys())}")
-            print("\nUse --list-problems to see details.")
-            return
-
         problem_config = PROBLEMS[args.problem]
         dataset_name = problem_config.dataset_name
         problem_name = args.problem

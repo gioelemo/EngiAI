@@ -69,7 +69,7 @@ from benchmarks.evaluations.plots.utils import (
     get_problem_prompt_output_dir,
     load_data,
 )
-from benchmarks.shared.problem_registry import PROBLEMS
+from benchmarks.shared.problem_registry import list_problems
 
 
 def _generate_global_plots(combined_global, output_dir, problem: str | None = None):
@@ -290,7 +290,7 @@ def _parse_args():
     parser.add_argument(
         "--problem",
         type=str,
-        choices=list(PROBLEMS.keys()),
+        choices=list_problems(),
         required=True,
         help="Problem to generate plots for (required)",
     )
