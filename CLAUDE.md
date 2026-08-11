@@ -105,10 +105,11 @@ other six agent modules inherit it through `BaseAgent`, so
 Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
 
 These are the only registered markers (`[tool.pytest.ini_options] markers` in
-`pyproject.toml`). Note that `--strict-markers` is set in `addopts` but does
-**not** take effect there on the resolved pytest (9.0.3) — an unregistered
-marker only warns and the test still passes. Run `pytest --strict-markers`
-explicitly to catch a typo'd marker.
+`pyproject.toml`), and using any other one is a collection error. That enforcement
+depends on `strict_markers = true` being declared as an **ini key**: as
+`--strict-markers` in `addopts` it is silently inert on the resolved pytest (9.0.3),
+where an unregistered marker only warns and the test still passes. Same for
+`strict_config`. `tests/test_scripts/test_pytest_config.py` guards both.
 
 ## Configuration
 

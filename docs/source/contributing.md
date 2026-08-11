@@ -293,13 +293,18 @@ paths elsewhere.
 ```
 
 ```{note}
-`pyproject.toml` sets `--strict-markers` in `addopts`, which is meant to turn an
-unregistered marker into a collection error. On pytest 9.0.3 it does not: passed
-via `addopts`, an unknown marker only raises `PytestUnknownMarkWarning` and the
-test still passes. Typing `--strict-markers` on the command line does error.
-So a typo'd marker will not be caught for you — `pytest --strict-markers` is
-worth running before you rely on a new one. (`pytest>=8.0.0` is the only pin and
-there is no lockfile, so this is specific to the resolved version.)
+A typo'd marker is a collection error, so you will find out immediately. This
+relies on `pyproject.toml` declaring `strict_markers = true` as an **ini key**
+under `[tool.pytest.ini_options]`, rather than `--strict-markers` in `addopts`:
+the `addopts` form is silently inert on the resolved pytest (9.0.3), where an
+unregistered marker only raises `PytestUnknownMarkWarning` and the test still
+passes. `strict_config = true` has the same requirement. Both are pinned in
+place by `tests/test_scripts/test_pytest_config.py`, so please do not "tidy"
+them back into `addopts`.
+
+Note that markers applied programmatically by the auto-marking rules above are
+added after the point where `strict_markers` validates decorators, so those are
+covered by a separate assertion in the same test file.
 ```
 
 ## Documentation
