@@ -5,6 +5,7 @@ These tests cover the Prusa MCP server startup and configuration under MCP
 Python SDK v2.
 """
 
+import logging
 import sys
 import types
 from unittest.mock import MagicMock, patch
@@ -119,6 +120,7 @@ def test_main_passes_transport_security(monkeypatch):
     the broken list too.
     """
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("PRUSA_MCP_ALLOWED_HOSTS", raising=False)
     monkeypatch.setenv("PRUSA_MCP_PORT", "8765")
     fake_mcp, modules = _fake_prusa_mcp()
 
@@ -147,6 +149,7 @@ def test_allowed_hosts_follow_the_configured_port(monkeypatch):
     port-qualified forms pointing at the wrong one.
     """
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("PRUSA_MCP_ALLOWED_HOSTS", raising=False)
     monkeypatch.setenv("PRUSA_MCP_PORT", "9100")
     _, modules = _fake_prusa_mcp()
 
@@ -164,24 +167,109 @@ def test_allowed_hosts_follow_the_configured_port(monkeypatch):
     )
 
 
-@pytest.mark.unit
-def test_main_allowed_hosts_override(monkeypatch):
-    """MCP_ALLOWED_HOSTS replaces the defaults and tolerates loose spacing."""
-    monkeypatch.setenv("MCP_ALLOWED_HOSTS", " example.internal , 10.0.0.5:8765 ,")
+def _run_main_and_get_allowed_hosts():
+    """Run main() against a stubbed SDK and return the allowlist it configured."""
     _, modules = _fake_prusa_mcp()
-
     with (
         patch("prusa_mcp_server.server.uvicorn.run"),
         patch.dict("sys.modules", modules),
     ):
         main()
-
     settings_cls = sys.modules[
         "mcp.server.transport_security"
     ].TransportSecuritySettings
-    assert settings_cls.call_args[1]["allowed_hosts"] == [
-        "example.internal",
-        "10.0.0.5:8765",
+    return settings_cls.call_args[1]["allowed_hosts"]
+
+
+@pytest.mark.unit
+def test_main_allowed_hosts_override(monkeypatch):
+    """PRUSA_MCP_ALLOWED_HOSTS replaces the defaults and tolerates loose spacing."""
+    monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", " example.internal , 10.0.0.5:8765 ,")
+
+    assert _run_main_and_get_allowed_hosts() == ["example.internal", "10.0.0.5:8765"]
+
+
+@pytest.mark.unit
+def test_legacy_allowed_hosts_var_still_works(monkeypatch):
+    """An existing .env carrying the old name must keep working."""
+    monkeypatch.delenv("PRUSA_MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "legacy.internal")
+
+    assert _run_main_and_get_allowed_hosts() == ["legacy.internal"]
+
+
+@pytest.mark.unit
+def test_legacy_allowed_hosts_var_warns(monkeypatch, caplog):
+    """...and says why it should be renamed, since it collides across servers."""
+    monkeypatch.delenv("PRUSA_MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "legacy.internal")
+
+    with caplog.at_level(logging.WARNING, logger="prusa_mcp_server.server"):
+        _run_main_and_get_allowed_hosts()
+
+    assert "PRUSA_MCP_ALLOWED_HOSTS" in caplog.text
+    assert "deprecated" in caplog.text.lower()
+
+
+@pytest.mark.unit
+def test_server_specific_var_wins_over_legacy(monkeypatch):
+    """Both set: the namespaced one wins, so a stale global cannot override it."""
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "legacy.internal")
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", "specific.internal")
+
+    assert _run_main_and_get_allowed_hosts() == ["specific.internal"]
+
+
+@pytest.mark.unit
+def test_namespaced_var_alone_does_not_warn(monkeypatch, caplog):
+    """The deprecation notice must be specific to the legacy name.
+
+    Guards against someone later hoisting the warning out of its branch, which
+    would train people to ignore it.
+    """
+    monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", "specific.internal")
+
+    with caplog.at_level(logging.WARNING, logger="prusa_mcp_server.server"):
+        _run_main_and_get_allowed_hosts()
+
+    assert "deprecated" not in caplog.text.lower()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("blank", ["", "   ", ",", " , ,"])
+def test_blank_allowed_hosts_override_falls_back_to_defaults(monkeypatch, blank):
+    """A value that parses to no entries is not an allowlist of nothing.
+
+    The SDK's _validate_host returns False for every host when allowed_hosts is
+    empty, so passing [] through would make the server answer 421 to everything
+    -- including its own healthcheck. A trailing comma left behind while editing
+    a list down to one entry is an ordinary way to produce this.
+    """
+    monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", blank)
+    monkeypatch.setenv("PRUSA_MCP_PORT", "8765")
+
+    assert "prusa-mcp-server:8765" in _run_main_and_get_allowed_hosts()
+
+
+@pytest.mark.unit
+def test_blank_namespaced_var_does_not_discard_a_set_legacy_var(monkeypatch):
+    """A half-done migration must not silently drop the configured allowlist.
+
+    Adding the new name blank while the old one is still populated is exactly
+    what the documented migration path produces. Treating "set but empty" as an
+    override would fall back to the defaults -- narrower than what the user
+    configured -- and log nothing pointing at the cause, so their host would
+    start answering 421 for no visible reason.
+    """
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "my-host.local,my-host.local:8765")
+    monkeypatch.setenv("PRUSA_MCP_ALLOWED_HOSTS", "")
+
+    assert _run_main_and_get_allowed_hosts() == [
+        "my-host.local",
+        "my-host.local:8765",
     ]
 
 

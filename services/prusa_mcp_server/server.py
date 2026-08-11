@@ -42,6 +42,32 @@ def _default_allowed_hosts(port: int) -> list[str]:
     ]
 
 
+def _allowed_hosts_override() -> str | None:
+    """Read the allowlist override, preferring the server-specific variable.
+
+    ``MCP_ALLOWED_HOSTS`` is un-namespaced, so once a second MCP server shares
+    the stack (the canvas server) a single value would be applied to both and
+    each would reject the other's hostname with HTTP 421. The Prusa-specific
+    name wins; the old one still works and warns.
+
+    Empty counts as unset, not as "override with nothing". Otherwise a half-done
+    migration -- new name added blank while the old one is still populated --
+    would silently discard the configured allowlist, fall back to the defaults,
+    and log nothing pointing at the cause.
+    """
+    override = os.getenv("PRUSA_MCP_ALLOWED_HOSTS")
+    if override:
+        return override
+
+    override = os.getenv("MCP_ALLOWED_HOSTS")
+    if override:
+        logger.warning(
+            "MCP_ALLOWED_HOSTS is deprecated: it is shared by every MCP server "
+            "in the stack. Use PRUSA_MCP_ALLOWED_HOSTS instead."
+        )
+    return override
+
+
 def main():
     """Run the Prusa MCP server with SSE transport."""
     from mcp.server.transport_security import (  # noqa: PLC0415
@@ -56,12 +82,15 @@ def main():
     host = os.getenv("PRUSA_MCP_HOST", "0.0.0.0")
     port = int(os.getenv("PRUSA_MCP_PORT", "8000"))
 
-    override = os.getenv("MCP_ALLOWED_HOSTS")
-    allowed_hosts = (
-        [h.strip() for h in override.split(",") if h.strip()]
-        if override
-        else _default_allowed_hosts(port)
-    )
+    # Fall back on the PARSED result, not the raw string: a value of "," or
+    # "   " is truthy but parses to [], and an empty allowlist is not "allow
+    # anything" -- the SDK's _validate_host returns False for every host, so the
+    # server would answer 421 to everything including its own healthcheck. A
+    # trailing comma left behind while editing a list down to one entry is an
+    # ordinary way to land there.
+    override = _allowed_hosts_override()
+    entries = [h.strip() for h in (override or "").split(",") if h.strip()]
+    allowed_hosts = entries or _default_allowed_hosts(port)
 
     logger.info(f"Serving {mcp_server} over SSE on {host}:{port}")
     logger.info(f"Transport security allowed hosts: {allowed_hosts}")

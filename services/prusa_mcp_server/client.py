@@ -1,8 +1,11 @@
 """
-HTTP/SSE Client for connecting to external Prusa MCP Server.
+HTTP/SSE client for connecting to an external MCP server.
 
-This client replaces the stdio transport with HTTP/SSE transport,
-allowing the agent to connect to an externally running MCP server.
+Replaces the stdio transport with HTTP/SSE, so an agent can talk to a
+server running as its own service. Nothing here is Prusa-specific beyond
+the default port -- the module lives under ``prusa_mcp_server`` only
+because that is where it was first needed. ``PrusaMCPClient`` remains as
+an alias of :class:`MCPSSEClient`.
 """
 
 import asyncio
@@ -17,17 +20,25 @@ from mcp.client.sse import sse_client
 
 logger = logging.getLogger(__name__)
 
-# Try to import nest_asyncio for better async compatibility
+# Try to import nest_asyncio for better async compatibility.
+#
+# Bound to None rather than left undefined on ImportError: the call site is
+# guarded by NEST_ASYNCIO_AVAILABLE, but static analysis cannot correlate the
+# two and reports the name as possibly unbound. Annotating it Any also keeps
+# the guarded attribute access clean. Tests patch NEST_ASYNCIO_AVAILABLE, so
+# that flag stays the thing the branch keys on.
+nest_asyncio: Any
 try:
-    import nest_asyncio  # type: ignore[import-untyped]
+    import nest_asyncio  # type: ignore[import-untyped,no-redef]
 
     NEST_ASYNCIO_AVAILABLE = True
 except ImportError:
+    nest_asyncio = None
     NEST_ASYNCIO_AVAILABLE = False
 
 
-class PrusaMCPClient:
-    """Client for connecting to external Prusa MCP server via HTTP/SSE."""
+class MCPSSEClient:
+    """Client for connecting to an external MCP server via HTTP/SSE."""
 
     def __init__(self, server_url: str = "http://localhost:8765"):
         """Initialize the MCP client.
@@ -42,7 +53,7 @@ class PrusaMCPClient:
 
     async def connect(self) -> ClientSession:
         """Connect to the MCP server and return an initialized session."""
-        logger.info(f"Connecting to Prusa MCP server at {self.server_url}")
+        logger.info(f"Connecting to MCP server at {self.server_url}")
 
         # Create SSE client connection
         self._client_context = sse_client(f"{self.server_url}/sse")
@@ -55,7 +66,7 @@ class PrusaMCPClient:
         # Initialize the session
         await self.session.initialize()
 
-        logger.info("Connected to Prusa MCP server successfully")
+        logger.info("Connected to MCP server successfully")
         return self.session
 
     async def disconnect(self):
@@ -71,7 +82,7 @@ class PrusaMCPClient:
             self.session = None
             self._session_context = None
             self._client_context = None
-            logger.info("Disconnected from Prusa MCP server")
+            logger.info("Disconnected from MCP server")
 
     async def list_tools(self) -> list:
         """List available tools from the MCP server."""
@@ -149,7 +160,7 @@ class PrusaMCPClient:
             async def _call_with_fresh_connection():
                 """Create a fresh connection and call the tool."""
                 # Create a new client instance for this call
-                temp_client = PrusaMCPClient(self.server_url)
+                temp_client = MCPSSEClient(self.server_url)
                 try:
                     await temp_client.connect()
                     result = await temp_client.call_tool(tool_name, kwargs)
@@ -223,3 +234,10 @@ class PrusaMCPClient:
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """Async context manager exit."""
         await self.disconnect()
+
+
+# Backwards-compatible alias. The class is not Prusa-specific -- only its
+# default port is -- and the canvas MCP server now uses it too. Keeping the
+# old name avoids churning ~45 references across tests and the agent for a
+# rename that changes no behaviour.
+PrusaMCPClient = MCPSSEClient

@@ -610,6 +610,52 @@ def test_nest_asyncio_import():
 
 
 # ============================================================================
+# NAMING
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_prusa_client_is_an_alias_of_the_generic_one():
+    """The old name must stay importable and be the same class, not a subclass.
+
+    Everything here is generic MCP-over-SSE apart from the default port, and a
+    second server (the canvas MCP server) now uses it. The alias is what lets
+    that happen without churning the ~45 references in this file.
+    """
+    from prusa_mcp_server.client import MCPSSEClient, PrusaMCPClient
+
+    assert PrusaMCPClient is MCPSSEClient
+    assert isinstance(PrusaMCPClient(), MCPSSEClient)
+
+
+@pytest.mark.unit
+def test_reconnect_helper_uses_the_configured_url():
+    """call_tool_sync builds a fresh client per call -- it must not lose the URL.
+
+    Asserting the constructor stores its argument would be trivia; the risk is
+    the internal reconnect in call_tool_sync, which is the one place the class
+    instantiates itself and so the one place a hard-coded default could hide.
+    """
+    from prusa_mcp_server.client import MCPSSEClient
+
+    seen = {}
+
+    async def fake_call_tool(self, _tool_name, _arguments):
+        seen["url"] = self.server_url
+        return "ok"
+
+    client = MCPSSEClient(server_url="http://canvas:8766")
+    with (
+        patch.object(MCPSSEClient, "connect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "call_tool", new=fake_call_tool),
+        patch.object(MCPSSEClient, "disconnect", new_callable=AsyncMock),
+    ):
+        client.call_tool_sync("draw_elements")
+
+    assert seen["url"] == "http://canvas:8766"
+
+
+# ============================================================================
 # EDGE CASES
 # ============================================================================
 
