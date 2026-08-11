@@ -22,16 +22,24 @@ if [ -f .env ]; then
     set +a
 fi
 
-# Default values
-HOST="${PRUSA_MCP_HOST:-0.0.0.0}"
-PORT="${PRUSA_MCP_PORT:-8765}"
+# Default values.
+#
+# These must be *exported*, not just set: `server.py`'s main() takes no arguments
+# and reads PRUSA_MCP_HOST/PRUSA_MCP_PORT from the environment, ignoring argv
+# entirely. Passing them positionally (as this script used to) left the server on
+# its own bare fallback of 8000 whenever .env did not define PRUSA_MCP_PORT --
+# so the banner below advertised 8765 while the server actually bound 8000, and
+# 8000 is the port MMORE occupies. The `set -a` block above already exports
+# anything that came from .env; this covers the defaults applied here.
+export PRUSA_MCP_HOST="${PRUSA_MCP_HOST:-0.0.0.0}"
+export PRUSA_MCP_PORT="${PRUSA_MCP_PORT:-8765}"
 
 echo "=========================================="
 echo "Starting Prusa MCP Server"
 echo "=========================================="
-echo "Host: $HOST"
-echo "Port: $PORT"
+echo "Host: $PRUSA_MCP_HOST"
+echo "Port: $PRUSA_MCP_PORT"
 echo "=========================================="
 
 # Run the server
-python -m prusa_mcp_server.server "$HOST" "$PORT"
+python -m prusa_mcp_server.server

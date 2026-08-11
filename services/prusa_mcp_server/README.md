@@ -36,14 +36,18 @@ pip install -r services/prusa_mcp_server/requirements-mcp.txt
 
 **2. Start the MCP server:**
 ```bash
-PRUSA_MCP_PORT=8765 ./services/prusa_mcp_server/run.sh
+./services/prusa_mcp_server/run.sh
 ```
 
-> **Why the explicit port?** `run.sh` computes `PORT` but passes it as an
-> argument, while `server.py`'s `main()` takes no arguments and reads
-> `PRUSA_MCP_PORT` from the environment, falling back to `8000`. Without the
-> variable exported, the script prints `Port: 8765` and the server binds `8000`,
-> so step 3 below cannot connect.
+> **Port:** `run.sh` defaults to `8765` and now exports it, so the banner it
+> prints and the port the server binds always agree. Override with
+> `PRUSA_MCP_PORT=… ./services/prusa_mcp_server/run.sh`, or by setting the
+> variable in `.env`.
+>
+> Invoking the module directly (`python -m prusa_mcp_server.server`) is
+> different: `main()` reads `PRUSA_MCP_PORT` from the environment and falls back
+> to `8000`, which is the port MMORE occupies. Export the variable yourself if
+> you bypass `run.sh`.
 
 **3. In another terminal, start your chatbot:**
 ```bash
@@ -181,7 +185,7 @@ env:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `PRUSA_MCP_HOST` | Host to bind the server to | `0.0.0.0` |
-| `PRUSA_MCP_PORT` | Port to run the server on (the Docker image sets `8765` as an image default; a bare local run falls back to `8000`) | `8000` |
+| `PRUSA_MCP_PORT` | Port to run the server on. `run.sh` and the Docker image both default to `8765`; only `python -m prusa_mcp_server.server` falls back to `8000` | `8765` via `run.sh` / Docker, `8000` bare |
 | `PRUSA_TOKEN_FILE` | OAuth2 token file (run `make prusa-login` on the host to populate) | `~/.config/prusa-mcp/tokens.json` |
 
 ### Chatbot Client Variables
