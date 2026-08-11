@@ -42,6 +42,27 @@ def _default_allowed_hosts(port: int) -> list[str]:
     ]
 
 
+def _allowed_hosts_override() -> str | None:
+    """Read the allowlist override, preferring the server-specific variable.
+
+    ``MCP_ALLOWED_HOSTS`` is un-namespaced, so once a second MCP server shares
+    the stack (the canvas server) a single value would be applied to both and
+    each would reject the other's hostname with HTTP 421. The Prusa-specific
+    name wins; the old one still works and warns.
+    """
+    override = os.getenv("PRUSA_MCP_ALLOWED_HOSTS")
+    if override is not None:
+        return override
+
+    override = os.getenv("MCP_ALLOWED_HOSTS")
+    if override is not None:
+        logger.warning(
+            "MCP_ALLOWED_HOSTS is deprecated: it is shared by every MCP server "
+            "in the stack. Use PRUSA_MCP_ALLOWED_HOSTS instead."
+        )
+    return override
+
+
 def main():
     """Run the Prusa MCP server with SSE transport."""
     from mcp.server.transport_security import (  # noqa: PLC0415
@@ -56,7 +77,7 @@ def main():
     host = os.getenv("PRUSA_MCP_HOST", "0.0.0.0")
     port = int(os.getenv("PRUSA_MCP_PORT", "8000"))
 
-    override = os.getenv("MCP_ALLOWED_HOSTS")
+    override = _allowed_hosts_override()
     allowed_hosts = (
         [h.strip() for h in override.split(",") if h.strip()]
         if override

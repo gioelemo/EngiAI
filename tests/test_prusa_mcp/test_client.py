@@ -610,6 +610,35 @@ def test_nest_asyncio_import():
 
 
 # ============================================================================
+# NAMING
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_prusa_client_is_an_alias_of_the_generic_one():
+    """The old name must stay importable and be the same class, not a subclass.
+
+    Everything here is generic MCP-over-SSE apart from the default port, and a
+    second server (the canvas MCP server) now uses it. The alias is what lets
+    that happen without churning the ~45 references in this file.
+    """
+    from prusa_mcp_server.client import MCPSSEClient, PrusaMCPClient
+
+    assert PrusaMCPClient is MCPSSEClient
+    assert isinstance(PrusaMCPClient(), MCPSSEClient)
+
+
+@pytest.mark.unit
+def test_client_is_not_hardwired_to_the_prusa_port():
+    """A second server on another port is the reason the rename happened."""
+    from prusa_mcp_server.client import MCPSSEClient
+
+    assert MCPSSEClient(server_url="http://canvas:8766").server_url == (
+        "http://canvas:8766"
+    )
+
+
+# ============================================================================
 # EDGE CASES
 # ============================================================================
 

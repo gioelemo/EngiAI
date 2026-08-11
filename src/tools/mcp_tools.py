@@ -34,12 +34,20 @@ from pydantic import BaseModel, Field, create_model
 
 logger = logging.getLogger(__name__)
 
-# Try to import nest_asyncio for better async compatibility
+# Try to import nest_asyncio for better async compatibility.
+#
+# Bound to None rather than left undefined on ImportError: the call site is
+# guarded by NEST_ASYNCIO_AVAILABLE, but static analysis cannot correlate the
+# two and reports the name as possibly unbound. Annotating it Any also keeps the
+# guarded attribute access clean. Tests patch NEST_ASYNCIO_AVAILABLE, so that
+# flag stays the thing the branch keys on.
+nest_asyncio: Any
 try:
-    import nest_asyncio  # type: ignore[import-untyped]
+    import nest_asyncio  # type: ignore[import-untyped,no-redef]
 
     NEST_ASYNCIO_AVAILABLE = True
 except ImportError:
+    nest_asyncio = None
     NEST_ASYNCIO_AVAILABLE = False
 
 _LOG_PREVIEW_CHARS = 200

@@ -92,7 +92,7 @@ No `PRUSA_EMAIL`, `PRUSA_PASSWORD`, `HEADLESS`, or Playwright variables are
 used any more — delete them from your local `.env` if they are still there.
 
 (prusa-transport-security)=
-### Transport security (`MCP_ALLOWED_HOSTS`)
+### Transport security (`PRUSA_MCP_ALLOWED_HOSTS`)
 
 The standalone server binds `0.0.0.0` (override with `PRUSA_MCP_HOST`), so the
 SSE transport's Host-header allowlist is what keeps other machines from
@@ -100,12 +100,17 @@ reaching it. By default that allowlist is `localhost`, `127.0.0.1` and
 `prusa-mcp-server`, each in bare and `:PORT` form — which covers local use and
 the Docker service name, and nothing else.
 
-`MCP_ALLOWED_HOSTS` **replaces** that list rather than extending it:
+`PRUSA_MCP_ALLOWED_HOSTS` **replaces** that list rather than extending it:
 
 ```bash
 # Comma-separated. Include the :PORT forms as well as the bare names.
-MCP_ALLOWED_HOSTS=localhost,localhost:8000,my-host.local,my-host.local:8000
+PRUSA_MCP_ALLOWED_HOSTS=localhost,localhost:8000,my-host.local,my-host.local:8000
 ```
+
+The un-namespaced `MCP_ALLOWED_HOSTS` is still read, and warns. Prefer the
+namespaced name: the old one is picked up by every MCP server in the stack,
+so a single value would be applied to both this server and the canvas server
+and each would answer the other's hostname with HTTP 421.
 
 ```{warning}
 Widen this only to a host you control, and list hosts explicitly. Setting it to
