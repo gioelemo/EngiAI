@@ -108,8 +108,9 @@ Supported problem types:
 - **beams2d**: 2D structural topology optimization
 - **photonics2d**: 2D photonic device topology optimization
 
-(`thermoelastic2d` is available in the benchmark harness only — see
-`benchmarks/shared/problem_registry.py` — not through the agent tools.)
+(`thermoelastic2d` is still registered as a benchmark problem — see
+`benchmarks/shared/problem_registry.py` — but is not supported by these tools,
+so an evaluation against it fails at `create_problem`.)
 
 ### `optimize_design`
 

@@ -220,6 +220,11 @@ python evaluations/evaluate_agent.py --problem photonics2d --samples 10
 python evaluations/evaluate_agent.py --problem thermoelastic2d --samples 10
 ```
 
+> **Registered but not currently runnable.** The agent's EngiBench tools support
+> only `beams2d` and `photonics2d` (`src/tools/problems.py`), so an evaluation
+> against `thermoelastic2d` fails at `create_problem`. The problem stays
+> registered, and its prompts and scoring config are maintained.
+
 ## Beyond design optimization
 
 The three problems above compare a produced design against a ground-truth one.

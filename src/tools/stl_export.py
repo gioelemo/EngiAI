@@ -205,7 +205,9 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912
         scale_z: Extrusion height along Z (default: 10.0); maps to xeltofab `thickness`
         mirror_y: If True, mirror the design along Y-axis to create full symmetric structure
             from half-structure simulation (default: False)
-        problem_type: Type of problem ("beams2d" or "thermoelastic2d", default: "beams2d")
+        problem_type: Selects how the density field is interpreted, and names the
+            output file. "beams2d" (default) rounds to binary before extrusion;
+            any other value is treated as a continuous field.
         threshold: Density iso-level for solid vs void (default: 0.5); maps to xeltofab `level`
         smooth_sigma: Pre-threshold Gaussian smoothing sigma (default: 0.0 = no smoothing)
         fill_holes: Whether to apply morphological opening+closing to eliminate single-pixel
@@ -239,10 +241,10 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912
         Basic conversion:
         >>> result = convert_design_to_stl("beam_design.npy")
 
-        Thermoelastic (continuous) design with custom threshold:
+        Photonics (continuous) design with custom threshold:
         >>> result = convert_design_to_stl(
-        ...     npy_file_path="thermoelastic_design.npy",
-        ...     problem_type="thermoelastic2d",
+        ...     npy_file_path="photonics_design.npy",
+        ...     problem_type="photonics2d",
         ...     threshold=0.3,
         ... )
 

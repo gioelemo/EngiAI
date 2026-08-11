@@ -137,6 +137,28 @@ class TestProblemConfig:
             "training_code_beams2d_prompts_5_samples_{split}_{style}.json"
         )
 
+    @pytest.mark.unit
+    def test_default_prompt_file_template_formats_with_the_real_keys(self):
+        """The ProblemConfig default must format with the keys evaluate_agent passes.
+
+        Every registered problem overrides ``prompt_file_template``, so nothing
+        else exercises the default -- which is how it sat broken. It used
+        ``{samples}`` while ``evaluate_agent.py`` formats with ``n_samples``,
+        raising ``KeyError('samples')`` for any problem added via the
+        "Adding New Problem Types" recipe without setting the field.
+
+        Keep this in sync with the ``.format(...)`` call in ``evaluate_agent``.
+        """
+        default = ProblemConfig.__dataclass_fields__["prompt_file_template"].default
+        formatted = default.format(
+            problem="your_problem",
+            split="test",
+            style="full",
+            n_samples=5,
+            seed=0,
+        )
+        assert formatted == "your_problem_prompts_5_samples_test_full_seed0.json"
+
     def test_weights_sum_to_one(self):
         """Test that category weights and metric weights sum to approximately 1.0."""
         config = get_problem_config("beams2d")

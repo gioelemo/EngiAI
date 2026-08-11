@@ -63,6 +63,12 @@ Options:
 
 ### 2. Run Evaluation
 
+> **Registered but not currently runnable.** The agent's EngiBench tools support
+> only `beams2d` and `photonics2d` (`src/tools/problems.py`), so the command
+> below fails at `create_problem`. Everything else on this page — the dataset,
+> the prompts, the scoring config — is maintained and correct; only the agent
+> path is closed.
+
 Evaluate an agent on thermoelastic2d:
 
 ```bash

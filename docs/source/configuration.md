@@ -184,15 +184,15 @@ HOST_SERVICE_PORT=9999  # Port for opening GUI apps from Docker
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `USE_WEAVE_CHATBOT` | `false` | Trace the interactive Streamlit app in Weave (benchmark runs are governed by `USE_WEAVE`). Read once per session at `src/ui/streamlit_app.py:1447`. |
+| `USE_WEAVE_CHATBOT` | `false` | Trace the interactive Streamlit app in Weave (benchmark runs are governed by `USE_WEAVE`). Read once per session in `src/ui/streamlit_app.py`. |
 | `ENGIAI_LOG_LEVEL` | `INFO` | Root log level for the benchmark harness only — read in `evaluate_agent.py`'s `__main__`, not by the app or UI. Case-insensitive; an unrecognised value warns and falls back to `INFO` rather than aborting. |
 
 ```{warning}
 `USE_WEAVE_CHATBOT` silently requires `USE_WEAVE`. It only decides whether
 `init_weave()` is *called*; `setup_weave_tracing()` returns immediately when
-`USE_WEAVE` is false (`src/utils/weave_integration.py:28`), and the return value
-is discarded, so setting `USE_WEAVE_CHATBOT=true` on its own traces nothing and
-reports no error.
+`USE_WEAVE` is false (the guard is in `config.py`; `weave_integration.init_weave`
+just delegates to it), and the return value is discarded, so setting
+`USE_WEAVE_CHATBOT=true` on its own traces nothing and reports no error.
 ```
 
 ### Agent availability flags
@@ -202,8 +202,8 @@ them per run; set them here only to disable a route permanently.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `SKIP_SEARCH` | `false` | Disables web search. The `SearchAgent` is not constructed at all, and the routing prompt is told not to route to it (`src/agents/supervisor_agent.py:156,223`). |
-| `SKIP_ARXIV` | `false` | Disables the ArXiv route. Unlike `SKIP_SEARCH` the agent is still constructed; `_arxiv_node` returns an "unavailable" message and the routing prompt redirects paper lookups to RAG (`supervisor_agent.py:211,458`). |
+| `SKIP_SEARCH` | `false` | Disables web search. The `SearchAgent` is not constructed at all, and the routing prompt is told not to route to it (`SupervisorAgent._build_routing_prompt`). |
+| `SKIP_ARXIV` | `false` | Disables the ArXiv route. Unlike `SKIP_SEARCH` the agent is still constructed; `_arxiv_node` returns an "unavailable" message and the routing prompt redirects paper lookups to RAG (`SupervisorAgent._arxiv_node`). |
 | `SKIP_MCP` | `false` | Disables the Prusa printer integration. Note `docker-compose.yml` sets this to `false` for the chatbot regardless of `.env`. |
 
 ### Hugging Face Integration
@@ -247,7 +247,7 @@ SLURM_CUDA_MODULE=cuda/12.8.0
 
 **Guardrails.** These are *caps*, not defaults: they never change what the agent
 asks for, they reject a request that exceeds them. All four are checked together
-in `_check_hard_limits()` (`src/tools/engiopt.py:1042-1066`), and the comparison
+in `_check_hard_limits()` in `src/tools/engiopt.py`, and the comparison
 is strictly greater-than, so a request equal to the cap passes.
 
 | Variable | Default | Purpose |

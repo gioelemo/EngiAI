@@ -277,15 +277,19 @@ Four markers are registered, in `[tool.pytest.ini_options] markers` in
 match on the test's node id** — which is worth knowing before you name a file:
 
 - node id contains `integration` → `integration`
+- node id contains `slow`, `long_running` or `performance` → `slow`
 - node id contains `/e2e/` → both `e2e` and `slow`
 
 ```{warning}
-The match is against the whole node id, path included. Putting a test anywhere
-under a path containing `integration`, or naming it `test_..._integration`,
-silently marks it — which changes whether it runs under `-m unit` or
-`-m "not slow"`. Note also that the directory `tests/integration/` contributes
-none of the `integration`-marked tests; the marks come from the substring rule
-elsewhere.
+The match is against the whole node id, path included. The second rule is the
+one to watch: a test named `test_performance_of_x` is silently marked `slow`,
+which drops it out of `make test-fast` **and** out of CI's PR run — a much
+quieter failure than being mislabelled `integration`. No test currently trips
+it, so the rule is dormant rather than gone.
+
+Note also that the directory `tests/integration/` contributes none of the
+`integration`-marked tests; those marks come from the substring rule matching
+paths elsewhere.
 ```
 
 ```{note}
