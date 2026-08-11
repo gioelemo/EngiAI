@@ -1,0 +1,12 @@
+# Requirements for the Excalidraw canvas MCP server.
+#
+# Deliberately short: this server has no upstream package to install. The tools
+# and the scene store are in this directory, and the only dependency is the MCP
+# SDK plus the ASGI stack to serve it.
+#
+# Bound to the 2.x major and kept in step with the chatbot's pin in
+# pyproject.toml: client and server speak the same protocol, so they must not
+# drift onto different majors. The [cli] extra mirrors the Prusa server's pin.
+mcp[cli]>=2,<3
+starlette>=0.41.0
+uvicorn[standard]>=0.32.0

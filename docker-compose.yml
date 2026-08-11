@@ -94,6 +94,45 @@ services:
     networks:
       - engiai
 
+  # Standalone Excalidraw canvas MCP server
+  excalidraw-mcp-server:
+    build:
+      context: .
+      dockerfile: services/excalidraw_mcp_server/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION:-3.13}
+    image: excalidraw-mcp-server:latest
+    pull_policy: never
+    container_name: excalidraw-mcp-server
+    ports:
+      # Bound to loopback rather than every interface: unlike the printer
+      # server this one accepts writes to arbitrary canvas ids with no auth,
+      # and nothing outside this machine needs to reach it. Compose-internal
+      # traffic uses the engiai network and is unaffected.
+      - "127.0.0.1:8766:8766"
+    env_file:
+      - .env
+    environment:
+      - CANVAS_MCP_PORT=8766
+      - CANVAS_STATE_DIR=/app/data/canvas
+    volumes:
+      # Only the canvas state dir, NOT all of ./data. The Prusa server needs
+      # the broad mount to share its OAuth token file; this one writes nothing
+      # but scenes, and it is the service that accepts unauthenticated writes,
+      # so it has no business seeing data/prusa_tokens.json.
+      - ./data/canvas:/app/data/canvas
+    restart: unless-stopped
+    healthcheck:
+      # Reads the port at probe time, like the Dockerfile's own healthcheck, so
+      # overriding CANVAS_MCP_PORT cannot leave the probe pointing elsewhere.
+      test: ["CMD", "python", "-c", "import os, socket; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1', int(os.environ['CANVAS_MCP_PORT']))); s.close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - engiai
+
   # MMORE RAG Service for multimodal document processing
   mmore-rag-service:
     <<: *mmore-common
@@ -154,6 +193,8 @@ services:
       # Override specific variables for Docker deployment with MCP
       - SKIP_MCP=false  # Enable MCP client
       - PRUSA_MCP_URL=http://prusa-mcp-server:8765  # Connect to MCP server (internal port)
+      - SKIP_CANVAS=false  # Enable the whiteboard canvas agent
+      - CANVAS_MCP_URL=http://excalidraw-mcp-server:8766  # Connect to canvas MCP server
       - MMORE_RAG_URL=http://mmore-rag-service:8000  # Connect to mmore RAG service
       - DATABASE_URL=${DATABASE_URL:-postgresql://engiai_user:${POSTGRES_PASSWORD:-change_me}@postgres:5432/engineer_assistant}
       - SSH_AUTH_SOCK=/ssh-agent
@@ -175,6 +216,8 @@ services:
       postgres:
         condition: service_healthy
       prusa-mcp-server:
+        condition: service_healthy
+      excalidraw-mcp-server:
         condition: service_healthy
       mmore-rag-service:
         condition: service_healthy

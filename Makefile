@@ -3,9 +3,10 @@
 # of sync with the targets they were meant to cover.
 .PHONY: help install test test-fast test-cov lint format \
         clean clean-outputs clean-all \
-        run-ui run-mcp prusa-login \
+        run-ui run-mcp run-canvas-mcp prusa-login \
         docker-up docker-down docker-restart \
         docker-rebuild docker-rebuild-chatbot docker-rebuild-prusa \
+        docker-rebuild-canvas \
         mmore-rebuild mmore-image-info test-mmore-live \
         mmore-eval-up mmore-eval-down mmore-eval-rebuild \
         mmore-eval-logs mmore-eval-status mmore-eval-run \
@@ -64,6 +65,9 @@ run-ui:  ## Start the Streamlit UI
 run-mcp:  ## Start the standalone Prusa MCP server
 	./services/prusa_mcp_server/run.sh
 
+run-canvas-mcp:  ## Start the standalone Excalidraw canvas MCP server
+	./services/excalidraw_mcp_server/run.sh
+
 prusa-login:  ## Authenticate prusa-mcp with Prusa Account (OAuth2 PKCE) — writes to ./data/prusa_tokens.json
 	@mkdir -p ./data
 	@PRUSA_TOKEN_FILE=./data/prusa_tokens.json \
@@ -106,6 +110,9 @@ mmore-rebuild:  ## Rebuild the derived MMORE image from the pinned upstream base
 
 docker-rebuild-prusa:  ## Rebuild only the Prusa MCP server
 	./docker-compose-wrapper.sh up -d --build prusa-mcp-server
+
+docker-rebuild-canvas:  ## Rebuild only the Excalidraw canvas MCP server
+	./docker-compose-wrapper.sh up -d --build excalidraw-mcp-server
 
 docker-restart:  ## Restart Docker services without rebuilding
 	./docker-compose-wrapper.sh restart

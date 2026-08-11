@@ -32,6 +32,7 @@ services:
       - "8501:8501"
     environment:
       - SKIP_MCP=true
+      - SKIP_CANVAS=true
       - SKIP_MMORE=true
       - SKIP_ARXIV=true
       - DATABASE_URL=postgresql://engiai_demo:${POSTGRES_PASSWORD:-change_me_demo}@postgres-demo:5432/engiai_demo
