@@ -5,36 +5,24 @@ This agent specializes in interacting with Prusa Connect to manage
 3D printers, monitor print jobs, and control printer operations.
 """
 
-import asyncio
-import concurrent.futures
-import contextlib
 import logging
 import os
 from typing import Any, Literal
 
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, AnyMessage, SystemMessage, ToolMessage
-from langchain_core.tools import StructuredTool
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field, create_model
 
 from config import config
 from prusa_mcp_server.client import PrusaMCPClient
 from src.checkpoint import get_checkpointer
 from src.models.state import MessagesState
+from src.tools.mcp_tools import call_mcp_tool_sync, load_mcp_tools
 from src.utils.prompts import (
     PRUSA_AGENT_SYSTEM_PROMPT,
     _is_eval_mode,
     strip_suggested_prompts,
 )
-
-# Try to import nest_asyncio for better async compatibility
-try:
-    import nest_asyncio  # type: ignore[import-untyped]
-
-    NEST_ASYNCIO_AVAILABLE = True
-except ImportError:
-    NEST_ASYNCIO_AVAILABLE = False
 
 
 class PrusaAgent:
@@ -83,7 +71,7 @@ class PrusaAgent:
             self.mcp_client = PrusaMCPClient(server_url=mcp_server_url)
 
             # Initialize tools synchronously
-            self.tools = self._load_tools_sync()
+            self.tools = load_mcp_tools(self.mcp_client)
             self.tools_by_name = {tool.name: tool for tool in self.tools}
             self.llm_with_tools = self.llm.bind_tools(self.tools)  # type: ignore[assignment]
 
@@ -92,126 +80,7 @@ class PrusaAgent:
 
     def _call_mcp_tool_sync(self, tool_name: str, **kwargs):
         """Call an MCP tool synchronously using the HTTP client."""
-        logger = logging.getLogger(__name__)
-
-        if not self.mcp_client:
-            return "MCP client not initialized"
-
-        logger.info(f"Calling MCP tool '{tool_name}' with kwargs: {kwargs}")
-        result = self.mcp_client.call_tool_sync(tool_name, **kwargs)
-        logger.info(
-            f"MCP tool '{tool_name}' returned: {result[:200] if result else '(empty)'}"
-        )
-        return result
-
-    def _load_tools_sync(self):  # noqa: PLR0912, PLR0915
-        """Load MCP tools synchronously using the HTTP client."""
-        if not self.mcp_client:
-            return []
-
-        async def _load():
-            """Load tools but DON'T disconnect - keep connection alive for tool calls."""
-            assert self.mcp_client is not None
-            try:
-                tools = await self.mcp_client.list_tools()
-            except Exception:
-                # Ensure we disconnect even if there's an error
-                with contextlib.suppress(Exception):
-                    await self.mcp_client.disconnect()
-                raise
-            else:
-                # DON'T disconnect here - we need the connection for subsequent tool calls
-                # The connection will be reused for actual tool invocations
-                return tools
-
-        # Get tool list - try to use existing event loop or create new one
-        try:
-            loop = asyncio.get_event_loop()
-            if loop.is_closed():
-                loop = None
-        except RuntimeError:
-            loop = None
-
-        if loop is None:
-            # No event loop in current thread, create a new one
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            mcp_tools = loop.run_until_complete(_load())
-        elif loop.is_running():
-            # We're in an async context, need to handle this differently
-            if NEST_ASYNCIO_AVAILABLE:
-                nest_asyncio.apply(loop)
-                mcp_tools = loop.run_until_complete(_load())
-            else:
-                # Fallback: run in new thread
-                with concurrent.futures.ThreadPoolExecutor() as executor:
-                    future = executor.submit(lambda: asyncio.run(_load()))
-                    mcp_tools = future.result()
-        else:
-            # Loop exists but not running
-            mcp_tools = loop.run_until_complete(_load())
-
-        tools = []
-        for mcp_tool in mcp_tools:
-            # Create a wrapper function for this specific tool
-            def make_tool_func(tool_name):
-                def call_tool(**kwargs):
-                    logger = logging.getLogger(__name__)
-                    logger.debug(
-                        f"call_tool wrapper called for '{tool_name}' with kwargs: {kwargs}"
-                    )
-                    return self._call_mcp_tool_sync(tool_name, **kwargs)
-
-                return call_tool
-
-            # Create Pydantic model for arguments if schema is available
-            args_schema = None
-            if mcp_tool.input_schema and "properties" in mcp_tool.input_schema:
-                fields = {}
-                properties = mcp_tool.input_schema["properties"]
-                required = mcp_tool.input_schema.get("required", [])
-
-                for prop_name, prop_schema in properties.items():
-                    field_type = str  # Default to string
-                    description = prop_schema.get("description", "")
-
-                    # Map JSON schema types to Python types
-                    if prop_schema.get("type") == "integer":
-                        field_type = int
-                    elif prop_schema.get("type") == "number":
-                        field_type = float
-                    elif prop_schema.get("type") == "boolean":
-                        field_type = bool
-
-                    # Create field with proper typing
-                    if prop_name in required:
-                        fields[prop_name] = (
-                            field_type,
-                            Field(..., description=description),
-                        )
-                    else:
-                        default = prop_schema.get("default", None)
-                        fields[prop_name] = (
-                            field_type,
-                            Field(default=default, description=description),
-                        )
-
-                # Create Pydantic model dynamically
-                if fields:
-                    args_schema = create_model(
-                        f"{mcp_tool.name}_args", **fields, __base__=BaseModel
-                    )
-
-            # Create LangChain tool
-            lc_tool = StructuredTool.from_function(
-                func=make_tool_func(mcp_tool.name),
-                name=mcp_tool.name,
-                description=mcp_tool.description or f"MCP tool: {mcp_tool.name}",
-                args_schema=args_schema,
-            )
-            tools.append(lc_tool)
-
-        return tools
+        return call_mcp_tool_sync(self.mcp_client, tool_name, **kwargs)
 
     def _llm_call(self, state: MessagesState) -> dict:
         """LLM decides whether to call a tool or not.
