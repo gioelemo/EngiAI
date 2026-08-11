@@ -107,9 +107,14 @@ Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `
 These are the only registered markers (`[tool.pytest.ini_options] markers` in
 `pyproject.toml`), and using any other one is a collection error. That enforcement
 depends on `strict_markers = true` being declared as an **ini key**: as
-`--strict-markers` in `addopts` it is silently inert on the resolved pytest (9.0.3),
-where an unregistered marker only warns and the test still passes. Same for
-`strict_config`. `tests/test_scripts/test_pytest_config.py` guards both.
+`--strict-markers` in `addopts` it is silently inert on pytest 9, where an
+unregistered marker only warns and the test still passes. Same for `strict_config`.
+
+The two forms are mutually exclusive across the major version: on pytest 8 the ini
+keys are unknown options and only `addopts` enforces; on pytest 9 it is the exact
+reverse. That is why the `test` extra pins `pytest>=9.0` — on 8.x this config
+silently loses marker validation. `tests/test_scripts/test_pytest_config.py`
+guards both settings.
 
 ## Configuration
 

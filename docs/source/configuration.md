@@ -348,7 +348,7 @@ For experiment tracking:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `PRUSA_MCP_URL` | `http://localhost:8765` | Where the agent reaches the MCP server. Docker sets `http://prusa-mcp-server:8765`. Do not append `/sse` — the client adds it. |
-| `PRUSA_MCP_HOST` / `PRUSA_MCP_PORT` | `0.0.0.0` / `8765` | Bind address and port for the standalone server. `8765` is what `run.sh`, the Dockerfile and compose all use, so both can be left unset. `server.py`'s bare fallback is `8000` — the port MMORE occupies — and applies only when you invoke `python -m prusa_mcp_server.server` directly instead of through `run.sh`. |
+| `PRUSA_MCP_HOST` / `PRUSA_MCP_PORT` | `0.0.0.0` / `8765` | Bind address and port for the standalone server. `8765` is what `run.sh`, the Dockerfile and compose all use, so both can be left unset. `server.py`'s bare fallback is `8000` — the port MMORE occupies — and applies whenever the server is started without `run.sh` or Docker. Note `run.sh` sources `services/.env`, not the repo-root `.env`. |
 | `MCP_ALLOWED_HOSTS` | see below | Host-header allowlist for the SSE transport. |
 | `PRUSA_TOKEN_FILE` | `~/.config/prusa-mcp/tokens.json` | OAuth2 token file, written by `make prusa-login`. Docker sets `/app/data/prusa_tokens.json` and mounts `./data`, so the host login is reused by the container. |
 

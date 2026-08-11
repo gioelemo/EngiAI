@@ -1,16 +1,21 @@
 """Guards that pytest's own strictness settings are declared in a form that works.
 
 ``--strict-markers`` and ``--strict-config`` are silently inert when passed via
-``addopts``: on the resolved pytest (9.0.3) that sets ``config.option.strict_markers``,
-but the collection-time check reads ``config.getini("strict_markers")``, which stays
-unset. The suite then runs green with a typo'd marker, and the only signal is a
+``addopts`` on pytest 9: the flags set ``config.option.strict_markers``, but the
+collection-time check reads ``config.getini("strict_markers")``, which stays unset.
+The suite then runs green with a typo'd marker, and the only signal is a
 ``PytestUnknownMarkWarning`` buried in the warnings summary.
 
 Typed on the command line the same flags *do* error, which is what makes the
 ``addopts`` form so easy to trust by mistake.
 
-These tests assert the effective (``getini``) values, so moving either setting back
-into ``addopts`` -- an entirely reasonable-looking "tidy-up" -- fails here instead of
+The two forms are mutually exclusive across the 8/9 boundary -- on pytest 8 the ini
+keys are unknown options and only ``addopts`` enforces; on pytest 9 it is the exact
+reverse -- so the ``test`` extra pins ``pytest>=9.0``. These assertions are what
+makes that pin load-bearing rather than decorative.
+
+They assert the effective (``getini``) values, so moving either setting back into
+``addopts`` -- an entirely reasonable-looking "tidy-up" -- fails here instead of
 quietly disarming marker validation again.
 """
 

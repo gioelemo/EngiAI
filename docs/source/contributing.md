@@ -296,11 +296,17 @@ paths elsewhere.
 A typo'd marker is a collection error, so you will find out immediately. This
 relies on `pyproject.toml` declaring `strict_markers = true` as an **ini key**
 under `[tool.pytest.ini_options]`, rather than `--strict-markers` in `addopts`:
-the `addopts` form is silently inert on the resolved pytest (9.0.3), where an
-unregistered marker only raises `PytestUnknownMarkWarning` and the test still
-passes. `strict_config = true` has the same requirement. Both are pinned in
-place by `tests/test_scripts/test_pytest_config.py`, so please do not "tidy"
-them back into `addopts`.
+the `addopts` form is silently inert on pytest 9, where an unregistered marker
+only raises `PytestUnknownMarkWarning` and the test still passes.
+`strict_config = true` has the same requirement. Both are pinned in place by
+`tests/test_scripts/test_pytest_config.py`, so please do not "tidy" them back
+into `addopts`.
+
+The two forms are mutually exclusive across the major version — on pytest 8 the
+ini keys are *unknown options* and only `addopts` enforces; on pytest 9 it is the
+reverse — so the `test` extra requires `pytest>=9.0`. If you are on 8.x, upgrade:
+the config still runs, but marker validation is silently off and the two guard
+tests fail with `ValueError: unknown configuration value`.
 
 Note that markers applied programmatically by the auto-marking rules above are
 added after the point where `strict_markers` validates decorators, so those are

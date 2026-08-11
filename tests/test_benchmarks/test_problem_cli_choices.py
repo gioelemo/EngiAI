@@ -3,7 +3,7 @@
 ``benchmarks/shared/problem_registry.py`` is the single source of truth for which
 problems exist, and the documented contract is that adding an entry to ``PROBLEMS``
 auto-exposes it everywhere. That only holds if each CLI actually derives its
-``choices`` from the registry. Seven of them did not: they took ``--problem`` as a
+``choices`` from the registry. Eight of them did not: they took ``--problem`` as a
 free string, so a typo became a confusing downstream failure -- an empty results
 glob, a ``KeyError`` deep in a scorer, or a silently-wrong output path -- instead of
 argparse rejecting it up front with the valid list.
