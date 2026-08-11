@@ -85,6 +85,7 @@ def test_scalar_types_map_to_python_types():
         },
         frozenset(),
     )
+    assert schema is not None
     annotations = {n: f.annotation for n, f in schema.model_fields.items()}
     assert annotations == {"s": str, "i": int, "f": float, "b": bool}
 
@@ -103,6 +104,7 @@ def test_non_scalar_types_collapse_to_str():
         },
         frozenset(),
     )
+    assert schema is not None
     assert schema.model_fields["arr"].annotation is str
     assert schema.model_fields["obj"].annotation is str
 
@@ -110,6 +112,7 @@ def test_non_scalar_types_collapse_to_str():
 @pytest.mark.unit
 def test_defaults_and_requiredness_are_preserved():
     schema = _build_args_schema("t", CANVAS_SCHEMA, frozenset())
+    assert schema is not None
     assert schema.model_fields["elements"].is_required()
     assert not schema.model_fields["mode"].is_required()
     assert schema.model_fields["mode"].default == "append"
@@ -191,7 +194,12 @@ def test_injected_values_win_over_hallucinated_arguments():
     client = _client([_tool(schema=CANVAS_SCHEMA)])
     tools = load_mcp_tools(client, hidden_args=lambda: {"canvas_id": "real"})
 
-    tools[0].func(elements="[]", canvas_id="hallucinated")
+    # Called through .func rather than .invoke: canvas_id is stripped from the
+    # args schema, so invoke() would reject it before the wrapper ever runs --
+    # and the wrapper is exactly what is under test here.
+    func = tools[0].func
+    assert func is not None
+    func(elements="[]", canvas_id="hallucinated")
 
     assert client.call_tool_sync.call_args.kwargs["canvas_id"] == "real"
 
@@ -247,6 +255,7 @@ def test_each_tool_closes_over_its_own_name():
     tools = load_mcp_tools(client)
 
     for tool in tools:
+        assert tool.func is not None
         tool.func()
 
     called = [c.args[0] for c in client.call_tool_sync.call_args_list]
