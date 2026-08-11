@@ -110,6 +110,48 @@ def test_non_scalar_types_collapse_to_str():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("label", "prop"),
+    [
+        # Legal JSON Schema, and what zod-to-json-schema emits for .nullable().
+        # A dict lookup keyed on this raises TypeError: unhashable type: 'list'.
+        ("union", {"type": ["string", "null"]}),
+        # anyOf schemas (what pydantic v2 emits for Optional[str]) carry no
+        # "type" key at all.
+        ("anyof", {"anyOf": [{"type": "string"}, {"type": "null"}]}),
+        ("missing_type", {"description": "no type key"}),
+    ],
+)
+def test_exotic_type_declarations_degrade_to_str(label, prop):
+    """Must not raise: one odd argument would otherwise kill all tool loading.
+
+    ``_build_args_schema`` is called from ``load_mcp_tools`` inside an agent's
+    ``__init__``, so an exception here propagates out of ``SupervisorAgent()``
+    and takes the whole app down -- not just the one tool.
+    """
+    schema = _build_args_schema("t", {"properties": {label: prop}}, frozenset())
+    assert schema is not None
+    assert schema.model_fields[label].annotation is str
+
+
+@pytest.mark.unit
+def test_a_union_typed_argument_does_not_break_loading_the_whole_server():
+    """End-to-end shape of the same hazard, through the public entry point."""
+    schema = {
+        "properties": {
+            "ok": {"type": "string"},
+            "nullable": {"type": ["string", "null"]},
+        },
+        "required": ["ok"],
+    }
+    tools = load_mcp_tools(_client([_tool(schema=schema), _tool(name="other")]))
+
+    assert [t.name for t in tools] == ["draw_elements", "other"]
+    assert tools[0].args_schema is not None
+    assert tools[0].args_schema.model_fields["nullable"].annotation is str
+
+
+@pytest.mark.unit
 def test_defaults_and_requiredness_are_preserved():
     schema = _build_args_schema("t", CANVAS_SCHEMA, frozenset())
     assert schema is not None

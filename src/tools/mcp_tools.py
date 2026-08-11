@@ -1,7 +1,9 @@
 """Shared plumbing for exposing an MCP server's tools as LangChain tools.
 
-Extracted verbatim from ``PrusaAgent`` so a second MCP-backed agent does not
-have to duplicate it. Two entry points:
+Extracted from ``PrusaAgent`` so a second MCP-backed agent does not have to
+duplicate it. The event-loop handling and tool wrapping moved unchanged; the
+JSON-schema type mapping was folded from an if/elif chain into
+:data:`_TYPE_MAP`. Two entry points:
 
 - :func:`call_mcp_tool_sync` -- invoke one tool on a connected client.
 - :func:`load_mcp_tools` -- list a server's tools and wrap each as a
@@ -53,6 +55,14 @@ _TYPE_MAP: dict[str, type] = {
 HiddenArgs = Callable[[], dict[str, Any]]
 
 
+def _preview(value: Any) -> str:
+    """Render ``value`` for a log line, capped at ``_LOG_PREVIEW_CHARS``."""
+    text = str(value)
+    if len(text) <= _LOG_PREVIEW_CHARS:
+        return text
+    return f"{text[:_LOG_PREVIEW_CHARS]}... ({len(text)} chars)"
+
+
 def call_mcp_tool_sync(client: Any, tool_name: str, **kwargs: Any) -> str:
     """Call an MCP tool synchronously through ``client``.
 
@@ -67,7 +77,10 @@ def call_mcp_tool_sync(client: Any, tool_name: str, **kwargs: Any) -> str:
     if not client:
         return "MCP client not initialized"
 
-    logger.info(f"Calling MCP tool '{tool_name}' with kwargs: {kwargs}")
+    # Truncated like the result below: the canvas tools pass a whole serialized
+    # scene as a single argument, so logging kwargs in full would put the entire
+    # drawing into the log on every call.
+    logger.info(f"Calling MCP tool '{tool_name}' with kwargs: {_preview(kwargs)}")
     result = client.call_tool_sync(tool_name, **kwargs)
     logger.info(
         f"MCP tool '{tool_name}' returned: "
@@ -76,7 +89,7 @@ def call_mcp_tool_sync(client: Any, tool_name: str, **kwargs: Any) -> str:
     return result
 
 
-def _list_tools_sync(client: Any) -> list:
+def _list_tools_sync(client: Any) -> list[Any]:
     """List the server's tools, keeping the connection alive for later calls.
 
     The four branches cover every event-loop situation this runs in: agent
@@ -150,12 +163,22 @@ def _build_args_schema(
         if prop_name in hidden:
             continue
 
+        # ``type`` is not required to be a string: ``{"type": ["string",
+        # "null"]}`` is legal JSON Schema (it is what zod-to-json-schema emits
+        # for .nullable()), and it may be absent entirely when the schema uses
+        # anyOf. Both are unhashable-or-missing rather than scalar, so this
+        # tests the string case explicitly instead of indexing _TYPE_MAP with
+        # whatever the server sent -- a dict lookup on a list raises TypeError,
+        # which would propagate all the way out of the agent's constructor.
         json_type = prop_schema.get("type")
-        field_type = _TYPE_MAP.get(json_type, str)
-        if json_type not in _TYPE_MAP:
+        field_type: type = str
+        if isinstance(json_type, str) and json_type in _TYPE_MAP:
+            field_type = _TYPE_MAP[json_type]
+        else:
             logger.debug(
-                "MCP tool %s: argument %r has non-scalar JSON type %r; "
-                "collapsing to str (pass structured payloads as JSON strings)",
+                "MCP tool %s: argument %r has JSON type %r, which is not a "
+                "scalar this loader can express; using str (pass structured "
+                "payloads as JSON strings)",
                 tool_name,
                 prop_name,
                 json_type,
@@ -189,9 +212,17 @@ def load_mcp_tools(
             A falsy client yields an empty list, mirroring the skip-MCP path.
         hidden_args: Optional callable returning kwargs that are injected into
             every tool call and **stripped** from the generated ``args_schema``,
-            so the LLM never sees them. Invoked per call, so late-bound values
-            (e.g. the conversation's current canvas id) are picked up without
-            rebuilding the tools.
+            so the LLM never sees them.
+
+            Its **key set is captured once, here**, because a schema cannot be
+            re-stripped mid-conversation; only the **values** are re-read on
+            every call, so a late-bound value (e.g. the conversation's current
+            canvas id) is picked up without rebuilding the tools. A key that
+            only appears later therefore stays visible in the LLM-facing schema
+            and is silently overwritten at call time -- keep the key set fixed.
+
+            It is also called during this function, i.e. at agent-construction
+            time, so it must be safe to call before any turn has run.
 
     Returns:
         One ``StructuredTool`` per tool the server advertises.
