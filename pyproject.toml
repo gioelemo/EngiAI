@@ -49,7 +49,11 @@ dependencies = [
     "sqlalchemy==2.0.51",
     "st-copy==2.0.0",
     "streamlit==1.61.1",
-    "streamlit-excalidraw @ git+https://github.com/gioelemo/streamlit-excalidraw.git",
+    # Pinned to a tag, not a bare URL: the component ships a compiled frontend
+    # bundle, and pip caches by version -- an unpinned URL left environments
+    # holding 0.1.0 with no signal that a newer build existed. Bump this ref
+    # deliberately when the component changes.
+    "streamlit-excalidraw @ git+https://github.com/gioelemo/streamlit-excalidraw.git@v0.2.0",
     "streamlit-adjustable-columns==0.2.1",
     "streamlit-stl==0.0.6",
     "torch==2.8.0",

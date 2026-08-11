@@ -79,15 +79,24 @@ def _render_canvas_column() -> None:
         height=650, key="excalidraw_main", trigger_export=trigger_export
     )
 
-    # If we received data and it's different from what we last processed, store it
     if export_data:
+        # Keyed on exported_at, which is unique per export, rather than on the
+        # payload: comparing the whole thing meant sending the SAME unmodified
+        # drawing twice silently did nothing at all -- no message, and not the
+        # warning below either, since that only fires when the value is falsy.
         last_processed = st.session_state.get("last_processed_export")
-        if export_data != last_processed:
-            st.session_state.pending_canvas_export = export_data
-            st.session_state.last_processed_export = export_data
-    elif trigger_export:
-        # Canvas was empty when export was triggered
-        st.warning("Canvas is empty! Draw something first.")
+        stamp = export_data.get("exported_at") or export_data.get("png")
+        if stamp != last_processed:
+            st.session_state.last_processed_export = stamp
+            if export_data.get("png"):
+                st.session_state.pending_canvas_export = export_data
+            else:
+                # An export that produced no image: the canvas was empty. 0.2.0
+                # reports this as png=None rather than returning None outright,
+                # which is what finally makes this branch reachable -- under
+                # 0.1.x the trigger flag had already been consumed by the time
+                # the falsy value came back, so the warning could never show.
+                st.warning("Canvas is empty! Draw something first.")
 
     # Add text input for custom message
     canvas_message = st.text_input(

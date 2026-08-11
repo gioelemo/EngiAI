@@ -67,7 +67,16 @@ Draw and sketch designs directly in the chat:
 
 The canvas automatically clears after sending, and visual indicators show the current state.
 
-> **Note:** The Excalidraw component is a standalone Streamlit package ([gioelemo/streamlit-excalidraw](https://github.com/gioelemo/streamlit-excalidraw)) installed as a pip dependency from git. It is pulled in automatically by `pip install -e ".[dev,test]"`; no submodule initialization is required.
+> **Note:** The Excalidraw component is a standalone Streamlit package
+> ([gioelemo/streamlit-excalidraw](https://github.com/gioelemo/streamlit-excalidraw))
+> installed as a pip dependency from git. It is pulled in automatically by
+> `pip install -e ".[dev,test]"`; no submodule initialization is required.
+>
+> The dependency is pinned to a **tag** (`@v0.2.0`). The package ships a compiled
+> frontend bundle and pip caches by version, so an environment created before a
+> bump keeps the old build with no warning. After the pin changes, run
+> `pip install -e . --force-reinstall --no-deps` (or recreate the venv) and check
+> with `python -c "import streamlit_excalidraw as m; print(m.__version__)"`.
 
 ### 6. Voice Interaction
 

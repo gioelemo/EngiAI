@@ -68,7 +68,7 @@ Beyond the chat pipeline, four modules back distinct features:
 |---|---|---|
 | `voices.py` | Speech-to-text and text-to-speech provider/voice configuration. Constants only — read from the environment at import, no API calls. | `VOICE_PROVIDER` (default `elevenlabs`), plus the provider's API key |
 | `pdf_export.py` | "Export conversation to PDF". Renders messages with ReportLab, embeds uploaded and path-referenced images, and rasterises STL files to a 3D matplotlib preview. | `reportlab`, `matplotlib` (both project dependencies) |
-| `canvas_bridge.py` | The Excalidraw whiteboard. Converts an exported base64 PNG into a file object the normal chat image path accepts, so a drawing enters the conversation like an upload. | `streamlit-excalidraw` (pip dependency from git) |
+| `canvas_bridge.py` | The Excalidraw whiteboard. Converts an export into a file object the normal chat image path accepts, so a drawing enters the conversation like an upload. Also normalises the component's return value, which became `{png, elements, exported_at}` in 0.2.0. | `streamlit-excalidraw` (pinned `@v0.2.0`) |
 | `wandb_report.py` | The **W&B Report** page — embeds a Weights & Biases report in an iframe. | `WANDB_REPORT_URL` |
 
 ## Configuration
