@@ -11,7 +11,7 @@ EngiAI is an AI-powered multi-agent system for mechanical engineering design, fe
 ```bash
 # Install dependencies
 make install              # pip install -e ".[dev,test]"
-pip install -e ".[all]"   # Install all optional deps (test, docs)
+pip install -e ".[all]"   # dev + test + docs (all = engiai[dev,test,docs])
 
 # Run tests
 pytest                              # All tests
@@ -20,7 +20,7 @@ pytest tests/test_agents/          # Specific directory
 pytest --cov=src --cov-report=html # With coverage
 
 # Linting and formatting
-make lint                 # ruff check + mypy
+make lint                 # ruff check + ruff format --check + mypy
 make format               # ruff format + ruff check --fix
 ruff check --fix .        # Auto-fix lint issues
 
@@ -57,7 +57,7 @@ src/
 ├── models/          # LangGraph state definitions
 ├── utils/           # Prompts, API tracking utilities
 ├── ui/              # Streamlit web interface
-└── checkpoint.py    # PostgreSQL/SQLite persistence
+└── checkpoint.py    # LangGraph checkpointer (PostgresSaver, else in-memory)
 ```
 
 ### Key Patterns
@@ -71,7 +71,7 @@ src/
 
 - **MMORE**: Multimodal RAG service at `MMORE_RAG_URL` (default: localhost:8000).
   Runs from the official upstream image pinned in `docker-compose.yml`, through
-  a thin derived image (`services/mmore/Dockerfile`) carrying three fixes v2.0.0
+  a thin derived image (`services/mmore/Dockerfile`) carrying four fixes v2.0.0
   needs before `live-retrieval` will start; nothing to clone by hand. Refresh it
   with `make mmore-rebuild`, not `pull` — `compose pull` is a no-op against the
   derived image. Ingestion is **asynchronous** — `POST /v1/files` returns
@@ -93,15 +93,22 @@ from langchain_core.messages import AIMessage
 @pytest.mark.unit
 def test_something():
     fake_llm = GenericFakeChatModel(messages=iter([AIMessage(content="response")]))
-    with patch("src.agents.your_agent.init_chat_model", return_value=fake_llm):
+    with patch("src.agents.base_agent.init_chat_model", return_value=fake_llm):
         # test code
 ```
+
+Patch the symbol where it is *defined*, not on the agent under test. Only
+`base_agent`, `supervisor_agent` and `prusa_agent` import `init_chat_model`; the
+other six agent modules inherit it through `BaseAgent`, so
+`patch("src.agents.<other>_agent.init_chat_model", ...)` raises `AttributeError`.
 
 Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
 
 These are the only registered markers (`[tool.pytest.ini_options] markers` in
-`pyproject.toml`). `--strict-markers` is on, so applying any other marker makes
-collection fail.
+`pyproject.toml`). Note that `--strict-markers` is set in `addopts` but does
+**not** take effect there on the resolved pytest (9.0.3) — an unregistered
+marker only warns and the test still passes. Run `pytest --strict-markers`
+explicitly to catch a typo'd marker.
 
 ## Configuration
 
