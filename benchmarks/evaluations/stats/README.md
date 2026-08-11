@@ -23,6 +23,12 @@ on the grid-run path.
 - **`workflow_stats.py`** — the STL-export `workflow-*` adapter for `beams2d`
   (5 styles) and `photonics2d` (`--problem`, subset). Replicates by
   `(seed, example_id)`; non-linear composite, so P4.2 is off.
+- **`rag_stats.py`** — the `rag_beams2d` adapter. Same shape as the others: a
+  `StatsConfig` plus a `main()`, all computation delegated to the core.
+- **`gen_stats_tables.py`** — not an adapter. Generates all four LaTeX
+  bootstrap-CI tables for the paper's Statistical Analysis appendix (workflow,
+  training-code, HPC, RAG) directly from the grids, so the appendix is
+  script-generated rather than hand-copied.
 
 An adapter is a `StatsConfig` + a `main()`; the statistics live in the core, once.
 
@@ -41,6 +47,13 @@ python benchmarks/evaluations/stats/hpc_stats.py \
 # workflow (beams2d = all 5 styles; photonics2d = subset)
 python benchmarks/evaluations/stats/workflow_stats.py \
     --grid benchmarks/evaluations/results/models_backup_200ep_20260713 --problem beams2d
+
+# rag
+python benchmarks/evaluations/stats/rag_stats.py \
+    --grid benchmarks/evaluations/results/models_backup_200ep_20260713
+
+# all four LaTeX appendix tables at once
+python benchmarks/evaluations/stats/gen_stats_tables.py
 ```
 
 Each writes its CSVs + `SUMMARY.md` to `--out` (defaults: `<grid>/stats`,

@@ -59,9 +59,15 @@ pytest tests/test_your_feature.py
 # Format code
 make format
 
-# Lint code
+# Lint code — ruff check, ruff format --check, and mypy
 make lint
+
+# The full pre-push gate: everything make lint runs, plus the whole test suite
+make check-all
 ```
+
+`make lint` covers all three checks CI gates separately, so a green `make lint`
+means the lint job will pass. `make check-all` adds `pytest` on top.
 
 ### 5. Commit Your Changes
 

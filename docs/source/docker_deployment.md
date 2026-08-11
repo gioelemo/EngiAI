@@ -302,14 +302,19 @@ curl http://localhost:8501/_stcore/health
 ## Updating the Application
 
 1. **Pull latest code** from your repository
-2. **Rebuild the image**:
+2. **Rebuild and restart everything**:
    ```bash
-   ./docker-compose-wrapper.sh build
+   make docker-rebuild
    ```
-3. **Restart the container**:
-   ```bash
-   ./docker-compose-wrapper.sh up -d
-   ```
+
+To rebuild a single service instead of the whole stack, leaving the others
+running:
+
+```bash
+make docker-rebuild-chatbot   # just the Streamlit app
+make docker-rebuild-prusa     # just the Prusa MCP server
+make mmore-rebuild            # the derived MMORE image, re-pulling its base
+```
 
 ## Security Best Practices
 
