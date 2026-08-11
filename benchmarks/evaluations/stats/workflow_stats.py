@@ -33,6 +33,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from benchmarks.evaluations.stats import stats_core as sc
+from benchmarks.shared.problem_registry import list_problems
 
 # Workflow styles, ordered easiest -> hardest (see CLAUDE.md prompt-style docs).
 # Only the styles actually present in a grid are used, so photonics2d (which runs
@@ -84,7 +85,8 @@ def main() -> None:
     parser.add_argument(
         "--problem",
         default="beams2d",
-        help="problem to analyse (beams2d | photonics2d)",
+        choices=list_problems(),
+        help="problem to analyse",
     )
     parser.add_argument(
         "--out",

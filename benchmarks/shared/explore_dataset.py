@@ -302,7 +302,8 @@ Examples:
     input_group.add_argument(
         "--problem",
         type=str,
-        help="Problem name (e.g., beams2d, photonics2d) - reads dataset from registry",
+        choices=sorted(PROBLEMS),
+        help="Problem name - reads dataset from registry",
     )
     input_group.add_argument(
         "--dataset",

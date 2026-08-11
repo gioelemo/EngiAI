@@ -139,8 +139,11 @@ make mmore-eval-run ARGS="--problem beams2d --samples 1"
 ```
 
 `benchmarks/shared/problem_registry.py` registers **eight** problems, in three
-families. Adding an entry to `PROBLEMS` auto-exposes it in `evaluate_agent.py`'s
-`--problem` choices.
+families. Adding an entry to `PROBLEMS` auto-exposes it in every `--problem`
+choice list, and a name that is not registered is rejected by argparse rather
+than failing somewhere downstream. New CLIs must keep that true by passing
+`choices=list_problems()`; `tests/test_benchmarks/test_problem_cli_choices.py`
+fails on any `--problem` argument declared without `choices`.
 
 | Family | Problems | Measures | Scorer |
 |---|---|---|---|
