@@ -38,10 +38,10 @@ from src.tools.hpc import (  # noqa: E402
 from src.tools.mmore_client import set_mmore_progress_callback  # noqa: E402
 from src.ui import chat, home, settings, wandb_report  # noqa: E402
 from src.ui.canvas_sync import (  # noqa: E402
-    pull_scene,
-    push_scene,
-    scene_fingerprint,
-    turn_touched_canvas,
+    pull_canvas_after_turn as _pull_canvas_after_turn,
+)
+from src.ui.canvas_sync import (  # noqa: E402
+    push_canvas_before_turn as _push_canvas_before_turn,
 )
 from src.ui.chat_management import (  # noqa: E402
     chat_is_listable,
@@ -501,66 +501,6 @@ def generate_speech(text: str, voice_id: str) -> bytes | None:
         return generate_speech_elevenlabs(text, voice_id)
 
 
-def _active_canvas_id() -> str:
-    """The canvas key for the current conversation.
-
-    Same value as the LangGraph thread_id, which is what the supervisor injects
-    into the agent -- so the UI and the agent address the same scene.
-    """
-    return st.session_state.get("active_chat_id") or "default"
-
-
-def _push_canvas_before_turn() -> None:
-    """Send the user's drawing to the canvas server, if it changed.
-
-    Gated on a fingerprint so an unchanged scene is not re-sent every turn. In
-    practice this fires after "Send to Chat" or a canvas-server restart.
-    """
-    canvas_id = _active_canvas_id()
-    scene = st.session_state.get("canvas_scenes", {}).get(canvas_id)
-    if scene is None:
-        return
-
-    fingerprint = scene_fingerprint(scene)
-    pushed = st.session_state.setdefault("canvas_pushed_fingerprint", {})
-    if pushed.get(canvas_id) == fingerprint:
-        return
-
-    if push_scene(canvas_id, scene):
-        pushed[canvas_id] = fingerprint
-
-
-def _pull_canvas_after_turn(result: Any, messages_before: int) -> None:
-    """Read back anything the agent drew, so the next render shows it.
-
-    Only when the turn actually called a drawing tool -- most turns never touch
-    the whiteboard and a pull costs an SSE round trip.
-
-    Bumping ``canvas_apply_seq`` is what makes the component write the scene:
-    it only applies ``elements`` when ``scene_version`` changes, which is what
-    stops ordinary reruns from wiping a drawing in progress.
-    """
-    try:
-        new_messages = (result or {}).get("messages", [])[messages_before:]
-    except (AttributeError, TypeError):
-        return
-
-    if not turn_touched_canvas(new_messages):
-        return
-
-    canvas_id = _active_canvas_id()
-    scene = pull_scene(canvas_id)
-    if scene is None:
-        return
-
-    st.session_state.setdefault("canvas_scenes", {})[canvas_id] = scene
-    st.session_state.canvas_apply_seq = st.session_state.get("canvas_apply_seq", 0) + 1
-    # The server's copy now matches ours, so the next turn need not push it back.
-    st.session_state.setdefault("canvas_pushed_fingerprint", {})[canvas_id] = (
-        scene_fingerprint(scene)
-    )
-
-
 def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa: PLR0912, PLR0915
     """Process user input and generate response.
 
@@ -973,6 +913,10 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
             # early -- most importantly the CLI confirmation branch -- and a
             # pull placed after them would silently lose a drawing whenever the
             # turn also asked to run a command.
+            #
+            # This only observes the FIRST invoke. Every path that resumes the
+            # graph needs its own pull: the auto-resume below, and
+            # handle_confirmation_response once the user answers.
             _pull_canvas_after_turn(result, messages_before)
 
             # Check if graph was interrupted for confirmation
@@ -989,6 +933,10 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                         None, st.session_state.config
                     )  # type: ignore[arg-type]
                     st.session_state.agent_state = result
+                    # Pull again: the first pull above only saw the run that was
+                    # interrupted. Anything the resumed run drew would otherwise
+                    # never be read back.
+                    _pull_canvas_after_turn(result, messages_before)
                     # Continue to display messages normally (don't return early)
                 else:
                     # Store messages_before for use after confirmation

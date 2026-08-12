@@ -21,6 +21,24 @@ from src.ui.canvas_sync import (
 RECT = {"type": "rectangle", "id": "el-0", "x": 0, "y": 0, "width": 10, "height": 10}
 
 
+class _FakeState:
+    """Minimal stand-in for the ``st`` module: only session_state is touched."""
+
+    def __init__(self, session):
+        self.session_state = _FakeSession(session)
+
+
+class _FakeSession(dict):
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __setattr__(self, name, value):
+        self[name] = value
+
+
 def _tool_message(name):
     """A stand-in ToolMessage.
 
@@ -257,3 +275,135 @@ def test_the_push_runs_before_the_agent_is_invoked():
     assert source.index("_push_canvas_before_turn(") < source.index(
         "st.session_state.agent.invoke("
     )
+
+
+# --------------------------------------------------------------------------
+# review of #382
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_every_resume_path_pulls_the_canvas():
+    """The first pull only observes the interrupted run.
+
+    A drawing made BEFORE the CLI step survived; one made after -- the likelier
+    ordering, since the interrupt fires at the CLI hop and the supervisor can
+    route on to the whiteboard afterwards -- was silently dropped. Both resume
+    paths need their own pull.
+    """
+    from pathlib import Path
+
+    ui = Path(__file__).resolve().parents[2] / "src" / "ui"
+
+    app = (ui / "streamlit_app.py").read_text()
+    # Two pulls: the first invoke, and the auto-resume re-invoke.
+    assert app.count("_pull_canvas_after_turn(") >= 2
+
+    # ...and the confirmation resume, which lives in another module entirely.
+    handler = (ui / "confirmation_handler.py").read_text()
+    assert "pull_canvas_after_turn(" in handler
+    assert handler.index("agent.invoke(None") < handler.index("pull_canvas_after_turn(")
+
+
+@pytest.mark.unit
+def test_a_lost_server_scene_is_re_pushed():
+    """A fingerprint match is only trustworthy if the server still has the scene.
+
+    Eviction past CANVAS_MAX_SCENES or a restart drops it, taking
+    synced_from_ui_at with it -- and the UI would otherwise never push again,
+    leaving the agent permanently blind to the user's drawing.
+    """
+    from src.ui import canvas_sync
+
+    session = {
+        "active_chat_id": "chat-1",
+        "canvas_scenes": {"chat-1": [RECT]},
+        "canvas_pushed_fingerprint": {"chat-1": scene_fingerprint([RECT])},
+    }
+    pushed = []
+
+    with (
+        patch.object(canvas_sync, "st", _FakeState(session)),
+        patch.object(canvas_sync, "scene_has_user_sync", return_value=False),
+        patch.object(
+            canvas_sync, "push_scene", side_effect=lambda *a: pushed.append(a) or True
+        ),
+    ):
+        canvas_sync.push_canvas_before_turn()
+
+    assert pushed, "a scene the server has lost must be sent again"
+
+
+@pytest.mark.unit
+def test_an_unchanged_scene_the_server_still_has_is_not_re_pushed():
+    from src.ui import canvas_sync
+
+    session = {
+        "active_chat_id": "chat-1",
+        "canvas_scenes": {"chat-1": [RECT]},
+        "canvas_pushed_fingerprint": {"chat-1": scene_fingerprint([RECT])},
+    }
+    pushed = []
+
+    with (
+        patch.object(canvas_sync, "st", _FakeState(session)),
+        patch.object(canvas_sync, "scene_has_user_sync", return_value=True),
+        patch.object(
+            canvas_sync, "push_scene", side_effect=lambda *a: pushed.append(a) or True
+        ),
+    ):
+        canvas_sync.push_canvas_before_turn()
+
+    assert not pushed
+
+
+@pytest.mark.unit
+def test_pushing_stops_after_repeated_failures():
+    """Bounds the stall a hung host can impose on every turn."""
+    from src.ui import canvas_sync
+
+    session = {
+        "active_chat_id": "chat-1",
+        "canvas_scenes": {"chat-1": [RECT]},
+        "canvas_push_failures": canvas_sync._MAX_PUSH_FAILURES,
+    }
+    pushed = []
+
+    with (
+        patch.object(canvas_sync, "st", _FakeState(session)),
+        patch.object(
+            canvas_sync, "push_scene", side_effect=lambda *a: pushed.append(a) or True
+        ),
+    ):
+        canvas_sync.push_canvas_before_turn()
+
+    assert not pushed
+
+
+@pytest.mark.unit
+def test_the_fingerprint_survives_a_process_restart():
+    """str(hash(...)) is randomised per process by PYTHONHASHSEED.
+
+    Fine while it lives only in session state, but the persistence work stores
+    exactly this kind of map -- and a fingerprint that never matches again would
+    re-push on every turn, forever, silently.
+    """
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; sys.path[:0] = ['.', 'services']\n"
+        "from src.ui.canvas_sync import scene_fingerprint\n"
+        "print(scene_fingerprint([{'type': 'rectangle', 'x': 0}]))"
+    )
+    runs = {
+        subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={"PYTHONHASHSEED": seed, "PATH": "/usr/bin:/bin"},
+        ).stdout.strip()
+        for seed in ("0", "1")
+    }
+    assert len(runs) == 1, "the fingerprint must not depend on PYTHONHASHSEED"

@@ -12,6 +12,7 @@ import streamlit as st
 
 from src.agents.cli_agent import CLIAgent
 from src.models.state import MessagesState
+from src.ui.canvas_sync import pull_canvas_after_turn
 from src.ui.message_processing import format_and_display_messages
 
 logger = logging.getLogger(__name__)
@@ -265,6 +266,15 @@ def handle_confirmation_response(user_input: str) -> None:
 
                 # Display only what the resume produced.
                 messages_before = resolve_messages_before()
+
+                # Read back anything this resume drew. The pull in
+                # process_user_input only saw the interrupted run, and the
+                # supervisor can route to the whiteboard AFTER the CLI step --
+                # the likelier ordering, and the one that would otherwise lose
+                # the drawing. canvas_sync is imported directly rather than
+                # going through streamlit_app, which would close the existing
+                # chat <-> streamlit_app import cycle.
+                pull_canvas_after_turn(result, messages_before)
                 new_messages = st.session_state.agent_state["messages"][
                     messages_before:
                 ]

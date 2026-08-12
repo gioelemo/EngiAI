@@ -112,7 +112,13 @@ def _render_canvas_column() -> None:
         height=650,
         key="excalidraw_main",
         trigger_export=trigger_export,
-        elements=json.dumps(scene) if scene is not None else None,
+        # `scene or []`, not `None`: None means "leave the canvas alone", so a
+        # conversation that has never synced a scene would keep showing the
+        # PREVIOUS chat's drawing -- which is what bumping the counter on a
+        # switch was supposed to prevent, and could not on its own. An empty
+        # list clears, and the counter is what limits that to switches rather
+        # than every rerun.
+        elements=json.dumps(scene or []),
         scene_version=f"{chat_id}:{apply_seq}",
     )
 
