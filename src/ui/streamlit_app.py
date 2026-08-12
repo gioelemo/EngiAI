@@ -37,6 +37,12 @@ from src.tools.hpc import (  # noqa: E402
 )
 from src.tools.mmore_client import set_mmore_progress_callback  # noqa: E402
 from src.ui import chat, home, settings, wandb_report  # noqa: E402
+from src.ui.canvas_sync import (  # noqa: E402
+    pull_canvas_after_turn as _pull_canvas_after_turn,
+)
+from src.ui.canvas_sync import (  # noqa: E402
+    push_canvas_before_turn as _push_canvas_before_turn,
+)
 from src.ui.chat_management import (  # noqa: E402
     chat_is_listable,
     create_new_chat,
@@ -883,6 +889,12 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                 save_active_chat_to_storage()
                 return
 
+            # Hand the user's drawing to the canvas server before the agent
+            # runs, so get_canvas can see it. Gated on the scene having changed:
+            # in practice this fires only after "Send to Chat" or a server
+            # restart, and costs nothing otherwise.
+            _push_canvas_before_turn()
+
             try:
                 # Invoke the agent
                 result = st.session_state.agent.invoke(
@@ -895,6 +907,17 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                 # Clear the status placeholders
                 hpc_status_placeholder.empty()
                 mmore_status_placeholder.empty()
+
+            # Read anything the agent drew back out, HERE rather than near the
+            # st.rerun() at the end of this function. Three paths below return
+            # early -- most importantly the CLI confirmation branch -- and a
+            # pull placed after them would silently lose a drawing whenever the
+            # turn also asked to run a command.
+            #
+            # This only observes the FIRST invoke. Every path that resumes the
+            # graph needs its own pull: the auto-resume below, and
+            # handle_confirmation_response once the user answers.
+            _pull_canvas_after_turn(result, messages_before)
 
             # Check if graph was interrupted for confirmation
             is_interrupted, user_request = check_streamlit_interrupt()
@@ -910,6 +933,10 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                         None, st.session_state.config
                     )  # type: ignore[arg-type]
                     st.session_state.agent_state = result
+                    # Pull again: the first pull above only saw the run that was
+                    # interrupted. Anything the resumed run drew would otherwise
+                    # never be read back.
+                    _pull_canvas_after_turn(result, messages_before)
                     # Continue to display messages normally (don't return early)
                 else:
                     # Store messages_before for use after confirmation

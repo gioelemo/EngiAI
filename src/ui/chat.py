@@ -1,5 +1,6 @@
 """Chat page for the EngiAI Streamlit app."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -70,6 +71,24 @@ def _render_job_monitoring_prompt() -> None:
                 st.caption("💡 You can change this preference in Settings")
 
 
+def _remember_exported_scene(chat_id: str, elements_json: str | None) -> None:
+    """Store the exported scene for this chat, for the next push to the server.
+
+    Malformed JSON is dropped rather than raised: the export already succeeded
+    as far as the user is concerned -- their drawing is on its way into the
+    chat -- and failing here would turn a whiteboard-sync problem into a lost
+    message.
+    """
+    if not elements_json:
+        return
+    try:
+        elements = json.loads(elements_json)
+    except json.JSONDecodeError:
+        return
+    if isinstance(elements, list):
+        st.session_state.setdefault("canvas_scenes", {})[chat_id] = elements
+
+
 def _render_canvas_column() -> None:
     """Render the canvas/whiteboard column."""
     st.subheader("🎨 Whiteboard", text_alignment="center")
@@ -79,9 +98,28 @@ def _render_canvas_column() -> None:
     if trigger_export:
         st.session_state.trigger_canvas_export = False
 
+    # The scene the agent drew, if this conversation has one. scene_version is
+    # a counter, not a hash of the content: Streamlit re-sends every argument on
+    # every rerun -- including the job monitor's 60-second refresh -- and the
+    # component only writes when this token CHANGES. A content hash would also
+    # re-fire if the user erased back to a previously pushed scene.
+    chat_id = st.session_state.get("active_chat_id") or "default"
+    scene = st.session_state.get("canvas_scenes", {}).get(chat_id)
+    apply_seq = st.session_state.get("canvas_apply_seq", 0)
+
     # Render the Excalidraw component
     export_data = get_excalidraw_whiteboard(
-        height=650, key="excalidraw_main", trigger_export=trigger_export
+        height=650,
+        key="excalidraw_main",
+        trigger_export=trigger_export,
+        # `scene or []`, not `None`: None means "leave the canvas alone", so a
+        # conversation that has never synced a scene would keep showing the
+        # PREVIOUS chat's drawing -- which is what bumping the counter on a
+        # switch was supposed to prevent, and could not on its own. An empty
+        # list clears, and the counter is what limits that to switches rather
+        # than every rerun.
+        elements=json.dumps(scene or []),
+        scene_version=f"{chat_id}:{apply_seq}",
     )
 
     if export_data:
@@ -101,6 +139,10 @@ def _render_canvas_column() -> None:
             st.session_state.last_processed_export = stamp
             if export_data.get("png"):
                 st.session_state.pending_canvas_export = export_data
+                # Keep the scene as data too. The PNG goes into the chat as an
+                # image; this is what gets pushed to the canvas server so the
+                # agent can read what the user drew rather than only look at it.
+                _remember_exported_scene(chat_id, export_data.get("elements"))
             else:
                 # An export that produced no image: the canvas was empty. 0.2.0
                 # reports this as png=None rather than returning None outright,
