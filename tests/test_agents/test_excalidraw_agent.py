@@ -1,9 +1,10 @@
 """Tests for the whiteboard agent.
 
 Written against the ``BaseAgent`` contract -- ``_should_continue`` returns
-``"tool_node"``/``"__end__"``, not PrusaAgent's ``"tools"``/``"end"`` -- and
-patching ``src.agents.base_agent.init_chat_model``, since this module does not
-import that symbol itself (see CLAUDE.md on the patch-target trap).
+``"tool_node"``/``"__end__"`` -- and patching
+``src.agents.base_agent.init_chat_model``, since this module does not import
+that symbol itself (see CLAUDE.md on the patch-target trap). Every agent shares
+that contract now; PrusaAgent was the last holdout and no longer is.
 """
 
 from unittest.mock import MagicMock, patch
@@ -157,7 +158,7 @@ def test_source_is_always_agent(monkeypatch):
 
 @pytest.mark.unit
 def test_it_uses_the_base_agent_graph():
-    """Unlike PrusaAgent, which reimplements it with different node names."""
+    """The graph comes from BaseAgent rather than being rebuilt here."""
     assert set(_agent().agent.get_graph().nodes) >= {"llm_call", "tool_node"}
 
 

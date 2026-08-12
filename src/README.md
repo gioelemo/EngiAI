@@ -91,7 +91,9 @@ Contains agent implementations using LangGraph for workflow orchestration.
 - **`HPCAgent`**: Manages HPC cluster operations, SLURM job submission, and monitoring
 - **`CLIAgent`**: Runs local command-line commands (requires human confirmation)
 - **`PrusaAgent`**: Controls Prusa 3D printers via Prusa Connect (MCP server)
-- **`BaseAgent`**: Shared base class providing tool binding and state patterns
+- **`ExcalidrawAgent`**: Draws on the chat whiteboard via the canvas MCP server
+- **`BaseAgent`**: Shared base class providing tool binding and state patterns —
+  every agent above inherits its graph and node contract
 
 **Architecture Pattern:**
 The system uses a **supervisor-based multi-agent architecture**:
