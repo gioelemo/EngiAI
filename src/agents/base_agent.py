@@ -203,14 +203,54 @@ class BaseAgent(ABC):
         """
         return False
 
-    def _should_continue(self, state: MessagesState) -> Literal["tool_node", "__end__"]:
+    def _force_end_node(self, state: MessagesState) -> dict:
+        """Answer any tool calls the forced stop is cutting off, then end.
+
+        ``_should_force_end`` deliberately pre-empts a pending tool call --
+        ``HPCAgent`` inspects the call itself to decide whether to allow it --
+        which leaves an AIMessage carrying ``tool_calls`` that nothing responds
+        to. That history is invalid: OpenAI rejects an assistant message whose
+        ``tool_call_id``s have no matching tool response, so the *next* request
+        on that thread fails rather than the current one.
+
+        The state reducer is ``operator.add``, so the message cannot be replaced
+        in place -- the only way to close the pair is to append a response, the
+        same way ``_tool_node`` always answers even on error.
+        """
+        last_message = state["messages"][-1]
+        if not isinstance(last_message, AIMessage) or not last_message.tool_calls:
+            return {"messages": []}
+
+        logger.warning(
+            "%s: forced stop with %d unanswered tool call(s) %s — closing them",
+            self.__class__.__name__,
+            len(last_message.tool_calls),
+            [tc.get("name") for tc in last_message.tool_calls],
+        )
+        return {
+            "messages": [
+                ToolMessage(
+                    content=(
+                        "Not executed — the agent stopped before this call ran. "
+                        "Do not assume any effect from it."
+                    ),
+                    tool_call_id=tool_call["id"],
+                    name=tool_call["name"],
+                )
+                for tool_call in last_message.tool_calls
+            ]
+        }
+
+    def _should_continue(
+        self, state: MessagesState
+    ) -> Literal["tool_node", "force_end", "__end__"]:
         """Decide whether to continue to tool execution or end.
 
         Args:
             state: Current conversation state
 
         Returns:
-            Next node to execute ("tool_node" or "__end__")
+            Next node to execute ("tool_node", "force_end" or "__end__")
         """
         messages = state["messages"]
         last_message = messages[-1]
@@ -218,6 +258,10 @@ class BaseAgent(ABC):
         # Agent-specific hard stop (default no-op). Lets a subclass terminate a
         # runaway loop -- e.g. churning after the submission budget is exhausted.
         if self._should_force_end(state):
+            # Route via force_end when the stop is cutting a tool call off, so
+            # the abandoned call still gets a response. Plain END otherwise.
+            if isinstance(last_message, AIMessage) and last_message.tool_calls:
+                return "force_end"
             return "__end__"
 
         # If the LLM makes a tool call, then perform an action
@@ -308,12 +352,14 @@ class BaseAgent(ABC):
         agent_builder.add_node("llm_call", self._llm_call)
         agent_builder.add_node("tool_node", self._tool_node)
         agent_builder.add_node("clarification_response", self._clarification_response)
+        agent_builder.add_node("force_end", self._force_end_node)
 
         # Add edges to connect nodes
         agent_builder.add_edge(START, "llm_call")
         agent_builder.add_conditional_edges(
-            "llm_call", self._should_continue, ["tool_node", END]
+            "llm_call", self._should_continue, ["tool_node", "force_end", END]
         )
+        agent_builder.add_edge("force_end", END)
         agent_builder.add_conditional_edges(
             "tool_node",
             self._after_tools,

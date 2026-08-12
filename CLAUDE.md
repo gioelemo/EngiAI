@@ -108,8 +108,15 @@ Patch the symbol where it is *defined*, not on the agent under test. Only
 modules inherit it through `BaseAgent`, so
 `patch("src.agents.<any>_agent.init_chat_model", ...)` raises `AttributeError`.
 `prusa_agent` was the exception until it moved onto `BaseAgent` too — every
-agent now shares one graph (`llm_call` → `tool_node` → `clarification_response`)
-and one `_should_continue` returning `"tool_node"` / `"__end__"`.
+agent now shares one graph (`llm_call` → `tool_node` → `clarification_response`,
+plus `force_end`) and one `_should_continue` returning `"tool_node"` /
+`"force_end"` / `"__end__"`.
+
+`force_end` exists only to keep history valid: `_should_force_end` pre-empts a
+*pending* tool call, and an assistant message whose `tool_call_id` has no
+matching response makes the **next** request on that thread fail. The node
+appends a "not executed" `ToolMessage` for each abandoned call. A forced stop on
+a prose turn still goes straight to `END`.
 
 Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
 
