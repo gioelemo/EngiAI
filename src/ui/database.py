@@ -202,6 +202,11 @@ class Settings(Base):  # type: ignore[valid-type,misc]
     updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
 
 
+def canvas_scene_key(conversation_id: str) -> str:
+    """Settings key holding a conversation's whiteboard scene."""
+    return f"canvas_scene:{conversation_id}"
+
+
 class DatabaseManager:
     """Manager class for database operations."""
 
@@ -643,6 +648,14 @@ class DatabaseManager:
 
             # Delete conversation
             session.query(Conversation).filter_by(id=conversation_id).delete()
+
+            # Delete the whiteboard scene. Scenes live in the Settings KV table
+            # rather than a column on ConversationState -- there is no Alembic
+            # here, and create_all() does not alter existing tables -- so
+            # nothing cascades and they would otherwise be orphaned forever.
+            session.query(Settings).filter_by(
+                key=canvas_scene_key(conversation_id)
+            ).delete()
 
             session.commit()
 

@@ -24,6 +24,8 @@ from src.utils.prompts import (
     strip_suggested_prompts,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class PrusaAgent:
     """Agent specialized in 3D printer management via Prusa Connect."""
@@ -70,8 +72,26 @@ class PrusaAgent:
             mcp_server_url = os.getenv("PRUSA_MCP_URL", "http://localhost:8765")
             self.mcp_client = MCPSSEClient(server_url=mcp_server_url)
 
-            # Initialize tools synchronously
-            self.tools = load_mcp_tools(self.mcp_client)
+            # Initialize tools synchronously.
+            #
+            # A server that is not there must not take the app down. The
+            # supervisor builds every agent in its own __init__, so an
+            # exception here surfaces as "the assistant failed to start" --
+            # with a printer stack trace, whatever the user was actually trying
+            # to do. That became reachable in ordinary use once SKIP_MCP turned
+            # into a master switch over the whiteboard as well: enabling the
+            # canvas enables this agent too, so running the canvas server
+            # without the printer server crashed startup.
+            try:
+                self.tools = load_mcp_tools(self.mcp_client)
+            except Exception:
+                logger.warning(
+                    "Prusa MCP server unreachable at %s; the printer agent will "
+                    "have no tools",
+                    mcp_server_url,
+                    exc_info=True,
+                )
+                self.tools = []
             self.tools_by_name = {tool.name: tool for tool in self.tools}
             self.llm_with_tools = self.llm.bind_tools(self.tools)  # type: ignore[assignment]
 
@@ -105,8 +125,25 @@ class PrusaAgent:
             if last_msg_type == "human":
                 current_calls = 0
 
+        response = self.llm_with_tools.invoke(messages)
+
+        # Companion to the guard in _should_continue, and again mirroring
+        # BaseAgent: strip hallucinated tool calls so they never enter the
+        # message history at all. Left in, they are counted by benchmark
+        # scorers and, on OpenAI, a tool_call_id with no matching response is
+        # rejected outright on the next request.
+        if not self.tools and isinstance(response, AIMessage) and response.tool_calls:
+            logger.warning(
+                "PrusaAgent: stripping hallucinated tool call(s) %s -- no tools "
+                "are bound",
+                [call.get("name") for call in response.tool_calls],
+            )
+            response.tool_calls = []
+            response.additional_kwargs.pop("function_call", None)
+            response.additional_kwargs.pop("tool_calls", None)
+
         return {
-            "messages": [self.llm_with_tools.invoke(messages)],
+            "messages": [response],
             "llm_calls": current_calls + 1,
         }
 
@@ -188,6 +225,20 @@ class PrusaAgent:
         # If LLM made a tool call, execute it
         # Only AIMessage has tool_calls attribute
         if isinstance(last_message, AIMessage) and last_message.tool_calls:
+            # Guard mirroring BaseAgent: some models (Gemini especially) emit
+            # tool calls even against bind_tools([]). Routing to the tool node
+            # would answer each one with "Tool not found" and loop back until
+            # max_calls, spending twenty-odd LLM calls to say the printer is
+            # unavailable. This agent reimplements BaseAgent's graph, so it does
+            # not inherit that guard -- and a server that is merely unreachable
+            # now reaches this state during work that has nothing to do with
+            # printers.
+            if not self.tools:
+                logger.warning(
+                    "PrusaAgent: LLM emitted tool calls but the agent has no "
+                    "tools -- ignoring"
+                )
+                return "end"
             return "tools"
 
         # Check if we've hit the maximum number of LLM calls in this turn

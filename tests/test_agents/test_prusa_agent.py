@@ -197,8 +197,14 @@ def test_tool_node_tool_error():
 
 @pytest.mark.unit
 def test_should_continue_with_tool_calls():
-    """Test should_continue returns 'tools' when there are tool calls."""
+    """Test should_continue returns 'tools' when there are tool calls.
+
+    The agent is given a tool: with none bound, a tool call can only be a
+    hallucination and _should_continue now ends the turn rather than routing
+    into a tool node that would answer "Tool not found" until max_calls.
+    """
     agent = PrusaAgent(skip_mcp=True)
+    agent.tools = [MagicMock()]
 
     ai_msg = AIMessage(
         content="",
@@ -439,8 +445,13 @@ def test_llm_call_max_iterations():
 
 @pytest.mark.unit
 def test_should_continue_max_llm_calls():
-    """Test should_continue handles max LLM calls."""
+    """Test should_continue handles max LLM calls.
+
+    Tools bound for the same reason as above -- the point here is that a
+    pending tool call outranks the call budget, not what happens without tools.
+    """
     agent = PrusaAgent(skip_mcp=True)
+    agent.tools = [MagicMock()]
 
     ai_msg = AIMessage(
         content="Response",
@@ -563,3 +574,91 @@ def test_tool_node_json_serialization():
     # Should convert dict result to string
     assert len(result["messages"]) == 1
     assert isinstance(result["messages"][0].content, str)
+
+
+@pytest.mark.unit
+def test_an_unreachable_server_leaves_the_agent_toolless_not_broken(monkeypatch):
+    """Constructing must not raise when the printer server is absent.
+
+    SupervisorAgent builds every agent inside its own __init__, so an exception
+    here surfaces as "the assistant failed to start" -- with a printer stack
+    trace, whatever the user was actually doing.
+
+    This became reachable in ordinary use once SKIP_MCP turned into a master
+    switch over the whiteboard too: enabling the canvas enables this agent, so
+    running the canvas server without the printer server crashed startup.
+    """
+    monkeypatch.setenv("SKIP_MCP", "false")
+
+    with patch(
+        "src.agents.prusa_agent.load_mcp_tools",
+        side_effect=ConnectionRefusedError("nothing listening"),
+    ):
+        agent = PrusaAgent()
+
+    assert agent.tools == []
+    assert agent.tools_by_name == {}
+
+
+@pytest.mark.unit
+def test_a_reachable_server_still_binds_its_tools(monkeypatch):
+    monkeypatch.setenv("SKIP_MCP", "false")
+    tool = MagicMock()
+    tool.name = "get_printers"
+
+    with (
+        patch("src.agents.prusa_agent.init_chat_model") as init,
+        patch("src.agents.prusa_agent.load_mcp_tools", return_value=[tool]),
+    ):
+        # bind_tools on a real model would choke on a MagicMock tool.
+        init.return_value.bind_tools.return_value = MagicMock()
+        agent = PrusaAgent()
+
+    assert [t.name for t in agent.tools] == ["get_printers"]
+    assert "get_printers" in agent.tools_by_name
+
+
+@pytest.mark.unit
+def test_a_toolless_agent_ends_instead_of_looping():
+    """Without this the turn costs ~21 LLM calls to say the printer is down.
+
+    PrusaAgent reimplements BaseAgent's graph, so it does not inherit that
+    guard. Routing to the tool node with no tools answers each call with "Tool
+    not found" and loops back until max_calls, then summarizes.
+    """
+    agent = PrusaAgent(skip_mcp=True)
+    msg = AIMessage(
+        content="", tool_calls=[{"name": "get_printers", "args": {}, "id": "1"}]
+    )
+
+    assert agent._should_continue({"messages": [msg], "llm_calls": 1}) == "end"
+
+
+@pytest.mark.unit
+def test_an_agent_with_tools_still_routes_to_them():
+    agent = PrusaAgent(skip_mcp=True)
+    agent.tools = [MagicMock()]
+    msg = AIMessage(
+        content="", tool_calls=[{"name": "get_printers", "args": {}, "id": "1"}]
+    )
+
+    assert agent._should_continue({"messages": [msg], "llm_calls": 1}) == "tools"
+
+
+@pytest.mark.unit
+def test_hallucinated_tool_calls_never_enter_the_history():
+    """Left in, scorers count them and OpenAI rejects the next request."""
+    with patch("src.agents.prusa_agent.init_chat_model") as init:
+        llm = MagicMock()
+        llm.bind_tools.return_value = llm
+        llm.invoke.return_value = AIMessage(
+            content="", tool_calls=[{"name": "get_printers", "args": {}, "id": "1"}]
+        )
+        init.return_value = llm
+        agent = PrusaAgent(skip_mcp=True)
+
+        result = agent._llm_call(
+            {"messages": [HumanMessage(content="list printers")], "llm_calls": 0}
+        )
+
+    assert result["messages"][0].tool_calls == []

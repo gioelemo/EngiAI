@@ -426,6 +426,52 @@ curl http://localhost:8765/sse
 
 **Solution**: Set `SKIP_MCP=true` to disable MCP integration if you don't need 3D printing features
 
+## Whiteboard Canvas Issues
+
+Fuller coverage lives in [Whiteboard Canvas](usage/canvas.md); this is the
+subset that gets mistaken for a broken app.
+
+### The assistant says it cannot draw
+
+**Symptom**: asked for a diagram, the assistant replies that the whiteboard is
+unavailable.
+
+**Cause**: the canvas MCP server is not reachable, so the agent is dropped
+rather than offered — deliberately, so it can never claim to have drawn
+something it could not.
+
+```bash
+docker compose ps excalidraw-mcp-server
+docker logs excalidraw-mcp-server | grep "allowed hosts"
+```
+
+Check `SKIP_MCP` and `SKIP_CANVAS` are **both** `false`. `SKIP_MCP=true`
+disables the canvas as well as the printer.
+
+### The app will not start with the canvas enabled
+
+**Symptom**: `httpx2.ConnectError: All connection attempts failed` at startup.
+
+**Cause**: enabling the canvas means `SKIP_MCP=false`, which enables the Prusa
+agent too. Both servers need to be running, or start neither:
+
+```bash
+docker compose up -d prusa-mcp-server excalidraw-mcp-server
+```
+
+### My drawing disappeared when the assistant drew
+
+**Cause**: it was never sent. The UI only learns what is on the canvas when you
+press **📤 Send to Chat**, so an unsent drawing is replaced by whatever the
+assistant draws next. Send first.
+
+### Drawings vanish between sessions
+
+Scenes are stored per conversation in the EngiAI database and restored when you
+reopen the chat. If they are not coming back, the conversation may never have
+been saved — a chat with no messages is not written to the database, and its
+whiteboard goes with it.
+
 ## Host Service & GUI Integration
 
 ### "Cannot connect to host service" Error

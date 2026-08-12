@@ -15,7 +15,7 @@ from langchain_core.messages import HumanMessage
 
 from config import config
 from src.agents.supervisor_agent import SupervisorAgent
-from src.ui.database import DatabaseManager
+from src.ui.database import DatabaseManager, canvas_scene_key
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +221,7 @@ def create_new_chat(name: str | None = None) -> str:
         "saved_to_db": False,  # Track if this chat has been saved to DB yet
         "pinned": False,
         "voice_id": current_voice,  # Store voice selection
+        "canvas_scene": [],  # Whiteboard elements, persisted per conversation
     }
 
     # Set as active chat and sync (this will clear the display)
@@ -270,6 +271,10 @@ def hydrate_chat(chat_id: str) -> bool:
         # part-way through cannot leave the chat half-loaded.
         messages = db.get_messages(chat_id)
         state_data = db.get_conversation_state(chat_id)
+        # Read with the rest, so a failure here cannot leave the chat
+        # half-loaded either. A scene is nice to have; the guard below still
+        # treats the whole read as one unit.
+        canvas_scene = db.get_setting(canvas_scene_key(chat_id), [])
     except Exception:
         logger.exception("Failed to load conversation %s", chat_id)
         # Fresh containers, never another chat's: the caller is about to alias
@@ -288,6 +293,7 @@ def hydrate_chat(chat_id: str) -> bool:
                 "config": {"configurable": {"thread_id": chat_id}},
                 "waiting_for_confirmation": False,
                 "messages_before_confirmation": 0,
+                "canvas_scene": [],
             }
         )
         st.session_state.chat_load_error = chat_id
@@ -311,6 +317,7 @@ def hydrate_chat(chat_id: str) -> bool:
             # Everything loaded here is history, so a resumed confirmation
             # renders only what the resume itself produces.
             "messages_before_confirmation": len(agent_state.get("messages", [])),
+            "canvas_scene": canvas_scene if isinstance(canvas_scene, list) else [],
             "hydrated": True,
         }
     )
@@ -334,6 +341,21 @@ def sync_active_chat_to_session() -> None:
         active_chat = st.session_state.chats[st.session_state.active_chat_id]
         st.session_state.messages = active_chat["messages"]
         st.session_state.agent_state = active_chat["agent_state"]
+        # SEEDS the per-chat map the whiteboard column reads from; it does not
+        # overwrite. Every other line here aliases a mutable object, so later
+        # mutations flow both ways and nothing can be lost -- but scenes are
+        # REPLACED by their producers rather than mutated, so an unconditional
+        # assignment here is a real overwrite of whatever is currently live.
+        #
+        # sync is reached without a preceding save from at least two places
+        # (toggle_pin_chat, and clicking the already-active chat), so a user who
+        # presses "Send to Chat" and then stars the conversation would otherwise
+        # have the fresh scene replaced by the last-saved one -- and the next
+        # save would persist the stale copy. Hydration is the only case that
+        # genuinely needs to seed, and it runs before anything is live.
+        st.session_state.setdefault("canvas_scenes", {}).setdefault(
+            st.session_state.active_chat_id, active_chat.get("canvas_scene", [])
+        )
         st.session_state.config = active_chat["config"]
         st.session_state.waiting_for_confirmation = active_chat[
             "waiting_for_confirmation"
@@ -402,6 +424,9 @@ def save_active_chat_to_storage() -> None:
         # Save current voice selection and provider
         active_chat["voice_id"] = st.session_state.get("voice_selected", None)
         active_chat["voice_provider"] = st.session_state.get("voice_provider", None)
+        active_chat["canvas_scene"] = st.session_state.get("canvas_scenes", {}).get(
+            st.session_state.active_chat_id, []
+        )
         # Only save to database if chat has at least 1 message
         if len(active_chat["messages"]) < 1:
             return
@@ -455,6 +480,24 @@ def save_active_chat_to_storage() -> None:
             config=st.session_state.config,
             waiting_for_confirmation=st.session_state.waiting_for_confirmation,
         )
+
+        # Save the whiteboard. The canvas MCP server keeps its own copy, but
+        # that one is bounded: eviction past CANVAS_MAX_SCENES deletes it, and
+        # a server run without CANVAS_STATE_DIR holds it only in memory. This
+        # is the durable copy, and the reason a drawing outlives both.
+        #
+        # Written after the message guard above, so the setting's lifetime
+        # matches the conversation row's -- delete_conversation removes both,
+        # and a chat that never reaches the database leaves nothing behind.
+        # Written when there is something to record, or when a row already
+        # exists -- so erasing a board still persists, while a user who never
+        # opens the whiteboard does not get an empty row per conversation
+        # rewritten on every turn. The extra SELECT only happens on the empty
+        # path, which is the cheap one.
+        scene_key = canvas_scene_key(st.session_state.active_chat_id)
+        scene = active_chat.get("canvas_scene", [])
+        if scene or db.get_setting(scene_key) is not None:
+            db.set_setting(scene_key, scene)
 
 
 def switch_to_chat(chat_id: str) -> None:

@@ -68,6 +68,7 @@ Beyond the chat pipeline, four modules back distinct features:
 |---|---|---|
 | `voices.py` | Speech-to-text and text-to-speech provider/voice configuration. Constants only — read from the environment at import, no API calls. | `VOICE_PROVIDER` (default `elevenlabs`), plus the provider's API key |
 | `pdf_export.py` | "Export conversation to PDF". Renders messages with ReportLab, embeds uploaded and path-referenced images, and rasterises STL files to a 3D matplotlib preview. | `reportlab`, `matplotlib` (both project dependencies) |
+| `canvas_sync.py` | Moves whiteboard scenes between the canvas MCP server and the UI: pushes what the user sent before a turn, pulls what the assistant drew after one. Every call is fail-soft — a canvas outage costs a drawing, never an answer. | `src.tools.mcp_client` |
 | `canvas_bridge.py` | The Excalidraw whiteboard. Converts an export into a file object the normal chat image path accepts, so a drawing enters the conversation like an upload. Also normalises the component's return value, which became `{png, elements, exported_at}` in 0.2.0. | `streamlit-excalidraw` (pinned `@v0.2.0`) |
 | `wandb_report.py` | The **W&B Report** page — embeds a Weights & Biases report in an iframe. | `WANDB_REPORT_URL` |
 

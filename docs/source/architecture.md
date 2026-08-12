@@ -41,6 +41,7 @@ The supervisor is the entry point for all user requests. It:
 - Web research → **Search Agent**
 - HPC job management → **HPC Agent**
 - 3D printing → **Prusa Agent**
+- Drawing and diagramming → **Excalidraw Agent**
 - Command execution → **CLI Agent**
 
 ### 3. Specialized Agents

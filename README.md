@@ -43,6 +43,7 @@ The supervisor routes requests to specialized agents:
 - **RAG** — document Q&A with MMORE multimodal RAG
 - **ArXiv** — scientific paper search and analysis
 - **Prusa** — 3D printer control via MCP (optional)
+- **Whiteboard** — an Excalidraw canvas the assistant can draw on and read back (optional)
 - **HPC** — SLURM job management over SSH
 - **CLI** — local shell with human-in-the-loop confirmation
 
@@ -61,6 +62,7 @@ Full documentation lives in [`docs/`](docs/source/). A hosted documentation site
 | Using agents | [usage/agents.md](docs/source/usage/agents.md) |
 | HPC integration (SLURM / SSH) | [usage/hpc.md](docs/source/usage/hpc.md) |
 | 3D printer (Prusa) | [usage/prusa.md](docs/source/usage/prusa.md) |
+| Whiteboard canvas | [usage/canvas.md](docs/source/usage/canvas.md) |
 | Web UI | [usage/ui.md](docs/source/usage/ui.md) |
 | Benchmarking with Weave | [weave_integration.md](docs/source/weave_integration.md) |
 | Deployment | [deployment.md](docs/source/deployment.md) |
@@ -77,7 +79,7 @@ To build the docs locally: `make docs` (or `make docs-watch` for live preview).
 src/          # agents, tools, UI, models
 config.py     # environment-variable configuration, imported across the app
 benchmarks/   # evaluation framework and per-problem prompts
-services/     # standalone services (MMORE RAG image, Prusa MCP, host_service)
+services/     # standalone services (MMORE RAG image, Prusa MCP, canvas MCP, host_service)
 docs/         # full Sphinx documentation
 scripts/      # utility scripts
 tests/        # unit and integration tests
