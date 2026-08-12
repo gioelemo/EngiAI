@@ -12,6 +12,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agents.excalidraw_agent import ExcalidrawAgent
+from src.agents.supervisor_agent import SupervisorAgent
 
 
 @pytest.fixture(autouse=True)
@@ -216,44 +217,149 @@ def test_llm_call_prepends_the_system_prompt(_fake_llm):
 
 
 # --------------------------------------------------------------------------
-# routing prompt
+# capability blocks
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.unit
-def test_the_capability_block_is_removed_when_the_canvas_is_off(monkeypatch):
-    """Disabled runs must see the routing prompt they saw before this agent.
+class _SupervisorStub:
+    """Just enough supervisor to exercise the prompt helpers.
 
-    AGENT_CAPABILITIES feeds the router AND SUPERVISOR_CAPABILITIES_PROMPT, so
-    it is on the hot path of every benchmark run. Evals set SKIP_MCP=true and
-    cannot use the agent, so the block is REMOVED for them rather than left in
-    with a "do not route here" paragraph appended -- which would have added
-    context to every eval instead of taking it away.
+    Carries the real methods, so this tests the shipped logic rather than a
+    reimplementation of it -- only the state they read is stubbed.
+
+    Constructing a real supervisor instead would instantiate every agent, and
+    enabling the canvas means SKIP_MCP=false, which also un-disables PrusaAgent
+    and sends it at a printer server that only exists on a machine running the
+    compose stack. That is exactly how these tests passed locally and failed in
+    CI once already.
     """
-    from src.agents.supervisor_agent import SupervisorAgent
-    from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
 
-    monkeypatch.setenv("SKIP_MCP", "true")
+    _strip_disabled_capabilities = SupervisorAgent._strip_disabled_capabilities
+    _build_routing_prompt = SupervisorAgent._build_routing_prompt
+    _supervisor_response_node = SupervisorAgent._supervisor_response_node
 
-    # Called unbound rather than on a constructed supervisor. Building one
-    # instantiates every agent, and enabling the canvas means SKIP_MCP=false,
-    # which also un-disables PrusaAgent -- so the test would reach for a printer
-    # server that only exists on a machine running the compose stack. This
-    # method reads only module state and config, so it needs no instance.
-    prompt = SupervisorAgent._build_routing_prompt(None)  # type: ignore[arg-type]
+    def __init__(self, canvas_agent):
+        self.excalidraw_agent = canvas_agent
+        self.llm = MagicMock()
+        self.llm.invoke.return_value = AIMessage(content="here is what I can do")
 
-    assert EXCALIDRAW_CAPABILITY_BLOCK not in prompt
-    assert "excalidraw_agent" not in prompt
+
+def _prompts_for(canvas_agent):
+    """Both AGENT_CAPABILITIES consumers, for a given canvas-agent state."""
+    stub = _SupervisorStub(canvas_agent)
+    # The capabilities prompt is read back from what the node actually sent the
+    # LLM, not from the helper. Calling the helper directly would pass even if
+    # the node never used it -- which is precisely the bug this covers.
+    stub._supervisor_response_node({"messages": []})
+    sent = stub.llm.invoke.call_args[0][0]
+    return stub._build_routing_prompt(), sent[0]["content"]
 
 
 @pytest.mark.unit
-def test_the_capability_block_is_present_when_the_canvas_is_on(monkeypatch):
-    from src.agents.supervisor_agent import SupervisorAgent
+def test_the_capability_block_is_removed_from_both_prompts_when_off():
+    """AGENT_CAPABILITIES feeds the router AND the capabilities answer.
+
+    Stripping only the router would fix which agents get *considered* while
+    leaving "what can you do?" advertising a whiteboard that is switched off --
+    and the follow-up request would then hit the bypass message.
+
+    Removal also keeps disabled runs byte-identical to before this agent
+    existed, which is what makes benchmark routing numbers comparable.
+    """
     from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
 
-    monkeypatch.setenv("SKIP_MCP", "false")
-    monkeypatch.setenv("SKIP_CANVAS", "false")
+    routing, capabilities = _prompts_for(None)
 
-    prompt = SupervisorAgent._build_routing_prompt(None)  # type: ignore[arg-type]
+    for prompt in (routing, capabilities):
+        assert EXCALIDRAW_CAPABILITY_BLOCK not in prompt
+        assert "excalidraw_agent" not in prompt
+        assert "whiteboard" not in prompt.lower()
 
-    assert EXCALIDRAW_CAPABILITY_BLOCK in prompt
+
+@pytest.mark.unit
+def test_the_capability_block_is_present_in_both_prompts_when_on():
+    from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
+
+    routing, capabilities = _prompts_for(object())
+
+    assert EXCALIDRAW_CAPABILITY_BLOCK in routing
+    assert EXCALIDRAW_CAPABILITY_BLOCK in capabilities
+
+
+@pytest.mark.unit
+def test_the_prompts_follow_the_agent_not_the_environment(monkeypatch):
+    """One source of truth.
+
+    config.canvas_enabled reads the environment on every access, while the
+    agent is built once in __init__. Keying the prompt on the env would let a
+    flag flipped after construction advertise an agent that is None -- or hide
+    one that works.
+    """
+    from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
+
+    monkeypatch.setenv("SKIP_CANVAS", "true")  # says disabled...
+    routing, capabilities = _prompts_for(object())  # ...but the agent exists
+
+    assert EXCALIDRAW_CAPABILITY_BLOCK in routing
+    assert EXCALIDRAW_CAPABILITY_BLOCK in capabilities
+
+
+@pytest.mark.unit
+def test_an_agent_with_no_tools_is_not_offered(monkeypatch):
+    """Enabled-but-unreachable must not be advertised.
+
+    The agent absorbs a connection failure and comes back tool-less, and every
+    downstream check keys on "is there an agent" -- so without this it would be
+    listed in the capabilities answer, routed to, and then reply in prose about
+    a diagram it never drew.
+    """
+    from src.agents import supervisor_agent as sup_mod
+
+    monkeypatch.delenv("SKIP_CANVAS", raising=False)
+    monkeypatch.delenv("SKIP_MCP", raising=False)
+
+    toolless = MagicMock()
+    toolless.tools = []
+
+    with (
+        patch.object(sup_mod, "ExcalidrawAgent", return_value=toolless),
+        patch.object(sup_mod, "EngineeringAgent"),
+        patch.object(sup_mod, "HPCAgent"),
+        patch.object(sup_mod, "SearchAgent"),
+        patch.object(sup_mod, "RAGAgent"),
+        patch.object(sup_mod, "ArXivAgent"),
+        patch.object(sup_mod, "PrusaAgent"),
+        patch.object(sup_mod, "CLIAgent"),
+        patch.object(sup_mod, "init_chat_model"),
+        patch.object(sup_mod, "get_checkpointer", return_value=None),
+    ):
+        supervisor = sup_mod.SupervisorAgent()
+
+    assert supervisor.excalidraw_agent is None
+
+
+@pytest.mark.unit
+def test_an_agent_with_tools_is_offered(monkeypatch):
+    from src.agents import supervisor_agent as sup_mod
+
+    monkeypatch.delenv("SKIP_CANVAS", raising=False)
+    monkeypatch.delenv("SKIP_MCP", raising=False)
+
+    working = MagicMock()
+    working.tools = [MagicMock()]
+
+    with (
+        patch.object(sup_mod, "ExcalidrawAgent", return_value=working),
+        patch.object(sup_mod, "EngineeringAgent"),
+        patch.object(sup_mod, "HPCAgent"),
+        patch.object(sup_mod, "SearchAgent"),
+        patch.object(sup_mod, "RAGAgent"),
+        patch.object(sup_mod, "ArXivAgent"),
+        patch.object(sup_mod, "PrusaAgent"),
+        patch.object(sup_mod, "CLIAgent"),
+        patch.object(sup_mod, "init_chat_model"),
+        patch.object(sup_mod, "get_checkpointer", return_value=None),
+    ):
+        supervisor = sup_mod.SupervisorAgent()
+
+    assert supervisor.excalidraw_agent is working
