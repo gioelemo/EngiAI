@@ -22,6 +22,7 @@ from config import config
 from src.agents.arxiv_agent import ArXivAgent
 from src.agents.cli_agent import CLIAgent
 from src.agents.engineering_agent import EngineeringAgent
+from src.agents.excalidraw_agent import ExcalidrawAgent
 from src.agents.hpc_agent import HPCAgent
 from src.agents.prusa_agent import PrusaAgent
 from src.agents.rag_agent import RAGAgent
@@ -29,6 +30,7 @@ from src.agents.search_agent import SearchAgent
 from src.checkpoint import get_checkpointer
 from src.models.state import MessagesState
 from src.utils.prompts import (
+    EXCALIDRAW_CAPABILITY_BLOCK,
     SUPERVISOR_AGENT_SYSTEM_PROMPT,
     SUPERVISOR_CAPABILITIES_PROMPT,
     _is_eval_mode,
@@ -57,6 +59,7 @@ class RouteDecision(BaseModel):
         "rag_agent",
         "arxiv_agent",
         "prusa_agent",
+        "excalidraw_agent",
         "cli_agent",
         "supervisor_response",
         "FINISH",
@@ -184,6 +187,20 @@ class SupervisorAgent:
         self.prusa_agent = PrusaAgent(
             model_name=self.model_name, temperature=self.temperature, seed=self.seed
         )
+        # None when the canvas server is disabled (SKIP_CANVAS, or SKIP_MCP as a
+        # master switch). _excalidraw_node answers for it in that case rather
+        # than routing into an agent with no tools -- a drawing agent that
+        # cannot draw would otherwise reply "I've drawn it!" beside a blank
+        # whiteboard.
+        self.excalidraw_agent = (
+            ExcalidrawAgent(
+                model_name=self.model_name,
+                temperature=self.temperature,
+                seed=self.seed,
+            )
+            if config.canvas_enabled
+            else None
+        )
         # CLI confirmation is handled by supervisor-level interrupt, not internally
         self.cli_agent = CLIAgent(
             model_name=self.model_name,
@@ -220,6 +237,14 @@ class SupervisorAgent:
                 "full citations, DOIs, authors, or extensive quotes — just the "
                 "numeric values needed for the next step."
             )
+        if not config.canvas_enabled:
+            # Removed rather than suppressed with a "do NOT route here"
+            # paragraph. AGENT_CAPABILITIES is on the hot path of every
+            # benchmark run, and appending would have added ~340 chars of
+            # context to evals that cannot use the agent anyway. Removing makes
+            # the disabled prompt byte-identical to before this agent existed,
+            # so routing numbers stay comparable.
+            prompt = prompt.replace(EXCALIDRAW_CAPABILITY_BLOCK, "")
         if os.getenv("SKIP_SEARCH", "false").lower() == "true":
             prompt += (
                 "\n\nIMPORTANT: Web search is currently unavailable. "
@@ -488,6 +513,41 @@ class SupervisorAgent:
         )
         return self._extract_agent_result(state, result)
 
+    def _excalidraw_node(self, state: SupervisorState, config=None):
+        """Delegate to the whiteboard agent.
+
+        ``config`` is injected by LangGraph for any node that declares a
+        parameter of that name, which is how the conversation's thread_id gets
+        here. Setting it on the agent before delegating is what makes the
+        canvas per-conversation: the tool loader re-reads it on every call, so
+        a chat switch between turns is picked up without rebuilding tools.
+        """
+        if self.excalidraw_agent is None:
+            # System bypass, not an idle agent -- mark productive so the
+            # supervisor re-routes (e.g. to answer in text) rather than ending.
+            self._last_delegation_had_tools = True
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "The whiteboard is not available in this context. "
+                            "Describe the drawing in words instead."
+                        )
+                    )
+                ],
+                "next": "",
+            }
+
+        thread_id = ((config or {}).get("configurable") or {}).get("thread_id")
+        self.excalidraw_agent.canvas_id = thread_id
+
+        agent_state = cast(MessagesState, {"messages": state["messages"]})
+        result = self.excalidraw_agent.invoke(
+            agent_state,
+            {"configurable": {"thread_id": f"excalidraw_{uuid.uuid4().hex[:8]}"}},
+        )
+        return self._extract_agent_result(state, result)
+
     def _cli_node(self, state: SupervisorState):
         """Delegate to CLI agent."""
         logger.info("[SUPERVISOR] _cli_node invoked - delegating to CLI agent")
@@ -538,6 +598,7 @@ class SupervisorAgent:
         workflow.add_node("rag_agent", self._rag_node)
         workflow.add_node("arxiv_agent", self._arxiv_node)
         workflow.add_node("prusa_agent", self._prusa_node)
+        workflow.add_node("excalidraw_agent", self._excalidraw_node)
         workflow.add_node("cli_agent", self._cli_node)
 
         # Add edges - start with supervisor
@@ -552,6 +613,7 @@ class SupervisorAgent:
             "rag_agent": "rag_agent",
             "arxiv_agent": "arxiv_agent",
             "prusa_agent": "prusa_agent",
+            "excalidraw_agent": "excalidraw_agent",
             "cli_agent": "cli_agent",
             "FINISH": END,
         }
@@ -574,6 +636,7 @@ class SupervisorAgent:
             "rag_agent",
             "arxiv_agent",
             "prusa_agent",
+            "excalidraw_agent",
             "cli_agent",
         ]
         after_agent_map = {"supervisor": "supervisor", END: END}

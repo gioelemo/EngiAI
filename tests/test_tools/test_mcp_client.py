@@ -1,7 +1,7 @@
 """
-Tests for prusa_mcp_server/client.py module.
+Tests for src/tools/mcp_client.py.
 
-These tests cover the PrusaMCPClient class for HTTP/SSE MCP communication.
+These tests cover the MCPSSEClient class for HTTP/SSE MCP communication.
 """
 
 import asyncio
@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import nest_asyncio
 import pytest
 
-from prusa_mcp_server.client import NEST_ASYNCIO_AVAILABLE, PrusaMCPClient
+from src.tools.mcp_client import NEST_ASYNCIO_AVAILABLE, MCPSSEClient
 
 # Allow asyncio.run() inside an already-running event loop (e.g. pytest plugins)
 nest_asyncio.apply()
@@ -23,7 +23,7 @@ nest_asyncio.apply()
 @pytest.mark.unit
 def test_client_initialization_default_url():
     """Test client initialization with default URL."""
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
     assert client.server_url == "http://localhost:8765"
     assert client.session is None
@@ -34,7 +34,7 @@ def test_client_initialization_default_url():
 @pytest.mark.unit
 def test_client_initialization_custom_url():
     """Test client initialization with custom URL."""
-    client = PrusaMCPClient(server_url="http://custom:9000")
+    client = MCPSSEClient(server_url="http://custom:9000")
 
     assert client.server_url == "http://custom:9000"
 
@@ -42,7 +42,7 @@ def test_client_initialization_custom_url():
 @pytest.mark.unit
 def test_client_initialization_strips_trailing_slash():
     """Test that trailing slashes are stripped from URL."""
-    client = PrusaMCPClient(server_url="http://localhost:8765/")
+    client = MCPSSEClient(server_url="http://localhost:8765/")
 
     assert client.server_url == "http://localhost:8765"
 
@@ -57,7 +57,7 @@ def test_connect_success():
     """Test successful connection to MCP server."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_read = MagicMock()
         mock_write = MagicMock()
@@ -72,10 +72,8 @@ def test_connect_success():
         mock_session_ctx.__aenter__.return_value = mock_session
 
         with (
-            patch("prusa_mcp_server.client.sse_client", return_value=mock_client_ctx),
-            patch(
-                "prusa_mcp_server.client.ClientSession", return_value=mock_session_ctx
-            ),
+            patch("src.tools.mcp_client.sse_client", return_value=mock_client_ctx),
+            patch("src.tools.mcp_client.ClientSession", return_value=mock_session_ctx),
         ):
             result = await client.connect()
 
@@ -96,7 +94,7 @@ def test_disconnect_success():
     """Test successful disconnection."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_session_ctx = AsyncMock()
         mock_client_ctx = AsyncMock()
@@ -120,7 +118,7 @@ def test_disconnect_handles_errors():
     """Test that disconnect handles errors gracefully."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_session_ctx = AsyncMock()
         mock_session_ctx.__aexit__.side_effect = RuntimeError("Session error")
@@ -149,7 +147,7 @@ def test_list_tools_with_active_session():
     """Test listing tools with an active session."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_tool = MagicMock()
         mock_tool.name = "test_tool"
@@ -175,7 +173,7 @@ def test_list_tools_connects_if_no_session():
     """Test that list_tools connects if no session exists."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_tool = MagicMock()
         mock_response = MagicMock()
@@ -207,7 +205,7 @@ def test_call_tool_success():
     """Test successful tool call."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_content = MagicMock()
         mock_content.text = "Tool result"
@@ -233,7 +231,7 @@ def test_call_tool_no_content():
     """Test tool call with no content in result."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_result = MagicMock()
         mock_result.content = []
@@ -255,7 +253,7 @@ def test_call_tool_reconnects_on_failure():
     """Test that call_tool reconnects and retries on failure."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_content = MagicMock()
         mock_content.text = "Retry result"
@@ -285,7 +283,7 @@ def test_call_tool_connects_if_no_session():
     """Test that call_tool connects if no session exists."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
         client.session = None
 
         mock_content = MagicMock()
@@ -319,7 +317,7 @@ def test_check_health_success():
     """Test successful health check."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -329,9 +327,7 @@ def test_check_health_success():
         mock_client.__aenter__.return_value = mock_client
         mock_client.__aexit__.return_value = None
 
-        with patch(
-            "prusa_mcp_server.client.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("src.tools.mcp_client.httpx.AsyncClient", return_value=mock_client):
             result = await client.check_health()
 
         assert result is True
@@ -344,7 +340,7 @@ def test_check_health_failure():
     """Test health check with non-200 response."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_response = MagicMock()
         mock_response.status_code = 500
@@ -354,9 +350,7 @@ def test_check_health_failure():
         mock_client.__aenter__.return_value = mock_client
         mock_client.__aexit__.return_value = None
 
-        with patch(
-            "prusa_mcp_server.client.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("src.tools.mcp_client.httpx.AsyncClient", return_value=mock_client):
             result = await client.check_health()
 
         assert result is False
@@ -369,16 +363,14 @@ def test_check_health_exception():
     """Test health check with exception."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_client = AsyncMock()
         mock_client.get.side_effect = Exception("Connection refused")
         mock_client.__aenter__.return_value = mock_client
         mock_client.__aexit__.return_value = None
 
-        with patch(
-            "prusa_mcp_server.client.httpx.AsyncClient", return_value=mock_client
-        ):
+        with patch("src.tools.mcp_client.httpx.AsyncClient", return_value=mock_client):
             result = await client.check_health()
 
         assert result is False
@@ -394,15 +386,15 @@ def test_check_health_exception():
 @pytest.mark.unit
 def test_call_tool_sync_success():
     """Test synchronous tool call wrapper."""
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
     async def mock_call_tool(_name, _args):
         return "Sync result"
 
     with (
-        patch.object(PrusaMCPClient, "connect", new_callable=AsyncMock),
-        patch.object(PrusaMCPClient, "call_tool", side_effect=mock_call_tool),
-        patch.object(PrusaMCPClient, "disconnect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "connect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "call_tool", side_effect=mock_call_tool),
+        patch.object(MCPSSEClient, "disconnect", new_callable=AsyncMock),
     ):
         result = client.call_tool_sync("test_tool", arg1="value1")
 
@@ -412,11 +404,9 @@ def test_call_tool_sync_success():
 @pytest.mark.unit
 def test_call_tool_sync_handles_exception():
     """Test that call_tool_sync handles exceptions gracefully."""
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
-    with patch.object(
-        PrusaMCPClient, "connect", new_callable=AsyncMock
-    ) as mock_connect:
+    with patch.object(MCPSSEClient, "connect", new_callable=AsyncMock) as mock_connect:
         mock_connect.side_effect = Exception("Connection failed")
 
         result = client.call_tool_sync("test_tool")
@@ -428,7 +418,7 @@ def test_call_tool_sync_handles_exception():
 @pytest.mark.unit
 def test_call_tool_sync_with_closed_loop():
     """Test call_tool_sync when event loop is closed."""
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
     # Create and close a loop to simulate closed loop scenario
     closed_loop = asyncio.new_event_loop()
@@ -439,9 +429,9 @@ def test_call_tool_sync_with_closed_loop():
 
     with (
         patch("asyncio.get_event_loop", return_value=closed_loop),
-        patch.object(PrusaMCPClient, "connect", new_callable=AsyncMock),
-        patch.object(PrusaMCPClient, "call_tool", side_effect=mock_call_tool),
-        patch.object(PrusaMCPClient, "disconnect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "connect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "call_tool", side_effect=mock_call_tool),
+        patch.object(MCPSSEClient, "disconnect", new_callable=AsyncMock),
     ):
         result = client.call_tool_sync("test_tool")
 
@@ -451,16 +441,16 @@ def test_call_tool_sync_with_closed_loop():
 @pytest.mark.unit
 def test_call_tool_sync_no_event_loop():
     """Test call_tool_sync when no event loop exists."""
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
     async def mock_call_tool(_name, _args):
         return "Result no loop"
 
     with (
         patch("asyncio.get_event_loop", side_effect=RuntimeError("No event loop")),
-        patch.object(PrusaMCPClient, "connect", new_callable=AsyncMock),
-        patch.object(PrusaMCPClient, "call_tool", side_effect=mock_call_tool),
-        patch.object(PrusaMCPClient, "disconnect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "connect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "call_tool", side_effect=mock_call_tool),
+        patch.object(MCPSSEClient, "disconnect", new_callable=AsyncMock),
     ):
         result = client.call_tool_sync("test_tool")
 
@@ -470,9 +460,9 @@ def test_call_tool_sync_no_event_loop():
 @pytest.mark.unit
 def test_call_tool_sync_with_running_loop_nest_asyncio():
     """Test call_tool_sync when loop is running and nest_asyncio available."""
-    import prusa_mcp_server.client as client_module
+    import src.tools.mcp_client as client_module
 
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
     mock_loop = MagicMock()
     mock_loop.is_closed.return_value = False
@@ -490,7 +480,7 @@ def test_call_tool_sync_with_running_loop_nest_asyncio():
 
         with (
             patch("asyncio.get_event_loop", return_value=mock_loop),
-            patch("prusa_mcp_server.client.NEST_ASYNCIO_AVAILABLE", True),
+            patch("src.tools.mcp_client.NEST_ASYNCIO_AVAILABLE", True),
         ):
             result = client.call_tool_sync("test_tool")
 
@@ -508,16 +498,16 @@ def test_call_tool_sync_with_running_loop_nest_asyncio():
 @pytest.mark.unit
 def test_call_tool_sync_with_running_loop_no_nest_asyncio():
     """call_tool_sync returns the tool result even when nest_asyncio is unavailable."""
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
     async def mock_call_tool(_name, _args):
         return "Thread pool result"
 
     with (
-        patch("prusa_mcp_server.client.NEST_ASYNCIO_AVAILABLE", False),
-        patch.object(PrusaMCPClient, "connect", new_callable=AsyncMock),
-        patch.object(PrusaMCPClient, "call_tool", side_effect=mock_call_tool),
-        patch.object(PrusaMCPClient, "disconnect", new_callable=AsyncMock),
+        patch("src.tools.mcp_client.NEST_ASYNCIO_AVAILABLE", False),
+        patch.object(MCPSSEClient, "connect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "call_tool", side_effect=mock_call_tool),
+        patch.object(MCPSSEClient, "disconnect", new_callable=AsyncMock),
     ):
         result = client.call_tool_sync("test_tool")
 
@@ -527,15 +517,15 @@ def test_call_tool_sync_with_running_loop_no_nest_asyncio():
 @pytest.mark.unit
 def test_call_tool_sync_loop_exists_not_running():
     """call_tool_sync works when an event loop exists but is not running."""
-    client = PrusaMCPClient()
+    client = MCPSSEClient()
 
     async def mock_call_tool(_name, _args):
         return "Non-running loop result"
 
     with (
-        patch.object(PrusaMCPClient, "connect", new_callable=AsyncMock),
-        patch.object(PrusaMCPClient, "call_tool", side_effect=mock_call_tool),
-        patch.object(PrusaMCPClient, "disconnect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "connect", new_callable=AsyncMock),
+        patch.object(MCPSSEClient, "call_tool", side_effect=mock_call_tool),
+        patch.object(MCPSSEClient, "disconnect", new_callable=AsyncMock),
     ):
         result = client.call_tool_sync("test_tool")
 
@@ -547,7 +537,7 @@ def test_call_tool_raises_exception():
     """Test that call_tool re-raises exceptions after logging."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_session = AsyncMock()
         mock_session.call_tool.side_effect = [
@@ -577,7 +567,7 @@ def test_async_context_manager():
     """Test async context manager protocol."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_session = AsyncMock()
 
@@ -615,17 +605,27 @@ def test_nest_asyncio_import():
 
 
 @pytest.mark.unit
-def test_prusa_client_is_an_alias_of_the_generic_one():
-    """The old name must stay importable and be the same class, not a subclass.
+def test_the_old_import_path_still_works():
+    """services/prusa_mcp_server/client.py re-exports after the move.
 
-    Everything here is generic MCP-over-SSE apart from the default port, and a
-    second server (the canvas MCP server) now uses it. The alias is what lets
-    that happen without churning the ~45 references in this file.
+    The implementation is agent-side and now lives in src/tools/, but the old
+    module stays as a shim so external imports keep working. Both names must
+    resolve to the same class -- not a copy, not a subclass.
     """
-    from prusa_mcp_server.client import MCPSSEClient, PrusaMCPClient
+    from prusa_mcp_server.client import MCPSSEClient as ShimGeneric
+    from prusa_mcp_server.client import PrusaMCPClient as ShimLegacy
+
+    assert ShimGeneric is MCPSSEClient
+    assert ShimLegacy is MCPSSEClient
+
+
+@pytest.mark.unit
+def test_the_legacy_name_is_an_alias_not_a_subclass():
+    """Nothing here is Prusa-specific but the default port, and the canvas
+    agent constructs it against a different one."""
+    from src.tools.mcp_client import PrusaMCPClient
 
     assert PrusaMCPClient is MCPSSEClient
-    assert isinstance(PrusaMCPClient(), MCPSSEClient)
 
 
 @pytest.mark.unit
@@ -636,8 +636,6 @@ def test_reconnect_helper_uses_the_configured_url():
     the internal reconnect in call_tool_sync, which is the one place the class
     instantiates itself and so the one place a hard-coded default could hide.
     """
-    from prusa_mcp_server.client import MCPSSEClient
-
     seen = {}
 
     async def fake_call_tool(self, _tool_name, _arguments):
@@ -665,7 +663,7 @@ def test_call_tool_multiple_content_items():
     """Test tool call with multiple content items."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_content1 = MagicMock()
         mock_content1.text = "Line 1"
@@ -694,7 +692,7 @@ def test_call_tool_content_without_text():
     """Test tool call with content that has no text attribute."""
 
     async def run_test():
-        client = PrusaMCPClient()
+        client = MCPSSEClient()
 
         mock_content = MagicMock(spec=[])
 

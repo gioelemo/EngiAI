@@ -62,6 +62,7 @@ def _mock_agents():
         patch("src.agents.supervisor_agent.RAGAgent") as mock_rag,
         patch("src.agents.supervisor_agent.ArXivAgent") as mock_arxiv,
         patch("src.agents.supervisor_agent.PrusaAgent") as mock_prusa,
+        patch("src.agents.supervisor_agent.ExcalidrawAgent") as mock_excalidraw,
         patch("src.agents.supervisor_agent.CLIAgent") as mock_cli,
         patch("src.agents.supervisor_agent.init_chat_model") as mock_llm,
         patch("src.agents.supervisor_agent.get_checkpointer") as mock_cp,
@@ -78,6 +79,7 @@ def _mock_agents():
             "rag": mock_rag,
             "arxiv": mock_arxiv,
             "prusa": mock_prusa,
+            "excalidraw": mock_excalidraw,
             "cli": mock_cli,
         }
 
@@ -417,7 +419,7 @@ def test_supervisor_handles_invalid_agent_name():
                 "msg": "Invalid agent name",
                 "input": "invalid_agent",
                 "ctx": {
-                    "expected": "'engineering_agent', 'hpc_agent', 'search_agent', 'rag_agent', 'arxiv_agent', 'prusa_agent', 'cli_agent' or 'supervisor_response'"
+                    "expected": "'engineering_agent', 'hpc_agent', 'search_agent', 'rag_agent', 'arxiv_agent', 'prusa_agent', 'excalidraw_agent', 'cli_agent' or 'supervisor_response'"
                 },
             }
         ],

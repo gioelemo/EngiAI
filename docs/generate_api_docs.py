@@ -42,6 +42,7 @@ def main() -> None:
             ("src.agents.hpc_agent", "HPC Agent"),
             ("src.agents.engineering_agent", "Engineering Agent"),
             ("src.agents.prusa_agent", "Prusa Agent"),
+            ("src.agents.excalidraw_agent", "Excalidraw Agent"),
             ("src.agents.search_agent", "Search Agent"),
             ("src.agents.cli_agent", "CLI Agent"),
         ],

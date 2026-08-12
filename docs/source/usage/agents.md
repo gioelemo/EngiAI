@@ -121,6 +121,22 @@ Controls 3D printers via Prusa Connect through an MCP server.
 
 See the [Prusa Integration Guide](prusa.md) for setup and usage.
 
+### Excalidraw Agent
+
+Draws on the whiteboard shown next to the chat, and reads back what is on it.
+
+**Tools:** Dynamically loaded from the canvas MCP server — `read_me`,
+`draw_elements`, `get_canvas`, `delete_elements`, `clear_canvas`.
+
+The scene is stored per conversation. `canvas_id` and `source` are injected by
+the agent rather than chosen by the model, so it cannot draw into another
+conversation's whiteboard or claim the user synced a drawing they did not.
+
+Disabled with `SKIP_CANVAS=true`, or `SKIP_MCP=true` as a master switch. When
+disabled the agent's capability block is removed from the routing prompt
+entirely, so the supervisor never considers it. See
+[services/excalidraw_mcp_server/README.md](https://github.com/gioelemo/EngiAI/blob/main/services/excalidraw_mcp_server/README.md).
+
 ### CLI Agent
 
 Executes command-line tools on the local system. Supports human-in-the-loop confirmation for safety.

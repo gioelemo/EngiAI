@@ -74,6 +74,16 @@ Prusa Agent
    :special-members: __init__
 
 
+Excalidraw Agent
+----------------
+
+.. automodule:: src.agents.excalidraw_agent
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :special-members: __init__
+
+
 Search Agent
 ------------
 
