@@ -21,6 +21,7 @@ from typing_extensions import TypedDict
 
 from config import config
 from src.agents.arxiv_agent import ArXivAgent
+from src.agents.base_agent import FORCED_STOP_MARKER, BaseAgent
 from src.agents.cli_agent import CLIAgent
 from src.agents.engineering_agent import EngineeringAgent
 from src.agents.excalidraw_agent import ExcalidrawAgent
@@ -252,9 +253,32 @@ class SupervisorAgent:
         environment on every access, while the agent is built once in
         ``__init__``.
         """
-        if self.excalidraw_agent is None:
+        if self._canvas_available() is None:
             prompt = prompt.replace(EXCALIDRAW_CAPABILITY_BLOCK, "")
         return prompt
+
+    def _canvas_available(self) -> ExcalidrawAgent | None:
+        """The whiteboard agent, but only if it can actually draw.
+
+        Not just ``is None``. ``ExcalidrawAgent._create_tools`` returns ``[]``
+        when the canvas server is unreachable while ``canvas_enabled`` is still
+        true, so the agent exists and can draw nothing -- and a tool-less agent
+        does not merely fail, it answers with an *empty message*, because the
+        model's whole response is a tool call that BaseAgent's guard strips.
+
+        Both the prompt and the node ask this one question, so "advertised means
+        it works" survives a server that died rather than being switched off.
+        Benchmarks are unaffected: they set SKIP_MCP=true, which leaves the
+        agent None exactly as before.
+
+        Returns the agent rather than a bool so the caller gets a narrowed,
+        non-optional handle -- a bool would leave the node re-checking for None
+        to satisfy the type checker, which is how the two conditions drift
+        apart in the first place.
+        """
+        if self.excalidraw_agent is None or not self.excalidraw_agent.tools:
+            return None
+        return self.excalidraw_agent
 
     def _build_routing_prompt(self) -> str:
         """Get the routing system prompt for the supervisor.
@@ -450,7 +474,7 @@ class SupervisorAgent:
         return self._extract_agent_result(state, result)
 
     def _invoke_with_salvage(
-        self, agent, agent_state: MessagesState, label: str
+        self, agent: BaseAgent, agent_state: MessagesState, label: str
     ) -> MessagesState:
         """Invoke a delegated agent, recovering its trace if it runs away.
 
@@ -482,6 +506,19 @@ class SupervisorAgent:
                     "Failed to salvage %s partial trace", label, exc_info=True
                 )
                 salvaged = list(agent_state["messages"])
+            # Recovering nothing new is the blank-reply failure one layer up:
+            # _extract_agent_result slices off the input, so an unchanged list
+            # surfaces zero messages and the user is told nothing at all.
+            if len(salvaged) <= len(agent_state["messages"]):
+                salvaged.append(
+                    AIMessage(
+                        content=(
+                            "I got stuck in a loop working on that and had to "
+                            "stop, and I could not recover what I had done. "
+                            "Please try again, ideally with a narrower request."
+                        )
+                    )
+                )
             return cast(MessagesState, {"messages": salvaged})
 
     def _hpc_node(self, state: SupervisorState):
@@ -575,8 +612,9 @@ class SupervisorAgent:
                     AIMessage(
                         content=(
                             "3D printer control is not available in this "
-                            "context — the Prusa MCP server is not reachable. "
-                            "Everything else still works."
+                            "context — the Prusa MCP server is either switched "
+                            "off or was unreachable at startup. Everything else "
+                            "still works."
                         )
                     )
                 ],
@@ -603,7 +641,8 @@ class SupervisorAgent:
         and friends are unreachable here. Read them before delegating, or via
         ``self``.
         """
-        if self.excalidraw_agent is None:
+        canvas_agent = self._canvas_available()
+        if canvas_agent is None:
             # System bypass, not an idle agent -- mark productive so the
             # supervisor re-routes (e.g. to answer in text) rather than ending.
             self._last_delegation_had_tools = True
@@ -620,10 +659,10 @@ class SupervisorAgent:
             }
 
         thread_id = ((config or {}).get("configurable") or {}).get("thread_id")
-        self.excalidraw_agent.canvas_id = thread_id
+        canvas_agent.canvas_id = thread_id
 
         agent_state = cast(MessagesState, {"messages": state["messages"]})
-        result = self.excalidraw_agent.invoke(
+        result = canvas_agent.invoke(
             agent_state,
             {"configurable": {"thread_id": f"excalidraw_{uuid.uuid4().hex[:8]}"}},
         )
@@ -747,8 +786,14 @@ class SupervisorAgent:
         """
         input_len = len(state["messages"])
         new_messages = result["messages"][input_len:]
+        # A forced stop closes the call it abandoned with a ToolMessage (see
+        # BaseAgent._force_end_node). Counting it here would report the exact
+        # opposite of what happened -- no tool ran -- and re-route to an agent
+        # that had just given up.
         self._last_delegation_had_tools = any(
-            isinstance(m, ToolMessage) for m in new_messages
+            isinstance(m, ToolMessage)
+            and not m.additional_kwargs.get(FORCED_STOP_MARKER)
+            for m in new_messages
         )
         return {"messages": new_messages, "next": ""}
 

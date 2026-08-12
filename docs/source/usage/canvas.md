@@ -27,6 +27,11 @@ Compose already sets both, so `make docker-up` needs nothing further.
 If the canvas server is not reachable, the assistant is not offered the
 whiteboard at all — the agent is dropped rather than advertised, so it will
 never claim to have drawn something it could not. Chat is unaffected.
+
+That covers both ways it can be off: disabled by `SKIP_CANVAS`/`SKIP_MCP`, and
+enabled but unreachable when the app started. The second case loads no tools
+rather than failing outright, so it is checked by asking whether the agent has
+any tools, not merely whether it exists.
 ```
 
 ## Using it

@@ -1229,3 +1229,65 @@ def test_salvage_falls_back_to_the_input_when_the_checkpointer_fails(_mock_agent
     result = agent._prusa_node(state)  # must not raise
 
     assert result["next"] == ""
+    # Returning the input verbatim would surface ZERO new messages -- the same
+    # blank reply this PR exists to remove, one layer up.
+    assert len(result["messages"]) == 1
+    assert "stuck in a loop" in result["messages"][0].content
+
+
+@pytest.mark.unit
+def test_a_forced_stop_does_not_read_as_a_productive_delegation(_mock_agents):
+    """The idle-loop detector asks "did any tool run" by looking for
+    ToolMessages -- and force_end's close-out message means the opposite.
+
+    Counting it would let the supervisor re-route to an agent that had just
+    given up. Bounded by the same-agent rerouting cap, but the signal is wrong
+    and that cap is the only thing between a stuck agent and re-delegation.
+    """
+    from src.agents.base_agent import FORCED_STOP_MARKER
+
+    agent = SupervisorAgent()
+    state = SupervisorState(messages=[HumanMessage(content="train")], next="")
+    result = {
+        "messages": [
+            HumanMessage(content="train"),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "s", "name": "submit_slurm_job", "args": {}}],
+            ),
+            ToolMessage(
+                content="Not executed — the agent stopped before this call ran.",
+                tool_call_id="s",
+                name="submit_slurm_job",
+                additional_kwargs={FORCED_STOP_MARKER: True},
+            ),
+        ]
+    }
+
+    agent._extract_agent_result(state, result)
+
+    assert agent._last_delegation_had_tools is False
+
+
+@pytest.mark.unit
+def test_a_real_tool_result_still_reads_as_productive(_mock_agents):
+    agent = SupervisorAgent()
+    state = SupervisorState(messages=[HumanMessage(content="train")], next="")
+    result = {
+        "messages": [
+            HumanMessage(content="train"),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "s", "name": "submit_slurm_job", "args": {}}],
+            ),
+            ToolMessage(
+                content="{'status': 'success', 'job_id': '1'}",
+                tool_call_id="s",
+                name="submit_slurm_job",
+            ),
+        ]
+    }
+
+    agent._extract_agent_result(state, result)
+
+    assert agent._last_delegation_had_tools is True

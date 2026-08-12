@@ -24,6 +24,12 @@ from src.utils.prompts import _is_eval_mode, strip_suggested_prompts
 
 logger = logging.getLogger(__name__)
 
+# Marks the ToolMessage ``_force_end_node`` appends to close a call the forced
+# stop abandoned. The supervisor's idle-loop detector asks "did any tool run
+# during this delegation" by looking for ToolMessages -- and this one means the
+# exact opposite, so it has to be distinguishable from a real tool result.
+FORCED_STOP_MARKER = "engiai_forced_stop"
+
 
 class BaseAgent(ABC):
     """Abstract base class for LangGraph agents with common functionality."""
@@ -216,6 +222,11 @@ class BaseAgent(ABC):
         The state reducer is ``operator.add``, so the message cannot be replaced
         in place -- the only way to close the pair is to append a response, the
         same way ``_tool_node`` always answers even on error.
+
+        The response carries ``FORCED_STOP_MARKER`` because appending a
+        ToolMessage otherwise tells the supervisor a tool *ran*: its idle-loop
+        detector reads "any ToolMessage" as a productive delegation, and would
+        re-route to an agent that had just given up.
         """
         last_message = state["messages"][-1]
         if not isinstance(last_message, AIMessage) or not last_message.tool_calls:
@@ -230,6 +241,8 @@ class BaseAgent(ABC):
         return {
             "messages": [
                 ToolMessage(
+                    status="error",
+                    additional_kwargs={FORCED_STOP_MARKER: True},
                     content=(
                         "Not executed — the agent stopped before this call ran. "
                         "Do not assume any effect from it."
