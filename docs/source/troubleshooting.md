@@ -426,6 +426,24 @@ curl http://localhost:8765/sse
 
 **Solution**: Set `SKIP_MCP=true` to disable MCP integration if you don't need 3D printing features
 
+### The assistant says printer control is unavailable
+
+**Symptom**: a printer question is answered with "3D printer control is not
+available in this context — the Prusa MCP server is not reachable."
+
+**Cause**: the agent loaded no tools, either because `SKIP_MCP=true` or because
+the server was down when the app started. Tools are loaded once at startup, so
+starting the server afterwards is not enough — restart the app too.
+
+```bash
+docker compose up -d prusa-mcp-server
+docker compose restart chatbot
+```
+
+This message is deliberate. Before it existed the same situation produced a
+**blank reply**: with no tools bound, the model's whole response is a tool call,
+which the agent strips rather than let it reach a tool that isn't there.
+
 ## Whiteboard Canvas Issues
 
 Fuller coverage lives in [Whiteboard Canvas](usage/canvas.md); this is the

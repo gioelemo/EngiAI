@@ -449,28 +449,46 @@ class SupervisorAgent:
         )
         return self._extract_agent_result(state, result)
 
+    def _invoke_with_salvage(
+        self, agent, agent_state: MessagesState, label: str
+    ) -> MessagesState:
+        """Invoke a delegated agent, recovering its trace if it runs away.
+
+        The thread_id is held in a variable rather than inlined so the partial
+        conversation can be read back from the checkpointer when the agent
+        exhausts its recursion limit while self-correcting -- otherwise the
+        whole delegation is lost (see the _build_predict_output salvage in
+        evaluate_agent.py for the outer backstop).
+
+        Worth knowing how far that limit is: LangGraph's default is 10007
+        steps, not the 25 it is often assumed to be, so an agent looping on
+        tool calls burns thousands of LLM calls before raising. Nothing else
+        bounds these graphs.
+        """
+        inner_config = {
+            "configurable": {"thread_id": f"{label}_{uuid.uuid4().hex[:8]}"}
+        }
+        try:
+            return agent.invoke(agent_state, inner_config)
+        except GraphRecursionError:
+            logger.warning(
+                "%s agent hit its recursion limit; salvaging partial trace.", label
+            )
+            try:
+                snapshot = agent.agent.get_state(inner_config)
+                salvaged = list(snapshot.values.get("messages", []))
+            except Exception:  # salvage must never raise
+                logger.warning(
+                    "Failed to salvage %s partial trace", label, exc_info=True
+                )
+                salvaged = list(agent_state["messages"])
+            return cast(MessagesState, {"messages": salvaged})
+
     def _hpc_node(self, state: SupervisorState):
         """Delegate to HPC agent."""
 
         agent_state = cast(MessagesState, {"messages": state["messages"]})
-        # Stable config so the partial conversation can be recovered from the
-        # checkpointer if the HPC agent exhausts its recursion limit while
-        # self-correcting -- otherwise the entire trial would be lost (see the
-        # _build_predict_output salvage in evaluate_agent.py for the outer backstop).
-        inner_config = {"configurable": {"thread_id": f"hpc_{uuid.uuid4().hex[:8]}"}}
-        try:
-            result = self.hpc_agent.invoke(agent_state, inner_config)
-        except GraphRecursionError:
-            logger.warning(
-                "HPC agent hit its recursion limit; salvaging partial trace."
-            )
-            try:
-                snapshot = self.hpc_agent.agent.get_state(inner_config)
-                salvaged = list(snapshot.values.get("messages", []))
-            except Exception:  # salvage must never raise
-                logger.warning("Failed to salvage HPC partial trace", exc_info=True)
-                salvaged = list(state["messages"])
-            result = cast(MessagesState, {"messages": salvaged})
+        result = self._invoke_with_salvage(self.hpc_agent, agent_state, "hpc")
         return self._extract_agent_result(state, result)
 
     def _search_node(self, state: SupervisorState):
@@ -535,13 +553,38 @@ class SupervisorAgent:
         return self._extract_agent_result(state, result)
 
     def _prusa_node(self, state: SupervisorState):
-        """Delegate to Prusa agent."""
+        """Delegate to Prusa agent.
+
+        A tool-less agent answers with nothing at all, so it is bypassed here.
+        Measured, not assumed: with the printer server unreachable the model's
+        entire response is a tool call, which BaseAgent's guard strips, leaving
+        an empty message. The user asks about printers and gets a blank reply.
+
+        This is the ``_search_node`` shape rather than the ``_excalidraw_node``
+        one -- the capability block stays in the routing prompt instead of being
+        stripped. Benchmarks run with SKIP_MCP=true, so stripping would rewrite
+        the routing prompt for every eval and move routing numbers that are
+        meant to stay comparable across runs.
+        """
+        if not self.prusa_agent.tools:
+            # System bypass, not an idle agent -- mark productive so the
+            # supervisor re-routes rather than ending the turn.
+            self._last_delegation_had_tools = True
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "3D printer control is not available in this "
+                            "context — the Prusa MCP server is not reachable. "
+                            "Everything else still works."
+                        )
+                    )
+                ],
+                "next": "",
+            }
 
         agent_state = cast(MessagesState, {"messages": state["messages"]})
-        result = self.prusa_agent.invoke(
-            agent_state,
-            {"configurable": {"thread_id": f"prusa_{uuid.uuid4().hex[:8]}"}},
-        )
+        result = self._invoke_with_salvage(self.prusa_agent, agent_state, "prusa")
         return self._extract_agent_result(state, result)
 
     def _excalidraw_node(
