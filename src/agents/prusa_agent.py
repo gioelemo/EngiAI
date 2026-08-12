@@ -16,7 +16,7 @@ import os
 
 from src.agents.base_agent import BaseAgent
 from src.tools.mcp_client import MCPSSEClient
-from src.tools.mcp_tools import call_mcp_tool_sync, load_mcp_tools
+from src.tools.mcp_tools import load_mcp_tools
 from src.utils.prompts import PRUSA_AGENT_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,3 @@ class PrusaAgent(BaseAgent):
             System prompt string
         """
         return PRUSA_AGENT_SYSTEM_PROMPT
-
-    def _call_mcp_tool_sync(self, tool_name: str, **kwargs):
-        """Call an MCP tool synchronously using the HTTP client."""
-        return call_mcp_tool_sync(self.mcp_client, tool_name, **kwargs)

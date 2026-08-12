@@ -457,30 +457,11 @@ def test_a_long_turn_ends_with_the_real_answer():
 # ============================================================================
 
 
-@pytest.mark.unit
-def test_call_mcp_tool_sync_no_client():
-    """Test _call_mcp_tool_sync returns error when no client."""
-    agent = PrusaAgent(skip_mcp=True)
-
-    result = agent._call_mcp_tool_sync("test_tool", arg1="value")
-
-    assert result == "MCP client not initialized"
-
-
-@pytest.mark.unit
-def test_call_mcp_tool_sync_with_client():
-    """Test _call_mcp_tool_sync calls client correctly."""
-    agent = PrusaAgent(skip_mcp=True)
-
-    # Add a mock client
-    mock_client = MagicMock()
-    mock_client.call_tool_sync.return_value = "Tool response"
-    agent.mcp_client = mock_client
-
-    result = agent._call_mcp_tool_sync("test_tool", arg1="value")
-
-    assert result == "Tool response"
-    mock_client.call_tool_sync.assert_called_once_with("test_tool", arg1="value")
+# The _call_mcp_tool_sync shim is gone with the rest of the bespoke agent: it
+# had no caller in src/ -- the tool loader invokes
+# src.tools.mcp_tools.call_mcp_tool_sync directly -- and the two tests it had
+# here duplicated tests/test_tools/test_mcp_tools.py one layer of indirection
+# apart. ExcalidrawAgent, built to the same shape, never had one.
 
 
 @pytest.mark.unit
