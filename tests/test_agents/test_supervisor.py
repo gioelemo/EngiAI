@@ -1118,3 +1118,176 @@ def test_loop_detection_counter_resets_on_different_agent(_mock_agents):
 
     assert agent._consecutive_same_agent_count == 0
     assert agent._last_routed_agent == "search_agent"
+
+
+# ---------------------------------------------------------------------------
+# a printer agent with no tools (#384 follow-up)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_prusa_node_answers_when_the_printer_server_is_unreachable(_mock_agents):
+    """A tool-less printer agent replies with nothing at all.
+
+    Measured against a real provider: with no tools the model's entire response
+    is a tool call, which BaseAgent's guard strips, leaving an empty message.
+    The user asks about printers and gets a blank reply. Bypass instead.
+    """
+    agent = SupervisorAgent()
+    agent.prusa_agent = MagicMock()
+    agent.prusa_agent.tools = []
+
+    state = SupervisorState(messages=[HumanMessage(content="my printers?")], next="")
+    result = agent._prusa_node(state)
+
+    agent.prusa_agent.invoke.assert_not_called()
+    assert len(result["messages"]) == 1
+    assert "not available" in result["messages"][0].content
+    # System bypass, not an idle agent: the supervisor must be free to re-route
+    # rather than treat this as a delegation that achieved nothing.
+    assert agent._last_delegation_had_tools is True
+
+
+@pytest.mark.unit
+def test_prusa_node_still_delegates_when_tools_are_present(_mock_agents):
+    agent = SupervisorAgent()
+    agent.prusa_agent = MagicMock()
+    agent.prusa_agent.tools = [MagicMock()]
+    agent.prusa_agent.invoke.return_value = {
+        "messages": [HumanMessage(content="my printers?"), AIMessage(content="MK4")]
+    }
+
+    state = SupervisorState(messages=[HumanMessage(content="my printers?")], next="")
+    result = agent._prusa_node(state)
+
+    agent.prusa_agent.invoke.assert_called_once()
+    assert result["messages"][-1].content == "MK4"
+
+
+@pytest.mark.unit
+def test_the_capability_block_is_left_in_the_routing_prompt(_mock_agents):
+    """Deliberately NOT the canvas treatment.
+
+    Stripping the block would rewrite the routing prompt for every benchmark
+    run -- evals set SKIP_MCP=true, so the agent is tool-less there -- and move
+    routing numbers that are meant to stay comparable across runs. The bypass
+    lives in the node instead.
+    """
+    agent = SupervisorAgent()
+    agent.prusa_agent = MagicMock()
+    agent.prusa_agent.tools = []
+
+    assert "prusa_agent" in agent._build_routing_prompt()
+
+
+@pytest.mark.unit
+def test_prusa_node_salvages_partial_trace_on_recursion_limit(_mock_agents):
+    """Same protection _hpc_node has had; nothing bounds this graph either.
+
+    The 20-call budget the agent used to carry never bounded the tool loop (it
+    was checked only after the pending-tool-call branch), so the exposure is
+    unchanged -- but LangGraph's default limit is 10007 steps, so a runaway
+    loop burns thousands of LLM calls before raising.
+    """
+    from langgraph.errors import GraphRecursionError
+
+    agent = SupervisorAgent()
+    agent.prusa_agent = MagicMock()
+    agent.prusa_agent.tools = [MagicMock()]
+    agent.prusa_agent.invoke.side_effect = GraphRecursionError("recursion limit")
+    snapshot = MagicMock()
+    snapshot.values = {
+        "messages": [
+            HumanMessage(content="print it"),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "p", "name": "get_printers", "args": {}}],
+            ),
+            ToolMessage(content="MK4 idle", tool_call_id="p", name="get_printers"),
+        ]
+    }
+    agent.prusa_agent.agent.get_state.return_value = snapshot
+
+    state = SupervisorState(messages=[HumanMessage(content="print it")], next="")
+    result = agent._prusa_node(state)  # must not raise
+
+    assert "get_printers" in [getattr(m, "name", None) for m in result["messages"]]
+
+
+@pytest.mark.unit
+def test_salvage_falls_back_to_the_input_when_the_checkpointer_fails(_mock_agents):
+    """Salvage must never raise -- it is the recovery path."""
+    from langgraph.errors import GraphRecursionError
+
+    agent = SupervisorAgent()
+    agent.prusa_agent = MagicMock()
+    agent.prusa_agent.tools = [MagicMock()]
+    agent.prusa_agent.invoke.side_effect = GraphRecursionError("recursion limit")
+    agent.prusa_agent.agent.get_state.side_effect = RuntimeError("checkpointer gone")
+
+    state = SupervisorState(messages=[HumanMessage(content="print it")], next="")
+    result = agent._prusa_node(state)  # must not raise
+
+    assert result["next"] == ""
+    # Returning the input verbatim would surface ZERO new messages -- the same
+    # blank reply this PR exists to remove, one layer up.
+    assert len(result["messages"]) == 1
+    assert "stuck in a loop" in result["messages"][0].content
+
+
+@pytest.mark.unit
+def test_a_forced_stop_does_not_read_as_a_productive_delegation(_mock_agents):
+    """The idle-loop detector asks "did any tool run" by looking for
+    ToolMessages -- and force_end's close-out message means the opposite.
+
+    Counting it would let the supervisor re-route to an agent that had just
+    given up. Bounded by the same-agent rerouting cap, but the signal is wrong
+    and that cap is the only thing between a stuck agent and re-delegation.
+    """
+    from src.agents.base_agent import FORCED_STOP_MARKER
+
+    agent = SupervisorAgent()
+    state = SupervisorState(messages=[HumanMessage(content="train")], next="")
+    result = {
+        "messages": [
+            HumanMessage(content="train"),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "s", "name": "submit_slurm_job", "args": {}}],
+            ),
+            ToolMessage(
+                content="Not executed — the agent stopped before this call ran.",
+                tool_call_id="s",
+                name="submit_slurm_job",
+                additional_kwargs={FORCED_STOP_MARKER: True},
+            ),
+        ]
+    }
+
+    agent._extract_agent_result(state, result)
+
+    assert agent._last_delegation_had_tools is False
+
+
+@pytest.mark.unit
+def test_a_real_tool_result_still_reads_as_productive(_mock_agents):
+    agent = SupervisorAgent()
+    state = SupervisorState(messages=[HumanMessage(content="train")], next="")
+    result = {
+        "messages": [
+            HumanMessage(content="train"),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "s", "name": "submit_slurm_job", "args": {}}],
+            ),
+            ToolMessage(
+                content="{'status': 'success', 'job_id': '1'}",
+                tool_call_id="s",
+                name="submit_slurm_job",
+            ),
+        ]
+    }
+
+    agent._extract_agent_result(state, result)
+
+    assert agent._last_delegation_had_tools is True

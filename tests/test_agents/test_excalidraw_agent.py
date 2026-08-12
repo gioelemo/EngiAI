@@ -7,6 +7,7 @@ that symbol itself (see CLAUDE.md on the patch-target trap). Every agent shares
 that contract now; PrusaAgent was the last holdout and no longer is.
 """
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -236,6 +237,7 @@ class _SupervisorStub:
     """
 
     _strip_disabled_capabilities = SupervisorAgent._strip_disabled_capabilities
+    _canvas_available = SupervisorAgent._canvas_available
     _build_routing_prompt = SupervisorAgent._build_routing_prompt
     _supervisor_response_node = SupervisorAgent._supervisor_response_node
 
@@ -243,6 +245,16 @@ class _SupervisorStub:
         self.excalidraw_agent = canvas_agent
         self.llm = MagicMock()
         self.llm.invoke.return_value = AIMessage(content="here is what I can do")
+
+
+def _canvas_agent(tools=True):
+    """A stand-in canvas agent.
+
+    ``tools`` distinguishes the two ways the whiteboard can be off: the agent
+    was never built (None), or it was built against a server that turned out to
+    be unreachable and loaded nothing.
+    """
+    return SimpleNamespace(tools=[MagicMock()] if tools else [])
 
 
 def _prompts_for(canvas_agent):
@@ -281,7 +293,7 @@ def test_the_capability_block_is_removed_from_both_prompts_when_off():
 def test_the_capability_block_is_present_in_both_prompts_when_on():
     from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
 
-    routing, capabilities = _prompts_for(object())
+    routing, capabilities = _prompts_for(_canvas_agent())
 
     assert EXCALIDRAW_CAPABILITY_BLOCK in routing
     assert EXCALIDRAW_CAPABILITY_BLOCK in capabilities
@@ -299,7 +311,7 @@ def test_the_prompts_follow_the_agent_not_the_environment(monkeypatch):
     from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
 
     monkeypatch.setenv("SKIP_CANVAS", "true")  # says disabled...
-    routing, capabilities = _prompts_for(object())  # ...but the agent exists
+    routing, capabilities = _prompts_for(_canvas_agent())  # ...but the agent exists
 
     assert EXCALIDRAW_CAPABILITY_BLOCK in routing
     assert EXCALIDRAW_CAPABILITY_BLOCK in capabilities
@@ -364,3 +376,36 @@ def test_an_agent_with_tools_is_offered(monkeypatch):
         supervisor = sup_mod.SupervisorAgent()
 
     assert supervisor.excalidraw_agent is working
+
+
+@pytest.mark.unit
+def test_a_toolless_canvas_agent_counts_as_off():
+    """The canvas server can die without the agent becoming None.
+
+    _create_tools returns [] when the server is unreachable while
+    canvas_enabled is still true, so the agent exists and can draw nothing. A
+    tool-less agent does not merely fail -- it answers with an EMPTY message,
+    because the model's whole response is a tool call that BaseAgent's guard
+    strips. Advertising it would promise a whiteboard that silently does
+    nothing.
+    """
+    from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
+
+    routing, capabilities = _prompts_for(_canvas_agent(tools=False))
+
+    for prompt in (routing, capabilities):
+        assert EXCALIDRAW_CAPABILITY_BLOCK not in prompt
+        assert "whiteboard" not in prompt.lower()
+
+
+@pytest.mark.unit
+def test_the_node_bypasses_a_toolless_canvas_agent():
+    """The prompt and the node must agree -- both ask _canvas_available."""
+    agent = SupervisorAgent.__new__(SupervisorAgent)
+    agent.excalidraw_agent = _canvas_agent(tools=False)
+    agent._last_delegation_had_tools = False
+
+    result = SupervisorAgent._excalidraw_node(agent, {"messages": []})
+
+    assert "not available" in result["messages"][0].content
+    assert agent._last_delegation_had_tools is True

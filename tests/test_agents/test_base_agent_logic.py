@@ -241,8 +241,11 @@ def test_hpc_force_end_true_after_grace_turns():
         ]
     }
     assert agent._should_force_end(state) is True
-    # _should_continue honors the hook: END despite the pending tool call.
-    assert agent._should_continue(state) == "__end__"
+    # _should_continue honors the hook: the loop stops despite the pending tool
+    # call. It routes via force_end (which answers the abandoned call, then
+    # ENDs) rather than straight to END, because leaving a tool_call_id without
+    # a response makes the NEXT request on this thread invalid.
+    assert agent._should_continue(state) == "force_end"
 
 
 @pytest.mark.unit
@@ -319,7 +322,9 @@ def test_hpc_force_end_resumes_churn_after_finalize():
         ]
     }
     assert agent._should_force_end(state) is True
-    assert agent._should_continue(state) == "__end__"
+    # Last turn is churn -- a pending tool call -- so the stop goes via
+    # force_end to close it. See test_hpc_force_end_true_after_grace_turns.
+    assert agent._should_continue(state) == "force_end"
 
 
 @pytest.mark.unit
@@ -334,3 +339,106 @@ def test_clarification_response_no_matching_tool_message_returns_empty():
     }
     result = agent._clarification_response(state)
     assert result == {"messages": []}
+
+
+# --- _force_end_node ---
+#
+# _should_force_end deliberately preempts a pending tool call (HPCAgent
+# inspects the call itself before deciding), which leaves an AIMessage carrying
+# tool_calls that nothing answers. OpenAI rejects that history on the NEXT
+# request, so the failure surfaces one turn later than its cause.
+
+
+@pytest.mark.unit
+def test_force_end_answers_the_call_it_cut_off():
+    agent = make_cli_agent()
+    state = {
+        "messages": [
+            HumanMessage(content="go"),
+            AIMessage(
+                content="", tool_calls=[{"id": "c1", "name": "run_command", "args": {}}]
+            ),
+        ]
+    }
+
+    result = agent._force_end_node(state)
+
+    assert len(result["messages"]) == 1
+    answer = result["messages"][0]
+    assert isinstance(answer, ToolMessage)
+    assert answer.tool_call_id == "c1"
+    assert answer.name == "run_command"
+    # The model reads this: it must not imply the tool ran.
+    assert "Not executed" in answer.content
+
+
+@pytest.mark.unit
+def test_force_end_answers_every_call_in_a_parallel_batch():
+    """One unanswered id out of three is just as invalid as three."""
+    agent = make_cli_agent()
+    state = {
+        "messages": [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "a", "name": "t1", "args": {}},
+                    {"id": "b", "name": "t2", "args": {}},
+                    {"id": "c", "name": "t3", "args": {}},
+                ],
+            )
+        ]
+    }
+
+    result = agent._force_end_node(state)
+
+    assert {m.tool_call_id for m in result["messages"]} == {"a", "b", "c"}
+
+
+@pytest.mark.unit
+def test_force_end_adds_nothing_when_there_was_no_pending_call():
+    """Reachable via a stop on a prose turn -- nothing to close."""
+    agent = make_cli_agent()
+    state = {"messages": [AIMessage(content="all done")]}
+
+    assert agent._force_end_node(state) == {"messages": []}
+
+
+@pytest.mark.unit
+def test_a_forced_stop_on_a_prose_turn_still_goes_straight_to_end():
+    """Only the tool-call case needs the extra node.
+
+    A prose turn counts as churn too, so three of them (the last one prose)
+    exhausts the window with nothing pending to close.
+    """
+    agent = make_hpc_agent()
+    state = {
+        "messages": [
+            HumanMessage(content="train"),
+            _budget_exhausted_tool_message(),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "w1", "name": "write_training_script", "args": {}}],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "w2", "name": "write_training_script", "args": {}}],
+            ),
+            AIMessage(content="I have stopped."),
+        ]
+    }
+
+    assert agent._should_force_end(state) is True
+    assert agent._should_continue(state) == "__end__"
+
+
+@pytest.mark.unit
+def test_force_end_is_wired_into_the_graph():
+    """A node unreachable from _should_continue would fail at compile time, but
+    a missing edge to END would hang instead."""
+    agent = make_cli_agent()
+
+    graph = agent.agent.get_graph()
+    assert "force_end" in graph.nodes
+    assert any(
+        edge.source == "force_end" and edge.target == "__end__" for edge in graph.edges
+    )
