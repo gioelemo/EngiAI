@@ -19,8 +19,8 @@ RECT = {"type": "rectangle", "id": "el-0", "x": 0, "y": 0, "width": 10, "height"
 
 @pytest.mark.unit
 def test_the_key_is_namespaced_per_conversation():
-    assert canvas_scene_key("abc") == "canvas_scene:abc"
-    assert canvas_scene_key("abc") != canvas_scene_key("abd")
+    assert canvas_scene_key("chat-1") == "canvas_scene:chat-1"
+    assert canvas_scene_key("chat-1") != canvas_scene_key("chat-2")
 
 
 @pytest.mark.unit
