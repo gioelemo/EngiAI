@@ -14,9 +14,9 @@ from langchain_core.messages import AIMessage, AnyMessage, SystemMessage, ToolMe
 from langgraph.graph import END, START, StateGraph
 
 from config import config
-from prusa_mcp_server.client import PrusaMCPClient
 from src.checkpoint import get_checkpointer
 from src.models.state import MessagesState
+from src.tools.mcp_client import MCPSSEClient
 from src.tools.mcp_tools import call_mcp_tool_sync, load_mcp_tools
 from src.utils.prompts import (
     PRUSA_AGENT_SYSTEM_PROMPT,
@@ -68,7 +68,7 @@ class PrusaAgent:
         else:
             # Set up HTTP connection to external Prusa MCP server
             mcp_server_url = os.getenv("PRUSA_MCP_URL", "http://localhost:8765")
-            self.mcp_client = PrusaMCPClient(server_url=mcp_server_url)
+            self.mcp_client = MCPSSEClient(server_url=mcp_server_url)
 
             # Initialize tools synchronously
             self.tools = load_mcp_tools(self.mcp_client)

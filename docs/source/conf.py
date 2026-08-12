@@ -8,9 +8,11 @@
 import sys
 from pathlib import Path
 
-# Add the project root and services/ directories to the Python path so that
-# autodoc can import modules like `src.agents.prusa_agent`, which in turn
-# imports from `prusa_mcp_server.client` (the package under services/).
+# Add the project root and services/ directories to the Python path for
+# autodoc. The agents no longer import from `prusa_mcp_server.client` -- that
+# client moved to `src.tools.mcp_client` -- but services/ is still needed:
+# `excalidraw_mcp_server` imports its own submodules by top-level name, and the
+# back-compat shim at services/prusa_mcp_server/client.py is still documented.
 # This mirrors `pythonpath` in pyproject.toml's [tool.pytest.ini_options].
 _project_root = Path("../..").resolve()
 sys.path.insert(0, str(_project_root))

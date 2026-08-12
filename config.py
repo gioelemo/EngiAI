@@ -249,6 +249,30 @@ class Config:
         return os.getenv("MMORE_RAG_URL", "http://localhost:8000").rstrip("/")
 
     @property
+    def canvas_mcp_url(self) -> str:
+        """Base URL of the canvas MCP server, without a trailing slash.
+
+        A property rather than a value cached in ``__init__``, for the same
+        reason as ``mmore_rag_url``: harnesses mutate the environment after
+        this module's singleton ``config`` has been constructed.
+        """
+        return os.getenv("CANVAS_MCP_URL", "http://localhost:8766").rstrip("/")
+
+    @property
+    def canvas_enabled(self) -> bool:
+        """Whether the whiteboard canvas agent should be wired up.
+
+        SKIP_MCP counts as a master switch on top of SKIP_CANVAS. That is what
+        keeps the eval harness, CI and the autouse test fixture working
+        untouched -- they already set SKIP_MCP, and none of them wants an agent
+        reaching for a canvas server that is not running.
+        """
+        return not (
+            os.getenv("SKIP_CANVAS", "false").lower() == "true"
+            or os.getenv("SKIP_MCP", "false").lower() == "true"
+        )
+
+    @property
     def mmore_enabled(self) -> bool:
         """Check if MMORE RAG system is enabled and running.
 
