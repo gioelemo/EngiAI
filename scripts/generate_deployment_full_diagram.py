@@ -202,7 +202,7 @@ draw_container(
     label="□ postgres",
     color="#E8EAF6",
     services=[
-        {"name": "PostgreSQL 15", "port": "5432"},
+        {"name": "PostgreSQL 17", "port": "5432"},
         {"name": "DB: engiai"},
     ],
 )

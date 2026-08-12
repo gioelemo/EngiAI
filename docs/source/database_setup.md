@@ -296,11 +296,42 @@ ENV DATABASE_URL=postgresql://user:pass@db:5432/engineer_assistant
 # In docker-compose.yml
 services:
   db:
-    image: postgres:15
+    image: postgres:17
     environment:
       POSTGRES_DB: engineer_assistant
       POSTGRES_USER: engiai_user
       POSTGRES_PASSWORD: your_password
+```
+
+### Upgrading the PostgreSQL major version
+
+A major bump (17 → 18, say) cannot reuse the existing data directory. Postgres
+refuses to start against files written by a different major and says so:
+
+```
+FATAL: database files are incompatible with server
+```
+
+Either run `pg_upgrade`, or — if the conversation history is expendable — wipe
+the volume and let the new server initialise a fresh one:
+
+```bash
+./docker-compose-wrapper.sh down
+docker volume rm engiai_postgres_data
+./docker-compose-wrapper.sh up -d postgres
+```
+
+The schema is recreated automatically on first connection: `DatabaseManager`
+calls `Base.metadata.create_all()`, and the LangGraph checkpointer runs its own
+`setup()`. There is no migration step to run.
+
+```{warning}
+**Going to 18 also means changing the mount path.** The official image moved
+`PGDATA` from `/var/lib/postgresql/data` to `/var/lib/postgresql/18/docker`, and
+its declared volume from the former to `/var/lib/postgresql`. Bump the tag
+without moving the mount and Postgres initialises *outside* the volume — the
+database then lives in the container's writable layer and disappears on the next
+`docker compose up --force-recreate`, with no error at any point.
 ```
 
 ## Security Notes

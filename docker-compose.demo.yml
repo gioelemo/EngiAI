@@ -2,7 +2,7 @@ name: engiai-demo
 
 services:
   postgres-demo:
-    image: postgres:15
+    image: postgres:17
     container_name: engiai-demo-postgres
     environment:
       - POSTGRES_DB=engiai_demo

@@ -43,7 +43,7 @@ x-mmore-common: &mmore-common
 services:
   # PostgreSQL Database
   postgres:
-    image: postgres:15
+    image: postgres:17
     container_name: engiai-postgres
     environment:
       - POSTGRES_DB=engineer_assistant
