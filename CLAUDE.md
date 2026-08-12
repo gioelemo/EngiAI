@@ -104,9 +104,12 @@ def test_something():
 ```
 
 Patch the symbol where it is *defined*, not on the agent under test. Only
-`base_agent`, `supervisor_agent` and `prusa_agent` import `init_chat_model`; the
-other seven agent modules inherit it through `BaseAgent`, so
-`patch("src.agents.<other>_agent.init_chat_model", ...)` raises `AttributeError`.
+`base_agent` and `supervisor_agent` import `init_chat_model`; all eight agent
+modules inherit it through `BaseAgent`, so
+`patch("src.agents.<any>_agent.init_chat_model", ...)` raises `AttributeError`.
+`prusa_agent` was the exception until it moved onto `BaseAgent` too — every
+agent now shares one graph (`llm_call` → `tool_node` → `clarification_response`)
+and one `_should_continue` returning `"tool_node"` / `"__end__"`.
 
 Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
 
