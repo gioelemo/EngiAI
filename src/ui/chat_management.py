@@ -363,6 +363,13 @@ def sync_active_chat_to_session() -> None:
             st.session_state.voice_provider = active_chat["voice_provider"]
         # Set flag to prevent auto-playing audio when switching chats
         st.session_state._switching_chat = True
+        # Force the whiteboard to re-apply on the next render. Scenes are kept
+        # per chat, but the component only writes when scene_version changes --
+        # without this the new conversation would keep showing the previous
+        # one's drawing until something else happened to bump the counter.
+        st.session_state.canvas_apply_seq = (
+            st.session_state.get("canvas_apply_seq", 0) + 1
+        )
 
 
 def save_active_chat_to_storage() -> None:
