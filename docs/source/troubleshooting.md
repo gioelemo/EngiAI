@@ -278,6 +278,57 @@ cat .env | grep API_KEY
 DATABASE_URL=sqlite:///data/conversations.db
 ```
 
+### The whole stack fails to start after a Postgres major bump
+
+**Symptom**: `make docker-up` never finishes. `docker compose logs postgres`
+repeats:
+
+```
+FATAL:  database files are incompatible with server
+DETAIL: The data directory was initialized by PostgreSQL version 15,
+        which is not compatible with this version 17.
+```
+
+**Cause**: a major version cannot read another major's data directory. Postgres
+exits, `restart: unless-stopped` restarts it into the same failure, and because
+`chatbot` waits on `condition: service_healthy` nothing else comes up either —
+so the visible symptom is the *whole stack* hanging, not a database error.
+
+**Solution**: see [Upgrading the PostgreSQL major
+version](database_setup.md#upgrading-the-postgresql-major-version). Short form,
+if the conversation history is expendable:
+
+```bash
+./docker-compose-wrapper.sh down
+docker volume rm engiai_postgres_data
+./docker-compose-wrapper.sh up -d
+```
+
+### The app says "Falling back to SQLite" and every conversation is gone
+
+**Symptom**: the UI starts but the chat list is empty, and the logs show:
+
+```
+Could not connect to database (... FATAL: password authentication failed
+for user "engiai_user"). Falling back to SQLite.
+```
+
+**Cause**: `POSTGRES_PASSWORD` and the password inside `DATABASE_URL` disagree.
+The first is what `initdb` gave the role **when the volume was created**; the
+second is what the app connects with. They can diverge for months without
+symptoms — the running database still has the old password — and the mismatch
+only appears once the volume is recreated.
+
+Nothing is actually lost: the Postgres data is still in its volume, and the
+empty database you are looking at is a fresh SQLite file.
+
+**Solution**: make them match in `.env`, then recreate the volume so `initdb`
+applies the intended password:
+
+```bash
+grep -E '^(POSTGRES_PASSWORD|DATABASE_URL)=' .env    # compare the two
+```
+
 ## MMORE / RAG Issues
 
 ### MMORE takes forever to become healthy on first start

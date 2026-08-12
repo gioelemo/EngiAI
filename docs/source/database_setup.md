@@ -26,8 +26,8 @@ For production use or when you need to share conversations across multiple users
 
 **macOS (using Homebrew):**
 ```bash
-brew install postgresql@15
-brew services start postgresql@15
+brew install postgresql@17
+brew services start postgresql@17
 ```
 
 **Ubuntu/Debian:**
@@ -319,6 +319,14 @@ the volume and let the new server initialise a fresh one:
 ./docker-compose-wrapper.sh down
 docker volume rm engiai_postgres_data
 ./docker-compose-wrapper.sh up -d postgres
+```
+
+The demo stack keeps its own volume and fails the same way. If you have ever run
+it, wipe that one too:
+
+```bash
+docker compose -f docker-compose.demo.yml down
+docker volume rm engiai_demo_data
 ```
 
 The schema is recreated automatically on first connection: `DatabaseManager`

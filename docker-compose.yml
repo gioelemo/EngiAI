@@ -43,6 +43,13 @@ x-mmore-common: &mmore-common
 services:
   # PostgreSQL Database
   postgres:
+    # Bumping this major does NOT upgrade an existing volume: postgres refuses
+    # to start against files written by another major, `restart: unless-stopped`
+    # turns that into a crash loop, and because chatbot waits on
+    # `condition: service_healthy` the whole stack then fails to come up. Wipe
+    # engiai_postgres_data or run pg_upgrade first -- see
+    # docs/source/database_setup.md, "Upgrading the PostgreSQL major version",
+    # which also covers why 18 needs the volume mount below moved.
     image: postgres:17
     container_name: engiai-postgres
     environment:
