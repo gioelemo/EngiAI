@@ -343,7 +343,7 @@ def test_clarification_response_no_matching_tool_message_returns_empty():
 
 # --- _force_end_node ---
 #
-# _should_force_end deliberately pre-empts a pending tool call (HPCAgent
+# _should_force_end deliberately preempts a pending tool call (HPCAgent
 # inspects the call itself before deciding), which leaves an AIMessage carrying
 # tool_calls that nothing answers. OpenAI rejects that history on the NEXT
 # request, so the failure surfaces one turn later than its cause.

@@ -112,7 +112,7 @@ agent now shares one graph (`llm_call` → `tool_node` → `clarification_respon
 plus `force_end`) and one `_should_continue` returning `"tool_node"` /
 `"force_end"` / `"__end__"`.
 
-`force_end` exists only to keep history valid: `_should_force_end` pre-empts a
+`force_end` exists only to keep history valid: `_should_force_end` preempts a
 *pending* tool call, and an assistant message whose `tool_call_id` has no
 matching response makes the **next** request on that thread fail. The node
 appends a "not executed" `ToolMessage` for each abandoned call. A forced stop on

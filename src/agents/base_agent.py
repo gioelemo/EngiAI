@@ -206,7 +206,7 @@ class BaseAgent(ABC):
     def _force_end_node(self, state: MessagesState) -> dict:
         """Answer any tool calls the forced stop is cutting off, then end.
 
-        ``_should_force_end`` deliberately pre-empts a pending tool call --
+        ``_should_force_end`` deliberately preempts a pending tool call --
         ``HPCAgent`` inspects the call itself to decide whether to allow it --
         which leaves an AIMessage carrying ``tool_calls`` that nothing responds
         to. That history is invalid: OpenAI rejects an assistant message whose
