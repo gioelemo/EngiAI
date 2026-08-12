@@ -160,7 +160,7 @@ ax.text(
 ax.text(
     1.8,
     4.4,
-    r"PostgreSQL 15",
+    r"PostgreSQL 17",
     fontsize=small_size,
     ha="center",
     va="center",
