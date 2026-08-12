@@ -12,6 +12,7 @@ src/
 │   ├── arxiv_agent.py          # ArXiv paper search
 │   ├── cli_agent.py            # Local command execution (with confirmation)
 │   ├── engineering_agent.py    # Topology optimization & STL export
+│   ├── excalidraw_agent.py     # Whiteboard drawing via the canvas MCP server
 │   ├── hpc_agent.py            # HPC/SLURM job management
 │   ├── prusa_agent.py          # Prusa 3D printer control
 │   ├── rag_agent.py            # Document Q&A via MMORE
@@ -28,6 +29,8 @@ src/
 │   ├── arxiv_tools.py          # ArXiv search tools
 │   ├── cli.py                  # CLI tools
 │   ├── connection.py           # SSH/HPC connection management
+│   ├── mcp_client.py           # HTTP/SSE client for MCP servers (Prusa, canvas)
+│   ├── mcp_tools.py            # Wraps MCP tools as LangChain tools
 │   ├── engibench.py            # Engineering benchmarks (problem-agnostic)
 │   ├── engiopt.py              # ML model training & optimization
 │   ├── evaluate_cgan_mmd_only.py # MMD-only eval of the cgan_cnn_2d reference model

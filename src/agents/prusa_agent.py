@@ -70,8 +70,27 @@ class PrusaAgent:
             mcp_server_url = os.getenv("PRUSA_MCP_URL", "http://localhost:8765")
             self.mcp_client = MCPSSEClient(server_url=mcp_server_url)
 
-            # Initialize tools synchronously
-            self.tools = load_mcp_tools(self.mcp_client)
+            # Initialize tools synchronously.
+            #
+            # A server that is not there must not take the app down. The
+            # supervisor builds every agent in its own __init__, so an
+            # exception here surfaces as "the assistant failed to start" --
+            # with a printer stack trace, whatever the user was actually trying
+            # to do. That became reachable in ordinary use once SKIP_MCP turned
+            # into a master switch over the whiteboard as well: enabling the
+            # canvas enables this agent too, so running the canvas server
+            # without the printer server crashed startup.
+            try:
+                self.tools = load_mcp_tools(self.mcp_client)
+            except Exception:
+                logger = logging.getLogger(__name__)
+                logger.warning(
+                    "Prusa MCP server unreachable at %s; the printer agent will "
+                    "have no tools",
+                    mcp_server_url,
+                    exc_info=True,
+                )
+                self.tools = []
             self.tools_by_name = {tool.name: tool for tool in self.tools}
             self.llm_with_tools = self.llm.bind_tools(self.tools)  # type: ignore[assignment]
 

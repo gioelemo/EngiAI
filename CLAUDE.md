@@ -47,6 +47,7 @@ The system uses a hierarchical supervisor pattern where `SupervisorAgent` routes
 - **HPCAgent** - SLURM job submission on Euler cluster
 - **CLIAgent** - Local command execution (requires confirmation)
 - **PrusaAgent** - 3D printer control via Prusa MCP server
+- **ExcalidrawAgent** - Draws on the chat whiteboard via the canvas MCP server
 
 ### Core Components
 
@@ -80,6 +81,11 @@ src/
   `services/mmore/README.md` for the pin and the bump procedure, and
   `services/mmore/frozen-v1/` for the pre-migration stack the papers used.
 - **Prusa MCP**: 3D printer control server (optional, set `SKIP_MCP=true` to disable)
+- **Canvas MCP** (`services/excalidraw_mcp_server/`): holds a whiteboard scene per
+  conversation, keyed by `canvas_id` (= the LangGraph `thread_id`). Port 8766,
+  published on loopback only since it takes unauthenticated writes. `scene.py` and
+  `tools.py` import nothing from the MCP SDK, so the logic is testable without it.
+  Disable with `SKIP_CANVAS=true`; `SKIP_MCP=true` disables it as well.
 - **PostgreSQL**: Conversation persistence (fallback: SQLite)
 
 ## Testing
@@ -99,7 +105,7 @@ def test_something():
 
 Patch the symbol where it is *defined*, not on the agent under test. Only
 `base_agent`, `supervisor_agent` and `prusa_agent` import `init_chat_model`; the
-other six agent modules inherit it through `BaseAgent`, so
+other seven agent modules inherit it through `BaseAgent`, so
 `patch("src.agents.<other>_agent.init_chat_model", ...)` raises `AttributeError`.
 
 Markers: `@pytest.mark.unit`, `@pytest.mark.slow`, `@pytest.mark.integration`, `@pytest.mark.e2e`
@@ -126,7 +132,8 @@ Required environment variables (see `.env.example`):
 - `DATABASE_URL` - Persistence (PostgreSQL or SQLite)
 
 Optional feature flags:
-- `SKIP_MCP=true` - Disable Prusa integration
+- `SKIP_MCP=true` - Disable **both** MCP integrations (Prusa and the whiteboard canvas)
+- `SKIP_CANVAS=true` - Disable only the whiteboard canvas
 - `SKIP_MMORE=true` - Disable RAG (graceful degradation)
 - `USE_WEAVE=true` - Enable Weave tracing for benchmarks
 - `ENGIAI_LOG_LEVEL` - Log level for the eval harness (default `INFO`). An

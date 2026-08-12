@@ -50,6 +50,7 @@ Quick Links
    usage/agents
    usage/tools
    usage/prusa
+   usage/canvas
    usage/hpc
    usage/ui
 

@@ -97,7 +97,7 @@ DATABASE_URL=sqlite:///data/conversations.db
 - It is installed automatically by the Prusa MCP Dockerfile or by
   `./services/prusa_mcp_server/run.sh`. No submodule initialization is required.
 - See `services/prusa_mcp_server/README.md` for setup and credential handling.
-- Set `SKIP_MCP=false` to enable.
+- Set `SKIP_MCP=false` to enable. This also enables the whiteboard canvas — see [Whiteboard Canvas](usage/canvas.md).
 
 ### Voice Integration
 
@@ -204,7 +204,13 @@ them per run; set them here only to disable a route permanently.
 |----------|---------|---------|
 | `SKIP_SEARCH` | `false` | Disables web search. The `SearchAgent` is not constructed at all, and the routing prompt is told not to route to it (`SupervisorAgent._build_routing_prompt`). |
 | `SKIP_ARXIV` | `false` | Disables the ArXiv route. Unlike `SKIP_SEARCH` the agent is still constructed; `_arxiv_node` returns an "unavailable" message and the routing prompt redirects paper lookups to RAG (`SupervisorAgent._arxiv_node`). |
-| `SKIP_MCP` | `false` | Disables the Prusa printer integration. Note `docker-compose.yml` sets this to `false` for the chatbot regardless of `.env`. |
+| `SKIP_MCP` | `false` | Master switch over **both** MCP integrations — the Prusa printer and the whiteboard canvas. `true` disables the canvas regardless of `SKIP_CANVAS`, which is what keeps the eval harness and CI unchanged. Note `docker-compose.yml` sets this to `false` for the chatbot regardless of `.env`. |
+| `SKIP_CANVAS` | `false` | Disables the whiteboard agent on its own, leaving the printer integration alone. `.env.example` ships `True`, since a fresh checkout has no canvas server running. |
+| `CANVAS_MCP_URL` | `http://localhost:8766` | Where the agent reaches the canvas server. Docker sets `http://excalidraw-mcp-server:8766`. Do not append `/sse` — the client adds it. |
+| `CANVAS_MCP_HOST` / `CANVAS_MCP_PORT` | `0.0.0.0` / `8766` | Bind address and port for the standalone canvas server. |
+| `CANVAS_MCP_ALLOWED_HOSTS` | see [Whiteboard Canvas](usage/canvas.md) | Host-header allowlist for the canvas SSE transport. The un-namespaced `MCP_ALLOWED_HOSTS` is deliberately not read by that server. |
+| `CANVAS_STATE_DIR` | unset locally, `/app/data/canvas` in Docker | Where the canvas server persists scenes. Unset means memory-only. The durable per-conversation copy lives in the EngiAI database regardless. |
+| `CANVAS_MAX_SCENES` / `CANVAS_MAX_ELEMENTS` / `CANVAS_MAX_BYTES` | `64` / `2000` / `2000000` | Resource bounds on the canvas server. |
 
 ### Hugging Face Integration
 

@@ -563,3 +563,45 @@ def test_tool_node_json_serialization():
     # Should convert dict result to string
     assert len(result["messages"]) == 1
     assert isinstance(result["messages"][0].content, str)
+
+
+@pytest.mark.unit
+def test_an_unreachable_server_leaves_the_agent_toolless_not_broken(monkeypatch):
+    """Constructing must not raise when the printer server is absent.
+
+    SupervisorAgent builds every agent inside its own __init__, so an exception
+    here surfaces as "the assistant failed to start" -- with a printer stack
+    trace, whatever the user was actually doing.
+
+    This became reachable in ordinary use once SKIP_MCP turned into a master
+    switch over the whiteboard too: enabling the canvas enables this agent, so
+    running the canvas server without the printer server crashed startup.
+    """
+    monkeypatch.setenv("SKIP_MCP", "false")
+
+    with patch(
+        "src.agents.prusa_agent.load_mcp_tools",
+        side_effect=ConnectionRefusedError("nothing listening"),
+    ):
+        agent = PrusaAgent()
+
+    assert agent.tools == []
+    assert agent.tools_by_name == {}
+
+
+@pytest.mark.unit
+def test_a_reachable_server_still_binds_its_tools(monkeypatch):
+    monkeypatch.setenv("SKIP_MCP", "false")
+    tool = MagicMock()
+    tool.name = "get_printers"
+
+    with (
+        patch("src.agents.prusa_agent.init_chat_model") as init,
+        patch("src.agents.prusa_agent.load_mcp_tools", return_value=[tool]),
+    ):
+        # bind_tools on a real model would choke on a MagicMock tool.
+        init.return_value.bind_tools.return_value = MagicMock()
+        agent = PrusaAgent()
+
+    assert [t.name for t in agent.tools] == ["get_printers"]
+    assert "get_printers" in agent.tools_by_name

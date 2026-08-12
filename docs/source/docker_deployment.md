@@ -184,6 +184,8 @@ The application includes optional integration with Prusa Connect via an MCP (Mod
 2. Set `SKIP_MCP=false` (docker-compose already forces this for the chatbot service)
 3. Point `PRUSA_MCP_URL` at the server — docker-compose sets `http://prusa-mcp-server:8765` automatically; use `http://localhost:8765` when running the server outside Docker via `make run-mcp`
 
+`SKIP_MCP` gates the whiteboard canvas as well as the printer, so disabling it turns off both — use `SKIP_CANVAS` to disable only the whiteboard.
+
 In Docker the `.env` value is overridden: `docker-compose.yml` sets `SKIP_MCP=false` in the chatbot service's `environment:` block, and the chatbot additionally waits for `prusa-mcp-server` to become healthy. To run without the printer integration you must override both — e.g. a `docker-compose.override.yml` that sets `SKIP_MCP=true` on the chatbot and removes the `prusa-mcp-server` service together with its `depends_on` entry.
 
 ### About HPC Cluster Integration (SSH Access)
