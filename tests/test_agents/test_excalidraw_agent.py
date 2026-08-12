@@ -234,11 +234,13 @@ def test_the_capability_block_is_removed_when_the_canvas_is_off(monkeypatch):
     from src.utils.prompts import EXCALIDRAW_CAPABILITY_BLOCK
 
     monkeypatch.setenv("SKIP_MCP", "true")
-    with (
-        patch("src.agents.supervisor_agent.get_checkpointer", return_value=None),
-        patch("src.agents.supervisor_agent.init_chat_model"),
-    ):
-        prompt = SupervisorAgent()._build_routing_prompt()
+
+    # Called unbound rather than on a constructed supervisor. Building one
+    # instantiates every agent, and enabling the canvas means SKIP_MCP=false,
+    # which also un-disables PrusaAgent -- so the test would reach for a printer
+    # server that only exists on a machine running the compose stack. This
+    # method reads only module state and config, so it needs no instance.
+    prompt = SupervisorAgent._build_routing_prompt(None)  # type: ignore[arg-type]
 
     assert EXCALIDRAW_CAPABILITY_BLOCK not in prompt
     assert "excalidraw_agent" not in prompt
@@ -251,11 +253,7 @@ def test_the_capability_block_is_present_when_the_canvas_is_on(monkeypatch):
 
     monkeypatch.setenv("SKIP_MCP", "false")
     monkeypatch.setenv("SKIP_CANVAS", "false")
-    with (
-        patch("src.agents.supervisor_agent.get_checkpointer", return_value=None),
-        patch("src.agents.supervisor_agent.init_chat_model"),
-        patch("src.agents.supervisor_agent.ExcalidrawAgent"),
-    ):
-        prompt = SupervisorAgent()._build_routing_prompt()
+
+    prompt = SupervisorAgent._build_routing_prompt(None)  # type: ignore[arg-type]
 
     assert EXCALIDRAW_CAPABILITY_BLOCK in prompt
