@@ -341,12 +341,21 @@ def sync_active_chat_to_session() -> None:
         active_chat = st.session_state.chats[st.session_state.active_chat_id]
         st.session_state.messages = active_chat["messages"]
         st.session_state.agent_state = active_chat["agent_state"]
-        # Into the per-chat map the whiteboard column reads from. A chat dict
-        # built before this key existed -- session state survives a code reload
-        # -- has no scene, and an empty list is the right answer for it.
-        st.session_state.setdefault("canvas_scenes", {})[
-            st.session_state.active_chat_id
-        ] = active_chat.get("canvas_scene", [])
+        # SEEDS the per-chat map the whiteboard column reads from; it does not
+        # overwrite. Every other line here aliases a mutable object, so later
+        # mutations flow both ways and nothing can be lost -- but scenes are
+        # REPLACED by their producers rather than mutated, so an unconditional
+        # assignment here is a real overwrite of whatever is currently live.
+        #
+        # sync is reached without a preceding save from at least two places
+        # (toggle_pin_chat, and clicking the already-active chat), so a user who
+        # presses "Send to Chat" and then stars the conversation would otherwise
+        # have the fresh scene replaced by the last-saved one -- and the next
+        # save would persist the stale copy. Hydration is the only case that
+        # genuinely needs to seed, and it runs before anything is live.
+        st.session_state.setdefault("canvas_scenes", {}).setdefault(
+            st.session_state.active_chat_id, active_chat.get("canvas_scene", [])
+        )
         st.session_state.config = active_chat["config"]
         st.session_state.waiting_for_confirmation = active_chat[
             "waiting_for_confirmation"
@@ -480,10 +489,15 @@ def save_active_chat_to_storage() -> None:
         # Written after the message guard above, so the setting's lifetime
         # matches the conversation row's -- delete_conversation removes both,
         # and a chat that never reaches the database leaves nothing behind.
-        db.set_setting(
-            canvas_scene_key(st.session_state.active_chat_id),
-            active_chat.get("canvas_scene", []),
-        )
+        # Written when there is something to record, or when a row already
+        # exists -- so erasing a board still persists, while a user who never
+        # opens the whiteboard does not get an empty row per conversation
+        # rewritten on every turn. The extra SELECT only happens on the empty
+        # path, which is the cheap one.
+        scene_key = canvas_scene_key(st.session_state.active_chat_id)
+        scene = active_chat.get("canvas_scene", [])
+        if scene or db.get_setting(scene_key) is not None:
+            db.set_setting(scene_key, scene)
 
 
 def switch_to_chat(chat_id: str) -> None:

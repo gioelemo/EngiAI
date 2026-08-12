@@ -13,6 +13,7 @@ already exists.
 import pytest
 
 from src.ui.database import canvas_scene_key
+from tests.test_ui.conftest import make_st
 
 RECT = {"type": "rectangle", "id": "el-0", "x": 0, "y": 0, "width": 10, "height": 10}
 
@@ -95,3 +96,171 @@ def test_a_scene_survives_a_process_restart(tmp_path):
     second = DatabaseManager(database_url=url)
 
     assert second.get_setting(canvas_scene_key(conversation_id)) == [RECT]
+
+
+# --------------------------------------------------------------------------
+# the session-state round trip (review of #383)
+# --------------------------------------------------------------------------
+
+
+def _chat_management_with(st, db):
+    """Point chat_management at a fake session and a real test database.
+
+    ``db`` is fetched through get_db() rather than being a module global, so
+    that is what gets patched.
+    """
+    from unittest.mock import patch
+
+    from src.ui import chat_management
+
+    return patch.multiple(chat_management, st=st, get_db=lambda: db)
+
+
+@pytest.mark.unit
+def test_hydrate_reads_the_scene_into_the_chat(db_manager, sample_conversation_id):
+    """The read the storage tests do not cover."""
+    from src.ui import chat_management
+
+    db_manager.set_setting(canvas_scene_key(sample_conversation_id), [RECT])
+    # hydrated defaults to True when absent, so an unhydrated chat must say so
+    # explicitly or hydrate_chat returns immediately.
+    st = make_st(
+        chats={
+            sample_conversation_id: {"id": sample_conversation_id, "hydrated": False}
+        }
+    )
+
+    with _chat_management_with(st, db_manager):
+        chat_management.hydrate_chat(sample_conversation_id)
+
+    assert st.session_state.chats[sample_conversation_id]["canvas_scene"] == [RECT]
+
+
+@pytest.mark.unit
+def test_sync_seeds_the_scene_for_the_whiteboard(db_manager, sample_conversation_id):
+    from src.ui import chat_management
+
+    chat = {
+        "id": sample_conversation_id,
+        "canvas_scene": [RECT],
+        "hydrated": True,
+        "messages": [],
+        "agent_state": {"messages": []},
+        "config": {"configurable": {"thread_id": sample_conversation_id}},
+        "waiting_for_confirmation": False,
+        "messages_before_confirmation": 0,
+    }
+    st = make_st(
+        chats={sample_conversation_id: chat}, active_chat_id=sample_conversation_id
+    )
+
+    with _chat_management_with(st, db_manager):
+        chat_management.sync_active_chat_to_session()
+
+    assert st.session_state.canvas_scenes[sample_conversation_id] == [RECT]
+
+
+@pytest.mark.unit
+def test_sync_does_not_clobber_a_live_scene(db_manager, sample_conversation_id):
+    """Syncing must not discard a drawing the user just sent.
+
+    Every other key here aliases a mutable object, so mutations flow both ways.
+    Scenes are REPLACED by their producers, so an unconditional assignment
+    would overwrite whatever is live with the last-saved copy -- and
+    toggle_pin_chat reaches sync with no save in front of it.
+    """
+    from src.ui import chat_management
+
+    stale = [RECT]
+    fresh = [RECT, {"type": "ellipse", "id": "el-1", "x": 5, "y": 5}]
+
+    chat = {
+        "id": sample_conversation_id,
+        "canvas_scene": stale,
+        "hydrated": True,
+        "messages": [],
+        "agent_state": {"messages": []},
+        "config": {"configurable": {"thread_id": sample_conversation_id}},
+        "waiting_for_confirmation": False,
+        "messages_before_confirmation": 0,
+    }
+    st = make_st(
+        chats={sample_conversation_id: chat},
+        active_chat_id=sample_conversation_id,
+        canvas_scenes={sample_conversation_id: fresh},
+    )
+
+    with _chat_management_with(st, db_manager):
+        chat_management.sync_active_chat_to_session()
+
+    assert st.session_state.canvas_scenes[sample_conversation_id] == fresh
+
+
+@pytest.mark.unit
+def test_a_conversation_that_never_drew_gets_no_scene_row(
+    db_manager, sample_conversation_id
+):
+    """Otherwise every conversation carries an empty row, rewritten each turn."""
+    from src.ui import chat_management
+
+    chat = {
+        "id": sample_conversation_id,
+        "title": "chat",
+        "canvas_scene": [],
+        "hydrated": True,
+        "saved_to_db": True,
+        "messages": [{"role": "user", "content": "hello"}],
+        "agent_state": {"messages": []},
+        "config": {"configurable": {"thread_id": sample_conversation_id}},
+        "waiting_for_confirmation": False,
+        "messages_before_confirmation": 0,
+    }
+    st = make_st(
+        chats={sample_conversation_id: chat},
+        active_chat_id=sample_conversation_id,
+        messages=chat["messages"],
+        agent_state={"messages": []},
+        config=chat["config"],
+        waiting_for_confirmation=False,
+        canvas_scenes={sample_conversation_id: []},
+    )
+
+    with _chat_management_with(st, db_manager):
+        chat_management.save_active_chat_to_storage()
+
+    assert db_manager.get_setting(canvas_scene_key(sample_conversation_id)) is None
+
+
+@pytest.mark.unit
+def test_erasing_a_board_still_persists(db_manager, sample_conversation_id):
+    """The naive 'skip empty scenes' guard would make this un-saveable."""
+    from src.ui import chat_management
+
+    db_manager.set_setting(canvas_scene_key(sample_conversation_id), [RECT])
+
+    chat = {
+        "id": sample_conversation_id,
+        "title": "chat",
+        "canvas_scene": [],
+        "hydrated": True,
+        "saved_to_db": True,
+        "messages": [{"role": "user", "content": "hello"}],
+        "agent_state": {"messages": []},
+        "config": {"configurable": {"thread_id": sample_conversation_id}},
+        "waiting_for_confirmation": False,
+        "messages_before_confirmation": 0,
+    }
+    st = make_st(
+        chats={sample_conversation_id: chat},
+        active_chat_id=sample_conversation_id,
+        messages=chat["messages"],
+        agent_state={"messages": []},
+        config=chat["config"],
+        waiting_for_confirmation=False,
+        canvas_scenes={sample_conversation_id: []},
+    )
+
+    with _chat_management_with(st, db_manager):
+        chat_management.save_active_chat_to_storage()
+
+    assert db_manager.get_setting(canvas_scene_key(sample_conversation_id)) == []
