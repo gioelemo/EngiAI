@@ -35,6 +35,8 @@ _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
+from benchmarks.shared.problem_registry import list_problems
+
 # Column order (results dir name, display label). Matches the paper's figures.
 MODELS = [
     ("openai_gpt-5-mini", "GPT-5-mini"),
@@ -334,7 +336,10 @@ def main() -> None:
         default=Path("benchmarks/evaluations/results/models_backup_200ep_20260713"),
         help="directory holding {model}/{problem}/{style}/{rag}/design_data.json",
     )
-    parser.add_argument("--problem", default="beams2d")
+    # choices from the registry, so an unregistered name is rejected here
+    # rather than failing somewhere downstream. Enforced repo-wide by
+    # tests/test_benchmarks/test_problem_cli_choices.py.
+    parser.add_argument("--problem", default="beams2d", choices=list_problems())
     parser.add_argument(
         "--styles",
         nargs="+",
