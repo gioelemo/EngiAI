@@ -1,10 +1,25 @@
 # GPU override for the MAIN stack: runs the RAG service on an NVIDIA GPU.
 #
-#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
-#
-# or, to stop repeating the flags, put this in .env and use the plain command:
+# ENABLE IT IN .env, NOT ON THE COMMAND LINE:
 #
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+#
+# The ad-hoc form works for a one-off:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#
+# but it does NOT carry into any Makefile target. docker-compose-wrapper.sh
+# ends in `exec docker compose "$@"` and adds no -f of its own, so every target
+# that goes through it -- docker-up, docker-rebuild, mmore-rebuild -- renders
+# from docker-compose.yml alone. A GPU user who launched with the two flags and
+# later ran `make mmore-rebuild` would get the CPU image rebuilt and the
+# container recreated WITHOUT the device reservation, with nothing in the logs
+# saying the GPU had gone. COMPOSE_FILE is read by Compose itself, so it
+# survives the wrapper and every target. (The wrapper cd's to the repo root
+# first, so these relative paths resolve wherever it is invoked from.)
+#
+# CLAUDE.md points users at `make mmore-rebuild` specifically for refreshing
+# this service, which is exactly the path that silently drops the GPU.
 #
 # WHY AN OVERRIDE FILE HERE, BUT PROFILES IN docker-compose.demo.yml
 # ------------------------------------------------------------------
