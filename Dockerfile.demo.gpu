@@ -1,7 +1,11 @@
 ARG PYTHON_VERSION=3.13
-ARG PYTORCH_CUDA_WHL_INDEX=https://download.pytorch.org/whl/cu128
-
 FROM python:${PYTHON_VERSION}-slim
+
+# Declared after FROM deliberately. An ARG above the first FROM is global scope:
+# usable in FROM lines, but empty inside the build stage. Declared up there, the
+# pip call below expanded to `--index-url torch==2.8.0`, which consumed the
+# package as the URL and failed the build. Override with --build-arg as usual.
+ARG PYTORCH_CUDA_WHL_INDEX=https://download.pytorch.org/whl/cu128
 
 WORKDIR /app
 
