@@ -1,0 +1,64 @@
+# GPU override for the MAIN stack: runs the RAG service on an NVIDIA GPU.
+#
+# ENABLE IT IN .env, NOT ON THE COMMAND LINE:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+#
+# The ad-hoc form works for a one-off:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#
+# but it does NOT carry into any Makefile target. docker-compose-wrapper.sh
+# ends in `exec docker compose "$@"` and adds no -f of its own, so every target
+# that goes through it -- docker-up, docker-rebuild, mmore-rebuild -- renders
+# from docker-compose.yml alone. A GPU user who launched with the two flags and
+# later ran `make mmore-rebuild` would get the CPU image rebuilt and the
+# container recreated WITHOUT the device reservation, with nothing in the logs
+# saying the GPU had gone. COMPOSE_FILE is read by Compose itself, so it
+# survives the wrapper and every target. (The wrapper cd's to the repo root
+# first, so these relative paths resolve wherever it is invoked from.)
+#
+# CLAUDE.md points users at `make mmore-rebuild` specifically for refreshing
+# this service, which is exactly the path that silently drops the GPU.
+#
+# WHY AN OVERRIDE FILE HERE, BUT PROFILES IN docker-compose.demo.yml
+# ------------------------------------------------------------------
+# The demo file has one chatbot service and can afford to define it twice.
+# This stack cannot: profiles would double every mmore service, and because a
+# service WITHOUT a profile always starts, both variants would have to be
+# profiled -- making COMPOSE_PROFILES mandatory. Anyone who had not set it
+# would get `make docker-up` coming up silently without RAG. Override files
+# deep-merge (context, dockerfile and existing build args are preserved), so
+# this keeps a single service definition and leaves the default path untouched.
+#
+# The device reservation is what forces one of the two mechanisms: it cannot be
+# disabled by a variable. `count: 0` fails identically to `count: 1` with
+# `could not select device driver "nvidia"`, and `gpus: ""` fails schema
+# validation, so there is no way to write one service that is GPU-optional.
+#
+# SCOPE: mmore-rag-eval is deliberately NOT covered and stays on CPU. It runs
+# under its own compose project (see MMORE_EVAL in the Makefile) and its
+# services are named explicitly, so adding a GPU variant there means a second
+# service plus matching mmore-eval-* targets. Do that separately if the
+# benchmark runs turn out to need it.
+services:
+  mmore-rag-service:
+    # A distinct tag, not the CPU build's engiai-mmore:local. The two images
+    # differ only in their base, so with a shared tag and pull_policy: never
+    # whichever variant was built last silently wins and nothing in the logs
+    # says which one is running.
+    image: engiai-mmore:local-cuda
+    build:
+      args:
+        # Upstream publishes -cpu and -gpu variants of the same sha tag. Keep
+        # this pinned to the SAME sha as MMORE_IMAGE in .env.example, and never
+        # point it at an `edge-*` tag -- those move on every push to upstream
+        # main. See services/mmore/README.md for the bump procedure.
+        MMORE_BASE_IMAGE: ${MMORE_IMAGE_GPU:-ghcr.io/epflight/mmore:sha-0048cc6-gpu}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

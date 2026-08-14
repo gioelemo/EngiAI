@@ -1,5 +1,56 @@
 name: engiai-demo
 
+# Fields shared by both chatbot variants. They differ only in Dockerfile,
+# image tag and device reservation; everything else lives here.
+#
+# The three NVIDIA/device variables belong in THIS block, not on the GPU
+# service. `<<:` is a plain YAML merge key and is SHALLOW: a service that
+# declares its own `environment:` replaces this list wholesale instead of
+# appending to it, which would silently drop DATABASE_URL and every API key.
+# The symptom is not an error -- the app logs "Falling back to SQLite" and
+# serves an empty database. All three are inert without an NVIDIA runtime, so
+# sharing them costs the CPU variant nothing.
+#
+# (Compose's own override files -- docker-compose.gpu.yml -- deep-merge and do
+# not have this hazard. The two mechanisms differ.)
+x-chatbot-demo: &chatbot-demo
+  pull_policy: never
+  container_name: engiai-demo-chatbot
+  ports:
+    - "8501:8501"
+  environment:
+    - SKIP_MCP=true
+    - SKIP_CANVAS=true
+    - SKIP_MMORE=true
+    - SKIP_ARXIV=true
+    - DATABASE_URL=postgresql://engiai_demo:${POSTGRES_PASSWORD:-change_me_demo}@postgres-demo:5432/engiai_demo
+    - OPENAI_API_KEY=${OPENAI_API_KEY}
+    - TAVILY_API_KEY=${TAVILY_API_KEY:-}
+    - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+    - LLM_MODEL=${LLM_MODEL:-openai:gpt-4.1}
+    - WANDB_API_KEY=${WANDB_API_KEY:-}
+    - WANDB_ENTITY=${WANDB_ENTITY:-}
+    - HF_TOKEN=${HF_TOKEN:-}
+    - USE_WANDB=${USE_WANDB:-}
+    - TZ=Europe/Zurich  # Set timezone to match host
+    # Inert without an NVIDIA runtime; see the note above on why they are here.
+    - NVIDIA_VISIBLE_DEVICES=all
+    - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    - ML_INFERENCE_DEVICE=auto
+  volumes:
+    - ./data:/app/data
+    - ./outputs:/app/outputs
+    - ./artifacts:/app/artifacts
+    # Mount timezone data to ensure correct timezone in container
+    - /etc/localtime:/etc/localtime:ro
+    - /etc/timezone:/etc/timezone:ro
+  depends_on:
+    postgres-demo:
+      condition: service_healthy
+  restart: unless-stopped
+  networks:
+    - engiai-demo
+
 services:
   postgres-demo:
     image: postgres:17
@@ -19,45 +70,66 @@ services:
     networks:
       - engiai-demo
 
+  # Selected by COMPOSE_PROFILES, which .env.demo.example ships set to `cpu`.
+  #
+  # Both variants are profiled, so with COMPOSE_PROFILES unset NEITHER starts
+  # and only postgres comes up -- the UI is simply absent with nothing
+  # explaining why. A profile-less CPU service would avoid that but always
+  # run, colliding with the GPU one on container_name and port 8501.
+  #
+  # The shared container_name is deliberate: `docker exec engiai-demo-chatbot`
+  # then works identically for both variants, so the docs need no fork.
+  #
+  # It costs one thing, and it is not obvious. Because these are two SERVICES,
+  # Compose cannot swap them in place the way it recreated a single service
+  # under the old two-file layout: switching profiles on a running stack fails
+  # with `Conflict. The container name ... is already in use`. Tearing down
+  # first requires naming BOTH profiles --
+  #
+  #     COMPOSE_PROFILES=cpu,gpu docker compose -f docker-compose.demo.yml down
+  #
+  # -- because `down` only acts on services in the active profile set. Tested:
+  # neither `--remove-orphans` nor an unset COMPOSE_PROFILES removes the
+  # container left by the other profile. README.demo.md documents this at the
+  # point where a reader switches variants.
   chatbot-demo:
+    <<: *chatbot-demo
+    profiles: ["cpu"]
+    image: engiai-demo-chatbot:cpu
     build:
       context: .
       dockerfile: Dockerfile.demo
       args:
         PYTHON_VERSION: ${PYTHON_VERSION:-3.13}
-    image: engiai-demo-chatbot:latest
-    pull_policy: never
-    container_name: engiai-demo-chatbot
-    ports:
-      - "8501:8501"
-    environment:
-      - SKIP_MCP=true
-      - SKIP_CANVAS=true
-      - SKIP_MMORE=true
-      - SKIP_ARXIV=true
-      - DATABASE_URL=postgresql://engiai_demo:${POSTGRES_PASSWORD:-change_me_demo}@postgres-demo:5432/engiai_demo
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
-      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
-      - LLM_MODEL=${LLM_MODEL:-openai:gpt-4.1}
-      - WANDB_API_KEY=${WANDB_API_KEY:-}
-      - WANDB_ENTITY=${WANDB_ENTITY:-}
-      - HF_TOKEN=${HF_TOKEN:-}
-      - USE_WANDB=${USE_WANDB:-}
-      - TZ=Europe/Zurich  # Set timezone to match host
-    volumes:
-      - ./data:/app/data
-      - ./outputs:/app/outputs
-      - ./artifacts:/app/artifacts
-      # Mount timezone data to ensure correct timezone in container
-      - /etc/localtime:/etc/localtime:ro
-      - /etc/timezone:/etc/timezone:ro
-    depends_on:
-      postgres-demo:
-        condition: service_healthy
-    restart: unless-stopped
-    networks:
-      - engiai-demo
+
+  # Needs an NVIDIA runtime (Docker Desktop GPU support on WSL2, or Linux with
+  # nvidia-container-toolkit).
+  #
+  # This is a second service rather than a flag on the first because the device
+  # reservation cannot be switched off by a variable: `count: 0` fails exactly
+  # like `count: 1` with `could not select device driver "nvidia"`, and
+  # `gpus: ""` fails schema validation. Profiles are Compose's only conditional,
+  # and they operate on whole services.
+  #
+  # Distinct image tags matter: sharing one tag with `pull_policy: never` means
+  # switching variants without --build silently runs the other image, and the
+  # only symptom is torch reporting 2.8.0 instead of 2.8.0+cu128.
+  chatbot-demo-gpu:
+    <<: *chatbot-demo
+    profiles: ["gpu"]
+    image: engiai-demo-chatbot:cuda
+    build:
+      context: .
+      dockerfile: Dockerfile.demo.gpu
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION:-3.13}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
 networks:
   engiai-demo:

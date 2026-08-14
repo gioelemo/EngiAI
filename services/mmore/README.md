@@ -39,10 +39,17 @@ and `sha-<commit>-gpu` are the only stable identifiers available.
 # 1. find the current commit tag and digest
 docker buildx imagetools inspect ghcr.io/epflight/mmore:edge-cpu
 
-# 2. confirm the sha-* tag you intend to pin is multi-arch
+# 2. confirm the sha-* tag you intend to pin is multi-arch. Check BOTH
+#    variants: -cpu and -gpu are pinned separately and must move together.
 docker buildx imagetools inspect ghcr.io/epflight/mmore:sha-<new>-cpu
+docker buildx imagetools inspect ghcr.io/epflight/mmore:sha-<new>-gpu
 
-# 3. edit the default in docker-compose.yml and the table above
+# 3. edit the sha in FOUR places, plus the table above
+#      docker-compose.yml          MMORE_BASE_IMAGE default   (-cpu)
+#      docker-compose.gpu.yml      MMORE_BASE_IMAGE default   (-gpu)
+#      .env.example                MMORE_IMAGE                (-cpu)
+#      .env.example                MMORE_IMAGE_GPU            (-gpu)
+pytest tests/test_scripts/test_mmore_pin_consistency.py   # asserts all four agree
 
 # 4. rebuild the derived image against the new base, restart, and gate the
 #    bump on the live contract test
@@ -52,6 +59,12 @@ make test-mmore-live
 # 5. if the evaluation service is in use, rebuild it too
 make mmore-eval-rebuild
 ```
+
+Step 3 has four edit points because the CPU and GPU bases are pinned
+independently. Miss one and the two paths run different upstream builds: the
+GPU service would stay on the old sha while the CPU service moves, and nothing
+at run time reports the divergence. `test_mmore_pin_consistency.py` fails on
+exactly that, so run it rather than eyeballing the four lines.
 
 Step 5 is easy to forget. Both services share the `engiai-mmore:local` image
 but run under separate compose projects, so `make mmore-rebuild` leaves the

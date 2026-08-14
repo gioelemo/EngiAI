@@ -138,7 +138,17 @@ Required environment variables (see `.env.example`):
 - `OPENAI_API_KEY`, `GOOGLE_API_KEY`,`TAVILY_API_KEY` - Required API keys
 - `LLM_MODEL` - Model spec (default: `openai:gpt-4.1`)
 - `MMORE_RAG_URL` - RAG service URL
-- `MMORE_IMAGE` - Pinned upstream MMORE image (never use an `edge-*` tag)
+- `MMORE_IMAGE` - Pinned upstream MMORE image, CPU base (never use an `edge-*` tag)
+- `MMORE_IMAGE_GPU` - Same pin, CUDA base. Used only by `docker-compose.gpu.yml`;
+  must stay on the **same sha** as `MMORE_IMAGE`, which
+  `tests/test_scripts/test_mmore_pin_consistency.py` enforces across all four
+  edit points.
+- `COMPOSE_FILE` - Set to `docker-compose.yml:docker-compose.gpu.yml` to run RAG
+  on an NVIDIA GPU. This is the **only** form that survives the Makefile:
+  `docker-compose-wrapper.sh` is `exec docker compose "$@"` and adds no `-f`, so
+  an ad-hoc `-f docker-compose.gpu.yml` is silently dropped by `make
+  mmore-rebuild` / `docker-up` / `docker-rebuild`, which then recreate the
+  container without the device reservation.
 - `DATABASE_URL` - Persistence (PostgreSQL or SQLite)
 
 Optional feature flags:
