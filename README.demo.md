@@ -2,10 +2,10 @@
 
 A stripped-down build of the EngiAI chatbot for live demos. Runs **two containers** (Streamlit UI + Postgres), no RAG, no 3D-printer integration, and no bundled HPC services. The chatbot can still submit jobs to an external HPC cluster (e.g. Euler) if SSH credentials are provided at runtime via the Settings page — see the optional Euler / WandB section under step 4.
 
-There are now **two launch paths**:
+There are **two variants**, selected by `COMPOSE_PROFILES` in `.env` — the launch command is the same for both:
 
-- **CPU demo** — default, works across Windows/WSL2, macOS, and Linux
-- **Windows NVIDIA GPU demo** — optional override for local model inference from downloaded WandB models (GAN / diffusion)
+- **`cpu`** — default, works across Windows/WSL2, macOS, and Linux
+- **`gpu`** — NVIDIA only, for local model inference from downloaded WandB models (GAN / diffusion)
 
 ## Prerequisites
 
@@ -63,27 +63,39 @@ At minimum set the API key for the LLM provider you want to use, and leave `POST
 
 ## 4. Launch
 
-### Standard CPU demo
+Both variants use the **same command**. `COMPOSE_PROFILES` in `.env` decides which one starts:
 
 ```bash
 docker compose -f docker-compose.demo.yml up -d --build
 ```
 
-First build takes a few minutes (10-15 min, Python deps). Subsequent starts are instant.
-
 Then open <http://localhost:8501> in your browser.
+
+### CPU (default)
+
+`.env.demo.example` ships `COMPOSE_PROFILES=cpu`, so a fresh copy needs no change. First build takes 10-15 min (Python deps); subsequent starts are instant.
 
 ### Optional — Windows NVIDIA GPU demo
 
-If the laptop has an NVIDIA GPU and Docker Desktop GPU support is configured for WSL2, you can launch the GPU-enabled demo variant instead:
+If the laptop has an NVIDIA GPU and Docker Desktop GPU support is configured for WSL2, change one line in `.env` and re-run the same command:
 
 ```bash
-docker compose -f docker-compose.demo.yml -f docker-compose.demo.gpu.yml up -d --build
+COMPOSE_PROFILES=gpu
 ```
 
-This keeps the same app/UI, but swaps the chatbot image to a CUDA-enabled PyTorch build and requests one NVIDIA GPU from Docker Desktop.
+That swaps the chatbot to a CUDA-enabled PyTorch build and requests one NVIDIA GPU from Docker Desktop. Budget ~15 minutes for the first GPU build — it downloads 3-4 GB of CUDA wheels.
 
-For local generative-model inference (for example, sampling from downloaded WandB GAN / diffusion models), EngiAI now auto-detects the best available device in this order:
+> **`COMPOSE_PROFILES` must be set to exactly one of the two.** Leave it empty and *neither* chatbot starts: postgres comes up alone and the UI is simply missing, with nothing in the logs saying why. Setting both (`cpu,gpu`) is a startup error — the two variants share a container name on purpose, so every `docker exec engiai-demo-chatbot ...` command works the same either way.
+
+Before trusting a GPU run, confirm the CUDA image is the one actually running:
+
+```bash
+docker exec engiai-demo-chatbot python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+`2.8.0+cu128 True` is correct. A bare `2.8.0` means the CPU image is running; `+cu128 False` means the image is right but the GPU is not reaching the container.
+
+For local generative-model inference (for example, sampling from downloaded WandB GAN / diffusion models), EngiAI auto-detects the best available device in this order:
 
 1. `cuda`
 2. `mps`
@@ -134,5 +146,9 @@ The demo compose project is named `engiai-demo`, so it can run **side-by-side** 
 - **`port is already allocated`** — another service is using 8501. Either stop it, or change `"8501:8501"` in `docker-compose.demo.yml` to e.g. `"8502:8501"`.
 - **Chatbot container restarts in a loop** — check logs with `docker logs engiai-demo-chatbot`. Most common cause: missing or malformed `GOOGLE_API_KEY` in `.env`.
 - **Line-ending errors on shell scripts** *(Windows only)* — ensure `git config --global core.autocrlf input` inside WSL before cloning.
-- **GPU demo still uses CPU** — confirm Docker Desktop GPU support is enabled for WSL2, the host has working NVIDIA drivers, and you launched with both compose files:
-  `docker compose -f docker-compose.demo.yml -f docker-compose.demo.gpu.yml up -d --build`
+- **Nothing but postgres starts, no UI on 8501** — `COMPOSE_PROFILES` is unset in `.env`. Both chatbot variants sit behind a profile, so an empty value starts neither. Set it to `cpu` or `gpu`.
+- **`container name "engiai-demo-chatbot" is already in use`** — `COMPOSE_PROFILES` has both values (`cpu,gpu`). Pick one.
+- **GPU demo still uses CPU** — check which image is actually running first:
+  `docker exec engiai-demo-chatbot python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`
+  A bare `2.8.0` means the CPU image is running: set `COMPOSE_PROFILES=gpu` in `.env` and re-run with `--build`. `2.8.0+cu128` with `False` means the image is right but the GPU is not reaching the container — confirm Docker Desktop GPU support is enabled for WSL2 and the Windows host has working NVIDIA drivers, then verify passthrough independently with
+  `docker run --rm --gpus all nvidia/cuda:12.8.0-base-ubuntu24.04 nvidia-smi`
