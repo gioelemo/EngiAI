@@ -79,8 +79,19 @@ services:
   #
   # The shared container_name is deliberate: `docker exec engiai-demo-chatbot`
   # then works identically for both variants, so the docs need no fork.
-  # Enabling both profiles at once is a clean startup error rather than a
-  # silent misconfiguration.
+  #
+  # It costs one thing, and it is not obvious. Because these are two SERVICES,
+  # Compose cannot swap them in place the way it recreated a single service
+  # under the old two-file layout: switching profiles on a running stack fails
+  # with `Conflict. The container name ... is already in use`. Tearing down
+  # first requires naming BOTH profiles --
+  #
+  #     COMPOSE_PROFILES=cpu,gpu docker compose -f docker-compose.demo.yml down
+  #
+  # -- because `down` only acts on services in the active profile set. Tested:
+  # neither `--remove-orphans` nor an unset COMPOSE_PROFILES removes the
+  # container left by the other profile. README.demo.md documents this at the
+  # point where a reader switches variants.
   chatbot-demo:
     <<: *chatbot-demo
     profiles: ["cpu"]
