@@ -35,7 +35,12 @@ _IMAGE_RE = re.compile(r"ghcr\.io/epflight/mmore:(?P<tag>[A-Za-z0-9._-]+)")
 
 # (label, file, the line that carries the pin, expected -cpu/-gpu suffix)
 _PINS = [
-    ("docker-compose.yml MMORE_BASE_IMAGE", "docker-compose.yml", "MMORE_BASE_IMAGE", "cpu"),
+    (
+        "docker-compose.yml MMORE_BASE_IMAGE",
+        "docker-compose.yml",
+        "MMORE_BASE_IMAGE",
+        "cpu",
+    ),
     (
         "docker-compose.gpu.yml MMORE_BASE_IMAGE",
         "docker-compose.gpu.yml",
@@ -50,7 +55,9 @@ _PINS = [
 def _extract(filename: str, needle: str) -> str:
     """Return the mmore image tag on the first non-comment line containing ``needle``."""
     path = _ROOT / filename
-    assert path.is_file(), f"{filename} is missing; the MMORE pin procedure assumes it exists"
+    assert path.is_file(), (
+        f"{filename} is missing; the MMORE pin procedure assumes it exists"
+    )
 
     for raw in path.read_text().splitlines():
         line = raw.strip()
@@ -95,11 +102,15 @@ def test_pin_uses_the_expected_variant(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(("label", "filename", "needle", "variant"), _PINS)
+@pytest.mark.parametrize(("label", "filename", "needle", "_variant"), _PINS)
 def test_pin_is_not_a_moving_tag(
-    label: str, filename: str, needle: str, variant: str
+    label: str, filename: str, needle: str, _variant: str
 ) -> None:
-    """`edge-*` tags move on every upstream push to main, so they are not pins."""
+    """`edge-*` tags move on every upstream push to main, so they are not pins.
+
+    ``_variant`` is unused here -- this check is variant-agnostic -- but the
+    parametrize set is shared with the test above, so it has to be accepted.
+    """
     tag = _extract(filename, needle)
     assert not tag.startswith("edge-"), (
         f"{label} pins the moving tag {tag!r}. Pin a sha-* tag and record the digest "
