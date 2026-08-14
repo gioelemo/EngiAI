@@ -2,6 +2,11 @@
 
 A stripped-down build of the EngiAI chatbot for live demos. Runs **two containers** (Streamlit UI + Postgres), no RAG, no 3D-printer integration, and no bundled HPC services. The chatbot can still submit jobs to an external HPC cluster (e.g. Euler) if SSH credentials are provided at runtime via the Settings page — see the optional Euler / WandB section under step 4.
 
+There are now **two launch paths**:
+
+- **CPU demo** — default, works across Windows/WSL2, macOS, and Linux
+- **Windows NVIDIA GPU demo** — optional override for local model inference from downloaded WandB models (GAN / diffusion)
+
 ## Prerequisites
 
 **Windows**
@@ -58,6 +63,8 @@ At minimum set the API key for the LLM provider you want to use, and leave `POST
 
 ## 4. Launch
 
+### Standard CPU demo
+
 ```bash
 docker compose -f docker-compose.demo.yml up -d --build
 ```
@@ -65,6 +72,24 @@ docker compose -f docker-compose.demo.yml up -d --build
 First build takes a few minutes (10-15 min, Python deps). Subsequent starts are instant.
 
 Then open <http://localhost:8501> in your browser.
+
+### Optional — Windows NVIDIA GPU demo
+
+If the laptop has an NVIDIA GPU and Docker Desktop GPU support is configured for WSL2, you can launch the GPU-enabled demo variant instead:
+
+```bash
+docker compose -f docker-compose.demo.yml -f docker-compose.demo.gpu.yml up -d --build
+```
+
+This keeps the same app/UI, but swaps the chatbot image to a CUDA-enabled PyTorch build and requests one NVIDIA GPU from Docker Desktop.
+
+For local generative-model inference (for example, sampling from downloaded WandB GAN / diffusion models), EngiAI now auto-detects the best available device in this order:
+
+1. `cuda`
+2. `mps`
+3. `cpu`
+
+So in the GPU demo variant, your PI does **not** need to manually choose a device inside the app for local inference.
 
 ### Optional — Euler / WandB setup
 
@@ -109,3 +134,5 @@ The demo compose project is named `engiai-demo`, so it can run **side-by-side** 
 - **`port is already allocated`** — another service is using 8501. Either stop it, or change `"8501:8501"` in `docker-compose.demo.yml` to e.g. `"8502:8501"`.
 - **Chatbot container restarts in a loop** — check logs with `docker logs engiai-demo-chatbot`. Most common cause: missing or malformed `GOOGLE_API_KEY` in `.env`.
 - **Line-ending errors on shell scripts** *(Windows only)* — ensure `git config --global core.autocrlf input` inside WSL before cloning.
+- **GPU demo still uses CPU** — confirm Docker Desktop GPU support is enabled for WSL2, the host has working NVIDIA drivers, and you launched with both compose files:
+  `docker compose -f docker-compose.demo.yml -f docker-compose.demo.gpu.yml up -d --build`

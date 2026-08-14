@@ -514,6 +514,63 @@ def list_available_algorithms() -> dict[str, Any]:
     }
 
 
+def _resolve_inference_device(  # noqa: PLR0911
+    requested_device: str | None,
+) -> tuple[str, str | None]:
+    """
+    Resolve the device to use for local model inference.
+
+    Device selection order:
+    1. Explicit device request ("cpu", "cuda", "mps")
+    2. ``ML_INFERENCE_DEVICE`` environment variable when the request is unset/"auto"
+    3. Automatic detection: ``cuda`` -> ``mps`` -> ``cpu``
+
+    Args:
+        requested_device: Device requested by the caller
+
+    Returns:
+        Tuple of (resolved_device, error_message). On success, error_message is None.
+    """
+    import torch as th
+
+    valid_devices = {"auto", "cpu", "cuda", "mps"}
+
+    normalized_requested = (requested_device or "").strip().lower()
+    if normalized_requested in {"", "auto"}:
+        normalized_requested = (
+            os.getenv("ML_INFERENCE_DEVICE", "auto").strip().lower() or "auto"
+        )
+
+    if normalized_requested not in valid_devices:
+        valid = ", ".join(sorted(valid_devices))
+        return "", f"Invalid device '{normalized_requested}'. Expected one of: {valid}"
+
+    cuda_available = th.cuda.is_available()
+    mps_backend = getattr(th.backends, "mps", None)
+    mps_available = bool(mps_backend and mps_backend.is_available())
+
+    if normalized_requested == "auto":
+        if cuda_available:
+            return "cuda", None
+        if mps_available:
+            return "mps", None
+        return "cpu", None
+
+    if normalized_requested == "cuda" and not cuda_available:
+        return "", (
+            "CUDA was requested for inference, but no CUDA device is available in "
+            "this runtime."
+        )
+
+    if normalized_requested == "mps" and not mps_available:
+        return "", (
+            "MPS was requested for inference, but no Apple Metal (MPS) device is "
+            "available in this runtime."
+        )
+
+    return normalized_requested, None
+
+
 @tool
 def load_wandb_model(  # noqa: PLR0913
     checkpoint_path: str,
@@ -521,7 +578,7 @@ def load_wandb_model(  # noqa: PLR0913
     algorithm: str = "cgan_cnn_2d",
     model_type: Literal["discriminator", "generator"] = "discriminator",
     run_config: dict[str, Any] | None = None,
-    device: str = "cpu",
+    device: str = "auto",
 ) -> dict[str, Any]:
     """
     Load a downloaded WandB model checkpoint into memory.
@@ -540,7 +597,9 @@ def load_wandb_model(  # noqa: PLR0913
             Note: For diffusion models, this parameter is informational only
         run_config: Training configuration dict with model hyperparameters.
             If None, will use default values.
-        device: Device to load model on: "cpu", "cuda", or "mps" (default: "cpu")
+        device: Device to load model on: "auto", "cpu", "cuda", or "mps"
+            (default: "auto"). ``auto`` prefers ``cuda`` when available, then
+            ``mps``, then ``cpu``.
 
     Returns:
         dict with:
@@ -559,7 +618,7 @@ def load_wandb_model(  # noqa: PLR0913
         ...     checkpoint_path=download_result['checkpoint_path'],
         ...     model_type="discriminator",
         ...     run_config=download_result['run_config'],
-        ...     device="cpu"
+        ...     device="auto"
         ... )
 
         >>> # Or download and load the generator model (for GANs)
@@ -572,7 +631,7 @@ def load_wandb_model(  # noqa: PLR0913
         ...     checkpoint_path=download_result['checkpoint_path'],
         ...     model_type="generator",
         ...     run_config=download_result['run_config'],
-        ...     device="cpu"
+        ...     device="auto"
         ... )
 
         >>> # Download and load a diffusion model
@@ -584,7 +643,7 @@ def load_wandb_model(  # noqa: PLR0913
         ...     checkpoint_path=download_result['checkpoint_path'],
         ...     algorithm="diffusion_2d_cond",
         ...     run_config=download_result['run_config'],
-        ...     device="cpu"
+        ...     device="auto"
         ... )
 
     Note:
@@ -614,8 +673,12 @@ def load_wandb_model(  # noqa: PLR0913
         }
 
     try:
+        resolved_device, device_error = _resolve_inference_device(device)
+        if device_error:
+            return {"success": False, "error": device_error}
+
         # Load checkpoint
-        ckpt = th.load(checkpoint_path, map_location=device)
+        ckpt = th.load(checkpoint_path, map_location=resolved_device)
 
         # Display hyperparameters if provided
         if run_config:
@@ -637,7 +700,7 @@ def load_wandb_model(  # noqa: PLR0913
             "success": True,
             "model_ready": True,
             "model_type": model_type,
-            "device": device,
+            "device": resolved_device,
             "model_info": {
                 "algorithm": algorithm,
                 "problem_id": problem_id,
@@ -1275,7 +1338,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
     conditions: list[dict[str, float | bool]] | None = None,
     n_samples: int = 3,
     latent_dim: int = 32,
-    device: str = "cpu",
+    device: str = "auto",
     output_dir: str = "outputs",
     seed: int = 1,
 ) -> dict[str, Any]:
@@ -1307,7 +1370,9 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             If None, will use default conditions. Length should match n_samples.
         n_samples: Number of designs to generate (default: 3)
         latent_dim: Latent dimension of the model (default: 32)
-        device: Device to run on: "cpu", "cuda", or "mps" (default: "cpu")
+        device: Device to run on: "auto", "cpu", "cuda", or "mps"
+            (default: "auto"). ``auto`` prefers ``cuda`` when available, then
+            ``mps``, then ``cpu``.
         output_dir: Directory to save generated designs (default: "outputs")
         seed: Model version/seed to download if checkpoint_path is None. Will try versions
             in order: seed_{X}, v{X}, latest (default: 1)
@@ -1363,6 +1428,15 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
     import time
 
     logger = logging.getLogger(__name__)
+
+    resolved_device, device_error = _resolve_inference_device(device)
+    if device_error:
+        return {"success": False, "error": device_error}
+    logger.info(
+        "Resolved local inference device: requested=%s resolved=%s",
+        device,
+        resolved_device,
+    )
 
     # Set random seed for reproducibility and diversity
     # Use current time in nanoseconds to ensure different designs each time
@@ -1480,7 +1554,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
         if algorithm == "diffusion_2d_cond":
             # Handle diffusion models
             model, sampler, num_timesteps, error = _load_diffusion_model(
-                resolved_checkpoint_path, device, problem
+                resolved_checkpoint_path, resolved_device, problem
             )
             if error:
                 return error
@@ -1488,14 +1562,14 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             # Prepare conditions tensor for diffusion (different format than GAN)
             conditions_tensor = th.tensor(
                 [list(c.values()) for c in conditions],
-                device=device,
+                device=resolved_device,
                 dtype=th.float,
             ).unsqueeze(1)  # Add channel dim
 
             # Generate designs using diffusion
             gen_config = {
                 "n_samples": n_samples,
-                "device": device,
+                "device": resolved_device,
                 "conditions_tensor": conditions_tensor,
                 "design_shape": problem.design_space.shape,
                 "num_timesteps": num_timesteps,
@@ -1512,7 +1586,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             assert generator_class is not None
 
             # Load checkpoint
-            ckpt = th.load(resolved_checkpoint_path, map_location=device)
+            ckpt = th.load(resolved_checkpoint_path, map_location=resolved_device)
 
             # Display hyperparameters if available in checkpoint, and recover
             # latent_dim from the training config so the Generator is built
@@ -1552,7 +1626,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             )
             model.load_state_dict(ckpt["generator"])
             model.eval()
-            model.to(device)
+            model.to(resolved_device)
 
             # Prepare conditions tensor for GAN
             conditions_tensor = None
@@ -1560,7 +1634,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
                 conditions_tensor = (
                     th.tensor(
                         [list(c.values()) for c in conditions],
-                        device=device,
+                        device=resolved_device,
                         dtype=th.float,
                     )
                     .unsqueeze(-1)
@@ -1571,7 +1645,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             gen_config = {
                 "n_samples": n_samples,
                 "latent_dim": latent_dim,
-                "device": device,
+                "device": resolved_device,
                 "is_conditional": is_conditional,
                 "conditions_tensor": conditions_tensor,
             }
@@ -1620,6 +1694,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             "conditions_used": conditions,
             "algorithm": algorithm,
             "problem_id": problem_id,
+            "device": resolved_device,
             "checkpoint_path": resolved_checkpoint_path,
             "output_dir": str(output_path),
             "message": "\n".join(message_parts),

@@ -1,0 +1,39 @@
+ARG PYTHON_VERSION=3.13
+FROM python:${PYTHON_VERSION}-slim
+
+# Declared after FROM deliberately. An ARG above the first FROM is global scope:
+# usable in FROM lines, but empty inside the build stage. Declared up there, the
+# pip call below expanded to `--index-url torch==2.8.0`, which consumed the
+# package as the URL and failed the build. Override with --build-arg as usual.
+ARG PYTORCH_CUDA_WHL_INDEX=https://download.pytorch.org/whl/cu128
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    curl \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml ./
+
+# Install CUDA-enabled PyTorch wheels first, then install the project deps.
+# This image is intended for Windows/WSL2 or Linux hosts with NVIDIA GPUs.
+RUN pip3 install --no-cache-dir --upgrade pip && \
+    pip3 install --no-cache-dir --index-url ${PYTORCH_CUDA_WHL_INDEX} \
+      torch==2.8.0 torchvision==0.23.0 && \
+    PIP_EXTRA_INDEX_URL=${PYTORCH_CUDA_WHL_INDEX} pip3 install --no-cache-dir .
+
+COPY . .
+
+EXPOSE 8501
+
+HEALTHCHECK CMD curl --fail http://localhost:8501/_stcore/health
+
+ENV PYTHONPATH=/app:/app/services
+ENV STREAMLIT_SERVER_PORT=8501
+ENV STREAMLIT_SERVER_ADDRESS=0.0.0.0
+ENV STREAMLIT_SERVER_HEADLESS=true
+ENV STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+
+CMD ["streamlit", "run", "src/ui/streamlit_app.py", "--server.port=8501", "--server.address=0.0.0.0"]
