@@ -235,11 +235,3 @@ papers/2505.02438v1.pdf
 papers/letto/
 
 .env.bak
-
-# Entire session data. .entire/.gitignore excludes these too, but that file is
-# owned by the tool and could be rewritten; these are the backstop. Note
-# .entire/settings.json and .entire/.gitignore are deliberately tracked.
-.entire/logs/
-.entire/metadata/
-.entire/tmp/
-.entire/settings.local.json
