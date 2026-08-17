@@ -21,8 +21,9 @@ is the installed `engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d` (no local copy);
 `model_quality` is GRADED in [0, 1] against the per-seed reference MMD:
 `training_code_scorer.py::_baseline_mmd` reads the `mmd` column of
 `../../data/baseline/{algorithm}_seed{seed}_metrics.csv` and scores
-`clip(baseline_mmd / agent_mmd, 0, 1)`. A missing baseline row falls back to the
-ungraded liveness score (`model_quality_graded=False`).
+`clip(baseline_mmd / agent_mmd, 0, 1)`. A missing baseline row makes the trial
+UNSCORABLE (`model_quality_score=None`, `training_code_score=None`, reason
+`no_committed_baseline`), not a free 1.0.
 
 ## Rename map
 

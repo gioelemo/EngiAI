@@ -15,10 +15,13 @@ Six binary outcome dimensions, weighted per the
                                 (stops a failed run from scoring against a stale
                                 canonical artifact), ``evaluate_model`` reported
                                 success with >=1 metric, and the sampler is not
-                                degenerate. Falls back to the liveness value (1.0
-                                for a produced model) when no per-seed baseline is
-                                committed for the run's ``(algorithm, seed)`` --
-                                recorded as ``model_quality_graded=False``.
+                                degenerate. UNSCORABLE (``None``, taking the
+                                composite with it) when no per-seed baseline is
+                                committed for the run's ``(algorithm, seed)`` or the
+                                eval reported no usable MMD -- see
+                                ``model_quality_unscorable_reason``. It is not 1.0:
+                                that made an uncalibrated model indistinguishable
+                                from one matching the reference, at full weight.
   * **code_quality**   (0.15) -- ``validate_training_script``'s STATIC checks
                                 passed: the 4 cross-file contracts + family +
                                 forward_pass + ``sample`` (the forward check for
@@ -66,6 +69,7 @@ import contextlib
 import csv
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -473,7 +477,7 @@ def _baseline_mmd(problem_type: str, algorithm: Any, seed: Any) -> float | None:
     problem at the SAME seed, so a training_code_* problem grades against its OWN
     reference. Grading per-seed is essential: the reference MMD spans ~0.03..0.59
     across the beams2d seeds, so a single pooled threshold would misjudge every
-    seed. Returns ``None`` (-> the caller falls back to the liveness gate) when the
+    seed. Returns ``None`` (-> the caller marks the trial UNSCORABLE) when the
     row is absent or unusable: unknown/missing algorithm or seed, a problem with no
     committed baseline, an unreadable file, or a non-positive MMD (division would be
     undefined).
@@ -508,21 +512,49 @@ def _baseline_mmd(problem_type: str, algorithm: Any, seed: Any) -> float | None:
     return result
 
 
-def _model_quality(
+# Public alias. The baseline preflight in evaluate_agent.py deliberately probes
+# with THIS function so it cannot disagree with the scorer about what "has a
+# committed baseline" means -- including the rejections above (unreadable file,
+# unsafe path segment, non-positive MMD). That makes it part of the module's
+# contract rather than an internal, so expose it under a public name; the
+# underscore spelling stays for the existing in-module callers and tests.
+baseline_mmd = _baseline_mmd
+
+
+_ALLOW_UNGRADED_ENV = "ENGIAI_ALLOW_UNGRADED_QUALITY"
+
+
+def _allow_ungraded_quality() -> bool:
+    """Opt-in escape hatch restoring the pre-#394 ungraded liveness value (1.0).
+
+    Off by default. It exists for smoke runs against a problem/algorithm/seed with
+    no committed baseline, which is a legitimate development case -- but one that
+    must never reach a published number, hence the explicit opt-in.
+    """
+    return os.getenv(_ALLOW_UNGRADED_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+def _unscorable(reason: str) -> tuple[float | None, bool, bool, str]:
+    """A produced-but-ungradable trial: score undefined, liveness still True."""
+    return (1.0 if _allow_ungraded_quality() else None), True, False, reason
+
+
+def _model_quality(  # noqa: PLR0911
     messages: list,
     eval_metrics: dict[str, float],
     *,
     job_completed: bool,
     baseline_mmd: float | None,
-) -> tuple[float, bool, bool]:
-    """Graded design-quality score in ``[0, 1]`` plus two booleans.
+) -> tuple[float | None, bool, bool, str | None]:
+    """Graded design-quality score in ``[0, 1]`` (or ``None``) plus its provenance.
 
-    Returns ``(score, produced, graded)`` where ``produced`` is the integrity
-    gate (a non-degenerate, scorable model was produced by THIS run) used by
-    ``resolved_at_n``, ``graded`` says the score was calibrated against the
-    baseline (vs the ungraded liveness fallback), and ``score`` is the
-    composite's model_quality dimension. ``graded`` is derived HERE (the single
-    source of truth) so it can't drift from the branch that computed the score.
+    Returns ``(score, produced, graded, unscorable_reason)`` where ``produced`` is
+    the integrity gate (a non-degenerate, scorable model was produced by THIS run)
+    used by ``resolved_at_n``, ``graded`` says the score was calibrated against the
+    baseline, ``unscorable_reason`` names why it could not be when it wasn't, and
+    ``score`` is the composite's model_quality dimension -- ``None`` when the trial
+    is unscorable. ``graded`` is derived HERE (the single source of truth) so it
+    can't drift from the branch that computed the score.
 
     Integrity floor (score 0.0 -- unchanged gates):
       * THIS run's full job COMPLETED. Scoring-integrity safeguard, not cosmetic:
@@ -545,27 +577,47 @@ def _model_quality(
     and the agent's ``eval_MMD`` are surfaced by the scorer so the mapping is
     recomputable under any alternative (answers the composite-weighting critique).
 
-    Fallback (ungraded): if no baseline is committed for this ``(algorithm,
-    seed)`` or the eval produced no MMD, quality cannot be graded, so the score is
-    the liveness gate itself (1.0 for a produced model) and the caller records
-    ``model_quality_graded=False``.
+    UNSCORABLE (fails closed): if no baseline is committed for this ``(algorithm,
+    seed)``, or the eval produced no usable MMD, quality cannot be graded and the
+    score is ``None`` -- not 1.0. Awarding the full 0.55 to an uncalibrated model
+    made it indistinguishable from one that matched the reference; awarding 0.0
+    would be equally wrong in the other direction, because a missing baseline is a
+    *harness* gap, not an agent failure. ``None`` says so, and because scoring is a
+    pure function of the recorded messages the trial can be rescored once the
+    baseline lands -- no re-run, no retraining.
+
+    ``produced`` stays True in that case: a model WAS built, which is what
+    ``resolved_at_n`` measures. Only the graded quality dimension is undefined.
+
+    Set ``ENGIAI_ALLOW_UNGRADED_QUALITY=1`` to restore the old liveness value for
+    smoke runs that legitimately have no committed baseline. It defaults off so it
+    can never silently reach a published number.
     """
     if not job_completed:
-        return 0.0, False, False
+        return 0.0, False, False, None
     result = _last_tool_result(messages, "evaluate_model")
     if not (_truthy(result.get("success")) and bool(eval_metrics)):
-        return 0.0, False, False
+        return 0.0, False, False, None
     # Functional track only: deny a degenerate sampler. _eval_integrity is the
     # single source of truth for reading the block (canonical track -> {}).
     if bool(_eval_integrity(messages).get("degenerate")):
-        return 0.0, False, False
+        return 0.0, False, False, None
 
-    # A non-degenerate, scorable model exists. Grade it against the baseline when
-    # one is available; otherwise fall back to the liveness value (1.0, ungraded).
+    # A non-degenerate, scorable model exists. Grade it against the baseline, or
+    # mark the trial unscorable -- distinguishing the two causes, which call for
+    # different follow-ups: a missing baseline is fixed by committing one and
+    # rescoring, whereas an eval that succeeded yet reported no usable MMD is an
+    # anomaly to investigate.
     agent_mmd = eval_metrics.get("MMD")
-    if baseline_mmd is None or agent_mmd is None or agent_mmd <= 0:
-        return 1.0, True, False
-    return max(0.0, min(1.0, baseline_mmd / agent_mmd)), True, True
+    # Ordered so each branch narrows for the divide below: baseline first (the
+    # harness gap), then the two eval-side causes.
+    if baseline_mmd is None:
+        return _unscorable("no_committed_baseline")
+    if agent_mmd is None:
+        return _unscorable("eval_reported_no_mmd")
+    if agent_mmd <= 0:
+        return _unscorable("eval_mmd_not_positive")
+    return max(0.0, min(1.0, baseline_mmd / agent_mmd)), True, True, None
 
 
 def score_training_code(
@@ -613,7 +665,12 @@ def score_training_code(
     # model_quality_passed keeps its liveness meaning (a non-degenerate scorable
     # model was produced) for resolved_at_n; model_quality_score is the graded
     # value in the composite; model_quality_graded flags baseline calibration.
-    model_quality_score, model_quality_passed, model_quality_graded = _model_quality(
+    (
+        model_quality_score,
+        model_quality_passed,
+        model_quality_graded,
+        model_quality_unscorable_reason,
+    ) = _model_quality(
         messages, eval_metrics, job_completed=job_completed, baseline_mmd=baseline_mmd
     )
     # Functional-track anti-cheat diagnostics (empty dict on the canonical track).
@@ -640,22 +697,34 @@ def score_training_code(
     def _resolved_within(n: int) -> float:
         return 1.0 if (model_quality_passed and submit_count <= n) else 0.0
 
+    # An unscorable model_quality makes the composite undefined rather than zero:
+    # 55% of the weight has no value, so there is no honest number to report. The
+    # five other dimensions are still recorded individually below, so the trial
+    # stays diagnosable and can be rescored once a baseline is committed.
     composite = (
-        _WEIGHTS["model_quality"] * model_quality_score
-        + _WEIGHTS["code_quality"] * float(code_quality_passed)
-        + _WEIGHTS["job_completion"] * float(job_completed)
-        + _WEIGHTS["dryrun"] * float(dryrun_passed)
-        + _WEIGHTS["syntax"] * float(syntax_valid)
-        + _WEIGHTS["slurm_accepted"] * float(slurm_accepted)
+        None
+        if model_quality_score is None
+        else (
+            _WEIGHTS["model_quality"] * model_quality_score
+            + _WEIGHTS["code_quality"] * float(code_quality_passed)
+            + _WEIGHTS["job_completion"] * float(job_completed)
+            + _WEIGHTS["dryrun"] * float(dryrun_passed)
+            + _WEIGHTS["syntax"] * float(syntax_valid)
+            + _WEIGHTS["slurm_accepted"] * float(slurm_accepted)
+        )
     )
 
     logger.info(
-        "Example %d: training_code_score=%.3f "
-        "(model=%.2f%s, code=%s, job=%s, dryrun=%s, syntax=%s, slurm=%s)",
+        "Example %d: training_code_score=%s "
+        "(model=%s%s, code=%s, job=%s, dryrun=%s, syntax=%s, slurm=%s)",
         example_id,
-        composite,
-        model_quality_score,
-        "" if model_quality_graded else " ungraded",
+        "UNSCORABLE" if composite is None else f"{composite:.3f}",
+        "n/a" if model_quality_score is None else f"{model_quality_score:.2f}",
+        ""
+        if model_quality_graded
+        else f" UNSCORABLE:{model_quality_unscorable_reason}"
+        if model_quality_score is None
+        else " ungraded",
         code_quality_passed,
         job_completed,
         dryrun_passed,
@@ -681,6 +750,11 @@ def score_training_code(
         # ungraded) -- with eval_MMD it makes the score recomputable.
         "model_quality_passed": model_quality_passed,
         "model_quality_graded": model_quality_graded,
+        # Why the trial could not be graded, when it could not be. None on a graded
+        # trial and on the 0.0 integrity floors. The two causes need different
+        # follow-ups: "no_committed_baseline" is a harness gap, fixed by committing
+        # the baseline and rescoring; the eval_* reasons are anomalies to inspect.
+        "model_quality_unscorable_reason": model_quality_unscorable_reason,
         "baseline_mmd": baseline_mmd,
         "code_quality_passed": code_quality_passed,
         "job_completed": job_completed,

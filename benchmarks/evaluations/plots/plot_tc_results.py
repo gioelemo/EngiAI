@@ -41,6 +41,7 @@ from matplotlib.lines import Line2D
 from benchmarks.evaluations.plots.utils import (
     COLOR_PALETTE,
     FULL_WIDTH,
+    reject_unscorable,
     save_figure,
     setup_style,
 )
@@ -77,7 +78,9 @@ def _mq_vals(model: str, tier: str) -> list[float]:
     )
     if not p.exists():
         return []
-    return [r["model_quality_score"] for r in json.loads(p.read_text())]
+    rows = json.loads(p.read_text())
+    reject_unscorable(rows, p)
+    return [r["model_quality_score"] for r in rows]
 
 
 def _mq(model: str, tier: str) -> tuple[float, float]:

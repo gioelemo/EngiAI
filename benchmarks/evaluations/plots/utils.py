@@ -31,6 +31,7 @@ from benchmarks.shared.scorers.rag_scorer import RAG_OUTPUT_FIELDS
 DEFAULT_N_SAMPLES = 10
 MIN_CORRELATION_SAMPLES = 2
 
+
 # Paths
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 OUTPUT_DIR = Path(__file__).parent / "figures"
@@ -67,6 +68,37 @@ MIN_KEY_PARTS = 3
 
 
 logger = logging.getLogger(__name__)
+
+
+def reject_unscorable(rows: list[dict[str, Any]], path: Path) -> None:
+    """Raise if any trial in ``rows`` could not be graded on ``model_quality``.
+
+    Shared by every training-code aggregation sink (``plot_training_code``,
+    ``plot_tc_results``, ``gen_tc_table``) so they cannot drift apart on what
+    counts as unscorable -- the earlier ``model_quality_graded`` flag existed but
+    no sink read it, so it protected nothing.
+
+    Keys on ``model_quality_unscorable_reason``, NOT on a null score. Those differ:
+    with ``ENGIAI_ALLOW_UNGRADED_QUALITY=1`` the scorer emits 1.0 for an
+    ungradable trial, so a score-based check would wave an opted-in smoke run
+    straight into a figure while the reason column quietly said otherwise. The
+    reason is set in both states, so this catches both.
+
+    Raising rather than dropping is the point. ``pandas`` skips NaN and ``dropna``
+    is silent, so an excluded trial shrinks the cell's N while the output still
+    presents it as whole -- a mean over survivors reported as a mean over the
+    cell. Excluding a cell has to be a decision someone makes.
+    """
+    bad = [r for r in rows if r.get("model_quality_unscorable_reason") is not None]
+    if not bad:
+        return
+    reasons = sorted({str(r.get("model_quality_unscorable_reason")) for r in bad})
+    raise ValueError(
+        f"{path}: {len(bad)}/{len(rows)} trials are UNSCORABLE on model_quality "
+        f"({', '.join(reasons)}). Refusing to aggregate, which would silently "
+        "report a different N. Commit the missing baseline and rescore, or drop "
+        "the cell deliberately."
+    )
 
 
 def _discover_models_dir_paths() -> dict[str, Path]:
