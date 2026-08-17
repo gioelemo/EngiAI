@@ -87,8 +87,8 @@ assets/       # logos and the paper's generated diagrams
 papers/       # local PDF corpus for RAG import (contents gitignored)
 ```
 
-Two LaTeX submodules hold the papers: `EngiAI---arXiv/` (conference version) and
-`EngiAI-JMD-2026-Correct/` (journal extension).
+One LaTeX submodule holds the paper: `EngiAI-JMD-2026-Correct/` (journal
+extension).
 
 Three directories are created at runtime and gitignored — `data/` (databases,
 MMORE index and model cache), `outputs/` (generated designs, STL files, SLURM

@@ -243,8 +243,14 @@ canonical open-synthesis tier; `t6` is retained as a fixed-interface ablation.
 
 `model_quality` is **graded, not binary**: `clip(baseline_mmd / agent_mmd, 0, 1)`
 against the committed per-seed engiopt baseline, so matching or beating the
-reference scores 1.0. With no baseline for that `(algorithm, seed)` it falls
-back to an ungraded liveness value and records `model_quality_graded=False`.
+reference scores 1.0. With no baseline for that `(algorithm, seed)` -- or an eval
+that reported no usable MMD -- the trial is **UNSCORABLE**: `model_quality_score`
+and `training_code_score` are both `None`, and `model_quality_unscorable_reason`
+says which. It is deliberately not 1.0 (that gave an uncalibrated model full
+marks) and not 0.0 (a missing baseline is a harness gap, not an agent failure);
+`None` keeps the trial rescorable once the baseline lands. The aggregation
+scripts refuse to average a cell containing one. `ENGIAI_ALLOW_UNGRADED_QUALITY=1`
+restores the old 1.0 for smoke runs only.
 
 ```bash
 cd benchmarks/problems/training_code_beams2d

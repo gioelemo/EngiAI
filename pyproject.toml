@@ -22,6 +22,10 @@ dependencies = [
     "engiopt @ git+https://github.com/IDEALLab/EngiOpt.git@fb8fb12cfd0945bea0d335f06f8147af700e3ba0",
     "fabric==3.2.3",
     "flask>=3.0.0",
+    # Gemini text-to-speech in the UI (src/ui/voices.py). Already resolved
+    # transitively through langchain-google-genai, but pinned here because the
+    # voice feature imports google.genai directly.
+    "google-genai==1.73.0",
     "langchain==1.3.14",
     "langchain-community==0.4.2",
     "langchain-core==1.5.3",
@@ -137,6 +141,12 @@ exclude = [
     # from it. Static content, not project code.
     "benchmarks/problems/training_code_beams2d/templates",
     "benchmarks/problems/training_code_photonics2d/templates",
+    # Agent skill vendored verbatim from the installed streamlit package,
+    # including its example apps. Upstream's code, written to upstream's style,
+    # so linting it here would only mean editing files we do not own and
+    # re-breaking on the next re-vendor.
+    ".claude/skills/developing-with-streamlit",
+    ".agents",
 ]
 
 # Same as Black.
@@ -348,6 +358,14 @@ module = [
   "engiopt.*",
   "fabric",
   "flask",
+  # The CI mypy job installs only mypy/numpy/pytest/types-requests and runs
+  # bare `mypy`, so google.genai is a missing import there even though it
+  # ships py.typed locally. "google" itself is needed as well, not just the
+  # submodules: the import is `from google import genai`, which mypy resolves
+  # against the `google` namespace package.
+  "google",
+  "google.genai",
+  "google.genai.*",
   "gymnasium",
   "gymnasium.*",
   "httpx",

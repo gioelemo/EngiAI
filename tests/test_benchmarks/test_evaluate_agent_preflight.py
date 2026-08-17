@@ -73,3 +73,62 @@ class TestPreflight:
         monkeypatch.setenv("WANDB_PROJECT", "some_other_project")
         monkeypatch.setattr(ea.config, "openai_api_key", "sk-x")
         assert ea._preflight_training_run("openai:gpt-5-mini") is True
+
+
+class TestBaselineCoveragePreflight:
+    """Pins the baseline-coverage preflight added alongside the fail-closed scorer.
+
+    Its whole product is aborting BEFORE a grid runs, and a message someone can
+    act on -- so both are asserted, not just the boolean.
+    """
+
+    @staticmethod
+    def _prompts(*cells):
+        return [{"conditions": {"algorithm": a, "seed": s}} for a, s in cells]
+
+    def test_passes_when_every_cell_has_a_committed_baseline(self, ea):
+        prompts = self._prompts(("cgan_cnn_2d", 1), ("cgan_cnn_2d", 2))
+        assert (
+            ea._preflight_baseline_coverage("training_code_beams2d", prompts, 2) is True
+        )
+
+    def test_aborts_on_a_missing_baseline(self, ea, capsys):
+        prompts = self._prompts(("cgan_cnn_2d", 1), ("no_such_algo", 3))
+        ok = ea._preflight_baseline_coverage("training_code_beams2d", prompts, 2)
+        assert ok is False
+        out = capsys.readouterr().out
+        # The message must name the cell AND the exact file to create.
+        assert "no_such_algo" in out
+        assert "no_such_algo_seed3_metrics.csv" in out
+
+    def test_only_checks_the_cells_actually_being_run(self, ea):
+        """n_eval caps the run, so a missing baseline beyond it must not abort."""
+        prompts = self._prompts(("cgan_cnn_2d", 1), ("no_such_algo", 3))
+        assert (
+            ea._preflight_baseline_coverage("training_code_beams2d", prompts, 1) is True
+        )
+
+    def test_non_training_code_problems_are_skipped(self, ea):
+        """Only training_code_* grades model_quality against a per-seed baseline."""
+        assert ea._preflight_baseline_coverage("beams2d", self._prompts(), 0) is True
+
+    def test_a_prompt_without_conditions_is_reported_not_crashed(self, ea, capsys):
+        """The scorer resolves None here and marks the trial unscorable, so the
+        preflight must catch it rather than substituting a CLI default and
+        green-lighting the grid."""
+        ok = ea._preflight_baseline_coverage("training_code_beams2d", [{}], 1)
+        assert ok is False
+        out = capsys.readouterr().out
+        assert "conditions" in out
+        # Must NOT invent an unactionable path from the missing values.
+        assert "seedNone" not in out
+
+    def test_a_non_numeric_seed_is_reported_not_crashed(self, ea, capsys):
+        """baseline_mmd tolerates a malformed seed by returning None; the preflight
+        must not turn that into a traceback while sorting."""
+        prompts = self._prompts(("cgan_cnn_2d", "not-a-number"))
+        assert (
+            ea._preflight_baseline_coverage("training_code_beams2d", prompts, 1)
+            is False
+        )
+        assert "not-a-number" in capsys.readouterr().out

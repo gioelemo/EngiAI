@@ -654,3 +654,53 @@ def test_display_suggested_prompts_with_suggestions():
 
     mock_st.markdown.assert_called()
     mock_st.columns.assert_called()
+
+
+# ============================================================================
+# AUDIO PLAYBACK TESTS
+# ============================================================================
+
+
+def _audio_message(**audio) -> dict:
+    """An assistant message carrying one base64 audio attachment."""
+    return {"role": "assistant", "content": "hi", "audio": {"data": "QUJD", **audio}}
+
+
+@pytest.mark.unit
+def test_display_audio_defaults_to_mpeg_for_legacy_messages():
+    """Messages stored before the format field existed must still play."""
+    from src.ui.message_processing import _display_audio
+
+    mock_st = MagicMock()
+    mock_st.session_state = MagicMock()
+    mock_st.session_state.get.return_value = []
+
+    with patch("src.ui.message_processing.st", mock_st):
+        _display_audio(_audio_message(), 0)
+
+    assert mock_st.audio.call_args.kwargs["format"] == "audio/mpeg"
+
+
+@pytest.mark.unit
+def test_display_audio_uses_the_wav_mime_for_gemini_audio():
+    """Gemini output is WAV, so the browser must not be told it is MP3."""
+    from src.ui.message_processing import _display_audio
+
+    mock_st = MagicMock()
+    mock_st.session_state = MagicMock()
+    mock_st.session_state.get.return_value = []
+
+    with patch("src.ui.message_processing.st", mock_st):
+        _display_audio(_audio_message(format="wav"), 0)
+
+    assert mock_st.audio.call_args.kwargs["format"] == "audio/wav"
+
+
+@pytest.mark.unit
+def test_audio_mime_types_covers_every_registry_format():
+    """A provider whose audio_format has no mapping would produce broken audio."""
+    from src.ui.message_processing import AUDIO_MIME_TYPES
+    from src.ui.voices import PROVIDERS
+
+    for spec in PROVIDERS.values():
+        assert spec.audio_format in AUDIO_MIME_TYPES

@@ -64,7 +64,7 @@ src/
 │   ├── settings.py             # Settings UI
 │   ├── streaming.py            # Streaming response handlers
 │   ├── streamlit_app.py        # Main Streamlit entry point
-│   ├── voices.py               # Voice input/output (ElevenLabs/OpenAI)
+│   ├── voices.py               # Voice provider registry (ElevenLabs/OpenAI/Google)
 │   └── wandb_report.py         # W&B report embedding
 │
 ├── utils/                      # Utility functions
@@ -169,7 +169,7 @@ Web-based user interfaces for interacting with the agent system.
   - `confirmation_handler.py` — human-in-the-loop tool-call confirmation
   - `database.py` — SQLite/PostgreSQL persistence helpers
   - `file_processing.py`, `media_display.py`, `pdf_export.py` — uploads, STL/image rendering, PDF export
-  - `voices.py` — speech-to-text and text-to-speech (ElevenLabs / OpenAI)
+  - `voices.py` — voice provider registry for speech-to-text and text-to-speech (ElevenLabs / OpenAI / Google Gemini)
   - `wandb_report.py` — W&B training report embedding
 
 **Running the UI:**

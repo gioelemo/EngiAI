@@ -43,7 +43,13 @@ repos:
           # agent_outputs/ contains LLM-generated training scripts and
           # raw API responses; excluded since codespell can't reason
           # about non-English tokens or LLM artifacts.
-          - --skip=*.ipynb,*.lock,*/agent_outputs/*
+          #
+          # developing-with-streamlit/ is vendored verbatim from the installed
+          # streamlit package. We do not own the text, so fixing a "typo" there
+          # would only create drift -- and its example apps carry things like
+          # the ticker ACN that codespell reads as a misspelling. Re-vendoring
+          # on a streamlit upgrade would otherwise reintroduce the failure.
+          - --skip=*.ipynb,*.lock,*/agent_outputs/*,*/developing-with-streamlit/*
           - --ignore-words-list=ot,sade,vermillion,iterm,whit,multline
   - repo: https://gitlab.ethz.ch/sis/tools/conventional-commit-lint
     rev: 0.9.0

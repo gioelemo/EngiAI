@@ -44,7 +44,7 @@ def test_baseline_mmd_reads_committed_beams2d_baseline():
 
 @pytest.mark.unit
 def test_baseline_mmd_missing_baseline_is_none():
-    """A (problem, algorithm, seed) with no committed CSV -> None (ungraded fallback).
+    """A (problem, algorithm, seed) with no committed CSV -> None (trial UNSCORABLE).
 
     photonics2d now ships cgan_cnn_2d seeds 1-5, so probe genuinely-absent cells:
     a seed past the committed range, and the diffusion algorithm photonics doesn't
@@ -197,6 +197,14 @@ _FULL_TOOL_CALLS = [
 
 
 def _score(messages=None, tool_calls_info=None):
+    """Score a trace against a REAL committed baseline.
+
+    ``conditions`` names (cgan_cnn_2d, seed 4) deliberately: that baseline's MMD is
+    0.588 against the fixture's agent MMD of 0.18, so a clean trace grades to a
+    genuine clipped 1.0. Before #394 these tests reached 1.0 through the ungraded
+    fallback instead -- they passed without a baseline existing at all, which is
+    precisely the hole being closed, so they were not testing what they appeared to.
+    """
     return score_training_code(
         {
             "messages": messages or [],
@@ -204,7 +212,10 @@ def _score(messages=None, tool_calls_info=None):
             "response": "",
         },
         target={},
-        metadata={"example_id": 0},
+        metadata={
+            "example_id": 0,
+            "conditions": {"seed": 4, "algorithm": "cgan_cnn_2d"},
+        },
     )
 
 
@@ -392,10 +403,17 @@ def test_each_dimension_contributes_only_its_weight():
     down further in the dedicated gate tests below.
     """
     # evaluate_model success + a completed full run -> 0.55 (model) + 0.10 (job).
+    # The MMD is required, not decoration: since #394 an eval without one is
+    # UNSCORABLE rather than worth full marks, so a metrics dict of {"IOG": 0.4}
+    # would null the composite instead of crediting model_quality's weight. 0.18
+    # against seed 4's 0.588 baseline clips to a graded 1.0, so the dimension still
+    # contributes exactly its weight.
     eval_and_job = [
         _tool_msg("submit_slurm_job", {"status": "success", "job_id": "7"}),
         _tool_msg("monitor_job_until_complete", {"status": "completed", "job_id": "7"}),
-        _tool_msg("evaluate_model", {"success": True, "metrics": {"IOG": 0.4}}),
+        _tool_msg(
+            "evaluate_model", {"success": True, "metrics": {"IOG": 0.4, "MMD": 0.18}}
+        ),
     ]
     eval_and_job_calls = [
         {
@@ -1003,24 +1021,75 @@ def test_model_quality_graded_caps_when_beating_baseline():
 
 
 @pytest.mark.unit
-def test_model_quality_ungraded_without_committed_baseline():
-    """No baseline CSV for the (algorithm, seed) -> fall back to the liveness
-    value (1.0) and record graded=False, baseline_mmd=None."""
+def test_model_quality_unscorable_without_committed_baseline():
+    """No baseline CSV for the (algorithm, seed) -> UNSCORABLE, not full marks.
+
+    This inverts the pre-#394 behaviour deliberately. The old fallback returned
+    1.0, making an uncalibrated model indistinguishable from one that matched the
+    reference while collecting the full 0.55 weight. The composite goes null with
+    it: 55% of the weight has no value, so there is no honest number to report.
+    """
     r = _score_calibrated(_BASELINE_MMD_SEED3, algorithm="no_such_algo")
-    assert r["model_quality_score"] == pytest.approx(1.0)
+    assert r["model_quality_score"] is None
+    assert r["training_code_score"] is None
+    assert r["model_quality_unscorable_reason"] == "no_committed_baseline"
+    # Liveness is unchanged -- a model WAS produced, which is what resolved_at_n
+    # measures. Only the graded quality dimension is undefined.
     assert r["model_quality_passed"] is True
     assert r["model_quality_graded"] is False
     assert r["baseline_mmd"] is None
 
 
 @pytest.mark.unit
-def test_model_quality_ungraded_when_eval_has_no_mmd():
-    """A produced model whose eval reported no MMD can't be graded -> liveness
-    fallback (1.0), graded=False, even with a baseline available."""
+def test_model_quality_unscorable_when_eval_has_no_mmd():
+    """A produced model whose eval reported no MMD is UNSCORABLE for a DIFFERENT
+    reason than a missing baseline -- the two need different follow-ups."""
     r = _score_calibrated(None)  # metrics = {"IOG": 0.42} only
     assert r["model_quality_passed"] is True  # non-empty metrics -> produced
-    assert r["model_quality_score"] == pytest.approx(1.0)
+    assert r["model_quality_score"] is None
+    assert r["training_code_score"] is None
+    assert r["model_quality_unscorable_reason"] == "eval_reported_no_mmd"
     assert r["model_quality_graded"] is False
+
+
+@pytest.mark.unit
+def test_model_quality_unscorable_keeps_the_other_dimensions(monkeypatch):
+    """An unscorable trial stays diagnosable: the five other sub-scores survive, so
+    it can be rescored once a baseline lands instead of being re-run."""
+    monkeypatch.delenv("ENGIAI_ALLOW_UNGRADED_QUALITY", raising=False)
+    r = _score_calibrated(_BASELINE_MMD_SEED3, algorithm="no_such_algo")
+    assert r["training_code_score"] is None
+    for dim in (
+        "code_quality_score",
+        "job_completion_score",
+        "dryrun_score",
+        "syntax_score",
+        "slurm_accepted_score",
+    ):
+        assert r[dim] == pytest.approx(1.0), dim
+
+
+@pytest.mark.unit
+def test_ungraded_escape_hatch_restores_liveness_value(monkeypatch):
+    """ENGIAI_ALLOW_UNGRADED_QUALITY=1 brings back the old 1.0 for smoke runs.
+
+    It stays off by default so it cannot reach a published number, but the reason
+    is still recorded -- an opted-in run is still identifiable as uncalibrated.
+    """
+    monkeypatch.setenv("ENGIAI_ALLOW_UNGRADED_QUALITY", "1")
+    r = _score_calibrated(_BASELINE_MMD_SEED3, algorithm="no_such_algo")
+    assert r["model_quality_score"] == pytest.approx(1.0)
+    assert r["training_code_score"] == pytest.approx(1.0)
+    assert r["model_quality_graded"] is False
+    assert r["model_quality_unscorable_reason"] == "no_committed_baseline"
+
+
+@pytest.mark.unit
+def test_ungraded_escape_hatch_is_off_by_default(monkeypatch):
+    """The default must fail closed -- this is the regression that started it."""
+    monkeypatch.delenv("ENGIAI_ALLOW_UNGRADED_QUALITY", raising=False)
+    r = _score_calibrated(_BASELINE_MMD_SEED3, algorithm="no_such_algo")
+    assert r["model_quality_score"] is None
 
 
 @pytest.mark.unit

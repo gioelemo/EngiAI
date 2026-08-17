@@ -6,8 +6,17 @@ training-code scorer
 (`benchmarks/shared/scorers/training_code_scorer.py::_baseline_mmd`) reads the
 `mmd` column of the file for the trial's `(algorithm, seed)` from THIS directory
 and grades `model_quality = clip(baseline_mmd / agent_mmd, 0, 1)`. A missing file
-makes that trial fall back to the ungraded liveness score, so every graded seed
-needs its file present here.
+makes that trial **UNSCORABLE** -- `model_quality_score` and
+`training_code_score` both `None`, reason `no_committed_baseline` -- so every
+graded seed needs its file present here.
+
+`evaluate_agent.py` preflights this before a run and aborts on a gap, and the
+plot/table scripts refuse to average a cell containing an unscorable trial. To
+score a run that legitimately has no baseline (a smoke test), set
+`ENGIAI_ALLOW_UNGRADED_QUALITY=1`; it restores the old ungraded 1.0 and must not
+be used for a published number. Committing a missing baseline and rescoring is
+the real fix -- scoring is pure over the recorded messages, so no re-run is
+needed.
 
 Photonics runs the **cGAN algorithm only** (`cgan_cnn_2d`); there is no diffusion
 baseline here (unlike `training_code_beams2d`).
