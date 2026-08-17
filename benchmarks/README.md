@@ -282,9 +282,13 @@ slurm_accepted 0.05.
 
 `model_quality` is **graded, not binary**: `clip(baseline_mmd / agent_mmd, 0, 1)`
 against the committed per-seed engiopt baseline, so matching or beating the
-reference scores 1.0. With no baseline committed for that `(algorithm, seed)` it
-falls back to an ungraded liveness value and records
-`model_quality_graded=False`.
+reference scores 1.0. With no baseline committed for that `(algorithm, seed)` --
+or an eval that reported no usable MMD -- the trial is **UNSCORABLE**:
+`model_quality_score` and `training_code_score` are both `None`, with the cause in
+`model_quality_unscorable_reason`. Not 1.0 (full marks for an uncalibrated model)
+and not 0.0 (a missing baseline is a harness gap, not an agent failure) -- `None`
+keeps the trial rescorable. `evaluate_agent.py` preflights baseline coverage
+before a run, and the plot/table scripts refuse to average such a cell.
 
 Difficulty is a tier ladder (`--style t2-terse` … `t6v2-verbose`), each tier
 blanking more of the reference file; the `t6v2` tiers supply no template at all
