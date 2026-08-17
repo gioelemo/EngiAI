@@ -83,8 +83,11 @@ TRAINING_CODE_OUTPUT_FIELDS = [
     "slurm_accepted_score",
     "model_quality_passed",
     # model_quality calibration provenance: whether the score was graded vs the
-    # per-seed baseline (else the liveness fallback) and which baseline MMD keyed it.
+    # per-seed baseline, why it could not be when it was not, and which baseline MMD
+    # keyed it. An ungradable trial carries a null model_quality_score AND a null
+    # training_code_score -- the reason column is what makes that null diagnosable.
     "model_quality_graded",
+    "model_quality_unscorable_reason",
     "baseline_mmd",
     "code_quality_passed",
     "job_completed",
