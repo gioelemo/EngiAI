@@ -141,6 +141,12 @@ exclude = [
     # from it. Static content, not project code.
     "benchmarks/problems/training_code_beams2d/templates",
     "benchmarks/problems/training_code_photonics2d/templates",
+    # Agent skill vendored verbatim from the installed streamlit package,
+    # including its example apps. Upstream's code, written to upstream's style,
+    # so linting it here would only mean editing files we do not own and
+    # re-breaking on the next re-vendor.
+    ".claude/skills/developing-with-streamlit",
+    ".agents",
 ]
 
 # Same as Black.
