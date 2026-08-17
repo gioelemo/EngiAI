@@ -101,11 +101,12 @@ DATABASE_URL=sqlite:///data/conversations.db
 
 ### Voice Integration
 
-The assistant supports voice interaction (speech-to-text and text-to-speech) using two providers:
+The assistant supports voice interaction (speech-to-text and text-to-speech) using three providers:
 
 ```bash
 # Voice Provider Selection
-VOICE_PROVIDER=elevenlabs  # Options: "elevenlabs" or "openai"
+# An unrecognised value falls back to "elevenlabs" with a warning.
+VOICE_PROVIDER=elevenlabs  # Options: "elevenlabs", "openai" or "google"
 
 # ElevenLabs Configuration (default provider)
 ELEVENLABS_API_KEY=your-elevenlabs-api-key
@@ -115,9 +116,13 @@ ELEVENLABS_DEFAULT_VOICE=George
 ELEVENLABS_VOICES=Rachel:21m00Tcm4TlvDq8ikWAM,Domi:AZnzlk1XvdvUeBnXmlld,Bella:EXAVITQu4vr4xnSDxMaL,Antoni:ErXwobaYiN019PkySvjV,Josh:TxGEqnHWrfWFTfGW9XjX,George:JBFqnCBsd6RMkjVDRZzb
 
 # OpenAI Voice Configuration (alternative provider)
-OPENAI_TTS_MODEL=tts-1      # Options: "tts-1" (standard) or "tts-1-hd" (high quality)
-OPENAI_TTS_VOICE=alloy      # Options: alloy, echo, fable, onyx, nova, shimmer
-OPENAI_STT_MODEL=whisper-1  # OpenAI Whisper for speech-to-text
+OPENAI_TTS_MODEL=gpt-4o-mini-tts  # Options: "gpt-4o-mini-tts", "tts-1", "tts-1-hd"
+OPENAI_TTS_VOICE=alloy            # See the voice/model note below
+OPENAI_STT_MODEL=whisper-1        # OpenAI Whisper for speech-to-text
+
+# Google Gemini Voice Configuration (text-to-speech only, uses GOOGLE_API_KEY)
+GOOGLE_TTS_MODEL=gemini-3.1-flash-tts-preview
+GOOGLE_TTS_VOICE=Kore
 ```
 
 **Voice Provider Options:**
@@ -130,15 +135,38 @@ OPENAI_STT_MODEL=whisper-1  # OpenAI Whisper for speech-to-text
 
 **OpenAI** (Good for simplicity):
 - Uses OpenAI Whisper for accurate speech-to-text
-- Two quality levels for TTS:
-  - `tts-1`: Standard quality, faster, cheaper
-  - `tts-1-hd`: High definition quality
-- 6 voice options: alloy, echo, fable, onyx, nova, shimmer
+- Three TTS models:
+  - `gpt-4o-mini-tts`: the default, and the only model that accepts every voice
+  - `tts-1`: standard quality, faster, cheaper
+  - `tts-1-hd`: high definition quality
+- 13 voices: alloy, ash, coral, echo, fable, nova, onyx, sage and shimmer work
+  everywhere; **ballad, verse, marin and cedar are `gpt-4o-mini-tts` only** and
+  are rejected by `tts-1`/`tts-1-hd`. The Settings page narrows the voice list
+  to match the selected model.
 - Requires OpenAI API key (same as `OPENAI_API_KEY`)
+
+**Google Gemini** (text-to-speech only):
+- Reuses `GOOGLE_API_KEY` — no separate credential or GCP project needed
+- 30 prebuilt voices (Zephyr, Puck, Charon, Kore, Fenrir, Leda, Orus, Aoede, …)
+- **No speech-to-text.** Selecting Google for voice output leaves microphone
+  input to OpenAI Whisper, or ElevenLabs when no OpenAI key is configured. The
+  Settings page and the chat input both say which provider will transcribe.
+- Default model is `gemini-3.1-flash-tts-preview` for a measured reason: the 2.5
+  models return an empty response most of the time on short inputs (1 success in
+  5 for `gemini-2.5-flash-preview-tts`, against 5/5 for 3.1-flash), and short
+  assistant replies are common.
+- Gemini returns raw PCM, which the app wraps in a WAV container. WAV is roughly
+  three times the size of MP3 and audio is stored base64-encoded in the message
+  history, so long replies are truncated (see below).
+
+**Input length:** each provider rejects over-long input outright rather than
+truncating it, so the app truncates first — at a sentence boundary — and shows a
+caption saying how much was read. The caps are 4096 characters for OpenAI, 5000
+for ElevenLabs and 8000 for Google.
 
 **Usage:**
 - Select provider in Settings UI (⚙️ Settings > Voice Interaction)
-- Provider and voice selection persist per conversation
+- Provider, voice and per-provider TTS model persist per conversation
 - Switch providers anytime without losing conversation history
 
 ### Document Processing Variables
