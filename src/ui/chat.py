@@ -23,6 +23,12 @@ from src.ui.streamlit_app import (  # noqa: E402
     process_user_input,
     render_job_monitor_compact,
 )
+from src.ui.voices import (  # noqa: E402
+    PROVIDERS,
+    configured_providers,
+    get_provider,
+    resolve_stt_provider,
+)
 
 # Sentinel for "no export has been processed yet". A plain None cannot serve:
 # a legacy 0.1.x empty export normalizes to exported_at=None, which would
@@ -311,6 +317,18 @@ def render() -> None:
             accept_audio=accept_audio,
             audio_sample_rate=44100,  # Higher quality for better transcription (ElevenLabs recommended)
         )
+
+        # The voice provider is not necessarily the one that transcribes --
+        # Google Gemini is wired up for output only -- so say which one will.
+        if accept_audio:
+            spec = get_provider(st.session_state.get("voice_provider"))
+            if not spec.supports_stt:
+                stt = resolve_stt_provider(spec.key, configured_providers())
+                st.caption(
+                    f"🎤 Transcription uses {PROVIDERS[stt].display_name}"
+                    if stt
+                    else "🎤 No speech-to-text provider configured — type instead."
+                )
 
         # Determine what to process: canvas export > pending suggestion > chat input
         input_to_process = pending_canvas_input or pending_suggestion or message

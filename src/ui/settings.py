@@ -28,6 +28,7 @@ from src.tools.hpc import (  # noqa: E402
 )
 from src.ui.database import DatabaseManager  # noqa: E402
 from src.ui.pdf_export import create_pdf_from_conversation  # noqa: E402
+from src.ui.voices import voice_setting_defaults  # noqa: E402
 from src.utils.api_usage import (  # noqa: E402
     USAGE_THRESHOLD_CRITICAL,
     USAGE_THRESHOLD_WARNING,
@@ -123,12 +124,11 @@ def _load_settings_from_db() -> None:
         "slurm_wandb_project": "engiopt",
         "hf_home_remote": "$SCRATCH/models",
         "hf_datasets_cache_remote": "$SCRATCH/datasets",
-        # Voice interaction settings
-        "voice_enabled": False,
-        "voice_auto_play": True,
-        "voice_selected": "George",
-        "voice_input_enabled": True,
-        "voice_output_enabled": True,
+        # Voice interaction settings. Shared with
+        # streamlit_app._initialize_stl_settings so the two loaders cannot
+        # drift -- this copy used to omit voice_provider entirely and hardcode
+        # an ElevenLabs voice name as the default.
+        **voice_setting_defaults(),
     }
 
     # Load settings from database or use defaults
@@ -449,128 +449,168 @@ def _render_stl_quick_settings() -> None:
             _save_setting_to_db("stl_auto_rotate", stl_auto_rotate)
 
 
-def _render_voice_settings_card() -> None:
-    """Render voice interaction settings for card layout."""
+def _render_voice_provider_controls() -> None:
+    """Render the provider radio, the TTS-model and voice pickers, and the STT note.
+
+    Split out of ``_render_voice_settings_card`` only to keep each function
+    under the branch and statement limits.
+    """
     from src.ui.voices import (  # noqa: PLC0415
-        ELEVENLABS_DEFAULT_VOICE,
-        ELEVENLABS_VOICE_IDS,
-        OPENAI_TTS_VOICE,
-        OPENAI_TTS_VOICES,
+        PROVIDERS,
         VOICE_PROVIDER,
+        configured_providers,
+        resolve_provider,
+        resolve_stt_provider,
+        resolve_tts_model,
+        voices_for,
     )
 
+    # Voice provider selection (top level). Options come from the registry, so
+    # adding a provider needs no change here.
+    st.markdown("**Voice Provider**")
+    provider_keys = list(PROVIDERS)
+    provider_labels = [PROVIDERS[key].display_name for key in provider_keys]
+    current_provider = resolve_provider(
+        st.session_state.get("voice_provider", VOICE_PROVIDER)
+    )
+
+    selected_label = st.radio(
+        "Select voice provider",
+        options=provider_labels,
+        index=provider_keys.index(current_provider),
+        horizontal=True,
+        help="Choose the provider used for voice services",
+        key="voice_provider_card_widget",
+        label_visibility="collapsed",
+    )
+    selected_provider = provider_keys[provider_labels.index(selected_label)]
+    spec = PROVIDERS[selected_provider]
+
+    if selected_provider != current_provider:
+        _save_setting_to_db("voice_provider", selected_provider)
+        # A voice name from the previous provider means nothing to this one.
+        _save_setting_to_db("voice_selected", spec.default_voice)
+
+    # TTS model, where the provider offers a choice. ElevenLabs takes its model
+    # from the environment, so it renders no selectbox.
+    selected_model = resolve_tts_model(
+        selected_provider, st.session_state.get(spec.model_setting_key)
+    )
+    if len(spec.tts_models) > 1:
+        model_options = list(spec.tts_models)
+        selected_model = st.selectbox(
+            "TTS Model",
+            options=model_options,
+            index=model_options.index(selected_model),
+            help=f"Model used for {spec.display_name} speech synthesis",
+            key=f"voice_model_{selected_provider}_card_widget",
+        )
+        if selected_model != st.session_state.get(spec.model_setting_key):
+            _save_setting_to_db(spec.model_setting_key, selected_model)
+
+    # Voice selection. The list narrows with the model: OpenAI's ballad, verse,
+    # marin and cedar are rejected by tts-1/tts-1-hd.
+    voice_options = voices_for(selected_provider, selected_model)
+    voice_widget_key = f"voice_selected_{selected_provider}_card_widget"
+    # Streamlit raises if a widget's persisted value is no longer among its
+    # options, which is exactly what narrowing the model does. Drop it first.
+    if (
+        voice_widget_key in st.session_state
+        and st.session_state[voice_widget_key] not in voice_options
+    ):
+        del st.session_state[voice_widget_key]
+
+    current_voice = st.session_state.get("voice_selected", spec.default_voice)
+    if current_voice not in voice_options:
+        current_voice = (
+            spec.default_voice
+            if spec.default_voice in voice_options
+            else voice_options[0]
+        )
+
+    selected_voice = st.selectbox(
+        "Assistant Voice",
+        options=voice_options,
+        index=voice_options.index(current_voice),
+        help=f"Choose the {spec.display_name} voice for AI responses",
+        key=voice_widget_key,
+    )
+    if selected_voice != st.session_state.get("voice_selected"):
+        _save_setting_to_db("voice_selected", selected_voice)
+
+    # Say so when the provider cannot transcribe, rather than letting the
+    # microphone quietly do nothing.
+    if not spec.supports_stt:
+        fallback = resolve_stt_provider(selected_provider, configured_providers())
+        if fallback:
+            st.info(
+                f"{spec.display_name} is used for speech **output** only. "
+                f"Microphone input will be transcribed by "
+                f"{PROVIDERS[fallback].display_name}."
+            )
+        else:
+            st.warning(
+                f"{spec.display_name} is used for speech **output** only, and no "
+                "speech-to-text provider is configured. Set `OPENAI_API_KEY` or "
+                "`ELEVENLABS_API_KEY` to enable microphone input."
+            )
+
+
+def _render_voice_settings_card() -> None:
+    """Render voice interaction settings for card layout."""
     # Voice enabled toggle
     voice_enabled = st.checkbox(
         "Enable voice features",
         value=st.session_state.get("voice_enabled", False),
-        help="Enable voice input (STT) and output (TTS) using ElevenLabs or OpenAI",
+        help=(
+            "Enable voice input (STT) and output (TTS) using ElevenLabs, "
+            "OpenAI or Google Gemini"
+        ),
         key="voice_enabled_card_widget",
     )
     if voice_enabled != st.session_state.get("voice_enabled"):
         _save_setting_to_db("voice_enabled", voice_enabled)
 
-    if voice_enabled:
-        # Voice provider selection (top level)
-        st.markdown("**Voice Provider**")
-        provider_options = ["ElevenLabs", "OpenAI"]
-        current_provider = st.session_state.get("voice_provider", VOICE_PROVIDER)
-        # Map internal format to display format
-        provider_display = (
-            "ElevenLabs" if current_provider.lower() == "elevenlabs" else "OpenAI"
-        )
-
-        selected_provider_display = st.radio(
-            "Select voice provider",
-            options=provider_options,
-            index=provider_options.index(provider_display),
-            horizontal=True,
-            help="Choose between ElevenLabs or OpenAI for voice services",
-            key="voice_provider_card_widget",
-            label_visibility="collapsed",
-        )
-
-        # Convert display format back to internal format
-        selected_provider = selected_provider_display.lower()
-        if (
-            selected_provider
-            != st.session_state.get("voice_provider", VOICE_PROVIDER).lower()
-        ):
-            _save_setting_to_db("voice_provider", selected_provider)
-            # Reset voice selection when provider changes
-            if selected_provider == "openai":
-                _save_setting_to_db("voice_selected", OPENAI_TTS_VOICE)
-            else:
-                _save_setting_to_db("voice_selected", ELEVENLABS_DEFAULT_VOICE)
-
-        # Voice selection (based on provider)
-        if selected_provider == "openai":
-            # OpenAI voices
-            selected_voice = st.selectbox(
-                "Assistant Voice",
-                options=OPENAI_TTS_VOICES,
-                index=OPENAI_TTS_VOICES.index(
-                    st.session_state.get("voice_selected", OPENAI_TTS_VOICE)
-                    if st.session_state.get("voice_selected", OPENAI_TTS_VOICE)
-                    in OPENAI_TTS_VOICES
-                    else OPENAI_TTS_VOICE
-                ),
-                help="Choose the OpenAI voice for AI responses",
-                key="voice_selected_openai_card_widget",
-            )
-        else:
-            # ElevenLabs voices
-            selected_voice = st.selectbox(
-                "Assistant Voice",
-                options=list(ELEVENLABS_VOICE_IDS.keys()),
-                index=list(ELEVENLABS_VOICE_IDS.keys()).index(
-                    st.session_state.get("voice_selected", ELEVENLABS_DEFAULT_VOICE)
-                    if st.session_state.get("voice_selected", ELEVENLABS_DEFAULT_VOICE)
-                    in ELEVENLABS_VOICE_IDS
-                    else ELEVENLABS_DEFAULT_VOICE
-                ),
-                help="Choose the ElevenLabs voice for AI responses",
-                key="voice_selected_elevenlabs_card_widget",
-            )
-
-        if selected_voice != st.session_state.get("voice_selected"):
-            _save_setting_to_db("voice_selected", selected_voice)
-
-        st.markdown("**Options**")
-        col1, col2 = st.columns(2)
-
-        with col1:
-            # Voice input toggle
-            voice_input = st.checkbox(
-                "Enable microphone input",
-                value=st.session_state.get("voice_input_enabled", True),
-                help="Allow sending voice messages via microphone (Speech-to-Text)",
-                key="voice_input_card_widget",
-            )
-            if voice_input != st.session_state.get("voice_input_enabled"):
-                _save_setting_to_db("voice_input_enabled", voice_input)
-
-            # Voice output toggle
-            voice_output = st.checkbox(
-                "Enable voice responses",
-                value=st.session_state.get("voice_output_enabled", True),
-                help="Generate audio for AI responses (Text-to-Speech)",
-                key="voice_output_card_widget",
-            )
-            if voice_output != st.session_state.get("voice_output_enabled"):
-                _save_setting_to_db("voice_output_enabled", voice_output)
-
-        with col2:
-            # Auto-play toggle
-            auto_play = st.checkbox(
-                "Auto-play responses",
-                value=st.session_state.get("voice_auto_play", True),
-                help="Automatically play audio when assistant responds",
-                key="voice_auto_play_card_widget",
-            )
-            if auto_play != st.session_state.get("voice_auto_play"):
-                _save_setting_to_db("voice_auto_play", auto_play)
-    else:
+    if not voice_enabled:
         st.info("Enable voice features to access voice settings")
+        return
+
+    _render_voice_provider_controls()
+
+    st.markdown("**Options**")
+    col1, col2 = st.columns(2)
+
+    with col1:
+        # Voice input toggle
+        voice_input = st.checkbox(
+            "Enable microphone input",
+            value=st.session_state.get("voice_input_enabled", True),
+            help="Allow sending voice messages via microphone (Speech-to-Text)",
+            key="voice_input_card_widget",
+        )
+        if voice_input != st.session_state.get("voice_input_enabled"):
+            _save_setting_to_db("voice_input_enabled", voice_input)
+
+        # Voice output toggle
+        voice_output = st.checkbox(
+            "Enable voice responses",
+            value=st.session_state.get("voice_output_enabled", True),
+            help="Generate audio for AI responses (Text-to-Speech)",
+            key="voice_output_card_widget",
+        )
+        if voice_output != st.session_state.get("voice_output_enabled"):
+            _save_setting_to_db("voice_output_enabled", voice_output)
+
+    with col2:
+        # Auto-play toggle
+        auto_play = st.checkbox(
+            "Auto-play responses",
+            value=st.session_state.get("voice_auto_play", True),
+            help="Automatically play audio when assistant responds",
+            key="voice_auto_play_card_widget",
+        )
+        if auto_play != st.session_state.get("voice_auto_play"):
+            _save_setting_to_db("voice_auto_play", auto_play)
 
 
 def _render_media_quick_settings() -> None:

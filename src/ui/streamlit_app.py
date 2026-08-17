@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -70,15 +71,22 @@ from src.ui.message_processing import (  # noqa: E402
     format_and_display_messages,
 )
 from src.ui.voices import (  # noqa: E402
-    DEFAULT_VOICE,
+    ELEVENLABS_STT_MODEL,
+    ELEVENLABS_TTS_MODEL,
+    GOOGLE_TTS_ATTEMPTS,
+    GOOGLE_TTS_INSTRUCTION,
     OPENAI_STT_MODEL,
-    OPENAI_TTS_MODEL,
-    OPENAI_TTS_VOICE,
-    OPENAI_TTS_VOICES,
-    STT_MODEL,
-    TTS_MODEL,
-    VOICE_IDS,
+    PROVIDERS,
     VOICE_PROVIDER,
+    configured_providers,
+    parse_pcm_mime,
+    pcm_to_wav,
+    resolve_provider,
+    resolve_stt_provider,
+    resolve_tts_model,
+    resolve_voice,
+    truncate_for_tts,
+    voice_setting_defaults,
 )
 from src.utils.api_usage import (  # noqa: E402
     UNLIMITED_LIMIT_VALUE,
@@ -130,13 +138,9 @@ def _initialize_stl_settings() -> None:
         "slurm_wandb_project": "engiopt",
         "hf_home_remote": "$SCRATCH/models",
         "hf_datasets_cache_remote": "$SCRATCH/datasets",
-        # Voice interaction settings
-        "voice_enabled": False,
-        "voice_provider": VOICE_PROVIDER,  # "elevenlabs" or "openai"
-        "voice_auto_play": True,
-        "voice_selected": DEFAULT_VOICE,  # Default voice name (provider-dependent)
-        "voice_input_enabled": True,
-        "voice_output_enabled": True,
+        # Voice interaction settings. Shared with settings._load_settings_from_db
+        # so the two loaders cannot drift apart.
+        **voice_setting_defaults(),
     }
 
     # Load from database or use defaults
@@ -173,21 +177,25 @@ def initialize_session_state() -> None:
     # Initialize STL viewer settings
     _initialize_stl_settings()
 
-    # Initialize ElevenLabs client for voice features
+    # Voice clients. These go through is_api_key_configured rather than a bare
+    # truthiness check so a placeholder such as OPENAI_API_KEY=replace-me does
+    # not build a live client that then 401s on every message.
     if "elevenlabs_client" not in st.session_state:
         api_key = os.getenv("ELEVENLABS_API_KEY")
-        if api_key:
-            st.session_state.elevenlabs_client = ElevenLabs(api_key=api_key)
-        else:
-            st.session_state.elevenlabs_client = None
+        st.session_state.elevenlabs_client = (
+            ElevenLabs(api_key=api_key) if is_api_key_configured(api_key) else None
+        )
 
-    # Initialize OpenAI client for voice features
     if "openai_client" not in st.session_state:
         api_key = os.getenv("OPENAI_API_KEY")
-        if api_key:
-            st.session_state.openai_client = OpenAI(api_key=api_key)
-        else:
-            st.session_state.openai_client = None
+        st.session_state.openai_client = (
+            OpenAI(api_key=api_key) if is_api_key_configured(api_key) else None
+        )
+
+    # The Gemini client is built lazily by _get_google_client(): importing
+    # google.genai costs ~0.7s and nothing else in this app imports it, so an
+    # app opened without using voice output should not pay for it.
+    st.session_state.setdefault("google_client", None)
 
 
 def transcribe_audio_openai(audio_data) -> str | None:
@@ -328,7 +336,7 @@ def transcribe_audio_elevenlabs(audio_data) -> str | None:
         # - Non-standard WAV formats
         transcription = st.session_state.elevenlabs_client.speech_to_text.convert(
             file=audio_data,
-            model_id=STT_MODEL,
+            model_id=ELEVENLABS_STT_MODEL,
         )
 
         # Log the transcription result for debugging
@@ -373,8 +381,19 @@ def transcribe_audio_elevenlabs(audio_data) -> str | None:
         return transcription.text
 
 
+_STT_FUNCS: dict[str, Callable[[Any], str | None]] = {
+    "openai": transcribe_audio_openai,
+    "elevenlabs": transcribe_audio_elevenlabs,
+}
+
+
 def transcribe_audio(audio_data) -> str | None:
-    """Transcribe audio using the configured voice provider (ElevenLabs or OpenAI).
+    """Transcribe audio, falling back when the voice provider has no STT.
+
+    Google Gemini is wired up for speech *output* only, so selecting it must
+    not route recordings into the ElevenLabs branch with a client that is very
+    likely None. ``resolve_stt_provider`` picks the first configured fallback
+    (OpenAI Whisper, then ElevenLabs) instead.
 
     Args:
         audio_data: Audio file object (UploadedFile from Streamlit) or bytes
@@ -382,35 +401,54 @@ def transcribe_audio(audio_data) -> str | None:
     Returns:
         Transcribed text or None if failed
     """
-    # Get voice provider from session state, fallback to env variable
-    provider = st.session_state.get("voice_provider", VOICE_PROVIDER).lower()
+    provider = resolve_provider(st.session_state.get("voice_provider", VOICE_PROVIDER))
+    stt_provider = resolve_stt_provider(provider, configured_providers())
 
-    logger.info(f"Using voice provider for STT: {provider}")
+    if stt_provider is None:
+        logger.warning(
+            "No speech-to-text provider configured (voice provider: %s)", provider
+        )
+        st.warning(
+            f"⚠️ **Voice input unavailable.** {PROVIDERS[provider].display_name} "
+            "does not provide speech-to-text and no fallback is configured. "
+            "Set `OPENAI_API_KEY` or `ELEVENLABS_API_KEY`, or type your message."
+        )
+        return None
 
-    if provider == "openai":
-        return transcribe_audio_openai(audio_data)
-    else:  # Default to ElevenLabs
-        return transcribe_audio_elevenlabs(audio_data)
+    if stt_provider != provider:
+        logger.info(
+            "%s has no speech-to-text; transcribing with %s", provider, stt_provider
+        )
+    else:
+        logger.info("Using voice provider for STT: %s", stt_provider)
+
+    return _STT_FUNCS[stt_provider](audio_data)
 
 
-def generate_speech_openai(text: str, voice: str) -> bytes | None:
+def generate_speech_openai(text: str, voice: str) -> tuple[bytes, str] | None:
     """Generate speech audio using OpenAI TTS.
 
     Args:
         text: Text to convert to speech
-        voice: OpenAI voice name (e.g., "alloy", "echo", "fable", "onyx", "nova", "shimmer")
+        voice: OpenAI voice name (e.g., "alloy", "echo", "ballad", "marin")
 
     Returns:
-        Audio bytes (MP3) or None if failed
+        ``(audio bytes, "mp3")`` or None if failed
     """
     if not st.session_state.openai_client:
         logger.warning("OpenAI client not initialized, skipping TTS")
+        # The call site gates on configured_providers(), which reads the
+        # environment; this gates on the client built at session start.
+        # When they disagree the user would otherwise just get silence.
+        st.warning("⚠️ OpenAI voice output is not configured. Check `OPENAI_API_KEY`.")
         return None
+
+    model = resolve_tts_model("openai", st.session_state.get("voice_model_openai"))
 
     try:
         # Generate speech using OpenAI TTS
         response = st.session_state.openai_client.audio.speech.create(
-            model=OPENAI_TTS_MODEL,
+            model=model,
             voice=voice,  # type: ignore[arg-type]
             input=text,
         )
@@ -434,10 +472,10 @@ def generate_speech_openai(text: str, voice: str) -> bytes | None:
             st.warning("⚠️ Voice generation failed. Continuing without audio.")
         return None
     else:
-        return audio_bytes
+        return audio_bytes, "mp3"
 
 
-def generate_speech_elevenlabs(text: str, voice_id: str) -> bytes | None:
+def generate_speech_elevenlabs(text: str, voice_id: str) -> tuple[bytes, str] | None:
     """Generate speech audio using ElevenLabs TTS.
 
     Args:
@@ -445,17 +483,23 @@ def generate_speech_elevenlabs(text: str, voice_id: str) -> bytes | None:
         voice_id: ElevenLabs voice ID
 
     Returns:
-        Audio bytes (MP3) or None if failed
+        ``(audio bytes, "mp3")`` or None if failed
     """
     if not st.session_state.elevenlabs_client:
         logger.warning("ElevenLabs client not initialized, skipping TTS")
+        # The call site gates on configured_providers(), which reads the
+        # environment; this gates on the client built at session start.
+        # When they disagree the user would otherwise just get silence.
+        st.warning(
+            "⚠️ ElevenLabs voice output is not configured. Check `ELEVENLABS_API_KEY`."
+        )
         return None
 
     try:
         audio_generator = st.session_state.elevenlabs_client.text_to_speech.convert(
             text=text,
             voice_id=voice_id,
-            model_id=TTS_MODEL,
+            model_id=ELEVENLABS_TTS_MODEL,
             output_format="mp3_44100_128",
         )
         # Convert generator to bytes
@@ -476,29 +520,214 @@ def generate_speech_elevenlabs(text: str, voice_id: str) -> bytes | None:
             st.warning("⚠️ Voice generation failed. Continuing without audio.")
         return None
     else:
-        return audio_bytes
+        return audio_bytes, "mp3"
 
 
-def generate_speech(text: str, voice_id: str) -> bytes | None:
-    """Generate speech audio using the configured voice provider (ElevenLabs or OpenAI).
+def _get_google_client() -> Any | None:
+    """Return the cached google-genai client, creating it on first use.
+
+    Built lazily because ``from google import genai`` costs roughly 0.7s and
+    nothing else in this app imports it -- LangChain resolves
+    langchain-google-genai only when LLM_MODEL names a Google model.
+
+    ``api_key`` is passed explicitly rather than relying on ambient pickup:
+    google-genai reads both GOOGLE_API_KEY and GEMINI_API_KEY and warns when
+    both are set, and ``config._set_env_vars()`` writes GOOGLE_API_KEY
+    unconditionally, including as an empty string.
+    """
+    client = st.session_state.get("google_client")
+    if client is not None:
+        return client
+    if not is_api_key_configured(config.google_api_key):
+        return None
+
+    from google import genai  # noqa: PLC0415
+
+    client = genai.Client(api_key=config.google_api_key)
+    st.session_state.google_client = client
+    return client
+
+
+def _first_audio_blob(response: Any) -> Any | None:
+    """Return the first inline-data part carrying audio bytes, or None.
+
+    The Google samples index ``candidates[0].content.parts[0]`` directly. That
+    breaks in two ways seen in practice: the model can emit a non-audio part
+    first, and ``content`` itself is sometimes None (with finish_reason=OTHER)
+    without an exception being raised. Every hop is Optional in the SDK types,
+    so this walks the structure rather than indexing into it.
+    """
+    for candidate in getattr(response, "candidates", None) or []:
+        content = getattr(candidate, "content", None)
+        for part in getattr(content, "parts", None) or []:
+            blob = getattr(part, "inline_data", None)
+            if blob is None or not getattr(blob, "data", None):
+                continue
+            # The mime check is the point of the walk: an inline part that
+            # carries bytes but is not audio would otherwise be handed to
+            # pcm_to_wav and play as noise.
+            if str(getattr(blob, "mime_type", "") or "").lower().startswith("audio/"):
+                return blob
+    return None
+
+
+def generate_speech_google(text: str, voice: str) -> tuple[bytes, str] | None:
+    """Generate speech audio using Google Gemini TTS.
+
+    Args:
+        text: Text to convert to speech
+        voice: Gemini prebuilt voice name (e.g. "Kore", "Puck", "Zephyr")
+
+    Returns:
+        ``(audio bytes, "wav")`` or None if failed
+
+    Gemini returns headerless 16-bit PCM rather than a container format, so the
+    bytes are wrapped in a RIFF/WAVE header here before the browser sees them.
+    """
+    client = _get_google_client()
+    if client is None:
+        logger.warning("Google client not initialized, skipping TTS")
+        # The call site gates on configured_providers(), which reads the
+        # environment; this gates on the client built at session start.
+        # When they disagree the user would otherwise just get silence.
+        st.warning(
+            "⚠️ Google Gemini voice output is not configured. Check `GOOGLE_API_KEY`."
+        )
+        return None
+
+    model = resolve_tts_model("google", st.session_state.get("voice_model_google"))
+
+    try:
+        from google.genai import types  # noqa: PLC0415
+
+        config_ = types.GenerateContentConfig(
+            response_modalities=["AUDIO"],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        voice_name=voice,
+                    )
+                )
+            ),
+        )
+        blob = None
+        # Gemini intermittently answers with a candidate that carries no
+        # content at all and raises nothing -- markedly more often on short
+        # inputs. The failure is transient, so one retry recovers it.
+        for attempt in range(GOOGLE_TTS_ATTEMPTS):
+            response = client.models.generate_content(
+                # The instruction prefix is required, not cosmetic: sending the
+                # reply on its own makes Gemini try to *answer* it, and the
+                # request fails with "Model tried to generate text, but it
+                # should only be used for TTS".
+                model=model,
+                contents=GOOGLE_TTS_INSTRUCTION + text,
+                config=config_,
+            )
+            blob = _first_audio_blob(response)
+            if blob is not None:
+                break
+            logger.warning(
+                "Gemini TTS returned no audio part (model=%s, attempt %d/%d)",
+                model,
+                attempt + 1,
+                GOOGLE_TTS_ATTEMPTS,
+            )
+
+        if blob is None:
+            st.warning("⚠️ Voice generation failed. Continuing without audio.")
+            return None
+
+        sample_rate, sample_width = parse_pcm_mime(blob.mime_type or "")
+        audio_bytes = pcm_to_wav(
+            blob.data, sample_rate=sample_rate, sample_width=sample_width
+        )
+
+    except Exception as e:
+        # google.genai.errors.APIError carries .status ("RESOURCE_EXHAUSTED")
+        # and .code (429); a plain exception carries neither, so both are
+        # folded into one haystack rather than importing the errors module on
+        # the hot path.
+        haystack = f"{getattr(e, 'status', '')} {getattr(e, 'code', '')} {e}"
+        if "RESOURCE_EXHAUSTED" in haystack or "429" in haystack:
+            logger.warning(f"Google Gemini quota exceeded: {e}")
+            st.warning(
+                "⚠️ Google Gemini quota exceeded. "
+                "Voice output disabled for this message."
+            )
+        elif (
+            "PERMISSION_DENIED" in haystack
+            or "UNAUTHENTICATED" in haystack
+            or "API key not valid" in haystack
+            or "401" in haystack
+            or "403" in haystack
+        ):
+            logger.exception("Google Gemini authentication failed")
+            st.error(
+                "❌ Google Gemini authentication failed. Check your GOOGLE_API_KEY."
+            )
+        elif "404" in haystack or "NOT_FOUND" in haystack:
+            # An unrecognised voice name 404s rather than returning a 400, so
+            # without this arm a bad voice reads as a generic outage.
+            logger.exception("Gemini rejected the model or voice")
+            st.warning(
+                f"⚠️ Google Gemini does not recognise model `{model}` or voice "
+                f"`{voice}`. Continuing without audio."
+            )
+        elif "INVALID_ARGUMENT" in haystack or "400" in haystack:
+            logger.exception("Google Gemini rejected the TTS request")
+            st.warning(
+                "⚠️ Google Gemini rejected the request. Continuing without audio."
+            )
+        else:
+            logger.exception("TTS failed")
+            st.warning("⚠️ Voice generation failed. Continuing without audio.")
+        return None
+    else:
+        return audio_bytes, "wav"
+
+
+_TTS_FUNCS: dict[str, Callable[[str, str], tuple[bytes, str] | None]] = {
+    "elevenlabs": generate_speech_elevenlabs,
+    "openai": generate_speech_openai,
+    "google": generate_speech_google,
+}
+
+
+def generate_speech(text: str, voice_id: str) -> tuple[bytes, str] | None:
+    """Generate speech audio using the configured voice provider.
 
     Args:
         text: Text to convert to speech
         voice_id: Voice ID or name (depends on provider)
 
     Returns:
-        Audio bytes (MP3) or None if failed
+        ``(audio bytes, container format)`` or None if failed.
+
+    The format is returned rather than looked up by the caller so the bytes can
+    never be labelled with a provider the user switched to mid-request.
     """
-    # Get voice provider from session state, fallback to env variable
-    provider = st.session_state.get("voice_provider", VOICE_PROVIDER).lower()
+    provider = resolve_provider(st.session_state.get("voice_provider", VOICE_PROVIDER))
+    spec = PROVIDERS[provider]
+
+    speech_text, truncated = truncate_for_tts(text, spec.max_input_chars)
+    if truncated:
+        logger.info(
+            "Truncated TTS input from %d to %d characters for %s",
+            len(text),
+            len(speech_text),
+            provider,
+        )
+        st.caption(
+            f"🔊 Only the first {len(speech_text):,} characters were read aloud "
+            f"({spec.display_name} accepts {spec.max_input_chars:,} per request)."
+        )
 
     logger.info(f"Using voice provider for TTS: {provider} with voice: {voice_id}")
 
-    if provider == "openai":
-        # For OpenAI, voice_id is actually the voice name (e.g., "alloy")
-        return generate_speech_openai(text, voice_id)
-    else:  # Default to ElevenLabs
-        return generate_speech_elevenlabs(text, voice_id)
+    # Each provider function reports its own failure to the user, so there is
+    # deliberately no warning here.
+    return _TTS_FUNCS[provider](speech_text, voice_id)
 
 
 def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa: PLR0912, PLR0915
@@ -958,43 +1187,39 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
 
             if full_response:
                 # Generate voice output (TTS)
-                assistant_audio_base64 = None
-                provider = st.session_state.get(
-                    "voice_provider", VOICE_PROVIDER
-                ).lower()
-                has_client = (
-                    provider == "openai" and st.session_state.openai_client
-                ) or (provider == "elevenlabs" and st.session_state.elevenlabs_client)
+                assistant_audio: dict[str, Any] | None = None
+                provider = resolve_provider(
+                    st.session_state.get("voice_provider", VOICE_PROVIDER)
+                )
+                spec = PROVIDERS[provider]
 
                 if (
                     st.session_state.get("voice_enabled")
                     and st.session_state.get("voice_output_enabled")
-                    and has_client
+                    and provider in configured_providers()
                 ):
                     with st.spinner("🔊 Generating audio response..."):
-                        # Get voice settings based on provider
-                        selected_voice_name = st.session_state.get(
-                            "voice_selected", DEFAULT_VOICE
+                        # The registry maps a display name to whatever the
+                        # provider's API wants -- a UUID for ElevenLabs, the
+                        # name itself for OpenAI and Google -- and coerces a
+                        # name left over from a different provider.
+                        voice_name, voice_id = resolve_voice(
+                            provider,
+                            st.session_state.get("voice_selected"),
+                            st.session_state.get(spec.model_setting_key),
                         )
 
-                        if provider == "openai":
-                            # For OpenAI, use the voice name directly
-                            voice_id = (
-                                selected_voice_name
-                                if selected_voice_name in OPENAI_TTS_VOICES
-                                else OPENAI_TTS_VOICE
-                            )
-                        else:
-                            voice_id = VOICE_IDS.get(
-                                selected_voice_name
-                            ) or VOICE_IDS.get(DEFAULT_VOICE)
-
-                        # Generate audio
-                        audio_bytes = generate_speech(full_response, voice_id)
-                        if audio_bytes:
-                            assistant_audio_base64 = base64.b64encode(
-                                audio_bytes
-                            ).decode("utf-8")
+                        result = generate_speech(full_response, voice_id)
+                        if result is not None:
+                            audio_bytes, audio_format = result
+                            assistant_audio = {
+                                "data": base64.b64encode(audio_bytes).decode("utf-8"),
+                                "format": audio_format,
+                                # Stored so the player can name the voice this
+                                # message was actually spoken in, rather than
+                                # whichever one happens to be selected later.
+                                "voice": voice_name,
+                            }
 
                 # Save to display history
                 assistant_msg: dict[str, Any] = {
@@ -1002,25 +1227,17 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                     "content": full_response,
                     "suggested_prompts": suggested_prompts,
                 }
-                if assistant_audio_base64:
-                    assistant_msg["audio"] = {
-                        "data": assistant_audio_base64,
-                        "format": "mp3",
-                    }
+                if assistant_audio:
+                    assistant_msg["audio"] = assistant_audio
                 st.session_state.messages.append(assistant_msg)
 
                 # Save assistant message to database
                 if st.session_state.active_chat_id:
                     db = get_db()
-                    audio_for_db = (
-                        {"data": assistant_audio_base64, "format": "mp3"}
-                        if assistant_audio_base64
-                        else None
-                    )
                     # Prepare attachments dict
                     assistant_attachments: dict[str, Any] = {}
-                    if audio_for_db:
-                        assistant_attachments["audio"] = audio_for_db
+                    if assistant_audio:
+                        assistant_attachments["audio"] = dict(assistant_audio)
                     db.add_message(
                         conversation_id=st.session_state.active_chat_id,
                         role="assistant",

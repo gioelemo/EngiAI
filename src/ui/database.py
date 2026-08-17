@@ -146,10 +146,10 @@ class Conversation(Base):  # type: ignore[valid-type,misc]
     pinned = Column(Boolean, default=False)
     voice_id = Column(
         String, nullable=True
-    )  # Voice name (e.g., "George" for ElevenLabs, "alloy" for OpenAI)
+    )  # Voice name (e.g. "George" for ElevenLabs, "alloy" for OpenAI, "Kore" for Google)
     voice_provider = Column(
         String, nullable=True
-    )  # Voice provider: "elevenlabs" or "openai"
+    )  # Voice provider: "elevenlabs", "openai" or "google"
 
 
 class Message(Base):  # type: ignore[valid-type,misc]
@@ -683,8 +683,8 @@ class DatabaseManager:
 
         Args:
             conversation_id: The conversation UUID
-            voice_id: Voice name (e.g., "George" for ElevenLabs, "alloy" for OpenAI) or None
-            voice_provider: Voice provider ("elevenlabs" or "openai") or None
+            voice_id: Voice name (e.g. "George", "alloy", "Kore") or None
+            voice_provider: Voice provider ("elevenlabs", "openai" or "google") or None
         """
         with self.get_session() as session:
             conv = session.query(Conversation).filter_by(id=conversation_id).first()

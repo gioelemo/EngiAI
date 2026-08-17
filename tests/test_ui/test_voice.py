@@ -144,8 +144,10 @@ def test_voice_configuration_imports():
         ELEVENLABS_VOICE_IDS,
         OPENAI_STT_MODEL,
         OPENAI_TTS_MODEL,
+        OPENAI_TTS_MODELS,
         OPENAI_TTS_VOICE,
         OPENAI_TTS_VOICES,
+        PROVIDERS,
         VOICE_IDS,
         VOICE_PROVIDER,
     )
@@ -161,9 +163,8 @@ def test_voice_configuration_imports():
 
     # Test OpenAI configuration
     assert isinstance(OPENAI_TTS_VOICES, list)
-    assert len(OPENAI_TTS_VOICES) == 6
     assert "alloy" in OPENAI_TTS_VOICES
-    assert OPENAI_TTS_MODEL in ["tts-1", "tts-1-hd"]
+    assert OPENAI_TTS_MODEL in OPENAI_TTS_MODELS
     assert OPENAI_TTS_VOICE in OPENAI_TTS_VOICES
     assert OPENAI_STT_MODEL == "whisper-1"
 
@@ -172,7 +173,7 @@ def test_voice_configuration_imports():
     assert DEFAULT_VOICE == ELEVENLABS_DEFAULT_VOICE
 
     # Test provider selection
-    assert VOICE_PROVIDER in ["elevenlabs", "openai"]
+    assert VOICE_PROVIDER in PROVIDERS
 
 
 @pytest.mark.unit
@@ -190,15 +191,35 @@ def test_elevenlabs_voice_ids_structure():
 
 
 @pytest.mark.unit
-def test_openai_voice_list():
-    """Test OpenAI voice list completeness."""
+def test_openai_voice_catalog():
+    """The OpenAI catalog covers the legacy voices and the gpt-4o-mini-tts ones."""
     from src.ui.voices import OPENAI_TTS_VOICES
 
-    expected_voices = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"]
+    # A set rather than a length: the catalog grows when OpenAI ships voices,
+    # and a count assertion turns that into unrelated test churn.
+    assert set(OPENAI_TTS_VOICES) == {
+        "alloy",
+        "ash",
+        "ballad",
+        "cedar",
+        "coral",
+        "echo",
+        "fable",
+        "marin",
+        "nova",
+        "onyx",
+        "sage",
+        "shimmer",
+        "verse",
+    }
 
-    assert len(OPENAI_TTS_VOICES) == len(expected_voices)
-    for voice in expected_voices:
-        assert voice in OPENAI_TTS_VOICES
+
+@pytest.mark.unit
+def test_openai_tts_models_are_wired_up():
+    """OPENAI_TTS_MODELS is now surfaced in the settings card, not dead config."""
+    from src.ui.voices import OPENAI_TTS_MODELS
+
+    assert OPENAI_TTS_MODELS == ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]
 
 
 # ============================================================================

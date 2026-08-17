@@ -575,6 +575,17 @@ def _display_media_files(message: dict, message_idx: int) -> None:
         display_log_file(log_path, button_key_prefix=f"msg_{message_idx}_log")
 
 
+# Container format stored on a message -> the MIME type st.audio needs. Note
+# mp3 maps to audio/mpeg, not audio/mp3. Every VoiceProvider.audio_format in
+# src/ui/voices.py must be a key here.
+AUDIO_MIME_TYPES = {
+    "mp3": "audio/mpeg",
+    "wav": "audio/wav",
+    "ogg": "audio/ogg",
+    "flac": "audio/flac",
+}
+
+
 def _display_audio(message: dict, message_idx: int) -> None:
     """Display audio player if message has audio.
 
@@ -593,21 +604,26 @@ def _display_audio(message: dict, message_idx: int) -> None:
         st.error(f"Failed to decode audio: {e}")
         return
 
+    # Messages stored before the format field existed are MP3.
     audio_format = audio.get("format", "mp3")
-    # Map audio format to correct MIME type
-    mime_type_map = {
-        "mp3": "audio/mpeg",
-        "wav": "audio/wav",
-        "ogg": "audio/ogg",
-        "flac": "audio/flac",
-    }
-    mime_type = mime_type_map.get(audio_format, f"audio/{audio_format}")
+    mime_type = AUDIO_MIME_TYPES.get(audio_format, f"audio/{audio_format}")
 
     # Show indicators
     if message.get("role") == "user" and audio.get("transcribed"):
         st.caption("🎤 Voice message (transcribed)")
     elif message.get("role") == "assistant":
-        voice_name = st.session_state.get("voice_selected", "George")
+        from src.ui.voices import get_provider  # noqa: PLC0415
+
+        # Prefer the voice this message was actually synthesised with. Older
+        # messages predate that field, so fall back to the active provider's
+        # default rather than a hardcoded ElevenLabs name, which used to
+        # caption OpenAI audio as "George".
+        provider = get_provider(st.session_state.get("voice_provider"))
+        voice_name = (
+            audio.get("voice")
+            or st.session_state.get("voice_selected")
+            or provider.default_voice
+        )
         st.caption(f"🔊 {voice_name}")
 
     # Auto-play for latest assistant message only when it's a newly generated message

@@ -84,9 +84,11 @@ Speak to the assistant and hear responses:
 
 - **Speech-to-Text (STT)**: Use your microphone to send voice messages
 - **Text-to-Speech (TTS)**: Hear AI responses in natural voice
-- **Dual Provider Support**:
+- **Three Providers**:
   - **ElevenLabs**: High-quality, natural-sounding voices (6 voices: Rachel, Domi, Bella, Antoni, Josh, George)
-  - **OpenAI**: Accurate Whisper STT + TTS (6 voices: alloy, echo, fable, onyx, nova, shimmer)
+  - **OpenAI**: Accurate Whisper STT + TTS (13 voices; four of them require `gpt-4o-mini-tts`)
+  - **Google Gemini**: 30 voices, **text-to-speech only** — microphone input falls back to Whisper, and the UI tells you so
+- **Model Selection**: Pick the TTS model per provider; the voice list narrows to the ones that model accepts
 - **Per-Conversation Settings**: Voice provider and voice selection persist for each chat
 - **Auto-play Option**: Automatically play AI responses
 - **Microphone Toggle**: Enable/disable voice input as needed
@@ -104,7 +106,8 @@ Configure the assistant:
 - **API Usage Monitor**: Track external API usage and limits (tabbed, read-only)
 - **3D Viewer**: STL viewer display options
 - **Voice Interaction**:
-  - Select voice provider (ElevenLabs or OpenAI)
+  - Select voice provider (ElevenLabs, OpenAI or Google Gemini)
+  - Choose the TTS model, where the provider offers more than one
   - Choose assistant voice
   - Enable/disable microphone input
   - Enable/disable voice responses
