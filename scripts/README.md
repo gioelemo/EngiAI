@@ -91,33 +91,6 @@ The following scripts live in this directory but are not detailed above. Run eac
 - `sync_paper.py` — sync prompts into the JMD paper submodule; the config
   (`scripts/sync_config_jmd.yaml`) selects the target paper and prompt groups
 
-**arXiv build** (dead — kept for reference only):
-- `build_arxiv.py` — generated the arXiv version by extracting the abstract and
-  body from the IDETC revision and injecting them into `EngiAI---arXiv/main.tex`
-  between marker comments.
-
-  **It cannot run, and there is nothing left here for it to run against.** The
-  `EngiAI---arXiv` submodule was removed once the conference paper stopped
-  needing to travel with this repo, and that took the script's config,
-  `EngiAI---arXiv/arxiv_build_config.yaml`, with it. The config was already
-  broken beforehand: it read the source paper, figures, tables and
-  `references.bib` from `paper-revision/`, removed with that private submodule
-  in `a77afd2`.
-
-  The conference paper is **hand-maintained** elsewhere, and its `main.tex`
-  still carries the `BEGIN/END ABSTRACT` and `BEGIN/END BODY` markers. Anyone
-  reviving this would have to restore a config, and should know that edits made
-  directly there since the split — the abstract wording in `cebfa47`, the `\rev`
-  no-op in `0bfb556`, the author block in `7fd39ad`, the figure widths in
-  `bc16e21` and `e509fa1` — sit inside or around those regions and **would be
-  overwritten by a rebuild**. Repointing the config at the JMD paper would also
-  change which paper gets posted, from the conference version to the journal
-  one.
-
-  The script is kept as the starting point should a journal-version arXiv
-  posting ever be wanted; that would need a fresh config and a re-check of the
-  hand edits above.
-
 **Paper import & MMORE management:**
 - `upload_url_to_mmore.py` — upload a URL-hosted paper to the MMORE RAG service
 - `smoke_url_upload.py` — operator smoke check for the URL upload path. Run by

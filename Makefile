@@ -200,6 +200,3 @@ sync-paper:  ## Sync prompts into the JMD paper submodule
 
 sync-paper-dry-run:  ## Preview what would be synced into the JMD paper submodule
 	python scripts/sync_paper.py --prompts --dry-run --config scripts/sync_config_jmd.yaml
-
-# No arXiv build targets: the conference paper is no longer a submodule here.
-# See scripts/README.md under "arXiv build" for what that leaves behind.
