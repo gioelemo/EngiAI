@@ -96,6 +96,12 @@ from benchmarks.shared.scorers import (  # noqa: E402
     score_tool_use,
     score_training_code,
 )
+
+# Private on purpose: the baseline preflight probes with the SCORER's own lookup so
+# the two cannot disagree about what "has a committed baseline" means.
+from benchmarks.shared.scorers.training_code_scorer import (  # noqa: E402
+    _baseline_mmd,
+)
 from config import config, get_setting_from_db  # noqa: E402
 from src.agents.supervisor_agent import SupervisorAgent  # noqa: E402
 from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
@@ -151,6 +157,60 @@ def _resolve_training_code_prompt_file(
     return prompt_file.replace(
         f"_{prompt_style}.json", f"_{algorithm}_{prompt_style}.json"
     )
+
+
+def _preflight_baseline_coverage(
+    problem: str, algorithm: str | None, prompts: list[dict[str, Any]], n_eval: int
+) -> bool:
+    """Every ``(problem, algorithm, seed)`` about to run must have a committed baseline.
+
+    ``model_quality`` is 0.55 of the composite and is graded as
+    ``baseline_mmd / agent_mmd``. Without a committed baseline for a cell the trial
+    is UNSCORABLE -- a null score, and a null composite with it. That is the correct
+    outcome (see ``_model_quality``), but discovering it *after* a grid has burned
+    GPU hours is not: the whole run yields no quality numbers.
+
+    So the check runs here, before any agent starts, and probes with the scorer's own
+    ``_baseline_mmd``. Reusing that function rather than re-implementing a
+    file-exists test is the point -- preflight and scorer then cannot disagree about
+    what "has a baseline" means, including its rejection of unreadable files and
+    non-positive MMDs.
+
+    Returns ``True`` if the run may proceed.
+    """
+    if not problem.startswith("training_code_"):
+        return True
+
+    # Per-example (algorithm, seed) comes from the prompt's conditions; the CLI
+    # --algorithm is the fallback for prompt files that don't carry it.
+    cells = sorted(
+        {
+            (
+                str((p.get("conditions") or {}).get("algorithm") or algorithm or ""),
+                (p.get("conditions") or {}).get("seed"),
+            )
+            for p in prompts[:n_eval]
+        },
+        key=lambda c: (c[0], -1 if c[1] is None else int(c[1])),
+    )
+    missing = [(a, s) for a, s in cells if _baseline_mmd(problem, a, s) is None]
+
+    print(f"🔍 Baseline coverage: {len(cells) - len(missing)}/{len(cells)} cells")
+    if not missing:
+        return True
+
+    print("❌ Preflight failed — no committed baseline for:")
+    for algo, seed in missing:
+        print(
+            f"    • {problem} / {algo} / seed {seed}"
+            f"  (expected benchmarks/problems/{problem}/data/baseline/"
+            f"{algo}_seed{seed}_metrics.csv)"
+        )
+    print("    Every trial in those cells would score UNSCORABLE on model_quality,")
+    print("    taking training_code_score with it. Commit the baselines first.")
+    print("    (bypass with --skip-preflight; set ENGIAI_ALLOW_UNGRADED_QUALITY=1")
+    print("     to additionally restore the old ungraded 1.0 — smoke runs only)")
+    return False
 
 
 def _preflight_training_run(model_name: str) -> bool:
@@ -1025,6 +1085,14 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
     n_eval = min(args.samples, len(prompts))
     print(f"✅ Loaded {len(prompts)} prompts")
     print(f"📊 Evaluating on {n_eval} samples")
+
+    # Baseline coverage is only knowable once the prompts (and so the per-example
+    # seeds) are loaded, which is why this sits here rather than beside the
+    # credential preflight above.
+    if not args.skip_preflight and not _preflight_baseline_coverage(
+        args.problem, args.algorithm, prompts, n_eval
+    ):
+        return
     print()
 
     # Prepare evaluation dataset
