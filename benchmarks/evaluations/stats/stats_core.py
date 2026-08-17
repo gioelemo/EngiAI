@@ -189,15 +189,32 @@ def load_grid(
         df["_replicate"] = df[cfg.replicate_cols[0]]
     else:
         df["_replicate"] = df[cfg.replicate_cols].apply(tuple, axis=1)
-    # Fail loudly if the composite is missing anywhere: a crashed job is a real 0
-    # (job_completed=0), never NaN, so a NaN here means a broken/absent field
-    # rather than a legitimate failure -- and it would slip through the bootstrap
-    # degeneracy guard as a silent NaN CI.
+    # Warn loudly if the composite is missing anywhere. A crashed job is a real 0
+    # (job_completed=0), so a NaN is NOT a failed trial. Two things produce one,
+    # and they want different responses:
+    #   * an UNSCORABLE trial -- no committed baseline for its (algorithm, seed),
+    #     or an eval with no usable MMD. Legitimate, and diagnosable via
+    #     model_quality_unscorable_reason. Commit the baseline and rescore.
+    #   * a broken or absent field -- a bug.
+    # Either way it would otherwise slip through the bootstrap degeneracy guard as
+    # a silent NaN CI, so name the reasons when the column is present.
     n_missing = int(df[cfg.composite_col].isna().sum())
     if n_missing:
+        reason_col = "model_quality_unscorable_reason"
+        detail = ""
+        if reason_col in df.columns:
+            reasons = sorted(
+                {
+                    str(r)
+                    for r in df.loc[df[cfg.composite_col].isna(), reason_col].dropna()
+                }
+            )
+            detail = f" [{reason_col}: {', '.join(reasons)}]" if reasons else ""
         warnings.warn(
-            f"{n_missing}/{len(df)} rows have a missing {cfg.composite_col} "
-            "(expected a real 0 for failures, not NaN); those cells get NaN stats.",
+            f"{n_missing}/{len(df)} rows have a missing {cfg.composite_col}"
+            f"{detail}. A failed trial scores a real 0, so this is either an "
+            "UNSCORABLE trial (commit the baseline and rescore) or a broken "
+            "field; those cells get NaN stats.",
             stacklevel=2,
         )
     # Drift guard only makes sense for a linear composite (subscore_weights given).
