@@ -270,11 +270,21 @@ def _compute_combined_overall_score(  # noqa: PLR0912
     # names (model_quality, code_quality, ...) don't overlap the generic
     # design_quality/tool_efficiency/task_completion mapping below, which would
     # otherwise compute a meaningless 0.0 for every training-code trial.
-    if isinstance(output_quality, dict):
-        tc_score = output_quality.get("training_code_score")
-        if tc_score is not None:
-            with contextlib.suppress(TypeError, ValueError):
-                return float(tc_score)
+    # Keyed on PRESENCE, not on non-nullness. A null training_code_score means the
+    # trial was unscorable (no committed baseline, or an eval with no usable MMD),
+    # and falling through from there lands in the generic path below -- which for a
+    # training-code problem matches none of its categories and returns a
+    # meaningless 0.0, exactly the outcome the comment above describes and the
+    # opposite of what a null is for. If the key is here, this is a training-code
+    # trial and this branch is authoritative: unscorable propagates as None.
+    if isinstance(output_quality, dict) and "training_code_score" in output_quality:
+        tc_score = output_quality["training_code_score"]
+        if tc_score is None:
+            return None
+        try:
+            return float(tc_score)
+        except (TypeError, ValueError):
+            return None
 
     # Derive category weights from the problem registry (single source of truth).
     # Falls back to beams2d from the registry itself — no hardcoded copies.
