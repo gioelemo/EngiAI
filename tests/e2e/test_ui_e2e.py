@@ -658,6 +658,48 @@ class TestStreamlitUI:
         voice_cb.dispatch_event("click")
         live_page.wait_for_load_state("networkidle")
 
+    def test_settings_voice_offers_google_and_a_model_picker(
+        self, live_page: Page
+    ) -> None:
+        """The provider radio must offer Google, and a TTS model selectbox must exist.
+
+        Google used to be unreachable here: the radio was hardcoded to two
+        options and any stored value that was not "elevenlabs" was labelled
+        "OpenAI".
+        """
+        live_page.locator("[data-testid='stSidebar']").get_by_role(
+            "link", name=re.compile("settings", re.IGNORECASE)
+        ).click()
+        live_page.wait_for_load_state("networkidle")
+
+        voice_cb = live_page.get_by_role(
+            "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
+        )
+        voice_cb.dispatch_event("click")
+        live_page.wait_for_load_state("networkidle")
+
+        radio = live_page.locator("[data-testid='stRadio']", has_text="voice provider")
+        expect(radio).to_contain_text(
+            re.compile("Google", re.IGNORECASE), timeout=10_000
+        )
+
+        # The default provider (ElevenLabs) has a single env-driven model, so
+        # the model picker only shows once a provider that offers a choice is
+        # selected. Pick Google, which always has three.
+        radio.get_by_text(re.compile("Google", re.IGNORECASE)).click()
+        live_page.wait_for_load_state("networkidle")
+
+        expect(
+            live_page.get_by_text(re.compile("TTS Model", re.IGNORECASE))
+        ).to_be_visible(timeout=10_000)
+
+        # Restore: uncheck voice to avoid affecting later tests
+        voice_cb = live_page.get_by_role(
+            "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
+        )
+        voice_cb.dispatch_event("click")
+        live_page.wait_for_load_state("networkidle")
+
     # ══════════════════════════════════════════════════════════════════════════════
     # Home page: deep content coverage (home.py)
     # ══════════════════════════════════════════════════════════════════════════════
