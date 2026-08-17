@@ -161,8 +161,14 @@ GOOGLE_TTS_VOICE=Kore
 
 **Input length:** each provider rejects over-long input outright rather than
 truncating it, so the app truncates first — at a sentence boundary — and shows a
-caption saying how much was read. The caps are 4096 characters for OpenAI, 5000
-for ElevenLabs and 8000 for Google.
+caption saying how much was read. The caps are 4096 characters for OpenAI and
+10000 for ElevenLabs, both set by the API.
+
+Google's cap is the tightest at 2000, and it bounds stored bytes rather than the
+request: Gemini's own limit is the loosest of the three, but its WAV output is
+48 KB/s and gets base64-encoded into both the session history and the
+`messages.audio` column, so ~2000 characters is already ~3.5 minutes of speech
+and ~13 MB in a single row.
 
 **Usage:**
 - Select provider in Settings UI (⚙️ Settings > Voice Interaction)

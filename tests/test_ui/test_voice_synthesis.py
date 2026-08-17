@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.ui.voices import PROVIDERS
 from tests.test_ui.conftest import make_st
 
 # ---------------------------------------------------------------------------
@@ -26,6 +27,7 @@ for _mod in ("src.ui.chat", "src.ui.home", "src.ui.wandb_report"):
         sys.modules[_mod] = MagicMock()
         _STUBBED.append(_mod)
 
+import src.ui  # noqa: E402
 from src.ui import streamlit_app  # noqa: E402
 
 # Drop the stubs now the circular import is resolved -- including
@@ -34,6 +36,14 @@ from src.ui import streamlit_app  # noqa: E402
 # This module keeps its own reference above, so nothing here is affected.
 for _mod in [*_STUBBED, "src.ui.streamlit_app"]:
     sys.modules.pop(_mod, None)
+
+# Popping sys.modules is not enough on its own: importing a submodule also sets
+# it as an attribute of its parent package, and `from src.ui import
+# streamlit_app` resolves that attribute without re-importing. A later test
+# using that form would get this poisoned module back. (The three stubs above
+# need no equivalent -- they were injected into sys.modules rather than
+# imported, so no parent attribute was ever set.)
+src.ui.__dict__.pop("streamlit_app", None)
 
 
 PCM = b"\x00\x01" * 1000
@@ -56,6 +66,26 @@ def _google_client(*responses) -> MagicMock:
     client = MagicMock()
     client.models.generate_content.side_effect = list(responses)
     return client
+
+
+# --- the dispatch tables must match the registry ---
+
+
+@pytest.mark.unit
+def test_every_registered_provider_has_a_synthesis_function():
+    """voices.py tells contributors to add one; nothing enforced it.
+
+    generate_speech indexes _TTS_FUNCS after resolve_provider has guaranteed
+    membership in PROVIDERS, so a missing entry surfaces as a KeyError on the
+    first spoken reply rather than as graceful degradation.
+    """
+    assert set(streamlit_app._TTS_FUNCS) == set(PROVIDERS)
+
+
+@pytest.mark.unit
+def test_every_stt_capable_provider_has_a_transcribe_function():
+    stt_capable = {key for key, spec in PROVIDERS.items() if spec.supports_stt}
+    assert stt_capable <= set(streamlit_app._STT_FUNCS)
 
 
 # --- generate_speech_google: the happy path ---

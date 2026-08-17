@@ -141,6 +141,31 @@ def test_truncate_never_exceeds_the_limit(limit):
 
 
 @pytest.mark.unit
+def test_truncate_keeps_the_sentence_cut_when_the_space_cut_is_worse():
+    """A long unspaced tail must not drag the cut below the sentence boundary.
+
+    The word-boundary fallback used to replace the sentence cut outright, so a
+    reply ending in a table, URL or base64 blob was truncated far harder than
+    the budget required.
+    """
+    text = "Done. " + "x" * 400
+    spoken, truncated = truncate_for_tts(text, 100)
+
+    assert truncated
+    assert spoken == "Done."
+
+
+@pytest.mark.unit
+def test_truncate_still_prefers_a_later_word_boundary():
+    """When the space cut is genuinely later, it should still win."""
+    text = "Tiny. " + "word " * 40
+    spoken, _ = truncate_for_tts(text, 60)
+
+    assert len(spoken) > len("Tiny.")
+    assert not spoken.endswith("wor")
+
+
+@pytest.mark.unit
 def test_truncate_handles_text_with_no_spaces_at_all():
     spoken, truncated = truncate_for_tts("x" * 100, 10)
     assert truncated

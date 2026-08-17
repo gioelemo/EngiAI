@@ -118,6 +118,49 @@ def test_sync_restores_voice_id_when_present():
 
 
 @pytest.mark.unit
+def test_sync_clears_the_voice_widget_keys_it_overrides():
+    """Restoring a conversation must drop the settings card's widget values.
+
+    Streamlit gives a surviving widget value precedence over the ``index=`` the
+    card computes, so a stale key would render the old selection, be seen as a
+    change, and get written straight back -- discarding the voice the
+    conversation was actually saved with.
+    """
+    chat_id, chat = _sample_chat(voice_id="Kore", voice_provider="google")
+    st = make_st(
+        active_chat_id=chat_id,
+        chats={chat_id: chat},
+        voice_selected_google_card_widget="Puck",
+        voice_selected_elevenlabs_card_widget="George",
+        voice_provider_card_widget="ElevenLabs",
+    )
+
+    with patch("src.ui.chat_management.st", st):
+        sync_active_chat_to_session()
+
+    assert st.session_state.voice_selected == "Kore"
+    assert "voice_selected_google_card_widget" not in st.session_state
+    assert "voice_selected_elevenlabs_card_widget" not in st.session_state
+    assert "voice_provider_card_widget" not in st.session_state
+
+
+@pytest.mark.unit
+def test_sync_leaves_widget_keys_alone_when_there_is_no_voice_to_restore():
+    """A conversation with no saved voice must not disturb the current pick."""
+    chat_id, chat = _sample_chat(voice_id=None, voice_provider=None)
+    st = make_st(
+        active_chat_id=chat_id,
+        chats={chat_id: chat},
+        voice_selected_openai_card_widget="alloy",
+    )
+
+    with patch("src.ui.chat_management.st", st):
+        sync_active_chat_to_session()
+
+    assert st.session_state.voice_selected_openai_card_widget == "alloy"
+
+
+@pytest.mark.unit
 def test_sync_does_not_overwrite_voice_when_none():
     """voice_id is None in chat → voice_selected must NOT be touched."""
     chat_id, chat = _sample_chat(voice_id=None)

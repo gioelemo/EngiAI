@@ -326,6 +326,29 @@ def hydrate_chat(chat_id: str) -> bool:
     return True
 
 
+def _clear_voice_widget_keys(setting: str) -> None:
+    """Drop the settings-card widget keys backing ``setting``.
+
+    Call after writing the underlying session value programmatically. Streamlit
+    keeps a widget's own value across reruns and gives it precedence over the
+    ``index=`` the card computes, so a stale key would otherwise be written
+    back over the value just restored.
+
+    The keys are derived from the provider registry so a new provider does not
+    need remembering here.
+    """
+    from src.ui.voices import PROVIDERS  # noqa: PLC0415
+
+    if setting == "voice_provider":
+        widget_keys = ["voice_provider_card_widget"]
+    else:
+        widget_keys = [f"voice_selected_{key}_card_widget" for key in PROVIDERS]
+
+    for widget_key in widget_keys:
+        if widget_key in st.session_state:
+            del st.session_state[widget_key]
+
+
 def sync_active_chat_to_session() -> None:
     """Sync the active chat data to session state for backward compatibility."""
     if (
@@ -375,14 +398,22 @@ def sync_active_chat_to_session() -> None:
             "messages_before_confirmation",
             len(active_chat.get("agent_state", {}).get("messages", [])),
         )
-        # Restore voice selection for this conversation
+        # Restore voice selection for this conversation.
+        #
+        # The settings card's widget keys have to go with it: Streamlit gives a
+        # surviving widget value precedence over the `index=` we compute, so the
+        # card would render the old selection, notice it differs from the value
+        # restored here, and save it straight back -- silently discarding the
+        # conversation's own voice. Deleting the keys makes `index=` win again.
         if "voice_id" in active_chat and active_chat["voice_id"] is not None:
             st.session_state.voice_selected = active_chat["voice_id"]
+            _clear_voice_widget_keys("voice_selected")
         if (
             "voice_provider" in active_chat
             and active_chat["voice_provider"] is not None
         ):
             st.session_state.voice_provider = active_chat["voice_provider"]
+            _clear_voice_widget_keys("voice_provider")
         # Set flag to prevent auto-playing audio when switching chats
         st.session_state._switching_chat = True
         # Force the whiteboard to re-apply on the next render. Scenes are kept

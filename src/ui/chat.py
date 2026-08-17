@@ -321,12 +321,12 @@ def render() -> None:
         # The voice provider is not necessarily the one that transcribes --
         # Google Gemini is wired up for output only -- so say which one will.
         if accept_audio:
-            _spec = get_provider(st.session_state.get("voice_provider"))
-            if not _spec.supports_stt:
-                _stt = resolve_stt_provider(_spec.key, configured_providers())
+            spec = get_provider(st.session_state.get("voice_provider"))
+            if not spec.supports_stt:
+                stt = resolve_stt_provider(spec.key, configured_providers())
                 st.caption(
-                    f"🎤 Transcription uses {PROVIDERS[_stt].display_name}"
-                    if _stt
+                    f"🎤 Transcription uses {PROVIDERS[stt].display_name}"
+                    if stt
                     else "🎤 No speech-to-text provider configured — type instead."
                 )
 

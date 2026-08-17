@@ -33,8 +33,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from src.utils.api_usage import is_api_key_configured
-
 logger = logging.getLogger(__name__)
 
 DEFAULT_VOICE_PROVIDER = "elevenlabs"
@@ -262,7 +260,10 @@ PROVIDERS: Mapping[str, VoiceProvider] = MappingProxyType(
             default_tts_model=ELEVENLABS_TTS_MODEL,
             model_voice_overrides={},
             audio_format="mp3",
-            max_input_chars=5_000,
+            # eleven_multilingual_v2 accepts 10k characters per request; the
+            # turbo and flash models accept 40k. Pinned to the tightest of them
+            # because the model is env-driven and may be any of the three.
+            max_input_chars=10_000,
             supports_stt=True,
             stt_fallbacks=(),
             api_key_env="ELEVENLABS_API_KEY",
@@ -298,7 +299,16 @@ PROVIDERS: Mapping[str, VoiceProvider] = MappingProxyType(
             # Gemini returns raw PCM, which is wrapped in a WAV container
             # locally; every other provider already returns MP3.
             audio_format="wav",
-            max_input_chars=8_000,
+            # The tightest cap of the three, despite Gemini's own request limit
+            # being the loosest -- this one is bounding stored bytes, not the
+            # API. WAV here is 24kHz x 16-bit mono = 48 KB/s, and the audio is
+            # base64-encoded into both st.session_state.messages and the
+            # messages.audio JSON column, so it is ~64 KB of stored text per
+            # second of speech against roughly 21 KB for 128kbps MP3. Measured
+            # speech runs about 10 characters per second, so 2000 characters is
+            # ~3.5 minutes and ~13 MB base64; the 8000 this started at would
+            # have been ~13 minutes and ~50 MB in a single database row.
+            max_input_chars=2_000,
             # Deliberately output-only: Gemini transcription is not wired up
             # here, so recordings route to the fallbacks below instead.
             supports_stt=False,
@@ -377,6 +387,11 @@ def configured_providers() -> frozenset[str]:
     A function rather than a constant because ``config._set_env_vars()``
     re-exports the keys into ``os.environ`` after this module is imported.
     """
+    # Imported here rather than at module scope to keep this module -- which is
+    # pure configuration, imported by every voice-aware page -- from pulling in
+    # requests through src.utils.api_usage at import time.
+    from src.utils.api_usage import is_api_key_configured  # noqa: PLC0415
+
     return frozenset(
         key
         for key, spec in PROVIDERS.items()
@@ -447,6 +462,17 @@ def parse_pcm_mime(mime_type: str) -> tuple[int, int]:
             bits = int(subtype.removeprefix("audio/l"))
             if bits > 0 and bits % 8 == 0:
                 width = bits // 8
+    else:
+        # Not linear PCM. The caller wraps the bytes in a WAV header
+        # regardless, so a container format arriving here (audio/wav,
+        # audio/mpeg) would be double-wrapped and play as noise. Say so rather
+        # than silently assuming the defaults.
+        logger.warning(
+            "Unexpected TTS mime type %r; assuming %d Hz / %d-bit PCM.",
+            mime_type,
+            rate,
+            width * 8,
+        )
 
     for segment in segments[1:]:
         key, separator, value = segment.partition("=")
@@ -504,13 +530,18 @@ def truncate_for_tts(text: str, limit: int) -> tuple[str, bool]:
 
     window = text[:limit]
     ends = [
-        window.rfind(marker) + len(marker)
+        found + len(marker)
         for marker in _SENTENCE_ENDS
-        if window.rfind(marker) != -1
+        if (found := window.rfind(marker)) != -1
     ]
     cut = max(ends) if ends else -1
     if cut < limit * 3 // 4:
-        cut = window.rfind(" ") + 1
+        # Take the word boundary only when it is actually later than the
+        # sentence one. Replacing unconditionally threw away a good cut
+        # whenever the last sentence ended early and the tail was a long
+        # unspaced run -- a table, a URL, a base64 blob -- truncating the
+        # reply far harder than the budget required.
+        cut = max(cut, window.rfind(" ") + 1)
     if cut <= 0:
         cut = limit
     return window[:cut].rstrip(), True

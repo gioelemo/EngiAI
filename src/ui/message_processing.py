@@ -614,10 +614,16 @@ def _display_audio(message: dict, message_idx: int) -> None:
     elif message.get("role") == "assistant":
         from src.ui.voices import get_provider  # noqa: PLC0415
 
-        # Fall back to the active provider's default rather than a hardcoded
-        # ElevenLabs name, which used to caption OpenAI audio as "George".
+        # Prefer the voice this message was actually synthesised with. Older
+        # messages predate that field, so fall back to the active provider's
+        # default rather than a hardcoded ElevenLabs name, which used to
+        # caption OpenAI audio as "George".
         provider = get_provider(st.session_state.get("voice_provider"))
-        voice_name = st.session_state.get("voice_selected") or provider.default_voice
+        voice_name = (
+            audio.get("voice")
+            or st.session_state.get("voice_selected")
+            or provider.default_voice
+        )
         st.caption(f"🔊 {voice_name}")
 
     # Auto-play for latest assistant message only when it's a newly generated message

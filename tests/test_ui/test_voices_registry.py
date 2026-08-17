@@ -69,6 +69,20 @@ def test_max_input_chars_is_positive(spec):
 
 
 @pytest.mark.unit
+def test_wav_providers_are_capped_tightest():
+    """WAV is ~3x the stored bytes of MP3, and audio is base64 in the DB row.
+
+    So the provider that emits WAV must not also carry the loosest character
+    budget, which is how this shipped originally.
+    """
+    wav_caps = [s.max_input_chars for s in ALL_SPECS if s.audio_format == "wav"]
+    mp3_caps = [s.max_input_chars for s in ALL_SPECS if s.audio_format == "mp3"]
+
+    assert wav_caps, "expected at least one WAV provider"
+    assert max(wav_caps) <= min(mp3_caps)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("spec", ALL_SPECS, ids=SPEC_IDS)
 def test_model_voice_overrides_are_subsets_of_the_voice_map(spec):
     for model, allowed in spec.model_voice_overrides.items():

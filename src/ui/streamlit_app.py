@@ -437,6 +437,10 @@ def generate_speech_openai(text: str, voice: str) -> tuple[bytes, str] | None:
     """
     if not st.session_state.openai_client:
         logger.warning("OpenAI client not initialized, skipping TTS")
+        # The call site gates on configured_providers(), which reads the
+        # environment; this gates on the client built at session start.
+        # When they disagree the user would otherwise just get silence.
+        st.warning("⚠️ OpenAI voice output is not configured. Check `OPENAI_API_KEY`.")
         return None
 
     model = resolve_tts_model("openai", st.session_state.get("voice_model_openai"))
@@ -483,6 +487,12 @@ def generate_speech_elevenlabs(text: str, voice_id: str) -> tuple[bytes, str] | 
     """
     if not st.session_state.elevenlabs_client:
         logger.warning("ElevenLabs client not initialized, skipping TTS")
+        # The call site gates on configured_providers(), which reads the
+        # environment; this gates on the client built at session start.
+        # When they disagree the user would otherwise just get silence.
+        st.warning(
+            "⚠️ ElevenLabs voice output is not configured. Check `ELEVENLABS_API_KEY`."
+        )
         return None
 
     try:
@@ -551,7 +561,12 @@ def _first_audio_blob(response: Any) -> Any | None:
         content = getattr(candidate, "content", None)
         for part in getattr(content, "parts", None) or []:
             blob = getattr(part, "inline_data", None)
-            if blob is not None and getattr(blob, "data", None):
+            if blob is None or not getattr(blob, "data", None):
+                continue
+            # The mime check is the point of the walk: an inline part that
+            # carries bytes but is not audio would otherwise be handed to
+            # pcm_to_wav and play as noise.
+            if str(getattr(blob, "mime_type", "") or "").lower().startswith("audio/"):
                 return blob
     return None
 
@@ -572,6 +587,12 @@ def generate_speech_google(text: str, voice: str) -> tuple[bytes, str] | None:
     client = _get_google_client()
     if client is None:
         logger.warning("Google client not initialized, skipping TTS")
+        # The call site gates on configured_providers(), which reads the
+        # environment; this gates on the client built at session start.
+        # When they disagree the user would otherwise just get silence.
+        st.warning(
+            "⚠️ Google Gemini voice output is not configured. Check `GOOGLE_API_KEY`."
+        )
         return None
 
     model = resolve_tts_model("google", st.session_state.get("voice_model_google"))
@@ -1182,7 +1203,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                         # provider's API wants -- a UUID for ElevenLabs, the
                         # name itself for OpenAI and Google -- and coerces a
                         # name left over from a different provider.
-                        _, voice_id = resolve_voice(
+                        voice_name, voice_id = resolve_voice(
                             provider,
                             st.session_state.get("voice_selected"),
                             st.session_state.get(spec.model_setting_key),
@@ -1194,6 +1215,10 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                             assistant_audio = {
                                 "data": base64.b64encode(audio_bytes).decode("utf-8"),
                                 "format": audio_format,
+                                # Stored so the player can name the voice this
+                                # message was actually spoken in, rather than
+                                # whichever one happens to be selected later.
+                                "voice": voice_name,
                             }
 
                 # Save to display history
