@@ -44,7 +44,7 @@ def test_baseline_mmd_reads_committed_beams2d_baseline():
 
 @pytest.mark.unit
 def test_baseline_mmd_missing_baseline_is_none():
-    """A (problem, algorithm, seed) with no committed CSV -> None (ungraded fallback).
+    """A (problem, algorithm, seed) with no committed CSV -> None (trial UNSCORABLE).
 
     photonics2d now ships cgan_cnn_2d seeds 1-5, so probe genuinely-absent cells:
     a seed past the committed range, and the diffusion algorithm photonics doesn't
@@ -201,7 +201,7 @@ def _score(messages=None, tool_calls_info=None):
 
     ``conditions`` names (cgan_cnn_2d, seed 4) deliberately: that baseline's MMD is
     0.588 against the fixture's agent MMD of 0.18, so a clean trace grades to a
-    genuine clipped 1.0. Before #392 these tests reached 1.0 through the ungraded
+    genuine clipped 1.0. Before #394 these tests reached 1.0 through the ungraded
     fallback instead -- they passed without a baseline existing at all, which is
     precisely the hole being closed, so they were not testing what they appeared to.
     """
@@ -403,7 +403,7 @@ def test_each_dimension_contributes_only_its_weight():
     down further in the dedicated gate tests below.
     """
     # evaluate_model success + a completed full run -> 0.55 (model) + 0.10 (job).
-    # The MMD is required, not decoration: since #392 an eval without one is
+    # The MMD is required, not decoration: since #394 an eval without one is
     # UNSCORABLE rather than worth full marks, so a metrics dict of {"IOG": 0.4}
     # would null the composite instead of crediting model_quality's weight. 0.18
     # against seed 4's 0.588 baseline clips to a graded 1.0, so the dimension still
@@ -1024,7 +1024,7 @@ def test_model_quality_graded_caps_when_beating_baseline():
 def test_model_quality_unscorable_without_committed_baseline():
     """No baseline CSV for the (algorithm, seed) -> UNSCORABLE, not full marks.
 
-    This inverts the pre-#392 behaviour deliberately. The old fallback returned
+    This inverts the pre-#394 behaviour deliberately. The old fallback returned
     1.0, making an uncalibrated model indistinguishable from one that matched the
     reference while collecting the full 0.55 weight. The composite goes null with
     it: 55% of the weight has no value, so there is no honest number to report.

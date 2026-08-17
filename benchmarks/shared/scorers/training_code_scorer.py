@@ -15,10 +15,13 @@ Six binary outcome dimensions, weighted per the
                                 (stops a failed run from scoring against a stale
                                 canonical artifact), ``evaluate_model`` reported
                                 success with >=1 metric, and the sampler is not
-                                degenerate. Falls back to the liveness value (1.0
-                                for a produced model) when no per-seed baseline is
-                                committed for the run's ``(algorithm, seed)`` --
-                                recorded as ``model_quality_graded=False``.
+                                degenerate. UNSCORABLE (``None``, taking the
+                                composite with it) when no per-seed baseline is
+                                committed for the run's ``(algorithm, seed)`` or the
+                                eval reported no usable MMD -- see
+                                ``model_quality_unscorable_reason``. It is not 1.0:
+                                that made an uncalibrated model indistinguishable
+                                from one matching the reference, at full weight.
   * **code_quality**   (0.15) -- ``validate_training_script``'s STATIC checks
                                 passed: the 4 cross-file contracts + family +
                                 forward_pass + ``sample`` (the forward check for
@@ -474,7 +477,7 @@ def _baseline_mmd(problem_type: str, algorithm: Any, seed: Any) -> float | None:
     problem at the SAME seed, so a training_code_* problem grades against its OWN
     reference. Grading per-seed is essential: the reference MMD spans ~0.03..0.59
     across the beams2d seeds, so a single pooled threshold would misjudge every
-    seed. Returns ``None`` (-> the caller falls back to the liveness gate) when the
+    seed. Returns ``None`` (-> the caller marks the trial UNSCORABLE) when the
     row is absent or unusable: unknown/missing algorithm or seed, a problem with no
     committed baseline, an unreadable file, or a non-positive MMD (division would be
     undefined).
@@ -513,7 +516,7 @@ _ALLOW_UNGRADED_ENV = "ENGIAI_ALLOW_UNGRADED_QUALITY"
 
 
 def _allow_ungraded_quality() -> bool:
-    """Opt-in escape hatch restoring the pre-#392 ungraded liveness value (1.0).
+    """Opt-in escape hatch restoring the pre-#394 ungraded liveness value (1.0).
 
     Off by default. It exists for smoke runs against a problem/algorithm/seed with
     no committed baseline, which is a legitimate development case -- but one that
