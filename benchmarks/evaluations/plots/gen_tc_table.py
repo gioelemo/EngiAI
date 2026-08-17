@@ -17,9 +17,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
+# Run as a script (`python benchmarks/evaluations/plots/gen_tc_table.py`) there is
+# no package on sys.path, so the absolute import below fails. Same bootstrap
+# plot_tc_results.py uses.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 import numpy as np
+
+from benchmarks.evaluations.plots.utils import reject_unscorable
 
 # Override for a second problem, e.g. ``TC_PROBLEM=training_code_photonics2d``.
 PROBLEM = os.environ.get("TC_PROBLEM", "training_code_beams2d")
@@ -93,23 +101,13 @@ def _cell_values(  # noqa: PLR0913
     if not path.exists():
         return np.array([]), np.array([])
     rows = json.loads(path.read_text())
-    # These filters used to swallow an UNSCORABLE trial silently: a null
-    # model_quality (no committed baseline, or an eval with no usable MMD) nulls
-    # the composite too, so both would vanish from the cell and the table would
-    # print a mean over the survivors while reporting the cell as if whole.
-    # Surface it instead -- an unscorable trial is a fixable harness gap (commit
-    # the baseline, rescore), not a datum to drop.
-    unscorable = [r for r in rows if r.get(QUALITY) is None]
-    if unscorable:
-        reasons = sorted(
-            {str(r.get("model_quality_unscorable_reason")) for r in unscorable}
-        )
-        raise ValueError(
-            f"{path}: {len(unscorable)}/{len(rows)} trials are UNSCORABLE on "
-            f"{QUALITY} ({', '.join(reasons)}). Refusing to tabulate a mean over "
-            "the remainder, which would silently report a different N. Commit the "
-            "missing baseline and rescore, or drop the cell deliberately."
-        )
+    # These filters used to swallow an UNSCORABLE trial silently: the cell's N
+    # would shrink and the table would print a mean over the survivors while
+    # reporting the cell as whole. reject_unscorable raises instead.
+    reject_unscorable(rows, path)
+    # The `is not None` filters below now only catch a row from an older or
+    # partial result file that predates the column entirely -- with the guard
+    # above, a live unscorable trial can no longer reach them.
     s_tc = np.array(
         [r[COMPOSITE] for r in rows if r.get(COMPOSITE) is not None], dtype=float
     )

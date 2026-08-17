@@ -48,6 +48,7 @@ from benchmarks.evaluations.plots.utils import (
     OUTPUT_DIR,
     PLOT_STYLE,
     _get_model_label,
+    reject_unscorable,
     save_figure,
     setup_style,
 )
@@ -161,6 +162,14 @@ def load_trials() -> pd.DataFrame:
                 data = json.loads(dd.read_text())
             except (json.JSONDecodeError, OSError):
                 continue
+            # This module produces the figures actually in the paper, so it is the
+            # sink that matters most. Everything downstream aggregates through
+            # pandas, which drops NaN silently -- .dropna().mean() at :218/:325,
+            # bare .mean() at :381/:664 -- and fig_summary_table is worse than a
+            # silent shrink: it divides model_quality_passed by len(g) while
+            # averaging training_code_score over the survivors, printing two
+            # different Ns in one row. Refuse the cell instead.
+            reject_unscorable(data, dd)
             for rec in data:
                 row = dict(rec)
                 row["model"] = model

@@ -41,6 +41,7 @@ from matplotlib.lines import Line2D
 from benchmarks.evaluations.plots.utils import (
     COLOR_PALETTE,
     FULL_WIDTH,
+    reject_unscorable,
     save_figure,
     setup_style,
 )
@@ -78,22 +79,7 @@ def _mq_vals(model: str, tier: str) -> list[float]:
     if not p.exists():
         return []
     rows = json.loads(p.read_text())
-    # Refuse to plot a cell containing unscorable trials rather than dropping them.
-    # Dropping would change the cell's N silently, which is the exact class of bug
-    # the null score exists to prevent -- a mean over the survivors reads as a mean
-    # over the cell. Commit the missing baseline and rescore, or exclude the cell
-    # deliberately.
-    unscorable = [r for r in rows if r.get("model_quality_score") is None]
-    if unscorable:
-        reasons = sorted(
-            {str(r.get("model_quality_unscorable_reason")) for r in unscorable}
-        )
-        raise ValueError(
-            f"{p}: {len(unscorable)}/{len(rows)} trials are UNSCORABLE on "
-            f"model_quality ({', '.join(reasons)}). Refusing to plot a mean over "
-            "the remainder, which would silently report a different N. Commit the "
-            "missing baseline and rescore, or drop the cell deliberately."
-        )
+    reject_unscorable(rows, p)
     return [r["model_quality_score"] for r in rows]
 
 
