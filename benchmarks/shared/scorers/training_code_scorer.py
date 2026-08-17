@@ -512,6 +512,15 @@ def _baseline_mmd(problem_type: str, algorithm: Any, seed: Any) -> float | None:
     return result
 
 
+# Public alias. The baseline preflight in evaluate_agent.py deliberately probes
+# with THIS function so it cannot disagree with the scorer about what "has a
+# committed baseline" means -- including the rejections above (unreadable file,
+# unsafe path segment, non-positive MMD). That makes it part of the module's
+# contract rather than an internal, so expose it under a public name; the
+# underscore spelling stays for the existing in-module callers and tests.
+baseline_mmd = _baseline_mmd
+
+
 _ALLOW_UNGRADED_ENV = "ENGIAI_ALLOW_UNGRADED_QUALITY"
 
 
