@@ -93,6 +93,23 @@ def _cell_values(  # noqa: PLR0913
     if not path.exists():
         return np.array([]), np.array([])
     rows = json.loads(path.read_text())
+    # These filters used to swallow an UNSCORABLE trial silently: a null
+    # model_quality (no committed baseline, or an eval with no usable MMD) nulls
+    # the composite too, so both would vanish from the cell and the table would
+    # print a mean over the survivors while reporting the cell as if whole.
+    # Surface it instead -- an unscorable trial is a fixable harness gap (commit
+    # the baseline, rescore), not a datum to drop.
+    unscorable = [r for r in rows if r.get(QUALITY) is None]
+    if unscorable:
+        reasons = sorted(
+            {str(r.get("model_quality_unscorable_reason")) for r in unscorable}
+        )
+        raise ValueError(
+            f"{path}: {len(unscorable)}/{len(rows)} trials are UNSCORABLE on "
+            f"{QUALITY} ({', '.join(reasons)}). Refusing to tabulate a mean over "
+            "the remainder, which would silently report a different N. Commit the "
+            "missing baseline and rescore, or drop the cell deliberately."
+        )
     s_tc = np.array(
         [r[COMPOSITE] for r in rows if r.get(COMPOSITE) is not None], dtype=float
     )
