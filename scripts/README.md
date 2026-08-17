@@ -98,22 +98,21 @@ The following scripts live in this directory but are not detailed above. Run eac
 
   **It cannot run, and there is nothing left here for it to run against.** The
   `EngiAI---arXiv` submodule was removed once the conference paper stopped
-  needing to travel with this repo; it now lives only at
-  [its own repository](https://github.com/gioelemo/EngiAI---arXiv). That took
-  the script's config, `EngiAI---arXiv/arxiv_build_config.yaml`, with it. The
-  config was already broken beforehand: it read the source paper, figures,
-  tables and `references.bib` from `paper-revision/`, removed with that private
-  submodule in `a77afd2`.
+  needing to travel with this repo, and that took the script's config,
+  `EngiAI---arXiv/arxiv_build_config.yaml`, with it. The config was already
+  broken beforehand: it read the source paper, figures, tables and
+  `references.bib` from `paper-revision/`, removed with that private submodule
+  in `a77afd2`.
 
-  The conference paper is **hand-maintained** in its own repository, and its
-  `main.tex` still carries the `BEGIN/END ABSTRACT` and `BEGIN/END BODY`
-  markers. Anyone reviving this would have to restore a config, and should know
-  that edits made directly in that repository since the split — the abstract
-  wording in `cebfa47`, the `\rev` no-op in `0bfb556`, the author block in
-  `7fd39ad`, the figure widths in `bc16e21` and `e509fa1` — sit inside or around
-  those regions and **would be overwritten by a rebuild**. Repointing the config
-  at the JMD paper would also change which paper gets posted, from the
-  conference version to the journal one.
+  The conference paper is **hand-maintained** elsewhere, and its `main.tex`
+  still carries the `BEGIN/END ABSTRACT` and `BEGIN/END BODY` markers. Anyone
+  reviving this would have to restore a config, and should know that edits made
+  directly there since the split — the abstract wording in `cebfa47`, the `\rev`
+  no-op in `0bfb556`, the author block in `7fd39ad`, the figure widths in
+  `bc16e21` and `e509fa1` — sit inside or around those regions and **would be
+  overwritten by a rebuild**. Repointing the config at the JMD paper would also
+  change which paper gets posted, from the conference version to the journal
+  one.
 
   The script is kept as the starting point should a journal-version arXiv
   posting ever be wanted; that would need a fresh config and a re-check of the
