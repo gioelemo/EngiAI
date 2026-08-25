@@ -87,10 +87,6 @@ The following scripts live in this directory but are not detailed above. Run eac
 - `ahp_design_weights.py` — AHP weight computation for the design-quality scorer
 - `ahp_training_code_weights.py` — AHP weight computation for the training-code composite (Eq. A5)
 
-**Paper sync** (driven by `make sync-paper` / `make sync-paper-dry-run`):
-- `sync_paper.py` — sync prompts into the JMD paper submodule; the config
-  (`scripts/sync_config_jmd.yaml`) selects the target paper and prompt groups
-
 **Paper import & MMORE management:**
 - `upload_url_to_mmore.py` — upload a URL-hosted paper to the MMORE RAG service
 - `smoke_url_upload.py` — operator smoke check for the URL upload path. Run by

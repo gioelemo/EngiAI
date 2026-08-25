@@ -240,8 +240,9 @@ def main() -> None:
     parser.add_argument(
         "--tables-dir",
         type=Path,
-        default=_ROOT / "EngiAI-JMD-2026-Correct/tables",
-        help="output dir for the .tex tables",
+        required=True,
+        help="output dir for the .tex tables (the paper submodule was removed, "
+        "so there is no default target)",
     )
     parser.add_argument(
         "--workflow-grid",
