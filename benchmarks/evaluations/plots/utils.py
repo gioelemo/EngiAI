@@ -336,12 +336,18 @@ PLOT_STYLE: dict[str, Any] = {
     "alpha": 0.7,
     "marker_size": 40,  # Smaller for publication
     # Font sizes for print readability
+    # asmejour sets caption text at 9pt and \footnotesize at 7pt. Figures are
+    # placed at roughly 1:1 (width=\linewidth inside a 0.48\linewidth
+    # subfigure -> scale 0.98), so these values are very close to what lands on
+    # the page: everything stays at or above footnote size, with ticks and
+    # legends at caption size. Do not place these figures below width=\linewidth
+    # without re-checking -- at 0.70\linewidth a 9pt tick renders at 6.2pt.
     "font_sizes": {
-        "axes_label": 8,
-        "axes_title": 9,  # Not used (no titles)
-        "tick_label": 7,
-        "legend": 7,
-        "annotation": 6,
+        "axes_label": 10,
+        "axes_title": 10,  # Not used (no titles)
+        "tick_label": 9,
+        "legend": 9,
+        "annotation": 8,
     },
 }
 

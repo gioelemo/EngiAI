@@ -308,11 +308,17 @@ def plot_co_vs_dq_by_tools(df, output_dir=None):
             label="DQ mean",
         )
     )
+    # Two columns: six entries at caption-size type stack into the lower third
+    # of the axes and crowd the x=3 scatter. Three rows clears it without
+    # shrinking the text below footnote size.
     ax.legend(
         handles=handles,
         fontsize=font_sizes["legend"],
         loc="lower left",
         framealpha=0.9,
+        ncol=2,
+        columnspacing=1.0,
+        handletextpad=0.4,
     )
 
     save_figure(fig, "co_vs_dq_by_tools.png", output_dir)

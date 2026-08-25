@@ -543,11 +543,11 @@ def generate_figure_1x6(  # noqa: PLR0913
     setup_style()
 
     diff_cmap = "hot_r"
-    title_fs = 8
-    suptitle_fs = 8
+    title_fs = 10
+    suptitle_fs = 10
 
     # Use FULL_WIDTH from utils; 7 gridspec columns (3 + separator + 3)
-    fig_h = FULL_WIDTH / 6 * 0.5 + 0.55  # image height + space for titles/colorbars
+    fig_h = FULL_WIDTH / 6 * 0.5 + 0.75  # image height + space for titles/colorbars
     fig = plt.figure(figsize=(FULL_WIDTH, fig_h))
     gs = fig.add_gridspec(
         1,
@@ -609,7 +609,7 @@ def generate_figure_1x6(  # noqa: PLR0913
             0.05,
             f"MAE={mae:.3f}",
             transform=ax.transAxes,
-            fontsize=5.5,
+            fontsize=8,
             fontweight="bold",
             ha="right",
             va="bottom",
@@ -633,8 +633,8 @@ def generate_figure_1x6(  # noqa: PLR0913
         cax=cbar_gray_ax,
         orientation="horizontal",
     )
-    cbar_gray_ax.tick_params(labelsize=6)
-    cbar_gray_ax.set_xlabel("Material Density", fontsize=6.5, labelpad=1)
+    cbar_gray_ax.tick_params(labelsize=8)
+    cbar_gray_ax.set_xlabel("Material Density", fontsize=10, labelpad=1)
 
     cbar_diff_ax = fig.add_axes((0.54, 0.06, 0.45, 0.04))
     fig.colorbar(
@@ -642,8 +642,8 @@ def generate_figure_1x6(  # noqa: PLR0913
         cax=cbar_diff_ax,
         orientation="horizontal",
     )
-    cbar_diff_ax.tick_params(labelsize=6)
-    cbar_diff_ax.set_xlabel("Absolute Difference", fontsize=6.5, labelpad=1)
+    cbar_diff_ax.tick_params(labelsize=8)
+    cbar_diff_ax.set_xlabel("Absolute Difference", fontsize=10, labelpad=1)
 
     _save_figure(
         fig,
