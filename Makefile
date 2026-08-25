@@ -12,7 +12,7 @@
         mmore-eval-logs mmore-eval-status mmore-eval-run \
         mmore-index mmore-index-eval mmore-index-verify \
         docs docs-api docs-watch docs-serve docs-clean install-docs \
-        check-all sync-paper sync-paper-dry-run
+        check-all
 
 help:  ## Show this help message
 	@echo "Available commands:"
@@ -190,13 +190,3 @@ install-docs:  ## Install documentation dependencies
 
 check-all: lint test  ## Run all checks (lint + test)
 	@echo "\n✓ All checks passed!"
-
-# Paper sync targets
-#
-# The config is passed explicitly. sync_paper.py rewrites lstlisting blocks in
-# the paper submodule in place, so the target paper must never be implicit.
-sync-paper:  ## Sync prompts into the JMD paper submodule
-	python scripts/sync_paper.py --prompts --config scripts/sync_config_jmd.yaml
-
-sync-paper-dry-run:  ## Preview what would be synced into the JMD paper submodule
-	python scripts/sync_paper.py --prompts --dry-run --config scripts/sync_config_jmd.yaml

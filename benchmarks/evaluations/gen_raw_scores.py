@@ -10,7 +10,7 @@ never hand-copied. Model/style order and labels are shared with
 Usage:
     python benchmarks/evaluations/gen_raw_scores.py --problem beams2d \
         --results-dir benchmarks/evaluations/results/models_backup_200ep_20260713 \
-        --output EngiAI-JMD-2026-Correct/tables/raw_scores_beams2d.tex
+        --output <paper>/tables/raw_scores_beams2d.tex
 """
 
 from __future__ import annotations

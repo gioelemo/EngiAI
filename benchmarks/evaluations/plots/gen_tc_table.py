@@ -9,7 +9,7 @@ regen instead of a manual paste.
 Run (once the grid finishes):
     python benchmarks/evaluations/plots/gen_tc_table.py \
         --grid benchmarks/evaluations/results/grid_100ep \
-        --out  EngiAI-JMD-2026-Correct/tables/training_code.tex
+        --out  <paper>/tables/training_code.tex
 """
 
 from __future__ import annotations
@@ -292,8 +292,9 @@ def main() -> None:
     parser.add_argument(
         "--out",
         type=Path,
-        default=root / "EngiAI-JMD-2026-Correct/tables/training_code.tex",
-        help="output .tex path",
+        required=True,
+        help="output .tex path (the paper submodule was removed, so there is "
+        "no default target)",
     )
     args = parser.parse_args()
 
