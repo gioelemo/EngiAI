@@ -43,6 +43,8 @@ arrow_alpha = 0.7
 font_sizes = PLOT_STYLE["font_sizes"]
 label_size = font_sizes["axes_label"] + 1
 small_size = font_sizes["tick_label"] + 1
+# agent/tool boxes shrink as agents are added; keep their labels inside
+box_label_size = 8
 
 # ============================================================================
 # Uniform vertical layout — all boxes same height, equal gaps between layers
@@ -137,12 +139,11 @@ ax.text(
 # Layer 3: Specialized Agents (name only — no tool sublabels)
 # ============================================================================
 agent_height = box_h
-agent_width = 1.15
-n_agents = 7
-agent_x_start = 0.5
-agent_available = 9.5 - agent_x_start
-agent_spacing = (agent_available - n_agents * agent_width) / (n_agents - 1)
 
+# The agent list is the single source of truth: box width and spacing are
+# DERIVED from it, so adding an agent re-fits the row instead of overflowing.
+# (At the previous fixed width of 1.15 an eighth agent needed 9.2 units of the
+# 9.0 available, i.e. negative spacing.)
 agents = [
     {"name": "Engineering"},
     {"name": "RAG"},
@@ -151,7 +152,15 @@ agents = [
     {"name": "HPC"},
     {"name": "CLI"},
     {"name": "Prusa"},
+    {"name": "Canvas"},
 ]
+
+n_agents = len(agents)
+agent_x_start = 0.5
+agent_available = 9.5 - agent_x_start
+agent_gap = 0.12
+agent_width = min(1.15, (agent_available - (n_agents - 1) * agent_gap) / n_agents)
+agent_spacing = (agent_available - n_agents * agent_width) / (n_agents - 1)
 
 # Compute x positions
 for i, agent in enumerate(agents):
@@ -176,7 +185,7 @@ for agent in agents:
         agent["x"] + agent_width / 2,
         agent_y + agent_height / 2,
         r"\textbf{" + agent["name"] + "}",
-        fontsize=small_size,
+        fontsize=box_label_size,
         ha="center",
         va="center",
     )
@@ -209,6 +218,7 @@ tools = [
     {"name": "HPC\nCluster", "align": [4], "links": [4]},
     {"name": "Local\nShell", "align": [5], "links": [5]},
     {"name": "Prusa\nMCP", "align": [6], "links": [6]},
+    {"name": "Canvas\nMCP", "align": [7], "links": [7]},
 ]
 
 # Compute x position: center tool under the midpoint of its aligned agents
@@ -237,7 +247,7 @@ for tool in tools:
         tool["x"] + tools_width / 2,
         tools_y + tools_height / 2,
         bold_name,
-        fontsize=small_size,
+        fontsize=box_label_size,
         ha="center",
         va="center",
     )
