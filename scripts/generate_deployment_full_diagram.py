@@ -156,6 +156,7 @@ color_network = "#C8E6C9"
 color_volume = "#FFE0B2"
 color_agent = "#D4E6F1"
 color_browser = "#E8F4F8"
+color_canvas_container = "#D1C4E9"
 
 # Title
 ax.text(
@@ -199,11 +200,11 @@ draw_container(
     y=1.5,
     width=5.5,
     height=3.5,
-    label="□ postgres",
+    label="□ engiai-postgres",
     color="#E8EAF6",
     services=[
         {"name": "PostgreSQL 17", "port": "5432"},
-        {"name": "DB: engiai"},
+        {"name": "DB: engineer_assistant"},
     ],
 )
 
@@ -241,13 +242,13 @@ ax.text(
 draw_container(
     ax,
     x=1.0,
-    y=5.5,
+    y=7.2,
     width=5.5,
-    height=5.5,
+    height=3.8,
     label="□ prusa-mcp-server",
     color=color_mcp_container,
     services=[
-        {"name": "FastMCP Server", "port": "8000 (internal)"},
+        {"name": "FastMCP Server", "port": "8765 (internal)"},
         {"name": "SSE Endpoint", "port": "/sse"},
     ],
 )
@@ -255,8 +256,8 @@ draw_container(
 # Port mapping indicator
 ax.text(
     3.75,
-    5.6,
-    "Port Mapping: 8765 → 8000",
+    7.3,
+    "Port Mapping: 8765 → 8765",
     fontsize=9,
     ha="center",
     bbox={"boxstyle": "round,pad=0.3", "facecolor": "yellow", "alpha": 0.7},
@@ -264,23 +265,28 @@ ax.text(
 
 
 # Volume mount indicator for prusa-mcp
-volume_box1 = FancyBboxPatch(
-    (1.25, 6.0),
-    2.0,
+source_box_prusa = FancyBboxPatch(
+    (1.25, 7.7),
+    2.4,
     0.6,
     boxstyle="round,pad=0.05",
-    edgecolor="orange",
-    facecolor=color_volume,
-    linewidth=2,
-    linestyle="--",
+    edgecolor="#455A64",
+    facecolor="#ECEFF1",
+    linewidth=1.5,
 )
-ax.add_patch(volume_box1)
-ax.text(2.3, 6.2, "⊕ prusa-mcp folder\n (MCP files)", fontsize=8, ha="center")
+ax.add_patch(source_box_prusa)
+ax.text(
+    2.45,
+    7.9,
+    "↧ pip install from GitHub\n gioelemo/prusa-mcp @ 23c07a11",
+    fontsize=7,
+    ha="center",
+)
 
 # Volume mount indicator for data
 volume_box2 = FancyBboxPatch(
-    (4.25, 6.0),
-    2.0,
+    (4.05, 7.7),
+    2.2,
     0.6,
     boxstyle="round,pad=0.05",
     edgecolor="orange",
@@ -290,18 +296,62 @@ volume_box2 = FancyBboxPatch(
 )
 ax.add_patch(volume_box2)
 ax.text(
-    5.25,
-    6.2,
+    5.15,
+    7.9,
     "⊕ ./data/prusa_tokens.json\n (OAuth2 refresh token)",
     fontsize=8,
     ha="center",
 )
 
+# ----------------------------------------------------------------------------
+# Excalidraw / canvas MCP Server Container
+#
+# services/excalidraw_mcp_server, published on LOOPBACK ONLY (127.0.0.1:8766)
+# because it accepts unauthenticated writes to arbitrary canvas ids; container
+# traffic reaches it over the engiai network instead. State lives in
+# ./data/canvas, keyed by canvas_id (= the LangGraph thread_id).
+# ----------------------------------------------------------------------------
+draw_container(
+    ax,
+    x=1.0,
+    y=5.2,
+    width=5.5,
+    height=1.8,
+    label="□ excalidraw-mcp-server",
+    color=color_canvas_container,
+    services=[
+        {"name": "Canvas MCP Server", "port": "8766 (internal)"},
+    ],
+)
+
+ax.text(
+    2.35,
+    5.35,
+    "Port Mapping: 127.0.0.1:8766 → 8766",
+    fontsize=8,
+    ha="center",
+    bbox={"boxstyle": "round,pad=0.25", "facecolor": "yellow", "alpha": 0.7},
+)
+
+canvas_volume_box = FancyBboxPatch(
+    (4.35, 5.28),
+    1.9,
+    0.42,
+    boxstyle="round,pad=0.05",
+    edgecolor="orange",
+    facecolor=color_volume,
+    linewidth=2,
+    linestyle="--",
+)
+ax.add_patch(canvas_volume_box)
+ax.text(5.3, 5.4, "⊕ ./data/canvas\n (scene per canvas_id)", fontsize=7, ha="center")
+
+
 # Prusa Connect API box (external service the MCP server connects to)
 prusa_connect_box = FancyBboxPatch(
-    (1.25, 7.3),
-    5,
-    0.9,
+    (1.0, 12.5),
+    5.5,
+    0.7,
     boxstyle="round,pad=0.05",
     edgecolor="black",
     facecolor="#F0F0F0",
@@ -309,7 +359,10 @@ prusa_connect_box = FancyBboxPatch(
     linestyle="--",
 )
 ax.add_patch(prusa_connect_box)
-ax.text(3.75, 7.75, "☁ Prusa Connect (External API)", fontsize=9, ha="center")
+ax.text(3.75, 12.85, "☁ Prusa Connect (External Cloud API)", fontsize=10, ha="center")
+
+# Crosses the network boundary: the MCP server calls connect.prusa3d.com.
+draw_arrow(ax, 3.75, 11.0, 3.75, 12.45, "OAuth2 PKCE\nHTTPS", "#FF6B6B", "--")
 
 
 # ============================================================================
@@ -377,6 +430,7 @@ agents: list[dict[str, str | float]] = [
     {"name": "Prusa", "icon": "◆", "x": 13.0, "y": 6.9},
     {"name": "HPC", "icon": "●", "x": 14.5, "y": 6.9},
     {"name": "CLI", "icon": "▶", "x": 16.0, "y": 6.9},
+    {"name": "Canvas", "icon": "▤", "x": 17.5, "y": 6.9},
 ]
 
 for agent in agents:
@@ -408,8 +462,8 @@ draw_arrow(
 ax.text(
     7.25,
     4.5,
-    "⚡ Health Check:\nChatbot waits for\nPostgreSQL ready",
-    fontsize=8,
+    "⚡ Health-gated:\npostgres, 2 MCP\nservers, MMORE",
+    fontsize=7,
     ha="center",
     bbox={"boxstyle": "round,pad=0.3", "facecolor": "#E8F5E9", "alpha": 0.8},
     style="italic",
@@ -440,6 +494,18 @@ draw_arrow(
     "Tool Results\n(JSON)",
     "#27AE60",
     "--",
+)
+
+# Canvas MCP: same MCP round trip, to the excalidraw container
+draw_arrow(
+    ax,
+    8.0,
+    6.4,
+    6.5,
+    6.4,
+    "MCP over HTTP\ncanvas_id = thread_id",
+    "#7E57C2",
+    "-",
 )
 
 # Prusa Agent specifically uses MCP client
@@ -511,12 +577,14 @@ draw_arrow(
 # External API connections (positioned below PostgreSQL container)
 external_y = 4.25
 external_apis: list[dict[str, Any]] = [
-    {"name": "OpenAI API", "icon": "◈", "x": 8},  # AI/ML Service
-    {"name": "Tavily API", "icon": "◉", "x": 9.75},  # Search service
-    {"name": "ArXiv API", "icon": "◐", "x": 11.5},  # Research papers
-    {"name": "Weights & Biases", "icon": "◈", "x": 13.25},  # AI/ML Service
-    {"name": "Hugging Face", "icon": "◈", "x": 15},  # AI/ML Service
-    {"name": "HPC Cluster", "icon": "◆", "x": 16.75},  # Compute Service
+    {"name": "OpenAI API", "icon": "◈", "x": 7.95},  # AI/ML Service
+    {"name": "Google Gemini API", "icon": "◈", "x": 9.35},  # AI/ML Service
+    {"name": "Tavily API", "icon": "◉", "x": 10.75},  # Search service
+    {"name": "ArXiv API", "icon": "◐", "x": 12.15},  # Research papers
+    {"name": "Weights & Biases", "icon": "◈", "x": 13.55},  # AI/ML Service
+    {"name": "Hugging Face", "icon": "◈", "x": 14.95},  # AI/ML Service
+    {"name": "HPC Cluster", "icon": "◆", "x": 16.35},  # Compute Service
+    {"name": "ElevenLabs", "icon": "◉", "x": 17.75},  # Voice (STT/TTS)
 ]
 
 # MMORE Service (bottom right - multimodal RAG backend)
@@ -533,7 +601,7 @@ ax.add_patch(mmore_service_box)
 ax.text(
     17.5,
     3.3,
-    "◈ MMORE Service",
+    "◈ □ mmore-rag-service",
     fontsize=11,
     ha="center",
     fontweight="bold",
@@ -541,8 +609,8 @@ ax.text(
 ax.text(
     17.5,
     2.95,
-    "Multimodal RAG",
-    fontsize=9,
+    "Multimodal RAG — official image",
+    fontsize=8,
     ha="center",
     style="italic",
 )
@@ -557,8 +625,8 @@ ax.text(
 ax.text(
     17.5,
     2.35,
-    "PDF • Images • Tables",
-    fontsize=7,
+    "ghcr.io/epflight/mmore (pinned)",
+    fontsize=6.5,
     ha="center",
     color="#00695C",
 )
@@ -573,7 +641,7 @@ ax.text(
 ax.text(
     17.5,
     1.75,
-    "/v1/files • /v1/retrieve",
+    "/v1/files • /v1/jobs • /v1/retrieve",
     fontsize=7,
     ha="center",
     family="monospace",
@@ -583,9 +651,9 @@ ax.text(
 # Connection from RAG Agent to MMORE Service
 draw_arrow(
     ax,
-    18.25,
+    18.8,
     8.0,
-    18.25,
+    18.8,
     3.75,
     "HTTP REST API\nUpload/Retrieve",
     "#20C997",
@@ -612,13 +680,12 @@ for api in external_apis:
         ha="center",
     )
 
-# Connection arrows to external APIs
-draw_arrow(ax, 8.625, 5.45, 8.625, 4.85, "", "#95A5A6", "--")  # To OpenAI
-draw_arrow(ax, 10.325, 5.45, 10.325, 4.85, "", "#95A5A6", "--")  # To Tavily
-draw_arrow(ax, 12.075, 5.45, 12.075, 4.85, "", "#95A5A6", "--")  # To ArXiv
-draw_arrow(ax, 13.825, 5.45, 13.825, 4.85, "", "#95A5A6", "--")  # To Weights & Biases
-draw_arrow(ax, 15.575, 5.45, 15.575, 4.85, "", "#95A5A6", "--")  # To Hugging Face
-draw_arrow(ax, 17.325, 5.45, 17.325, 4.85, "", "#95A5A6", "--")  # To HPC
+# Connection arrows to external APIs. Derived from external_apis rather than
+# hardcoded, so adding or repositioning a service cannot leave the arrows
+# pointing at where a box used to be.
+for api in external_apis:
+    arrow_x = float(api["x"]) + 0.6  # box centre (box width is 1.2)
+    draw_arrow(ax, arrow_x, 5.45, arrow_x, 4.85, "", "#95A5A6", "--")
 
 # ============================================================================
 # LEGEND (Adjusted position to avoid PostgreSQL container)
@@ -632,18 +699,32 @@ ax.text(legend_x, legend_y + 1.3, "Legend:", fontsize=11, fontweight="bold")
 # Colors legend
 legend_items: list[dict[str, str | float]] = [
     {"color": color_mcp_container, "label": "Prusa MCP Server Container", "alpha": 0.3},
+    {
+        "color": color_canvas_container,
+        "label": "Canvas (Excalidraw) MCP Container",
+        "alpha": 0.3,
+    },
     {"color": color_chatbot_container, "label": "Main Chatbot Container", "alpha": 0.3},
     {"color": "#E8EAF6", "label": "PostgreSQL Database Container", "alpha": 0.3},
     {"color": "#FFE5CC", "label": "Host Service (on Host Machine)", "alpha": 1.0},
     {"color": color_volume, "label": "Volume Mount (Host → Container)", "alpha": 1.0},
     {"color": "#E74C3C", "label": "HTTP/SSE Communication", "alpha": 1.0},
+    {"color": "#7E57C2", "label": "Canvas MCP Communication", "alpha": 1.0},
     {"color": "#9C27B0", "label": "Database Connection", "alpha": 1.0},
     {"color": "#FF6B6B", "label": "Host Service Connection", "alpha": 1.0},
     {"color": "#95A5A6", "label": "External API Calls", "alpha": 1.0},
 ]
 
+# Row pitch is derived, not fixed: the colour legend sits INSIDE the docker
+# network rectangle (floor y=1.0), and a fixed 0.25 pitch pushed the last
+# swatch through the border as soon as an entry was added. Shrink the pitch to
+# whatever fits, capped at the original 0.25 so short legends look unchanged.
+_legend_top = legend_y + 0.8
+_legend_floor = 1.25  # network floor (1.0) + clearance for the 0.2-tall swatch
+_legend_pitch = min(0.25, (_legend_top - _legend_floor) / max(1, len(legend_items) - 1))
+
 for i, item in enumerate(legend_items):
-    y_pos = legend_y + 0.8 - i * 0.25
+    y_pos = _legend_top - i * _legend_pitch
 
     # Draw colored box
     legend_box = Rectangle(

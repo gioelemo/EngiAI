@@ -45,6 +45,7 @@ arrow_alpha = 0.7
 font_sizes = PLOT_STYLE["font_sizes"]
 label_size = font_sizes["axes_label"]
 small_size = font_sizes["tick_label"]
+mono_size = 7.5  # container ids: see note at the service boxes
 
 # ============================================================================
 # Uniform vertical layout — all boxes same height, equal gaps between layers
@@ -156,7 +157,7 @@ ax.text(
 # ============================================================================
 # Layer 3: Service Containers
 # ============================================================================
-svc_width = 2.6
+svc_width = 2.1
 svc_height = box_h
 
 services = [
@@ -164,13 +165,19 @@ services = [
     {
         "name": "Prusa MCP",
         "container": "prusa-mcp-server",
-        "x": 3.7,
+        "x": 2.8,
+        "color": color_container,
+    },
+    {
+        "name": "Canvas MCP",
+        "container": "excalidraw-mcp-server",
+        "x": 5.1,
         "color": color_container,
     },
     {
         "name": "MMORE RAG",
         "container": "mmore-rag-service",
-        "x": 6.9,
+        "x": 7.4,
         "color": color_container,
     },
 ]
@@ -199,7 +206,7 @@ for svc in services:
         svc["x"] + svc_width / 2,
         services_y + svc_height / 2 - 0.15,
         r"\texttt{" + svc["container"] + "}",
-        fontsize=small_size,
+        fontsize=mono_size,
         ha="center",
         va="center",
     )
