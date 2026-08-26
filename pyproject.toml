@@ -72,7 +72,7 @@ dependencies = [
     "xeltofab==0.3.6",
     "wandb==0.28.1",
     "watchdog==6.0.0",
-    "weave==0.53.4",
+    "weave==0.53.6",
 ]
 
 [project.optional-dependencies]
