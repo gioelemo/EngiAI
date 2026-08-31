@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 if TYPE_CHECKING:
     from engibench.problems.beams2d.v1 import Beams2D  # type: ignore[import-untyped]
-    from engibench.problems.photonics2d.v0 import (
+    from engibench.problems.photonics2d.v1 import (
         Photonics2D,  # type: ignore[import-untyped]
     )
 
@@ -57,7 +57,7 @@ ProblemId = Literal["beams2d", "photonics2d"]
 # (``from src.tools.problems import Beams2D`` keeps working).
 _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
     "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
-    "photonics2d": ("engibench.problems.photonics2d.v0", "Photonics2D"),
+    "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
 }
 
 

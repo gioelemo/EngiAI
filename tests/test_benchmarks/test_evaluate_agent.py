@@ -233,7 +233,7 @@ class TestScorerIntegration:
         metadata = {
             "example_id": 0,
             "problem_type": "photonics2d",
-            "dataset_name": "IDEALLab/photonics_2d_120_120_v0",
+            "dataset_name": "IDEALLab/photonics_2d_120_120_v1",
         }
 
         score_result = score_output_quality(output, target, metadata)

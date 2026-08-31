@@ -13,7 +13,7 @@ Supports multiple prompt styles:
 - workflow-conditional: Workflow with if/then branching based on simulation results
 - workflow-multi-export: Workflow requiring two STL exports with different parameters
 
-Dataset: https://huggingface.co/datasets/IDEALLab/photonics_2d_120_120_v0
+Dataset: https://huggingface.co/datasets/IDEALLab/photonics_2d_120_120_v1
 """
 
 import sys

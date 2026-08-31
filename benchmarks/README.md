@@ -196,7 +196,7 @@ python evaluations/evaluate_agent.py --problem beams2d --samples 10
 
 ### Photonics 2D
 
-**Dataset:** [IDEALLab/photonics_2d_120_120_v0](https://huggingface.co/datasets/IDEALLab/photonics_2d_120_120_v0)
+**Dataset:** [IDEALLab/photonics_2d_120_120_v1](https://huggingface.co/datasets/IDEALLab/photonics_2d_120_120_v1)
 
 **Description:** Optical topology optimization for maximizing field overlap in photonic structures.
 

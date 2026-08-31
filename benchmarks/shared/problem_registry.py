@@ -59,7 +59,7 @@ PROBLEMS: dict[str, ProblemConfig] = {
     ),
     "photonics2d": ProblemConfig(
         name="photonics2d",
-        dataset_name="IDEALLab/photonics_2d_120_120_v0",
+        dataset_name="IDEALLab/photonics_2d_120_120_v1",
         design_field="optimal_design",
         tool_name="simulate_design",
         objectives=[

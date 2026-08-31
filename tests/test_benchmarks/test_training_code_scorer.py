@@ -46,10 +46,13 @@ def test_baseline_mmd_reads_committed_beams2d_baseline():
 def test_baseline_mmd_missing_baseline_is_none():
     """A (problem, algorithm, seed) with no committed CSV -> None (trial UNSCORABLE).
 
-    photonics2d now ships cgan_cnn_2d seeds 1-5, so probe genuinely-absent cells:
-    a seed past the committed range, and the diffusion algorithm photonics doesn't
-    baseline (it is cGAN-only).
+    photonics2d has no committed baseline at all since the engibench v1 pin: the
+    v0 CSVs it used to ship grade a 3-condition model against the v0 dataset, so
+    they were moved to ``data/baseline/engibench-v0/`` -- out of the lookup path
+    -- rather than left to silently green-light a v1 run. Seed 1 is asserted here
+    precisely so putting them back is a test failure, not a quiet regression.
     """
+    assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 1) is None
     assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 99) is None
     assert _baseline_mmd("training_code_photonics2d", "diffusion_2d_cond", 1) is None
 

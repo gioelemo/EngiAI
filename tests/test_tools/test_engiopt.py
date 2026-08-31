@@ -21,6 +21,8 @@ from src.tools.engiopt import (
     _check_contextual_recommendations,
     _check_general_recommendations,
     _check_hard_limits,
+    _checkpoint_n_conds,
+    _conditioning_mismatch_error,
     _download_from_wandb,
     _find_or_download_model,
     _get_artifact_info,
@@ -1685,3 +1687,71 @@ def test_import_generator_class_import_error():
     assert cls is None
     assert err is not None
     assert "Failed to import" in err["error"]
+
+
+# ============================================================================
+# CONDITIONING-WIDTH GUARD
+#
+# A checkpoint is built at n_conds taken from the *installed* problem, then
+# loaded strictly. When engibench bumps a problem version the two can diverge
+# (photonics2d v0 -> v1 went 3 -> 6 conditions), so the width is read back off
+# the weights and a mismatch is reported instead of surfacing as a shape error.
+# ============================================================================
+
+
+class _FakeTensor:
+    """Minimal stand-in for a torch tensor: only ``.shape`` is read."""
+
+    def __init__(self, *shape):
+        self.shape = shape
+
+
+@pytest.mark.unit
+def test_checkpoint_n_conds_reads_gan_generator_width():
+    """cGAN: ``c_path.0`` is a ConvTranspose2d, so n_conds is axis 0.
+
+    Built from a real ``Generator`` rather than a hand-written shape, because
+    the ConvTranspose2d weight layout is (in, out, kH, kW) -- the reverse of a
+    Conv2d -- and asserting against a guessed shape would just re-encode the
+    guess. n_conds=3 and num_filters[0]//2=128 are distinguishable on purpose.
+    """
+    from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator
+
+    gen = Generator(latent_dim=32, n_conds=3, design_shape=(120, 120))
+    assert _checkpoint_n_conds(gen.state_dict()) == 3
+
+
+@pytest.mark.unit
+def test_checkpoint_n_conds_reads_diffusion_width():
+    """Diffusion: n_conds is axis 1 of ``encoder_hid_proj.weight``."""
+    assert _checkpoint_n_conds({"encoder_hid_proj.weight": _FakeTensor(64, 4)}) == 4
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "state_dict",
+    [
+        {},  # unconditional / unrecognised architecture
+        {"conv_in.weight": _FakeTensor(32, 1, 3, 3)},  # no conditioning tensor
+        {"c_path.0.weight": _FakeTensor()},  # no axes to carry n_conds
+        None,  # a checkpoint with no such key at all
+    ],
+)
+def test_checkpoint_n_conds_unknown_is_none(state_dict):
+    """Unrecoverable width -> None, so the caller skips the check rather than
+    rejecting a model this does not recognise."""
+    assert _checkpoint_n_conds(state_dict) is None
+
+
+@pytest.mark.unit
+def test_conditioning_mismatch_error_names_both_widths():
+    """The error says what the checkpoint has, what the problem wants, and why."""
+    problem = Mock()
+    problem.conditions_keys = ["lambda1", "lambda2", "blur_radius"]
+    err = _conditioning_mismatch_error(problem, "/tmp/generator.pth", 3, 6)
+    assert err["success"] is False
+    msg = err["error"]
+    assert "/tmp/generator.pth" in msg
+    assert "3 conditions" in msg and "6" in msg
+    assert "lambda1" in msg
+    assert "Retrain" in msg

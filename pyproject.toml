@@ -16,8 +16,8 @@ dependencies = [
     "elevenlabs>=1.0.0",
     # EngiBench and EngiOpt are pinned to specific commits for reproducibility and because the required fixes are not yet available in a tagged release.
     # When appropriate tagged versions are available, replace these with those tags (for example: engibench==<version>).
-    # EngiBench @ 221605876 pins the simulate_verbose/SimulationResult API + FEM domain fixes (105 commits past the prior 5983750d pin). The [all] extra is required because engibench's problem auto-discovery (utils/all_problems.list_problems) imports every problem module unconditionally, and the newly-added thermoelastic3d problem has a top-level `import napari` -- so napari/mmapy/pyamg must be installed even though the benchmark excludes thermoelastic3d (see benchmarks/shared/problem_contracts.py:_EXCLUDED_PROBLEMS).
-    "engibench[all] @ git+https://github.com/IDEALLab/EngiBench.git@221605876556e23bb97ae3c73d58c74fa7338473",
+    # EngiBench @ 217394232 pins photonics2d v1, whose simulate/optimize are self-consistent (119 commits past the prior 221605876 pin). The [all] extra is still required because engibench's problem auto-discovery (utils/all_problems.list_problems) imports every problem module unconditionally, so every problem's deps must be installed even for problems the benchmark excludes (see benchmarks/shared/problem_contracts.py:_EXCLUDED_PROBLEMS). This pin drops the napari requirement -- thermoelastic3d no longer imports it -- and adds beams3d, whose deps (mmapy/pyamg/scipy) were already pulled in.
+    "engibench[all] @ git+https://github.com/IDEALLab/EngiBench.git@217394232bd628484a72b72ce624b1bdd955245a",
     # EngiOpt @ fb8fb12c pins the cgan configurable-output-activation, diffusion train/sample-alignment, and strict-determinism fixes (15 commits past the prior 127a0469 pin).
     "engiopt @ git+https://github.com/IDEALLab/EngiOpt.git@fb8fb12cfd0945bea0d335f06f8147af700e3ba0",
     "fabric==3.2.3",

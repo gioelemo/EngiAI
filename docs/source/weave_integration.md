@@ -54,7 +54,7 @@ The registry (`benchmarks/shared/problem_registry.py`) defines eight benchmark p
 | Problem | Dataset | Design Space | Metrics |
 |---------|---------|--------------|---------|
 | **beams2d** | `IDEALLab/beams_2d_50_100_v0` | Structural beams, 50×100 | Compliance |
-| **photonics2d** | `IDEALLab/photonics_2d_120_120_v0` | Photonic devices, 120×120 | Total overlap |
+| **photonics2d** | `IDEALLab/photonics_2d_120_120_v1` | Photonic devices, 120×120 | Total overlap |
 | **thermoelastic2d** | `IDEALLab/thermoelastic_2d_v0` | Thermal structures | Structural compliance, thermal compliance, volume fraction |
 
 ```{note}

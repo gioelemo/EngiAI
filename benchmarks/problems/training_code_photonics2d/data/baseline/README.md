@@ -1,5 +1,15 @@
 # Training-code baselines — photonics2d
 
+> **No committed baseline right now.** The previous CSVs were produced against
+> Photonics2D **v0** (3 conditions, the `..._v0` dataset). The repo now pins
+> engibench `217394232` and uses **v1** (6 conditions, the `..._v1` dataset), so
+> those references are not comparable to a v1-trained model and have been moved
+> to [`engibench-v0/`](engibench-v0/), out of the scorer's lookup path. Until
+> the two steps below are re-run, a Photonics2D training-code run is refused at
+> preflight rather than graded against a stale reference. `training_code_beams2d`
+> is unaffected -- Beams2D was already on v1.
+
+
 Per-seed reference metric CSVs (`{algorithm}_seed{seed}_metrics.csv`) used to
 **grade** an agent-authored model's design quality on Photonics2D. The
 training-code scorer
