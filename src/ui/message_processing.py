@@ -6,7 +6,6 @@ Handles message formatting, display, and special content extraction.
 
 import base64
 import re
-from typing import Any
 
 import streamlit as st
 from langchain_core.messages import AIMessage, ToolMessage
@@ -418,60 +417,6 @@ def extract_and_display_validation_warnings(response_text: str) -> str:
 
     # If no patterns matched, return the original text
     return response_text
-
-
-def display_suggested_prompts(suggestions: list[str]) -> None:
-    """Display suggested prompts as clickable buttons.
-
-    Args:
-        suggestions: List of suggested prompt strings
-    """
-    if not suggestions:
-        return
-
-    st.markdown("---")
-    st.markdown("**💡 Suggested next steps:**")
-
-    # Create columns for suggestions (max 2 per row)
-    num_cols = min(2, len(suggestions))
-    cols = st.columns(num_cols)
-
-    # Use message count to ensure unique keys for newly displayed suggestions
-    msg_count = len(st.session_state.get("messages", []))
-
-    for idx, suggestion in enumerate(suggestions):
-        col_idx = idx % num_cols
-        button_key = f"new_suggestion_{msg_count}_{idx}"
-        with cols[col_idx]:
-            # Create a button for each suggestion
-            # Use "new_" prefix and message count to distinguish from history buttons
-            button_clicked = st.button(
-                suggestion,
-                key=button_key,
-                width="stretch",
-            )
-            if button_clicked:
-                # Store the selected suggestion to process
-                st.session_state.selected_suggestion = suggestion
-                # Trigger rerun so chat.py can process the suggestion
-                st.rerun()
-
-
-def format_tool_call(tool_call: Any) -> str:
-    """Format a tool call for display.
-
-    Args:
-        tool_call: Tool call object (dict-like)
-
-    Returns:
-        Formatted string describing the tool call
-    """
-    # Tool calls can be dict-like objects
-    if isinstance(tool_call, dict):
-        tool_name = tool_call.get("name", "Unknown")
-    else:
-        tool_name = getattr(tool_call, "name", "Unknown")
-    return f"🔧 **Using tool:** `{tool_name}`"
 
 
 def format_and_display_messages(

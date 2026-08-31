@@ -844,20 +844,6 @@ def filter_by_rag_status(df, rag_status: str, include_baselines: bool = True):
     return filtered if len(filtered) > 0 else None
 
 
-def get_prompt_style_output_dir(prompt_style: str):
-    """Return output directory for a specific prompt style.
-
-    Args:
-        prompt_style: Prompt style (full, natural, workflow-random, ...)
-
-    Returns:
-        Path to the output directory for this prompt style
-    """
-    output_dir = OUTPUT_DIR / prompt_style
-    output_dir.mkdir(parents=True, exist_ok=True)
-    return output_dir
-
-
 def get_problem_prompt_output_dir(
     problem: str, prompt_style: str, rag_status: str | None = None
 ) -> Path:
@@ -892,33 +878,6 @@ def is_baseline(model_name: str) -> bool:
     """
     baseline_patterns = ["cGAN", "cgan", "CNN", "baseline"]
     return any(pattern.lower() in model_name.lower() for pattern in baseline_patterns)
-
-
-def filter_by_model_type(df, model_type: str):
-    """Filter a DataFrame by model type (baseline or agent).
-
-    Args:
-        df: DataFrame with a 'model' column
-        model_type: Type of model to include ("baseline" or "agent")
-
-    Returns:
-        Filtered DataFrame or None if empty
-    """
-    if df is None:
-        return None
-    if "model" not in df.columns:
-        return df
-
-    if model_type == "baseline":
-        filtered = df[df["model"].apply(is_baseline)]
-    elif model_type == "agent":
-        filtered = df[~df["model"].apply(is_baseline)]
-    else:
-        raise ValueError(
-            f"model_type must be 'baseline' or 'agent', got '{model_type}'"
-        )
-
-    return filtered if len(filtered) > 0 else None
 
 
 def save_figure(fig, filename, output_dir=None, save_pdf=True):

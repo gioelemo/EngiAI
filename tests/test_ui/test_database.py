@@ -318,37 +318,6 @@ def test_setting_different_types(db_manager):
     assert db_manager.get_setting("items") == [1, 2, 3, "four"]
 
 
-@pytest.mark.unit
-def test_get_all_settings(db_manager):
-    """Test getting all settings at once."""
-    db_manager.set_setting("setting1", "value1")
-    db_manager.set_setting("setting2", 123)
-    db_manager.set_setting("setting3", True)
-
-    all_settings = db_manager.get_all_settings()
-
-    assert len(all_settings) == 3
-    assert all_settings["setting1"] == "value1"
-    assert all_settings["setting2"] == 123
-    assert all_settings["setting3"] is True
-
-
-@pytest.mark.unit
-def test_delete_setting(db_manager):
-    """Test deleting a setting."""
-    db_manager.set_setting("temp_setting", "temporary")
-    assert db_manager.get_setting("temp_setting") == "temporary"
-
-    db_manager.delete_setting("temp_setting")
-    assert db_manager.get_setting("temp_setting") is None
-
-
-@pytest.mark.unit
-def test_delete_nonexistent_setting(db_manager):
-    """Test deleting a setting that doesn't exist (should not raise error)."""
-    db_manager.delete_setting("nonexistent_setting")  # Should not raise
-
-
 # ============================================================================
 # DATABASE FALLBACK TESTS
 # ============================================================================

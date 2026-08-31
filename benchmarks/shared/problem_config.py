@@ -210,20 +210,6 @@ class ProblemConfig:
         if len(cond_names) != len(set(cond_names)):
             raise ValueError(f"Duplicate condition names found: {cond_names}")
 
-    def get_objective_by_name(self, name: str) -> ObjectiveConfig | None:
-        """Get objective configuration by name."""
-        for obj in self.objectives:
-            if obj.name == name:
-                return obj
-        return None
-
-    def get_condition_by_name(self, name: str) -> ConditionConfig | None:
-        """Get condition configuration by name."""
-        for cond in self.conditions:
-            if cond.name == name:
-                return cond
-        return None
-
     def get_constraint_conditions(self) -> list[ConditionConfig]:
         """Get only conditions that are actual constraints."""
         return [cond for cond in self.conditions if cond.constraint_type != "none"]

@@ -13,7 +13,7 @@ import pytest
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from src.tools.web_crawler import WebCrawler, crawl_website
+from src.tools.web_crawler import WebCrawler
 
 
 class TestWebCrawler:
@@ -356,20 +356,6 @@ class TestWebCrawler:
         assert stats["total_size_bytes"] == 450
         assert stats["max_depth_reached"] == 2
         assert stats["urls_visited"] == 3
-
-    @patch("src.tools.web_crawler.requests.get")
-    def test_crawl_website_convenience_function(self, mock_get):
-        """Test the convenience crawl_website function."""
-        mock_response = Mock()
-        mock_response.headers = {"Content-Type": "text/html"}
-        mock_response.raise_for_status = Mock()
-        mock_response.text = "<html><title>Test</title><body>Content</body></html>"
-        mock_get.return_value = mock_response
-
-        pages = crawl_website("https://example.com", max_pages=5, max_depth=1)
-
-        assert len(pages) >= 1
-        assert pages[0]["url"] == "https://example.com"
 
 
 if __name__ == "__main__":

@@ -65,7 +65,7 @@ import sys
 import tempfile
 import traceback
 import types
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -485,9 +485,6 @@ class ValidationReport:
     checkpoint: ContractResult
     artifact_name: ContractResult
     extras: dict = field(default_factory=dict)
-
-    def to_dict(self) -> dict:
-        return asdict(self)
 
 
 def _prime_engibench() -> None:

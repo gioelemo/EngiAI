@@ -113,11 +113,6 @@ def reset_submit_count(session_id: str) -> None:
     _submit_job_ids.pop(session_id, None)
 
 
-def get_submit_count(session_id: str) -> int:
-    """Number of full training jobs successfully submitted in ``session_id``."""
-    return _submit_counts.get(session_id, 0)
-
-
 def cancel_session_jobs(session_id: str, host_alias: str | None = None) -> list[str]:
     """Best-effort ``scancel`` of every full-run job submitted in ``session_id``.
 

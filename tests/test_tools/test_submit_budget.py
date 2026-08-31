@@ -16,7 +16,6 @@ from src.tools.hpc import (
     _submit_counts,
     _submit_job_ids,
     cancel_session_jobs,
-    get_submit_count,
     reset_submit_count,
     set_submit_budget,
     submit_slurm_job,
@@ -78,7 +77,7 @@ def test_budget_blocks_submit_past_k(mock_hpc_connection, full_slurm):
     assert "budget exhausted" in r3["message"].lower()
     # The blocked submit never reached the cluster, and didn't consume budget.
     assert mock_hpc_connection.submit_job.call_count == 2
-    assert get_submit_count("s1") == 2
+    assert _submit_counts.get("s1", 0) == 2
 
 
 @pytest.mark.unit
@@ -93,12 +92,12 @@ def test_dryrun_submit_never_counts(full_slurm, dryrun_slurm):
         assert (
             submit_slurm_job.invoke({"slurm_file": dryrun_slurm})["status"] == "success"
         )
-    assert get_submit_count("s1") == 0
+    assert _submit_counts.get("s1", 0) == 0
 
     # One full run consumes the single-job budget; the next full run is blocked.
     assert submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "success"
     assert submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "failed"
-    assert get_submit_count("s1") == 1
+    assert _submit_counts.get("s1", 0) == 1
 
 
 @pytest.mark.unit
@@ -114,8 +113,8 @@ def test_counters_isolated_per_session(full_slurm):
     # A different session starts fresh.
     set_session_id("s2")
     assert submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "success"
-    assert get_submit_count("s1") == 1
-    assert get_submit_count("s2") == 1
+    assert _submit_counts.get("s1", 0) == 1
+    assert _submit_counts.get("s2", 0) == 1
 
 
 @pytest.mark.unit
@@ -130,7 +129,7 @@ def test_no_budget_is_unlimited(full_slurm):
             submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "success"
         )
     # Counter is not even tracked when the budget is disabled.
-    assert get_submit_count("s1") == 0
+    assert _submit_counts.get("s1", 0) == 0
 
 
 @pytest.mark.unit
@@ -144,7 +143,7 @@ def test_failed_submit_does_not_consume_budget(full_slurm):
         mock_conn.submit_job.side_effect = RuntimeError("sbatch down")
         mock_conn_class.return_value = mock_conn
         assert submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "failed"
-    assert get_submit_count("s1") == 0
+    assert _submit_counts.get("s1", 0) == 0
 
     # Budget fully intact: two real submits still allowed, third blocked.
     with patch("src.tools.hpc.HPCConnection") as mock_conn_class:
@@ -171,7 +170,7 @@ def test_reset_submit_count_clears_session(full_slurm):
     assert submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "failed"
 
     reset_submit_count("s1")
-    assert get_submit_count("s1") == 0
+    assert _submit_counts.get("s1", 0) == 0
     assert submit_slurm_job.invoke({"slurm_file": full_slurm})["status"] == "success"
 
 

@@ -178,23 +178,6 @@ class TestProblemConfig:
                     f"Category '{category_name}' metrics don't sum to 1.0: {metric_total}"
                 )
 
-    def test_get_objective_by_name(self):
-        """Test retrieving objective by name."""
-        config = get_problem_config("beams2d")
-        obj = config.get_objective_by_name("compliance")
-        assert obj is not None
-        assert obj.name == "compliance"
-
-        # Non-existent objective
-        assert config.get_objective_by_name("nonexistent") is None
-
-    def test_get_condition_by_name(self):
-        """Test retrieving condition by name."""
-        config = get_problem_config("beams2d")
-        cond = config.get_condition_by_name("volume_fraction")
-        assert cond is not None
-        assert cond.name == "volume_fraction"
-
     def test_get_constraint_conditions(self):
         """Test filtering constraint conditions."""
         beams_config = get_problem_config("beams2d")

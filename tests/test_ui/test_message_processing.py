@@ -13,7 +13,6 @@ from langchain_core.messages import AIMessage, ToolMessage
 from src.ui.message_processing import (
     extract_suggested_prompts,
     fix_latex_delimiters,
-    format_tool_call,
 )
 
 # ============================================================================
@@ -181,36 +180,6 @@ More text."""
 # ============================================================================
 # TOOL CALL FORMATTING TESTS
 # ============================================================================
-
-
-@pytest.mark.unit
-def test_format_tool_call_dict():
-    """Test formatting a tool call from dict."""
-    tool_call = {"name": "get_weather", "args": {"city": "Boston"}}
-    result = format_tool_call(tool_call)
-
-    assert "get_weather" in result
-    assert "🔧" in result
-
-
-@pytest.mark.unit
-def test_format_tool_call_object():
-    """Test formatting a tool call from object."""
-
-    class MockToolCall:
-        name = "search_files"
-
-    result = format_tool_call(MockToolCall())
-    assert "search_files" in result
-
-
-@pytest.mark.unit
-def test_format_tool_call_missing_name():
-    """Test formatting when name is missing."""
-    tool_call = {"args": {"key": "value"}}
-    result = format_tool_call(tool_call)
-
-    assert "Unknown" in result
 
 
 # ============================================================================
@@ -621,39 +590,6 @@ def test_display_uploaded_files_with_image():
 # ============================================================================
 # DISPLAY SUGGESTED PROMPTS TESTS
 # ============================================================================
-
-
-@pytest.mark.unit
-def test_display_suggested_prompts_empty():
-    """Test display_suggested_prompts with empty list."""
-    from src.ui.message_processing import display_suggested_prompts
-
-    mock_st = MagicMock()
-    with patch("src.ui.message_processing.st", mock_st):
-        display_suggested_prompts([])
-
-    # Should not create any elements
-    mock_st.markdown.assert_not_called()
-
-
-@pytest.mark.unit
-def test_display_suggested_prompts_with_suggestions():
-    """Test display_suggested_prompts with suggestions."""
-    from src.ui.message_processing import display_suggested_prompts
-
-    mock_st = MagicMock()
-    # session_state needs to be a MagicMock to allow attribute assignment
-    mock_st.session_state = MagicMock()
-    mock_st.session_state.get.return_value = []
-    mock_st.columns.return_value = [MagicMock(), MagicMock()]
-    # Make button return False so we don't trigger the click handler
-    mock_st.button.return_value = False
-
-    with patch("src.ui.message_processing.st", mock_st):
-        display_suggested_prompts(["Suggestion 1", "Suggestion 2"])
-
-    mock_st.markdown.assert_called()
-    mock_st.columns.assert_called()
 
 
 # ============================================================================

@@ -1065,88 +1065,6 @@ def _draw_grid_subplot(
     ax.grid(True, axis="y", alpha=0.3)
 
 
-def plot_baseline_grid(
-    df: pd.DataFrame,
-    filename: str = "baseline_grid.png",
-    output_dir: Path | None = None,
-    prompt_style: str | None = None,
-) -> None:
-    """2x2 grid of baseline comparison plots for COG, RVC, MMD, DPP.
-
-    Each subplot shows average bars (models + baseline),
-    matching the style of individual baseline_*.png figures.
-    Arrows indicate desired direction for each metric.
-    """
-    setup_style()
-    df = _prepare_data(df)
-
-    # Load data (same pipeline as plot_baseline_comparison)
-    algorithm = _algorithm_from_style(prompt_style)
-    algo_short = _ALGO_SHORT.get(algorithm, algorithm[:4])
-    _, eid_to_config, _ = _build_config_mappings(algorithm)
-
-    agent_metrics = _extract_agent_metrics(df, example_id_to_config=eid_to_config)
-    if agent_metrics is None:
-        print("  No agent metrics found, skipping baseline grid")
-        return
-
-    baseline_df = _load_baseline_csvs(_BASELINE_DIR)
-    if baseline_df is None or baseline_df.empty:
-        print("  No baseline CSVs found, skipping baseline grid")
-        return
-
-    baseline_metrics = _extract_baseline_metrics(baseline_df)
-    if "algorithm" in baseline_metrics.columns:
-        baseline_metrics = baseline_metrics[baseline_metrics["algorithm"] == algorithm]
-    if baseline_metrics.empty:
-        print("  No matching baseline data, skipping baseline grid")
-        return
-
-    # Filter agent data to matching algorithm
-    comparable = agent_metrics
-    if "algorithm" in comparable.columns:
-        comparable = comparable[comparable["algorithm"] == algorithm]
-    if comparable.empty:
-        print("  No matching agent data, skipping baseline grid")
-        return
-
-    models = sorted(comparable["model"].unique().tolist())
-    all_seeds = sorted(comparable["seed"].unique().tolist())
-    n_bars = len(models) + 1  # +1 for baseline
-    bar_w = 0.7 / max(n_bars, 1)
-    font_sizes = PLOT_STYLE["font_sizes"]
-
-    ctx = {
-        "comparable": comparable,
-        "baseline_metrics": baseline_metrics,
-        "models": models,
-        "all_seeds": all_seeds,
-        "n_bars": n_bars,
-        "bar_w": bar_w,
-        "algo_short": algo_short,
-    }
-
-    fig, axes = plt.subplots(2, 2, figsize=(COLUMN_WIDTH, 3.2))
-
-    for idx, (metric, label, direction) in enumerate(_GRID_METRICS):
-        _draw_grid_subplot(axes[idx // 2, idx % 2], metric, label, direction, ctx)
-
-    # ── Shared legend at bottom ──
-    fig.tight_layout(rect=(0, 0.08, 1, 1))
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(
-        handles,
-        labels,
-        fontsize=font_sizes["legend"],
-        loc="lower center",
-        ncol=n_bars,
-        frameon=True,
-    )
-
-    save_figure(fig, filename, output_dir)
-    plt.close(fig)
-
-
 # ── Plot 7: Baseline Grid (violin) ────────────────────────────────────────────
 
 
@@ -1165,7 +1083,7 @@ def plot_baseline_grid_violin(  # noqa: PLR0912, PLR0915
     setup_style()
     df = _prepare_data(df)
 
-    # Load data (same pipeline as plot_baseline_grid)
+    # Load data (same pipeline as the other baseline plots)
     algorithm = _algorithm_from_style(prompt_style)
     algo_short = _ALGO_SHORT.get(algorithm, algorithm[:4])
     _, eid_to_config, _ = _build_config_mappings(algorithm)

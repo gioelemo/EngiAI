@@ -51,7 +51,6 @@ dependencies = [
     "datasets>=3",         # benchmarks/shared: HuggingFace dataset loading
     "diffusers>=0.31",     # src/tools/engiopt.py: UNet2DConditionModel
     "gymnasium>=1",        # engibench problem spaces
-    "httpx>=0.27",         # src/tools/mcp_client.py
     "numpy>=2",            # 50 files
     "openai>=1",           # src/ui/streamlit_app.py: voice transcription
     "pandas>=2",           # 13 files: results extraction, plots, stats
@@ -385,7 +384,6 @@ module = [
   "google.genai.*",
   "gymnasium",
   "gymnasium.*",
-  "httpx",
   "langchain.*",
   "langchain_core.*",
   "langchain_tavily.*",

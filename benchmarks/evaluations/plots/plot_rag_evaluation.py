@@ -746,58 +746,6 @@ def plot_rag_accuracy_comparison(  # noqa: PLR0915
 # ── Shared helper for stacked bar drawing ─────────────────────────────────────
 
 
-def _draw_stacked_bars(  # noqa: PLR0913
-    ax: Axes,
-    df: pd.DataFrame,
-    models: list[str],
-    x: np.ndarray,
-    example_ids: list,
-    offsets: list[float],
-    bar_width: float,
-    prompt_hatches: dict,
-    present: dict[str, str],
-    fs: dict,
-) -> None:
-    """Draw stacked component bars with P0/P1 sub-labels on *ax*."""
-    for eid, offset in zip(example_ids, offsets, strict=False):
-        sub_eid = df[df["example_id"] == eid]
-        hatch = prompt_hatches.get(eid, "")
-        bottoms = np.zeros(len(models))
-        for col, key in present.items():
-            vals = []
-            for m in models:
-                mask = sub_eid["model_short"] == m
-                v = sub_eid.loc[mask, f"_wt_{col}"].mean() if mask.any() else 0.0
-                vals.append(0.0 if np.isnan(v) else float(v))
-            vals_arr = np.array(vals)
-            ax.bar(
-                x + offset,
-                vals_arr,
-                bar_width,
-                bottom=bottoms,
-                color=_COMPONENT_COLORS.get(key, COLOR_PALETTE[0]),
-                hatch=hatch,
-                edgecolor="white",
-                linewidth=0.5,
-            )
-            bottoms += vals_arr
-
-    xaxis_tr = ax.get_xaxis_transform()
-    for eid2, off2 in zip(example_ids, offsets, strict=False):
-        plabel = _PROMPT_SHORT_LABELS.get(int(eid2), f"P{int(eid2)}")
-        for xi in x:
-            ax.text(
-                xi + off2,
-                -0.03,
-                plabel,
-                ha="center",
-                va="top",
-                fontsize=fs["annotation"],
-                transform=xaxis_tr,
-                clip_on=False,
-            )
-
-
 # ── Plot 4: RAG uplift — delta-score per model ────────────────────────────────
 
 
