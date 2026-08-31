@@ -27,13 +27,11 @@ dependencies = [
     # voice feature imports google.genai directly.
     "google-genai==1.73.0",
     "langchain==1.3.14",
-    "langchain-community==0.4.2",
     "langchain-core==1.5.3",
     "langchain-google-genai==4.3.2",
-    "langchain-mcp-adapters==0.3.1",
     # Pinned to the 2.x major deliberately: prusa-mcp migrated to MCP SDK v2,
-    # and client and server must agree. langchain-mcp-adapters asks only for
-    # mcp>=1.9.2, so without a floor here the resolver could still pick 1.x.
+    # and client and server must agree. The MCP client is built on the SDK
+    # directly (`from mcp import ClientSession`), not through an adapter layer.
     "mcp>=2,<3",
     "langchain-ollama==1.1.0",
     "langchain-openai==1.4.1",
@@ -41,6 +39,26 @@ dependencies = [
     "langgraph==1.2.10",
     "langgraph-checkpoint-postgres==3.1.1",
     "matplotlib==3.11.1",
+    # Imported directly across the codebase but previously undeclared, arriving
+    # only as transitive deps of torch/engibench/engiopt/mcp. That works until an
+    # upstream drops one, at which point this repo breaks with an ImportError and
+    # no indication why. Same reasoning already applied to google-genai above.
+    #
+    # Floors are majors, not tested minima: the effective versions are pinned by
+    # the upstreams above, and a second exact pin here would only produce
+    # resolver conflicts on the next engibench/engiopt bump. Declaring presence
+    # is the point.
+    "datasets>=3",         # benchmarks/shared: HuggingFace dataset loading
+    "diffusers>=0.31",     # src/tools/engiopt.py: UNet2DConditionModel
+    "gymnasium>=1",        # engibench problem spaces
+    "httpx>=0.27",         # src/tools/mcp_client.py
+    "numpy>=2",            # 50 files
+    "openai>=1",           # src/ui/streamlit_app.py: voice transcription
+    "pandas>=2",           # 13 files: results extraction, plots, stats
+    "pydantic>=2",         # src/agents/supervisor_agent.py: routing schema
+    "seaborn>=0.13",       # benchmarks/evaluations/plots
+    "tyro>=0.8",           # src/tools/evaluate_cgan_mmd_only.py CLI
+    "uvicorn>=0.30",       # services/excalidraw_mcp_server
     "nest-asyncio>=1.6.0",
     "pillow==12.3.0",
     "psycopg[binary]>=3.2.0",
