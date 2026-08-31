@@ -301,7 +301,14 @@ def test_introspect_photonics2d(_engibench_available: None) -> None:
     """photonics2d: different spatial shape AND different n_conds from beams2d."""
     contract = introspect_engibench_problem("photonics2d")
     assert contract.design_shape == (120, 120)
-    assert contract.n_conds == 3  # lambda1, lambda2, blur_radius
+    # v1 exposes six conditions, not v0's three: alongside the physical
+    # lambda1/lambda2/blur_radius it surfaces num_elems_x, num_elems_y and
+    # num_optimization_steps. Those three are mesh/solver settings that are
+    # constant across a dataset, so they are degenerate conditioning
+    # dimensions -- but n_conds feeds the generative-model conditioning width
+    # (generate_prompts.py: n_conds = len(problem.conditions_keys)), so the
+    # number has to match what the problem actually reports.
+    assert contract.n_conds == 6
 
 
 @pytest.mark.unit
@@ -325,15 +332,23 @@ def test_introspect_heatconduction3d(_engibench_available: None) -> None:
 # ---------------------------------------------------------------------------
 
 
-# The 6 engibench problems with a single-Box ``design_space`` --
+# The 8 engibench problems with a single-Box ``design_space`` --
 # auto-derivable today. ``airfoil`` is excluded because its design_space
 # is a ``Dict`` and needs an OVERRIDE that names which Box to use as
 # the canonical design.
+#
+# ``beams3d`` and ``mto2d`` arrived with the 217394232 engibench pin. Being
+# in the manifest does NOT make them benchmark problems: the ``--problem``
+# choices come from ``problem_registry.PROBLEMS``, while the manifest only
+# feeds the contract validator. That is the same reason heatconduction2d/3d
+# and power_electronics sit here without being benchmarked.
 _EXPECTED_VIABLE_PROBLEMS: frozenset[str] = frozenset(
     {
         "beams2d",
+        "beams3d",
         "heatconduction2d",
         "heatconduction3d",
+        "mto2d",
         "photonics2d",
         "power_electronics",
         "thermoelastic2d",

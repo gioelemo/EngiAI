@@ -113,7 +113,6 @@ def get_problem_state(problem_type: str) -> dict[str, Any]:
         _problem_states[session_id][problem_key] = {
             "last_design": None,
             "initial_design": None,
-            "final_beta": None,  # For photonics2d: store final beta from optimization
         }
 
     return _problem_states[session_id][problem_key]
@@ -141,24 +140,6 @@ def set_initial_design(problem_type: str, design: np.ndarray) -> None:
     """Store the initial design (before optimization) for a given problem type."""
     state = get_problem_state(problem_type)
     state["initial_design"] = design
-
-
-def get_final_beta(problem_type: str) -> float | None:
-    """Get the final beta value from optimization for a given problem type.
-
-    This is used for photonics2d to ensure render uses the same beta as optimization.
-    """
-    state = get_problem_state(problem_type)
-    return state.get("final_beta")
-
-
-def set_final_beta(problem_type: str, beta: float) -> None:
-    """Store the final beta value from optimization for a given problem type.
-
-    This is used for photonics2d to ensure render uses the same beta as optimization.
-    """
-    state = get_problem_state(problem_type)
-    state["final_beta"] = beta
 
 
 def clear_session_state(session_id: str | None = None) -> None:
@@ -556,10 +537,6 @@ def optimize_design(  # noqa: PLR0913
         # Store optimized design as the new last_design
         set_unified_last_design(problem_type, optimized_design)
 
-        # Store final beta for photonics2d (used by render to show correct beta)
-        if hasattr(problem, "_current_beta"):
-            set_final_beta(problem_type, problem._current_beta)
-
         # Save design to file (always save to reduce context consumption)
         output_dir = Path("outputs")
         output_dir.mkdir(exist_ok=True)
@@ -861,13 +838,6 @@ def render_design(  # noqa: PLR0913
                 problem = problem_class(seed=seed)
             else:
                 raise
-
-        # For photonics2d: restore final beta from optimization so render shows correct value
-        # Without this, render would use the default max_beta (300) instead of the actual
-        # final beta from optimization (e.g., 297.02)
-        final_beta = get_final_beta(problem_type)
-        if final_beta is not None and hasattr(problem, "_current_beta"):
-            problem._current_beta = final_beta
 
         # Get the design to render based on description
         design, design_type = _get_design_to_render(

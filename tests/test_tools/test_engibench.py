@@ -27,7 +27,6 @@ from src.tools.engibench import (
     create_problem,
     get_current_session_id,
     get_dataset_info,
-    get_final_beta,
     get_initial_design,
     get_problem_class,
     get_problem_details,
@@ -35,7 +34,6 @@ from src.tools.engibench import (
     get_unified_last_design,
     optimize_design,
     render_design,
-    set_final_beta,
     set_initial_design,
     set_session_id,
     set_unified_last_design,
@@ -206,7 +204,6 @@ def test_get_problem_state_creates_new():
     state = get_problem_state("beams2d")
     assert state["last_design"] is None
     assert state["initial_design"] is None
-    assert state["final_beta"] is None
 
 
 @pytest.mark.unit
@@ -240,15 +237,6 @@ def test_initial_design_set_get():
     result = get_initial_design("beams2d")
     assert result is not None
     np.testing.assert_array_equal(result, arr)
-
-
-@pytest.mark.unit
-def test_final_beta_set_get():
-    """set/get_final_beta roundtrip."""
-    set_session_id("s1")
-    get_problem_state("beams2d")
-    set_final_beta("beams2d", 3.14)
-    assert get_final_beta("beams2d") == 3.14
 
 
 @pytest.mark.unit
