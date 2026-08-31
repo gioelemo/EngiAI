@@ -236,7 +236,7 @@ Both edits are in `src/tools/problems.py`.
    ```python
    _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
        "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
-       "photonics2d": ("engibench.problems.photonics2d.v0", "Photonics2D"),
+       "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
        "newproblem": ("engibench.problems.yours.v0", "NewProblemClass"),
    }
    ```

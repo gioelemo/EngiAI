@@ -13,9 +13,16 @@ Photonics 2D is a topology optimization problem focused on designing optical str
   - `lambda2`: Second eigenvalue/wavelength parameter
   - `blur_radius`: Gaussian blur radius for smoothing
 
+  On `photonics2d.v1` the problem's `conditions` dataclass reports **six** fields:
+  the three above plus `num_elems_x`, `num_elems_y` and `num_optimization_steps`.
+  Those three are solver settings that are constant across the dataset, so this
+  benchmark still varies only the three physical parameters. They matter anyway
+  wherever the width is read off the problem rather than off this list — most
+  visibly `n_conds` for a conditional generative model, which is 6 on v1.
+
 ## Dataset
 
-- **HuggingFace**: `IDEALLab/photonics_2d_120_120_v0`
+- **HuggingFace**: `IDEALLab/photonics_2d_120_120_v1`
 - **Splits**: train, val, test
 - **Fields**:
   - `design`: 2D binary array (material distribution)
@@ -64,7 +71,7 @@ Photonics2D is fully supported by the generic scorer (`score_output_quality`) vi
 ```python
 "photonics2d": ProblemConfig(
     name="photonics2d",
-    dataset_name="IDEALLab/photonics_2d_120_120_v0",
+    dataset_name="IDEALLab/photonics_2d_120_120_v1",
     design_field="optimal_design",
     tool_name="simulate_design",
     objectives=[

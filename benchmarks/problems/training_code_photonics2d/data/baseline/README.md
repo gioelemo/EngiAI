@@ -1,15 +1,13 @@
 # Training-code baselines — photonics2d
 
-> **Stale as of the engibench 217394232 pin.** These CSVs were produced against
-> Photonics2D **v0**, whose `conditions` had three fields (lambda1, lambda2,
-> blur_radius). The repo now uses **v1**, which reports six -- the same three
-> plus `num_elems_x`, `num_elems_y` and `num_optimization_steps` -- so
-> `n_conds` is 6 and any newly trained model takes a wider conditioning vector.
-> Grading a v1-trained agent model against these v0 baselines compares models
-> with different conditioning, so the ratio is not meaningful. They are kept
-> because they back the submitted paper's Photonics2D numbers (recoverable via
-> the submission tag); regenerate them before scoring any new Photonics2D
-> training-code run.
+> **No committed baseline right now.** The previous CSVs were produced against
+> Photonics2D **v0** (3 conditions, the `..._v0` dataset). The repo now pins
+> engibench `217394232` and uses **v1** (6 conditions, the `..._v1` dataset), so
+> those references are not comparable to a v1-trained model and have been moved
+> to [`engibench-v0/`](engibench-v0/), out of the scorer's lookup path. Until
+> the two steps below are re-run, a Photonics2D training-code run is refused at
+> preflight rather than graded against a stale reference. `training_code_beams2d`
+> is unaffected -- Beams2D was already on v1.
 
 
 Per-seed reference metric CSVs (`{algorithm}_seed{seed}_metrics.csv`) used to

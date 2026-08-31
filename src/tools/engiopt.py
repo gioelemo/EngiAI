@@ -790,6 +790,66 @@ def _import_generator_class(
         }
 
 
+# A checkpoint's conditioning width is baked into its weights: the cGAN
+# generator feeds the condition vector through ``c_path`` and the diffusion UNet
+# through ``encoder_hid_proj``, so the *input* dim of either tensor is the
+# ``n_conds`` that model was trained with. Recovering it matters because the
+# width we would otherwise build with comes from ``problem.conditions``, which
+# moves when engibench bumps a problem version -- photonics2d v1 grew from 3
+# conditions to 6 -- and the strict ``load_state_dict`` below then fails with a
+# bare shape error that says nothing about the actual cause.
+#
+# The axis differs per layer type and is easy to get backwards: ``c_path.0`` is a
+# ConvTranspose2d, whose weight is (in_channels, out_channels, kH, kW), so
+# n_conds is axis 0; ``encoder_hid_proj`` is a Linear, whose weight is
+# (out_features, in_features), so n_conds is axis 1.
+_N_CONDS_TENSOR_AXES = {
+    "c_path.0.weight": 0,
+    "encoder_hid_proj.weight": 1,
+}
+
+
+def _checkpoint_n_conds(state_dict: Any) -> int | None:
+    """Conditioning width baked into ``state_dict``.
+
+    ``None`` when the width is not recoverable -- an unconditional model, or an
+    architecture whose conditioning does not pass through one of the tensors
+    above. Callers treat that as "cannot check" and proceed, so a model this
+    does not recognise keeps its previous behaviour instead of being rejected.
+    """
+    if not hasattr(state_dict, "get"):
+        return None
+    for name, axis in _N_CONDS_TENSOR_AXES.items():
+        tensor = state_dict.get(name)
+        shape = getattr(tensor, "shape", None)
+        if shape is not None and len(shape) > axis:
+            return int(shape[axis])
+    return None
+
+
+def _conditioning_mismatch_error(
+    problem: Any,
+    checkpoint_path: str,
+    ckpt_n_conds: int,
+    problem_n_conds: int,
+) -> dict[str, Any]:
+    """Error dict for a checkpoint trained against a different problem version."""
+    module = type(problem).__module__
+    keys = ", ".join(str(k) for k in problem.conditions_keys)
+    return {
+        "success": False,
+        "error": (
+            f"Checkpoint '{checkpoint_path}' was trained with {ckpt_n_conds} "
+            f"conditions, but the installed {module} defines {problem_n_conds} "
+            f"({keys}). The checkpoint was trained against a different version "
+            "of this problem, so its weights do not fit and its conditions do "
+            "not carry the same meaning. Retrain the model against the "
+            "installed problem version, or install the engibench version the "
+            "checkpoint was trained with."
+        ),
+    }
+
+
 def _load_diffusion_model(
     ckpt_path: str,
     device: str,
@@ -842,6 +902,20 @@ def _load_diffusion_model(
         layers_per_block = run_config.get("layers_per_block", 2)
         num_timesteps = run_config.get("num_timesteps", 1000)
         noise_schedule = run_config.get("noise_schedule", "linear")
+
+        # Refuse a checkpoint whose conditioning width no longer matches the
+        # problem's, rather than letting load_state_dict raise a bare shape error.
+        problem_n_conds = len(fields(problem.conditions))
+        ckpt_n_conds = _checkpoint_n_conds(ckpt.get("model"))
+        if ckpt_n_conds is not None and ckpt_n_conds != problem_n_conds:
+            return (
+                None,
+                None,
+                0,
+                _conditioning_mismatch_error(
+                    problem, ckpt_path, ckpt_n_conds, problem_n_conds
+                ),
+            )
 
         # Initialize the UNet2D model
         model = UNet2DConditionModel(
@@ -1364,7 +1438,8 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
         algorithm: Model architecture type (default: "cgan_cnn_2d")
         conditions: List of condition dictionaries for conditional models. Each dict should have:
             For beams2d: volfrac, rmin, forcedist, overhang_constraint (bool)
-            For photonics2d: lambda1, lambda2, blur_radius
+            For photonics2d: lambda1, lambda2, blur_radius, num_elems_x,
+                num_elems_y, num_optimization_steps
             IMPORTANT: Must be a list[dict[str, float | bool]], NOT a Conditions object.
             Do NOT pass problem.conditions directly - convert to list of dicts first.
             If None, will use default conditions. Length should match n_samples.
@@ -1618,6 +1693,12 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             # Initialize the model
             is_conditional = SUPPORTED_ALGORITHMS[algorithm]["conditional"]
             n_conds = len(fields(problem.conditions)) if is_conditional else 0
+
+            ckpt_n_conds = _checkpoint_n_conds(ckpt.get("generator"))
+            if is_conditional and ckpt_n_conds is not None and ckpt_n_conds != n_conds:
+                return _conditioning_mismatch_error(
+                    problem, resolved_checkpoint_path, ckpt_n_conds, n_conds
+                )
 
             model = generator_class(
                 latent_dim=latent_dim,
