@@ -13,7 +13,7 @@ region set" rather than "hand-author another blanked file".
 | `cgan_cnn_2d.py` | the rename map (below) applied to `engiopt/cgan_cnn_2d/cgan_cnn_2d.py`, then tagged with `# REGION <id>` / `# END <id>` markers |
 
 That's the only file here. Per-tier blanked files are **not** committed: the AST
-blanker (`../../blanker.py`) derives each tier's blanked template on the fly from
+blanker (`benchmarks/shared/blanker.py`) derives each tier's blanked template on the fly from
 the tagged source (so `# REGION <id>` blocks become `# BLANK <id>` markers), and
 `generate_prompts.py` embeds the result inline in the prompt. The eval companion
 is the installed `engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d` (no local copy);

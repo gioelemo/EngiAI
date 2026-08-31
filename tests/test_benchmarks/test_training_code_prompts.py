@@ -176,8 +176,8 @@ def test_default_loader_blanks_from_source_of_truth(tier: str) -> None:
     blanked template on the fly via the blanker, so each tier's regions become
     ``# BLANK <id>`` markers and no ``# REGION`` markers survive.
     """
-    from benchmarks.problems.training_code_beams2d import blanker
     from benchmarks.problems.training_code_beams2d import generate_prompts as gp
+    from benchmarks.shared import blanker
 
     text = gp._load_blanked_template(tier)
     for region in TIERS[tier]["blanked_regions"]:

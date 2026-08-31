@@ -70,7 +70,7 @@ Usage:
     python benchmarks/problems/training_code_beams2d/generate_prompts.py --algorithm diffusion_2d_cond --style t4-terse
 
 Each tier's blanked template is produced on the fly by the AST blanker
-(``blanker.py``) from the selected algorithm's region-tagged source-of-truth
+(``benchmarks/shared/blanker.py``) from the selected algorithm's region-tagged source-of-truth
 ``templates/<algorithm>/<algorithm>.py`` -- no committed per-tier blanked
 files. The contract for each tier/verbosity is carried in the prompt's
 ``Contract:`` section; the embedded code's ``# BLANK <id>`` markers show where
@@ -90,7 +90,7 @@ from typing import TypedDict
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
-from benchmarks.problems.training_code_beams2d import blanker  # noqa: E402
+from benchmarks.shared import blanker  # noqa: E402
 from benchmarks.shared.agent_contract import (  # noqa: E402
     CONDITIONING_LAYOUTS,
     SAMPLE_BINDINGS,

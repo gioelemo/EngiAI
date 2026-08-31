@@ -13,7 +13,7 @@ specific to the diffusion instance.
 | `diffusion_2d_cond.py` | the rename map (below) applied to `engiopt/diffusion_2d_cond/diffusion_2d_cond.py`, then tagged with `# REGION <id>` / `# END <id>` markers |
 
 As with cGAN, per-tier blanked files are **not** committed — the blanker
-(`../../blanker.py`) derives them on the fly. The eval companion is the installed
+(`benchmarks/shared/blanker.py`) derives them on the fly. The eval companion is the installed
 `engiopt.diffusion_2d_cond.evaluate_diffusion_2d_cond`.
 
 ## What's different from cGAN

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.problems.training_code_beams2d.blanker import (
+from benchmarks.shared.blanker import (
     available_regions,
     blank,
     parse_regions,
