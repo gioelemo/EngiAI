@@ -743,9 +743,6 @@ def plot_rag_accuracy_comparison(  # noqa: PLR0915
     print(f"  ✅ {filename}")
 
 
-# ── Shared helper for stacked bar drawing ─────────────────────────────────────
-
-
 # ── Plot 4: RAG uplift — delta-score per model ────────────────────────────────
 
 

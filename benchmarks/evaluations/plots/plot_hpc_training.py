@@ -979,7 +979,7 @@ def plot_baseline_comparison(
             )
 
 
-# ── Plot 6: Baseline Grid (2x2) ──────────────────────────────────────────────
+# ── Shared: baseline-grid metrics (Plots 7 and 8) ─────────────────────────────
 
 # Metrics for the grid: (column_name, display_label, direction)
 _GRID_METRICS = [
@@ -988,81 +988,6 @@ _GRID_METRICS = [
     ("MMD", "MMD", "down"),
     ("DPP", "DPP", "up"),
 ]
-
-
-def _draw_grid_subplot(
-    ax: Axes,
-    metric: str,
-    label: str,
-    direction: str,
-    ctx: dict,
-) -> None:
-    """Draw a single subplot in the baseline grid."""
-    comparable = ctx["comparable"]
-    baseline_metrics = ctx["baseline_metrics"]
-    models = ctx["models"]
-    all_seeds = ctx["all_seeds"]
-    n_bars = ctx["n_bars"]
-    bar_w = ctx["bar_w"]
-    algo_short = ctx["algo_short"]
-    font_sizes = PLOT_STYLE["font_sizes"]
-    x = np.arange(1)  # single group (Avg only)
-
-    # ── Model bars (average across seeds) ──
-    avg_vals = []
-    for i, model in enumerate(models):
-        model_df = comparable[comparable["model"] == model]
-        per_seed = [_get_seed_val(model_df, s, metric) for s in all_seeds]
-        avg = float(np.nanmean(per_seed)) if not all(np.isnan(per_seed)) else 0.0
-        avg_vals.append(avg)
-        offset = (i - (n_bars - 1) / 2) * bar_w
-        ax.bar(
-            x + offset,
-            [avg],
-            bar_w * 0.9,
-            label=model,
-            color=COLOR_PALETTE[i % len(COLOR_PALETTE)],
-            alpha=PLOT_STYLE["alpha"],
-        )
-
-    # ── Baseline bar (average across seeds) ──
-    b_per_seed = [
-        _get_seed_val(baseline_metrics, s, metric)
-        if s in _BASELINE_SEEDS
-        else float("nan")
-        for s in sorted(baseline_metrics["seed"].unique())
-    ]
-    b_avg = float(np.nanmean(b_per_seed)) if not all(np.isnan(b_per_seed)) else 0.0
-    b_offset = (len(models) - (n_bars - 1) / 2) * bar_w
-    ax.bar(
-        x + b_offset,
-        [b_avg],
-        bar_w * 0.9,
-        label=f"Baseline ({algo_short})",
-        color=COLOR_PALETTE[len(models) % len(COLOR_PALETTE)],
-        alpha=0.50,
-        hatch="//",
-    )
-
-    # ── Axis formatting ──
-    arrow = r"$\downarrow$" if direction == "down" else r"$\uparrow$"
-    ax.set_ylabel(f"{label} {arrow}")
-    ax.set_xticks(x)
-    ax.set_xticklabels(["Avg"], fontsize=font_sizes["tick_label"])
-    ax.set_xlim(x[0] - 0.5, x[-1] + 0.5)
-
-    # ── Log scale when values span many orders of magnitude ──
-    all_plotted = [v for v in [*avg_vals, b_avg] if not np.isnan(v) and v > 0]
-    _log_scale_ratio = 1000
-    if (
-        len(all_plotted) > 1
-        and min(all_plotted) > 0
-        and max(all_plotted) / min(all_plotted) > _log_scale_ratio
-    ):
-        ax.set_yscale("log")
-        ax.set_ylim(bottom=min(all_plotted) * 0.3)
-
-    ax.grid(True, axis="y", alpha=0.3)
 
 
 # ── Plot 7: Baseline Grid (violin) ────────────────────────────────────────────

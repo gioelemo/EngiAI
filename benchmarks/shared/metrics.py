@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import logging
 import multiprocessing
-import os
 import sys
-import traceback
 from typing import Any, TYPE_CHECKING
 
 from gymnasium import spaces

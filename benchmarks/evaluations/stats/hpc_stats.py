@@ -32,6 +32,12 @@ from benchmarks.evaluations.stats import stats_core as sc
 
 # Prompt styles, ordered easiest -> hardest (explicit cGAN -> natural-language
 # cGAN -> natural-language diffusion). The trend test checks a decreasing score.
+#
+# `hpc-train-diff` (explicit, diffusion) is deliberately absent, unlike the label
+# maps in gen_stats_tables.py which must cover every runnable style. This is an
+# ORDERED ladder for a monotonic trend test, and explicit-diffusion has no
+# defensible rank between the three above: it varies both axes at once. Add it
+# only with an argued position, or the trend it tests stops meaning anything.
 _LADDER = ["hpc-train-cgan", "hpc-train-natural-cgan", "hpc-train-natural-diff"]
 
 CONFIG = sc.StatsConfig(
