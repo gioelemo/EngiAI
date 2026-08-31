@@ -59,8 +59,12 @@ TC_TIER = {
     "t5-func": "T5-func",
     "t6v2": "T6v2",
 }
+# Every runnable hpc-train style needs an entry: `_rows` indexes this dict by the
+# style found in the data, so a style that is run but unlabelled raises KeyError
+# and no table is written at all.
 HPC_PROMPT = {
     "hpc-train-cgan": "Explicit, cGAN",
+    "hpc-train-diff": "Explicit, diffusion",
     "hpc-train-natural-cgan": "Natural, cGAN",
     "hpc-train-natural-diff": "Natural, diffusion",
 }

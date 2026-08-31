@@ -56,6 +56,7 @@ STYLE_LABELS = {
     "workflow-multi-export": "W-Multi",
     # HPC-orchestration prompt styles (problem hpc_train_beams2d).
     "hpc-train-cgan": "Explicit",
+    "hpc-train-diff": "Explicit (diffusion)",
     "hpc-train-natural-cgan": "Natural",
     "hpc-train-natural-diff": "Natural (diffusion)",
 }
