@@ -4,53 +4,31 @@ Exercised against small synthetic tagged fixtures rather than the real
 renamed cgan_cnn_2d.py (a separate content artifact), so the tool's behaviour
 is pinned independently of the source-of-truth.
 
-Every test runs against BOTH per-problem copies of the module. beams2d and
-photonics2d currently ship byte-identical blankers, so the parametrisation
-costs nothing today and catches the copies drifting apart tomorrow.
+The blanker lives in ``benchmarks/shared/`` and is problem-agnostic: it acts on
+whatever tagged source it is handed, so one module serves every training-code
+problem. It used to be copied per problem, which is why these tests were once
+parametrised over the copies and guarded by an are-they-identical assertion.
 """
 
 from __future__ import annotations
 
 import ast
 import importlib
-import pathlib
 import textwrap
 
 import pytest
 
-_BLANKER_MODULES = [
-    "benchmarks.problems.training_code_beams2d.blanker",
-    "benchmarks.problems.training_code_photonics2d.blanker",
-]
 
+@pytest.fixture
+def blanker():
+    """The blanker module under test.
 
-@pytest.fixture(params=_BLANKER_MODULES, ids=["beams2d", "photonics2d"])
-def blanker(request: pytest.FixtureRequest):
-    """The blanker module under test, once per problem that ships a copy."""
-    return importlib.import_module(request.param)
-
-
-@pytest.mark.unit
-def test_blanker_copies_are_identical() -> None:
-    """The per-problem blankers are copies of one file, so they must not drift.
-
-    The behavioural tests below already run against both, but they only cover
-    the behaviour they assert. This pins the whole file, so a change landing in
-    one copy and not the other fails loudly and immediately.
-
-    If the copies ever need to differ for real, delete this test and hoist the
-    shared part into ``benchmarks/shared/`` instead of letting them diverge
-    silently.
+    Kept as a fixture rather than a module-level import so every test below
+    reads unchanged from when this was parametrised over the per-problem
+    copies -- and so re-parametrising stays a one-line change if a second
+    implementation ever appears.
     """
-    sources = []
-    for name in _BLANKER_MODULES:
-        path = importlib.import_module(name).__file__
-        assert path is not None, f"{name} has no __file__"
-        sources.append(pathlib.Path(path).read_bytes())
-    beams, photonics = sources
-    assert beams == photonics, (
-        "the two blanker.py copies have diverged; see the docstring above"
-    )
+    return importlib.import_module("benchmarks.shared.blanker")
 
 
 # A tiny but representative tagged source: top-level region (B3-like class

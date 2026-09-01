@@ -498,22 +498,6 @@ class MMOREClient:
 
         return documents
 
-    def get_chunk(self, file_id: str, chunk_id: str) -> dict[str, Any]:
-        """Fetch a single chunk by file and chunk id.
-
-        Useful for resolving a citation back to its full source passage.
-
-        Raises:
-            requests.HTTPError: 400 if either id contains an illegal character,
-                404 if the chunk does not exist
-        """
-        response = requests.get(
-            f"{self.base_url}/v1/chunks/{file_id}/{chunk_id}", timeout=30
-        )
-        response.raise_for_status()
-        data: dict[str, Any] = response.json()
-        return data
-
     def delete_file(self, file_id: str) -> dict[str, Any]:
         """Delete a file from mmore index.
 

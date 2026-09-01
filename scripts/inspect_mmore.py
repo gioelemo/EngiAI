@@ -9,9 +9,7 @@ including documents, metadata, and retrieval testing.
 import argparse
 import json
 import sys
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -32,17 +30,6 @@ def print_section(title: str):
     print_separator()
     print(f"  {title}")
     print_separator()
-
-
-def format_metadata(metadata: Mapping[str, Any] | None, indent: int = 4) -> str:
-    """Format metadata dictionary for display."""
-    if not metadata:
-        return " " * indent + "(no metadata)"
-
-    lines = []
-    for key, value in metadata.items():
-        lines.append(f"{' ' * indent}{key}: {value}")
-    return "\n".join(lines)
 
 
 def check_mmore_health(mmore_url: str | None = None):

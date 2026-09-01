@@ -732,50 +732,6 @@ class DatabaseManager:
 
             session.commit()
 
-    def get_all_settings(self) -> dict[str, Any]:
-        """Get all settings as a dictionary.
-
-        Returns:
-            Dictionary mapping setting keys to values
-        """
-        with self.get_session() as session:
-            settings = session.query(Settings).all()
-            return {str(setting.key): setting.value for setting in settings}
-
-    def delete_setting(self, key: str) -> None:
-        """Delete a setting by key.
-
-        Args:
-            key: Setting key to delete
-        """
-        with self.get_session() as session:
-            session.query(Settings).filter_by(key=key).delete()
-            session.commit()
-
-    def pin_conversation(self, conversation_id: str) -> None:
-        """Pin a conversation to the top of the list.
-
-        Args:
-            conversation_id: The conversation UUID
-        """
-        with self.get_session() as session:
-            conv = session.query(Conversation).filter_by(id=conversation_id).first()
-            if conv:
-                conv.pinned = True  # type: ignore[assignment]
-                session.commit()
-
-    def unpin_conversation(self, conversation_id: str) -> None:
-        """Unpin a conversation.
-
-        Args:
-            conversation_id: The conversation UUID
-        """
-        with self.get_session() as session:
-            conv = session.query(Conversation).filter_by(id=conversation_id).first()
-            if conv:
-                conv.pinned = False  # type: ignore[assignment]
-                session.commit()
-
     def toggle_pin_conversation(self, conversation_id: str) -> bool:
         """Toggle the pinned status of a conversation.
 

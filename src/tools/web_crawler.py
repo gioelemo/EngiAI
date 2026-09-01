@@ -261,27 +261,3 @@ class WebCrawler:
             ),
             "urls_visited": len(self.visited_urls),
         }
-
-
-def crawl_website(
-    url: str,
-    max_pages: int = 100,
-    max_depth: int = 3,
-) -> list[dict[str, Any]]:
-    """
-    Convenience function to crawl a website and return all pages.
-
-    Args:
-        url: Starting URL
-        max_pages: Maximum number of pages to crawl
-        max_depth: Maximum depth to crawl
-
-    Returns:
-        List of page dictionaries
-    """
-    crawler = WebCrawler(max_pages=max_pages, max_depth=max_depth)
-    pages = list(crawler.crawl(url))
-
-    logger.info(f"Crawling complete. Stats: {crawler.get_stats()}")
-
-    return pages

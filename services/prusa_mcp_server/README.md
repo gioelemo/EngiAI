@@ -215,10 +215,6 @@ import asyncio
 async def test():
     client = MCPSSEClient("http://localhost:8765")
 
-    # Check health
-    healthy = await client.check_health()
-    print(f"Server healthy: {healthy}")
-
     # List tools
     tools = await client.list_tools()
     print(f"Available tools: {[t.name for t in tools]}")

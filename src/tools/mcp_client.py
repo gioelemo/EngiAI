@@ -18,7 +18,6 @@ import contextlib
 import logging
 from typing import Any
 
-import httpx
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 
@@ -137,19 +136,6 @@ class MCPSSEClient:
         except Exception:
             logger.exception(f"Error in async call_tool for {tool_name}")
             raise
-
-    async def check_health(self) -> bool:
-        """Check if the MCP server is healthy and reachable."""
-        http_ok = 200
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(
-                    f"{self.server_url}/sse", timeout=5.0, follow_redirects=True
-                )
-                return response.status_code == http_ok
-        except Exception:
-            logger.exception("Health check failed")
-            return False
 
     def call_tool_sync(self, tool_name: str, **kwargs) -> str:
         """Synchronous wrapper for calling tools.

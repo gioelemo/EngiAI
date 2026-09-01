@@ -57,10 +57,12 @@ TC_TIER = {
     "t4-func": "T4-func",
     "t5": "T5",
     "t5-func": "T5-func",
+    "t6": "T6",
     "t6v2": "T6v2",
 }
 HPC_PROMPT = {
     "hpc-train-cgan": "Explicit, cGAN",
+    "hpc-train-diff": "Explicit, diffusion",
     "hpc-train-natural-cgan": "Natural, cGAN",
     "hpc-train-natural-diff": "Natural, diffusion",
 }
@@ -90,11 +92,21 @@ def _per_cell(
 def _rows(
     tbl: pd.DataFrame, axis_col: str, axis_labels: dict[str, str], axis_order: list[str]
 ) -> list[str]:
-    """``Model & Axis & n & $median$ & $[lo,\\,hi]$`` rows, ordered by model then axis."""
+    """``Model & Axis & n & $median$ & $[lo,\\,hi]$`` rows, ordered by model then axis.
+
+    ``axis_labels`` is indexed by the value found in the DATA, not by anything
+    this module controls: ``load_grid`` filters by problem and algorithm only, so
+    any tier or prompt style that was actually run reaches here. Look it up with
+    ``.get`` and fall back to the raw value, the way ``gen_tool_table.py`` already
+    does -- a label that was never added is then one ugly cell rather than a
+    KeyError that writes no table at all, losing every correctly-labelled row
+    with it. ``arank`` maps an unknown value to NaN, which sorts last.
+    """
     arank = {a: i for i, a in enumerate(axis_order)}
     tbl = tbl.assign(arank=tbl[axis_col].map(arank)).sort_values(["mrank", "arank"])
     return [
-        f"{r.disp} & {axis_labels[getattr(r, axis_col)]} & {int(r.n)} & ${r.s_tc_median:.3f}$ & "
+        f"{r.disp} & {axis_labels.get(getattr(r, axis_col), getattr(r, axis_col))} & "
+        f"{int(r.n)} & ${r.s_tc_median:.3f}$ & "
         f"$[{r.s_tc_median_ci_lo:.3f},\\,{r.s_tc_median_ci_hi:.3f}]$ \\\\"
         for r in tbl.itertuples()
     ]
