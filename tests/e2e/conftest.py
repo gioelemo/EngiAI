@@ -5,12 +5,27 @@ Pytest fixtures for Playwright e2e tests.
 conflict with the Docker app on 8501), waits for it to be healthy, and tears
 it down after the session.  `live_page` wraps pytest-playwright's `page`
 fixture and navigates to the running server.
+
+The server is session-scoped because a Streamlit cold start costs seconds and
+57 of them would dominate the suite -- but that means every test shares one
+database, and the app persists settings and conversations to it. Tests that
+assert a default value therefore used to depend on execution order: a test that
+toggled streaming, changed the 3D material or sent a message left that state
+behind for whatever ran next. The failing set shifted with pytest-randomly's
+seed, and CI passed only because it starts from an empty database.
+
+`_clean_app_state` closes that: it truncates the app's mutable tables before
+each test, so every test meets stored defaults regardless of what ran before it.
+Resetting the data is enough -- the browser context is function-scoped, so each
+test also gets a fresh Streamlit session, and `settings._load_settings_from_db`
+seeds `st.session_state` from the database once per session.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
+import sqlite3
 import subprocess
 import time
 from pathlib import Path
@@ -28,6 +43,11 @@ _BASE_URL = f"http://localhost:{_PORT}"
 _HEALTH_URL = f"{_BASE_URL}/_stcore/health"
 _STARTUP_TIMEOUT = 60  # seconds — Streamlit cold-start can be slow
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
+
+# Everything the running app writes, children before parents so the delete holds
+# whether or not SQLite is enforcing foreign keys. Anything not in this list
+# leaks between tests, so keep it in step with database.py's models.
+_MUTABLE_TABLES = ("messages", "conversation_states", "conversations", "settings")
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -47,18 +67,59 @@ def _wait_for_streamlit(url: str, timeout: int) -> None:
     raise TimeoutError(f"Streamlit did not become healthy at {url} within {timeout}s")
 
 
+def _truncate(db_path: Path, *, attempts: int = 5) -> None:
+    """Delete every row the app may have written, retrying a locked database.
+
+    The Streamlit process holds its own connections, so a write in flight can
+    make this fail with "database is locked". Between tests the app is idle, so
+    a short retry is enough; a persistent lock is a real problem and should
+    surface rather than leave state behind.
+    """
+    if not db_path.exists():
+        return  # first test: the app has not created the file yet
+    for attempt in range(attempts):
+        try:
+            with contextlib.closing(sqlite3.connect(db_path, timeout=5)) as conn:
+                existing = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    )
+                }
+                for table in _MUTABLE_TABLES:
+                    if table in existing:
+                        conn.execute(f"DELETE FROM {table}")
+                conn.commit()
+        except sqlite3.OperationalError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.2)
+        else:
+            return
+
+
 # ── fixtures ───────────────────────────────────────────────────────────────────
 
 
 @pytest.fixture(scope="session")
-def streamlit_server(tmp_path_factory):
+def e2e_db_path(tmp_path_factory) -> Path:
+    """Path of the SQLite file the app writes to for this session.
+
+    Its own fixture so `_clean_app_state` can reach the same file the server was
+    started against, rather than the two agreeing by coincidence.
+    """
+    return tmp_path_factory.mktemp("e2e_db") / "conversations.db"
+
+
+@pytest.fixture(scope="session")
+def streamlit_server(e2e_db_path: Path):
     """Start a Streamlit process for the e2e session and yield its base URL.
 
     Uses a temporary SQLite database and fake API keys so the process starts
     without any external services.  LangChain only validates API keys on the
     first model call, not at init, so the UI renders normally.
     """
-    tmp_db = tmp_path_factory.mktemp("e2e_db") / "conversations.db"
+    tmp_db = e2e_db_path
 
     # Mirror pyproject.toml pythonpath = [".", "services"] for the subprocess.
     # Without this, `prusa_mcp_server` (in services/) is not importable.
@@ -125,7 +186,23 @@ def streamlit_server(tmp_path_factory):
 
 
 @pytest.fixture
-def live_page(page: Page, streamlit_server: str) -> Page:
+def _clean_app_state(
+    streamlit_server: str,  # noqa: ARG001 -- ordering only: the server must have
+    #                         started (and created the schema) before we truncate
+    e2e_db_path: Path,
+) -> None:
+    """Clear stored settings and conversations before the test navigates.
+
+    Ordering is the whole point: this must run BEFORE `page.goto`, or the app
+    reads the previous test's state into `st.session_state` and the truncation
+    has no effect on what is rendered. `live_page` therefore requests it
+    explicitly rather than relying on it being autouse.
+    """
+    _truncate(e2e_db_path)
+
+
+@pytest.fixture
+def live_page(page: Page, streamlit_server: str, _clean_app_state: None) -> Page:
     """Navigate to the running Streamlit app and wait for initial render."""
     page.goto(streamlit_server)
     # Wait until the main Streamlit React tree has settled

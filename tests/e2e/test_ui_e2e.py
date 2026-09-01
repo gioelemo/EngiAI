@@ -290,7 +290,10 @@ class TestStreamlitUI:
         )
         material_sel.click()
         live_page.get_by_role("option", name="flat").click()
-        expect(material_sel).to_contain_text("flat")
+        # Assert on the widget's input value, not the container's text: since
+        # Streamlit 1.62 the selectbox renders only its label as text, and the
+        # chosen option lives on the hidden input.
+        expect(material_sel.locator("input")).to_have_value("flat")
 
     def test_settings_hpc_password_auth_reveals_hostname_input(
         self, live_page: Page
@@ -521,9 +524,10 @@ class TestStreamlitUI:
             "[data-testid='stSlider']", has_text="Opacity"
         )
         expect(slider_container).to_be_visible(timeout=10_000)
-        expect(slider_container.get_by_role("slider")).to_have_attribute(
-            "aria-valuenow", "1"
-        )
+        # Streamlit 1.62 stopped emitting `aria-valuenow` on the range input; it
+        # exposes `value` and `aria-valuetext` instead. Read the input's value,
+        # which is what the widget actually round-trips.
+        expect(slider_container.get_by_role("slider")).to_have_value("1")
 
     def test_settings_3d_auto_rotate_checkbox_default(self, live_page: Page) -> None:
         """The auto-rotate checkbox must be checked by default."""
