@@ -12,7 +12,9 @@ database, and the app persists settings and conversations to it. Tests that
 assert a default value therefore used to depend on execution order: a test that
 toggled streaming, changed the 3D material or sent a message left that state
 behind for whatever ran next. The failing set shifted with pytest-randomly's
-seed, and CI passed only because it starts from an empty database.
+seed, which is why it stayed hidden: tests/conftest.py auto-marks the suite
+`slow`, so the per-PR job deselects it, and .github/workflows/e2e.yml is
+manual-dispatch only.
 
 `_clean_app_state` closes that: it truncates the app's mutable tables before
 each test, so every test meets stored defaults regardless of what ran before it.
