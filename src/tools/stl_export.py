@@ -7,7 +7,7 @@ using xeltofab's marching-cubes extruder. Suitable for 3D printing or CAD.
 
 from importlib.util import find_spec
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from langchain_core.tools import tool
@@ -176,7 +176,7 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912
     scale_xy: float = 1.0,
     scale_z: float = 10.0,
     mirror_y: bool = False,
-    problem_type: str = "beams2d",
+    problem_type: Literal["beams2d", "photonics2d", "thermoelastic2d"] = "beams2d",
     threshold: float = 0.5,
     smooth_sigma: float = 0.0,
     fill_holes: bool = False,
@@ -206,8 +206,11 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912
         mirror_y: If True, mirror the design along Y-axis to create full symmetric structure
             from half-structure simulation (default: False)
         problem_type: Selects how the density field is interpreted, and names the
-            output file. "beams2d" (default) rounds to binary before extrusion;
-            any other value is treated as a continuous field.
+            output file. "beams2d" (default) rounds to binary before extrusion and
+            mirrors as a half-beam; the continuous problems ("photonics2d",
+            "thermoelastic2d") pass the field through and mirror by reflection.
+            Constrained to those three so a model cannot invent a fourth value and
+            silently take the continuous branch for a discrete design.
         threshold: Density iso-level for solid vs void (default: 0.5); maps to xeltofab `level`
         smooth_sigma: Pre-threshold Gaussian smoothing sigma (default: 0.0 = no smoothing)
         fill_holes: Whether to apply morphological opening+closing to eliminate single-pixel
