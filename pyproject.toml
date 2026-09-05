@@ -87,7 +87,7 @@ dependencies = [
     "torchvision==0.23.0",
     "trimesh>=4.0.0",
     "xeltofab==0.3.6",
-    "wandb==0.28.2",
+    "wandb==0.29.0",
     "watchdog==6.0.0",
     "weave==0.53.7",
 ]
