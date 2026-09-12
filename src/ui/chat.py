@@ -17,6 +17,7 @@ from src.ui.canvas_bridge import (  # noqa: E402
     process_canvas_export,
 )
 from src.ui.chat_management import sync_active_chat_to_session  # noqa: E402
+from src.ui.confirmation_handler import render_print_confirmations  # noqa: E402
 from src.ui.message_processing import display_message  # noqa: E402
 from src.ui.streamlit_app import (  # noqa: E402
     add_job_to_monitor,
@@ -303,6 +304,11 @@ def render() -> None:
             # Placeholder for in-flight streaming messages. Must live inside the
             # scroll container so autoscroll tracks the streamed content too.
             new_message_placeholder = st.empty()
+
+        # Printer actions held for approval. Directly above the input so the
+        # card is the last thing between the user and their next message, and
+        # outside the scroll container so it cannot be scrolled out of view.
+        render_print_confirmations()
 
         # Chat input with image upload support and optional audio
         voice_enabled = st.session_state.get("voice_enabled", False)

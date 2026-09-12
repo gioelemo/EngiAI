@@ -12,6 +12,7 @@ import streamlit as st
 
 from src.agents.cli_agent import CLIAgent
 from src.models.state import MessagesState
+from src.tools import print_confirmation
 from src.ui.canvas_sync import pull_canvas_after_turn
 from src.ui.message_processing import format_and_display_messages
 
@@ -302,3 +303,54 @@ def handle_confirmation_response(user_input: str) -> None:
             st.session_state.messages.append(
                 {"role": "assistant", "content": cancel_msg}
             )
+
+
+def render_print_confirmations() -> None:
+    """Show a Confirm/Cancel card for each printer action awaiting approval.
+
+    Buttons rather than the typed "yes" the CLI flow uses. A click is something
+    only a person at the keyboard can produce; chat text is not, and the whole
+    point of the gate is that the model cannot approve its own call.
+
+    Rendered on every rerun for as long as something is pending, so the card
+    survives the turn that produced it. Confirming re-submits a short message so
+    the agent calls the tool again -- this time the gate finds a matching
+    approval, consumes it, and lets the call through.
+    """
+    pending = print_confirmation.pending_confirmations()
+    if not pending:
+        return
+
+    for token, entry in pending.items():
+        with st.container(border=True):
+            st.warning(
+                f"🖨️ **Printer action awaiting your confirmation — "
+                f"`{entry['tool']}`**\n\nNothing has been sent to the printer yet."
+            )
+            args = entry.get("args") or {}
+            if args:
+                st.markdown(
+                    "\n".join(
+                        f"- **{key}**: `{print_confirmation._format_value(args[key])}`"
+                        for key in sorted(args)
+                    )
+                )
+            confirm_col, cancel_col = st.columns(2)
+            if confirm_col.button(
+                "✅ Confirm and run",
+                key=f"print_confirm_{token}",
+                type="primary",
+                use_container_width=True,
+            ):
+                print_confirmation.approve(token)
+                st.session_state.selected_suggestion = (
+                    "I confirm the printer action. Please proceed with it now."
+                )
+                st.rerun()
+            if cancel_col.button(
+                "✖️ Cancel",
+                key=f"print_cancel_{token}",
+                use_container_width=True,
+            ):
+                print_confirmation.cancel(token)
+                st.rerun()
