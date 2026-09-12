@@ -270,10 +270,19 @@ def test_repeated_refusals_never_reach_the_server():
         ("slice_and_print", {}, True),  # start_print defaults to True upstream
         ("slice_and_print", {"start_print": True}, True),
         ("slice_and_print", {"start_print": False}, False),
-        ("upload_gcode", {}, True),
+        # upload_gcode defaults start_print to FALSE upstream, unlike
+        # slice_and_print. Treating the absent value as True here cried wolf on
+        # every upload-only request.
+        ("upload_gcode", {}, False),
+        ("upload_gcode", {"start_print": True}, True),
         ("upload_gcode", {"start_print": False}, False),
         ("delete_printer_file", {"path": "a.gcode"}, False),
+        # The tool name cannot answer this; the command argument does.
         ("send_printer_command", {"command": "STOP_PRINT"}, False),
+        ("send_printer_command", {"command": "START_PRINT"}, True),
+        ("send_printer_command", {"command": "start_print"}, True),
+        ("send_printer_command", {"command": " RESUME_PRINT "}, True),
+        ("send_printer_command", {}, False),
     ],
 )
 def test_starts_print_classification(tool, args, expected):
@@ -291,3 +300,93 @@ def test_model_message_and_ui_agree_on_whether_it_prints():
     quiet = {**PRINT_ARGS, "start_print": False}
     assert not pc.starts_print("slice_and_print", quiet)
     assert "START A PRINT" not in pc.describe_pending("slice_and_print", quiet)
+
+
+# --- allowlist, not denylist --------------------------------------------------
+
+
+@pytest.mark.unit
+def test_unknown_tool_is_gated_by_default():
+    """A mutating tool added upstream must not be callable before review."""
+    assert pc.is_gated("launch_the_rocket")
+    assert pc.guard("some_future_print_tool", {"printer_uuid": "u"}) is not None
+
+
+@pytest.mark.unit
+def test_unknown_tool_never_reaches_the_server():
+    client = _client([_tool("brand_new_upstream_tool", _schema("printer_uuid"))])
+    tools = {t.name: t for t in load_mcp_tools(client, gate=pc.guard)}
+
+    result = tools["brand_new_upstream_tool"].invoke({"printer_uuid": "uuid-1"})
+
+    assert "CONFIRMATION REQUIRED" in result
+    client.call_tool_sync.assert_not_called()
+
+
+# --- session scoping ----------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_pending_requests_are_invisible_to_another_session():
+    pc.bind_session("alice")
+    pc.guard("slice_and_print", PRINT_ARGS)
+    assert len(pc.pending_confirmations()) == 1
+
+    pc.bind_session("bob")
+    assert pc.pending_confirmations() == {}
+    pc.bind_session(None)
+
+
+@pytest.mark.unit
+def test_one_session_cannot_approve_anothers_print():
+    pc.bind_session("alice")
+    pc.guard("slice_and_print", PRINT_ARGS)
+    token = next(iter(pc.pending_confirmations()))
+
+    pc.bind_session("bob")
+    assert pc.approve(token) is False
+    # Bob's identical call must not ride on Alice's pending request either.
+    assert pc.guard("slice_and_print", PRINT_ARGS) is not None
+
+    pc.bind_session("alice")
+    assert pc.approve(token) is True
+    pc.bind_session(None)
+
+
+@pytest.mark.unit
+def test_approval_is_not_spendable_from_another_session():
+    pc.bind_session("alice")
+    pc.guard("slice_and_print", PRINT_ARGS)
+    pc.approve(next(iter(pc.pending_confirmations())))
+
+    pc.bind_session("bob")
+    assert pc.guard("slice_and_print", PRINT_ARGS) is not None
+
+    pc.bind_session("alice")
+    assert pc.guard("slice_and_print", PRINT_ARGS) is None
+    pc.bind_session(None)
+
+
+# --- one request per call -----------------------------------------------------
+
+
+@pytest.mark.unit
+def test_retries_reuse_one_pending_request():
+    """A retry loop must not stack cards whose approvals each authorise a print."""
+    for _ in range(5):
+        pc.guard("slice_and_print", PRINT_ARGS)
+
+    pending = pc.pending_confirmations()
+    assert len(pending) == 1
+
+    pc.approve(next(iter(pending)))
+    assert pc.guard("slice_and_print", PRINT_ARGS) is None
+    # Only one approval ever existed, so the next call asks again.
+    assert pc.guard("slice_and_print", PRINT_ARGS) is not None
+
+
+@pytest.mark.unit
+def test_different_calls_still_get_their_own_requests():
+    pc.guard("slice_and_print", PRINT_ARGS)
+    pc.guard("slice_and_print", {**PRINT_ARGS, "stl_path": "other.stl"})
+    assert len(pc.pending_confirmations()) == 2

@@ -37,6 +37,9 @@ from src.tools.hpc import (  # noqa: E402
     set_hpc_progress_callback,
 )
 from src.tools.mmore_client import set_mmore_progress_callback  # noqa: E402
+from src.tools.print_confirmation import (  # noqa: E402
+    bind_session as bind_print_session,
+)
 from src.ui import chat, home, settings, wandb_report  # noqa: E402
 from src.ui.canvas_sync import (  # noqa: E402
     pull_canvas_after_turn as _pull_canvas_after_turn,
@@ -173,6 +176,12 @@ def initialize_session_state() -> None:
 
     # Set session ID for HPC tools
     set_current_session_id(st.session_state.session_id)
+
+    # Scope printer confirmations to this browser session. Must happen here,
+    # before the agent runs: Streamlit serves every session from one process and
+    # the approval store is process-global, so without this one user could see
+    # and approve another user's print.
+    bind_print_session(st.session_state.session_id)
 
     # Initialize STL viewer settings
     _initialize_stl_settings()

@@ -361,7 +361,7 @@ def render_print_confirmations() -> None:
                 "✅ Confirm and run",
                 key=f"print_confirm_{token}",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
             ):
                 print_confirmation.approve(token)
                 st.session_state.selected_suggestion = (
@@ -371,7 +371,7 @@ def render_print_confirmations() -> None:
             if cancel_col.button(
                 "✖️ Cancel",
                 key=f"print_cancel_{token}",
-                use_container_width=True,
+                width="stretch",
             ):
                 print_confirmation.cancel(token)
                 st.rerun()

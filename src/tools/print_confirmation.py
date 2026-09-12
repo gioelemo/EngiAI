@@ -3,9 +3,8 @@
 The Prusa tools are not enumerated anywhere in EngiAI: ``PrusaAgent._create_tools``
 calls :func:`src.tools.mcp_tools.load_mcp_tools`, which wraps *every* tool the MCP
 server advertises. A tool added server-side therefore becomes callable by the LLM
-with no change here and no review -- which is how ``slice_and_print`` (and, before
-it, ``upload_gcode``'s ``start_print=True`` default) arrived already able to start
-a print from a chat message.
+with no change here and no review -- which is how ``slice_and_print`` arrived
+already able to start a print from a chat message.
 
 This module refuses those calls by default. A gated call does not reach the MCP
 server until a human has approved that exact call; the model is handed a message
@@ -16,44 +15,110 @@ A model that keeps retrying keeps getting refused.
 Default-deny also means the gate holds where there is no UI at all -- benchmark
 runs, headless scripts, tests -- because nothing there ever calls :func:`approve`.
 
-Approvals are single-use and bound to a fingerprint of the call, so confirming a
-print of one file cannot be replayed to print a different one, and they expire so
-a confirmation left open in an abandoned tab does not authorise a print an hour
-later.
+Four properties do the actual work:
+
+*Allowlist, not denylist.* :data:`UNGATED_TOOLS` names the tools reviewed as
+read-only or local-only; everything else is gated, including a tool nobody here
+has heard of. A denylist would need updating every time prusa-mcp grows a
+mutating tool, and forgetting would silently reopen the exact hole this module
+exists to close. The failure mode is inverted deliberately: an unreviewed
+read-only tool asks for a needless confirmation, which is annoying, rather than
+an unreviewed mutating tool running unasked, which is not.
+
+*Session scoping.* Streamlit serves every browser session from one process, so a
+module-global store would let one person see -- and approve -- another person's
+printer arguments, and would let an identical call in another session spend that
+approval. Every entry records the session that created it and is invisible and
+unusable outside it. Access is serialised: script runs are threads.
+
+*One request per call.* A refused retry reuses the pending request for the same
+fingerprint rather than stacking duplicates, so a model retry loop cannot produce
+several cards whose separate approvals would each authorise a print.
+
+*Single-use, fingerprinted, expiring approvals.* Confirming a print of one file
+cannot be replayed onto a different one, a repeat asks again, and a confirmation
+left open in an abandoned tab stops being a licence after five minutes.
 """
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import logging
+import threading
 import time
 import uuid
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Tools that move hardware, consume filament, or destroy data. Gated regardless
-# of arguments: `upload_gcode` and `slice_and_print` both default start_print to
-# True, `send_printer_command` can carry START_PRINT (among others), and
-# `delete_printer_file` is irreversible. Read-only tools (get_printers,
-# get_printer_status, ...) and the local-only `slice_stl` are deliberately absent
-# -- gating those would put a prompt in front of "is the printer busy?".
-GATED_TOOLS: frozenset[str] = frozenset(
+# Tools reviewed as read-only or local-only. Everything the server advertises
+# that is NOT on this list is gated, so a mutating tool added upstream is refused
+# until someone reviews it rather than being callable the moment it ships.
+#
+# `slice_stl` is here because it only reads an STL and writes g-code locally;
+# `connect_login` because it authenticates and touches no printer. The
+# `get_printer_*` family is pure reads -- gating those would put a confirmation
+# prompt in front of "is the printer busy?".
+UNGATED_TOOLS: frozenset[str] = frozenset(
     {
-        "slice_and_print",
-        "upload_gcode",
-        "send_printer_command",
-        "delete_printer_file",
+        "connect_login",
+        "get_printers",
+        "get_printer_status",
+        "get_printer_jobs",
+        "get_printer_files",
+        "get_printer_storages",
+        "get_printer_tools",
+        "get_printer_events",
+        "slice_stl",
     }
 )
+
+# Commands to send_printer_command that start a print. The tool takes a free-form
+# command string, so the tool name alone cannot say whether a call prints.
+_PRINT_COMMANDS: frozenset[str] = frozenset({"START_PRINT", "RESUME_PRINT"})
+
+# Upstream defaults for `start_print`, which are NOT uniform: slice_and_print
+# defaults it True, upload_gcode defaults it False. Getting this backwards means
+# either crying wolf on an upload or staying quiet on a print, so it is pinned
+# here rather than assumed. Keep in step with the pinned prusa-mcp.
+_START_PRINT_DEFAULTS: dict[str, bool] = {
+    "slice_and_print": True,
+    "upload_gcode": False,
+}
 
 # How long an unused approval stays valid. Long enough to read the summary and
 # walk to the printer; short enough that a stale browser tab is not a licence.
 APPROVAL_TTL_SECONDS = 300
 
-# token -> {"tool", "args", "fingerprint", "created_at", "expires_at", "approved"}
+# token -> {"tool", "args", "fingerprint", "session", "created_at", "expires_at",
+#           "approved"}. Guarded by _lock: Streamlit runs each script run in its
+# own thread, so reads and mutations here genuinely race.
 _pending: dict[str, dict[str, Any]] = {}
+_lock = threading.RLock()
+
+# The conversation an approval belongs to. A ContextVar rather than a plain
+# global because it must differ per Streamlit script run; the UI binds it at the
+# top of each run and the gate reads it on the same thread.
+_session_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "print_confirmation_session", default=None
+)
+
+
+def bind_session(session_id: str | None) -> None:
+    """Bind subsequent gate calls to ``session_id``.
+
+    Called by the UI once per script run. Left unbound -- headless scripts,
+    tests, benchmarks -- everything shares the "default" session, which is
+    harmless there because nothing in those contexts ever approves anything.
+    """
+    _session_var.set(session_id or None)
+
+
+def current_session() -> str:
+    """The session gate operations apply to."""
+    return _session_var.get() or "default"
 
 
 def _fingerprint(tool_name: str, kwargs: dict[str, Any]) -> str:
@@ -67,35 +132,56 @@ def _fingerprint(tool_name: str, kwargs: dict[str, Any]) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
-def _purge_expired(now: float | None = None) -> None:
-    """Drop approvals and requests that have aged out."""
-    cutoff = now if now is not None else time.time()
+def _purge_expired() -> None:
+    """Drop approvals and requests that have aged out. Caller holds the lock."""
+    cutoff = time.time()
     for token in [t for t, e in _pending.items() if e["expires_at"] < cutoff]:
         del _pending[token]
 
 
 def is_gated(tool_name: str) -> bool:
-    """Whether ``tool_name`` requires human approval before it runs."""
-    return tool_name in GATED_TOOLS
+    """Whether ``tool_name`` requires human approval before it runs.
+
+    Unknown tools are gated. See :data:`UNGATED_TOOLS`.
+    """
+    return tool_name not in UNGATED_TOOLS
 
 
 def request_confirmation(tool_name: str, kwargs: dict[str, Any]) -> str:
     """Record a pending confirmation for this call and return its token.
 
+    An identical call already awaiting approval in this session reuses its token
+    and has its expiry refreshed, so a model retrying in a loop produces one card
+    rather than a stack of them whose approvals would each authorise a print.
+
     The token is for the UI. It is never surfaced to the model -- see
     :func:`describe_pending`, which is what the model is shown instead.
     """
-    _purge_expired()
-    token = uuid.uuid4().hex
+    session = current_session()
+    want = _fingerprint(tool_name, kwargs)
     now = time.time()
-    _pending[token] = {
-        "tool": tool_name,
-        "args": dict(kwargs),
-        "fingerprint": _fingerprint(tool_name, kwargs),
-        "created_at": now,
-        "expires_at": now + APPROVAL_TTL_SECONDS,
-        "approved": False,
-    }
+    with _lock:
+        _purge_expired()
+        for token, entry in _pending.items():
+            if (
+                not entry["approved"]
+                and entry["session"] == session
+                and entry["fingerprint"] == want
+            ):
+                entry["expires_at"] = now + APPROVAL_TTL_SECONDS
+                logger.debug("Reusing pending confirmation for %s", tool_name)
+                return token
+
+        token = uuid.uuid4().hex
+        _pending[token] = {
+            "tool": tool_name,
+            "args": dict(kwargs),
+            "fingerprint": want,
+            "session": session,
+            "created_at": now,
+            "expires_at": now + APPROVAL_TTL_SECONDS,
+            "approved": False,
+        }
     logger.info(
         "Printer action %s requires confirmation (token %s...)", tool_name, token[:8]
     )
@@ -105,56 +191,88 @@ def request_confirmation(tool_name: str, kwargs: dict[str, Any]) -> str:
 def approve(token: str) -> bool:
     """Approve a pending call. Called by the UI on an explicit human action.
 
-    Returns False for an unknown or expired token rather than raising, so a
-    double-click or a resumed stale page cannot take the app down.
+    Refuses tokens belonging to another session, so one browser session cannot
+    authorise another's print. Returns False for an unknown, expired or foreign
+    token rather than raising, so a double-click or a resumed stale page cannot
+    take the app down.
     """
-    _purge_expired()
-    entry = _pending.get(token)
-    if entry is None:
-        logger.warning("Approval for unknown or expired token %s...", token[:8])
-        return False
-    entry["approved"] = True
-    logger.info("Printer action %s approved by user", entry["tool"])
+    session = current_session()
+    with _lock:
+        _purge_expired()
+        entry = _pending.get(token)
+        if entry is None:
+            logger.warning("Approval for unknown or expired token %s...", token[:8])
+            return False
+        if entry["session"] != session:
+            logger.warning(
+                "Refusing cross-session approval of %s (token %s...)",
+                entry["tool"],
+                token[:8],
+            )
+            return False
+        entry["approved"] = True
+        tool = entry["tool"]
+    logger.info("Printer action %s approved by user", tool)
     return True
 
 
 def cancel(token: str) -> None:
     """Discard a pending confirmation (user declined, or the turn moved on)."""
-    entry = _pending.pop(token, None)
-    if entry is not None:
-        logger.info("Printer action %s cancelled by user", entry["tool"])
+    session = current_session()
+    with _lock:
+        entry = _pending.get(token)
+        if entry is None or entry["session"] != session:
+            return
+        tool = entry["tool"]
+        del _pending[token]
+    logger.info("Printer action %s cancelled by user", tool)
 
 
 def consume_approval(tool_name: str, kwargs: dict[str, Any]) -> bool:
-    """Whether this exact call is approved, consuming the approval if so.
+    """Whether this exact call is approved in this session, consuming it if so.
 
-    Single-use on purpose: an approved print that the model repeats -- whether
-    from a retry loop or a second tool call in the same turn -- asks again
-    rather than printing twice.
+    Single-use on purpose: an approved print that the model repeats -- from a
+    retry loop, or a second tool call in the same turn -- asks again rather than
+    printing twice.
     """
-    _purge_expired()
+    session = current_session()
     want = _fingerprint(tool_name, kwargs)
-    for token, entry in list(_pending.items()):
-        if entry["approved"] and entry["fingerprint"] == want:
-            del _pending[token]
-            logger.info("Consuming approval for %s", tool_name)
-            return True
+    with _lock:
+        _purge_expired()
+        for token, entry in list(_pending.items()):
+            if (
+                entry["approved"]
+                and entry["session"] == session
+                and entry["fingerprint"] == want
+            ):
+                del _pending[token]
+                logger.info("Consuming approval for %s", tool_name)
+                return True
     return False
 
 
 def pending_confirmations() -> dict[str, dict[str, Any]]:
-    """Un-approved pending requests, newest last. For the UI to render."""
-    _purge_expired()
-    return {
-        token: dict(entry)
-        for token, entry in sorted(_pending.items(), key=lambda kv: kv[1]["created_at"])
-        if not entry["approved"]
-    }
+    """Un-approved pending requests for THIS session, oldest first.
+
+    Scoped so the UI cannot render, and a user cannot approve, a printer action
+    requested by somebody else's browser session.
+    """
+    session = current_session()
+    with _lock:
+        _purge_expired()
+        return {
+            token: dict(entry)
+            for token, entry in sorted(
+                _pending.items(), key=lambda kv: kv[1]["created_at"]
+            )
+            if not entry["approved"] and entry["session"] == session
+        }
 
 
 def clear_all() -> None:
-    """Drop every pending request. Used between tests and on session reset."""
-    _pending.clear()
+    """Drop every pending request, across all sessions. For tests and resets."""
+    with _lock:
+        _pending.clear()
 
 
 def _format_value(value: Any) -> str:
@@ -176,12 +294,17 @@ def starts_print(tool_name: str, kwargs: dict[str, Any]) -> bool:
 
     Shared by the model-facing message and the UI card so the two cannot drift:
     the person clicking Confirm must be told at least as clearly as the model is.
-    ``start_print`` defaults to True in both upstream tools, so a call that omits
-    it entirely still counts -- absent means yes, not no.
+
+    Three cases, because the upstream tools are not uniform. ``slice_and_print``
+    defaults ``start_print`` to True and ``upload_gcode`` defaults it to False,
+    so the absent-value answer differs per tool. ``send_printer_command`` carries
+    the intent in its ``command`` argument instead.
     """
-    if tool_name not in {"slice_and_print", "upload_gcode"}:
+    if tool_name == "send_printer_command":
+        return str(kwargs.get("command", "")).strip().upper() in _PRINT_COMMANDS
+    if tool_name not in _START_PRINT_DEFAULTS:
         return False
-    return bool(kwargs.get("start_print", True))
+    return bool(kwargs.get("start_print", _START_PRINT_DEFAULTS[tool_name]))
 
 
 def describe_pending(tool_name: str, kwargs: dict[str, Any]) -> str:
