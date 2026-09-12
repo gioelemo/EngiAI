@@ -190,7 +190,14 @@ In Docker the `.env` value is overridden: `docker-compose.yml` sets `SKIP_MCP=fa
 
 ### About HPC Cluster Integration (SSH Access)
 
-The Docker configuration **automatically mounts your SSH configuration** from `~/.ssh` into the container. This enables:
+For a shared workstation, use the [managed HPC broker](usage/hpc.md) rather than
+the direct SSH mechanism below. The broker keeps the technical account's private
+key outside Docker under a dedicated macOS service identity and adds resource
+limits plus audit logging.
+
+For personal/development deployments, the Docker configuration mounts the host
+directory selected by `SSH_HOST_DIR` (default: `~/.ssh`) into the container. This
+enables:
 - Connection to HPC clusters (like ETH's Euler cluster)
 - SLURM job submission and monitoring
 - Remote file operations

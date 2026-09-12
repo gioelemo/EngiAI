@@ -211,8 +211,13 @@ services:
       - ./data:/app/data
       - ./outputs:/app/outputs
       - ./artifacts:/app/artifacts
-      - ~/.ssh:/root/.ssh-host:ro
+      # Production broker deployments point SSH_HOST_DIR at an empty directory;
+      # the Euler private key belongs only to the native host broker.
+      - ${SSH_HOST_DIR:-~/.ssh}:/root/.ssh-host:ro
       - ${SSH_AUTH_SOCK:-/dev/null}:/ssh-agent
+      # The bearer token authorises the narrow broker API. It is not an Euler
+      # credential; the private key is never mounted into Docker.
+      - ${HPC_BROKER_TOKEN_HOST_FILE:-/dev/null}:/run/secrets/hpc_broker_token:ro
       # Mount timezone data to ensure correct timezone in container
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro

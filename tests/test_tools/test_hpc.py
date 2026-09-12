@@ -17,6 +17,7 @@ from src.tools.hpc import (
     cancel_slurm_job,
     cleanup_expired_credentials,
     clear_ssh_credentials,
+    create_hpc_connection,
     download_job_outputs,
     get_slurm_job_status,
     get_ssh_credentials,
@@ -65,14 +66,15 @@ echo "Test job"
 @pytest.mark.unit
 def test_hpc_connection_success(mock_hpc_connection):
     """Test successful HPC connection."""
-    mock_hpc_connection.run_command.return_value = "/home/user/work"
+    mock_hpc_connection.get_remote_directory.return_value = "/home/user/work"
+    mock_hpc_connection.auth_mode = "SSH config"
 
     result = test_hpc_connection.invoke({"host_alias": "euler"})
 
     assert result["status"] == "success"
     assert "SSH connection successful" in result["message"]
     assert result["remote_directory"] == "/home/user/work"
-    mock_hpc_connection.run_command.assert_called_once_with("pwd")
+    mock_hpc_connection.get_remote_directory.assert_called_once_with()
 
 
 @pytest.mark.unit
@@ -95,11 +97,30 @@ def test_hpc_connection_uses_default_host():
     with patch("src.tools.hpc.HPCConnection") as mock_conn_class:
         mock_conn = Mock()
         mock_conn_class.return_value = mock_conn
-        mock_conn.run_command.return_value = "/home/user"
+        mock_conn.get_remote_directory.return_value = "/home/user"
+        mock_conn.auth_mode = "SSH config"
 
         result = test_hpc_connection.invoke({})
 
         assert result["status"] == "success"
+
+
+@pytest.mark.unit
+def test_create_connection_prefers_managed_broker(monkeypatch):
+    monkeypatch.setenv("HPC_BROKER_URL", "http://host.docker.internal:8780")
+    monkeypatch.setenv("HPC_BROKER_TOKEN", "x" * 64)
+    with patch("src.tools.hpc.HPCBrokerConnection") as broker_class:
+        create_hpc_connection("euler")
+    broker_class.assert_called_once()
+
+
+@pytest.mark.unit
+def test_create_connection_requires_broker_token(monkeypatch):
+    monkeypatch.setenv("HPC_BROKER_URL", "http://host.docker.internal:8780")
+    monkeypatch.delenv("HPC_BROKER_TOKEN", raising=False)
+    monkeypatch.delenv("HPC_BROKER_TOKEN_FILE", raising=False)
+    with pytest.raises(RuntimeError, match="no HPC_BROKER_TOKEN"):
+        create_hpc_connection("euler")
 
 
 # ============================================================================

@@ -371,7 +371,7 @@ def test_check_status_error_handling(mock_hpc_connection):
 @pytest.mark.unit
 def test_get_active_jobs_summary_multiple_jobs(mock_hpc_connection):
     """Test getting summary with multiple active jobs."""
-    mock_hpc_connection.run_command.return_value = """JOBID USER STATE
+    mock_hpc_connection.list_active_jobs.return_value = """JOBID USER STATE
 12345 user RUNNING
 67890 user PENDING
 11111 user RUNNING"""
@@ -386,7 +386,7 @@ def test_get_active_jobs_summary_multiple_jobs(mock_hpc_connection):
 @pytest.mark.unit
 def test_get_active_jobs_summary_no_jobs(mock_hpc_connection):
     """Test getting summary with no active jobs."""
-    mock_hpc_connection.run_command.return_value = "JOBID USER STATE"
+    mock_hpc_connection.list_active_jobs.return_value = "JOBID USER STATE"
 
     result = get_active_jobs_summary.invoke({})
 
@@ -398,7 +398,7 @@ def test_get_active_jobs_summary_no_jobs(mock_hpc_connection):
 @pytest.mark.unit
 def test_get_active_jobs_summary_error(mock_hpc_connection):
     """Test error handling in jobs summary."""
-    mock_hpc_connection.run_command.side_effect = RuntimeError("squeue failed")
+    mock_hpc_connection.list_active_jobs.side_effect = RuntimeError("squeue failed")
 
     result = get_active_jobs_summary.invoke({"host_alias": "euler"})
 
@@ -409,7 +409,7 @@ def test_get_active_jobs_summary_error(mock_hpc_connection):
 @pytest.mark.unit
 def test_get_active_jobs_summary_default_host(mock_hpc_connection, _mock_config):
     """Test using default host alias."""
-    mock_hpc_connection.run_command.return_value = (
+    mock_hpc_connection.list_active_jobs.return_value = (
         "JOBID USER STATE\n12345 user RUNNING"
     )
     _mock_config.hpc_host_alias = "default_host"

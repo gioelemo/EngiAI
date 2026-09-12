@@ -351,7 +351,7 @@ def get_active_jobs_summary(
     try:
         hpc = create_hpc_connection(host_alias)
         # Get all user jobs (squeue without -j shows user's jobs)
-        output = hpc.run_command("squeue -u $USER")
+        output = hpc.list_active_jobs()
 
         # Count lines (minus header)
         lines = output.strip().split("\n")

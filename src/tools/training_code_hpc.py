@@ -56,7 +56,7 @@ from src.tools.hpc import create_hpc_connection
 from src.tools.problems import harness_problem_id
 
 if TYPE_CHECKING:
-    from src.tools.connection import HPCConnection
+    from src.tools.connection import HPCConnectionLike
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +137,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
     *,
     slurm_prefix: str,
     wandb_project: str | None = None,
-) -> tuple[dict[str, Any], HPCConnection | None]:
+) -> tuple[dict[str, Any], HPCConnectionLike | None]:
     """Validate, build, upload, and locally persist a training SLURM job.
 
     Shared by :func:`generate_training_slurm` (full run) and
@@ -235,7 +235,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
     # Upload the candidate to the cluster.
     try:
         hpc = create_hpc_connection(host_alias)
-        hpc.run_command(f"mkdir -p {_REMOTE_SCRIPT_DIR}")
+        hpc.ensure_remote_dir(_REMOTE_SCRIPT_DIR)
         hpc.put_file(str(local_path), remote_upload)
     except Exception as e:
         return {
@@ -451,12 +451,12 @@ def validate_slurm_script(
     hpc = None
     try:
         hpc = create_hpc_connection(host_alias)
-        hpc.run_command(f"mkdir -p {_REMOTE_VALIDATE_DIR}")
+        hpc.ensure_remote_dir(_REMOTE_VALIDATE_DIR)
         hpc.put_file(str(path), remote)
         # run_command raises on a non-zero exit; sbatch --test-only exits
         # non-zero (with `sbatch: error: ...` on stderr) for an invalid script,
         # so a raise here *is* the validation failure, not a tool error.
-        test_detail = hpc.run_command(f"sbatch --test-only {remote}")
+        test_detail = hpc.test_slurm_script(remote)
         test_ok = True
     except Exception as e:
         test_ok = False
@@ -467,7 +467,7 @@ def validate_slurm_script(
         # failure must not change the validation verdict.
         if hpc is not None:
             with contextlib.suppress(Exception):
-                hpc.run_command(f"rm -f {remote}")
+                hpc.remove_remote_file(remote)
 
     checks = {
         "sanity": {"ok": True, "detail": "shebang + #SBATCH + python command present"},
@@ -704,15 +704,7 @@ def diagnose_job_failure(
 
     try:
         hpc = create_hpc_connection(host_alias)
-        sacct = hpc.run_command(
-            f"sacct -j {job_id} --format=State,ExitCode --noheader --parsable2 "
-            f"2>/dev/null | head -1 || true"
-        )
-        log_text = hpc.run_command(
-            f"{{ tail -n 400 {remote_dir}/engiopt_*_{job_id}.err 2>/dev/null; "
-            f"echo '----- STDOUT -----'; "
-            f"tail -n 100 {remote_dir}/engiopt_*_{job_id}.out 2>/dev/null; }} || true"
-        )
+        sacct, log_text = hpc.get_job_diagnostics(job_id, remote_dir)
     except Exception as e:
         return {
             "success": False,

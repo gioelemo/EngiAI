@@ -22,6 +22,7 @@ from src.tools.connection import HPCConnection  # noqa: E402
 from src.tools.hpc import (  # noqa: E402
     CREDENTIAL_EXPIRATION_SECONDS,
     clear_ssh_credentials,
+    create_hpc_connection,
     get_ssh_credentials,
     set_current_session_id,
     set_ssh_credentials,
@@ -951,6 +952,31 @@ def _render_tavily_usage() -> None:
 def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
     """Render SSH/HPC credentials section."""
     st.markdown("## 🔐 HPC Connection")
+
+    if os.getenv("HPC_BROKER_URL", "").strip():
+        st.success(
+            "Euler is configured through the managed HPC broker. The technical "
+            "account's SSH key remains outside Docker and is not available in "
+            "this interface."
+        )
+        if st.button(
+            "Test managed Euler connection",
+            icon=":material/cable:",
+            width="stretch",
+        ):
+            with st.spinner("Testing the managed Euler connection..."):
+                try:
+                    hpc = create_hpc_connection(config.hpc_host_alias)
+                    result = hpc.get_remote_directory()
+                    st.success(f"Connection successful. Remote directory: `{result}`")
+                except Exception as exc:
+                    st.error(f"Managed Euler connection failed: {exc}")
+        st.caption(
+            "Resource ceilings and audit logging are enforced by the host broker. "
+            "Contact the lab administrator to change the technical account."
+        )
+        return
+
     st.markdown(
         "Configure SSH credentials for connecting to HPC clusters. "
         "You can use either password authentication or your existing SSH config."
@@ -1083,7 +1109,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                                     password=ssh_password,
                                     port=int(ssh_port),
                                 )
-                                result = hpc.run_command("pwd")
+                                result = hpc.get_remote_directory()
                                 st.success(
                                     f"✅ Connection successful! Remote directory: `{result}`"
                                 )
@@ -1134,7 +1160,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                     clear_ssh_credentials()
 
                     hpc = HPCConnection(host_alias=config.hpc_host_alias)
-                    result = hpc.run_command("pwd")
+                    result = hpc.get_remote_directory()
                     st.success(
                         f"✅ Connection successful! Remote directory: `{result}`"
                     )
