@@ -13,20 +13,45 @@
 # are required. Defaults match the Settings UI (slurm_project_path, slurm_venv_path).
 #
 # Idempotent by default: an existing clone is fetched and checked out to the pin,
-# and an existing venv is reused. Pass --force to wipe and recreate both.
+# an existing venv is reused, and engibench is reinstalled only when the commit
+# actually recorded in the venv differs from the pin.
+#
+# That last check matters. The engibench pin is a git commit, but every commit
+# reports the same version string (0.2.0), so a plain `pip install` against an
+# already-populated venv considers the requirement satisfied and leaves the OLD
+# code in place while reporting success. Bumping the pin here is therefore not
+# enough on its own -- hence the commit comparison and the forced reinstall.
+#
+# --reinstall reinstalls the pinned packages into the existing venv without
+# recreating it (cheap; keeps torch and the other heavy deps). --force wipes the
+# clone and the venv and rebuilds everything from scratch (slow).
 #
 # Usage:
-#   ./setup_engiopt_remote.sh [--force] [--skip-modules] [--help]
+#   ./setup_engiopt_remote.sh [--force] [--reinstall] [--skip-modules] [--help]
 #
 # Override any default via environment variables, e.g.:
 #   VENV_DIR=$SCRATCH/venvs/engiai ./setup_engiopt_remote.sh
 
 set -euo pipefail
 
-# --- Pinned versions (keep in sync with pyproject.toml) ----------------------
+# --- Pinned versions ---------------------------------------------------------
+# These fall back to literals so the script still works when copied to a cluster
+# on its own, but when a checkout is present the pins are read straight out of
+# pyproject.toml. The literals below drifted two pins behind once already; the
+# lookup keeps that from recurring silently.
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+PYPROJECT="$REPO_ROOT/pyproject.toml"
+
+pin_from_pyproject() {  # $1 = repo name as it appears in the git URL
+  [[ -f "$PYPROJECT" ]] || return 1
+  sed -n "s|.*$1\.git@\([0-9a-f]\{40\}\).*|\1|p" "$PYPROJECT" | head -1
+}
+
 ENGIBENCH_REPO="${ENGIBENCH_REPO:-https://github.com/IDEALLab/EngiBench.git}"
-ENGIBENCH_COMMIT="${ENGIBENCH_COMMIT:-221605876556e23bb97ae3c73d58c74fa7338473}"
+ENGIBENCH_COMMIT="${ENGIBENCH_COMMIT:-$(pin_from_pyproject EngiBench || true)}"
+ENGIBENCH_COMMIT="${ENGIBENCH_COMMIT:-dbd753b4ddf15b4f81800e4b359c2c0994b297b9}"
 ENGIOPT_REPO="${ENGIOPT_REPO:-https://github.com/IDEALLab/EngiOpt.git}"
+ENGIOPT_COMMIT="${ENGIOPT_COMMIT:-$(pin_from_pyproject EngiOpt || true)}"
 ENGIOPT_COMMIT="${ENGIOPT_COMMIT:-fb8fb12cfd0945bea0d335f06f8147af700e3ba0}"
 
 # --- Target locations (defaults match the Settings UI) -----------------------
@@ -40,6 +65,7 @@ SLURM_PYTHON_MODULE="${SLURM_PYTHON_MODULE:-python_cuda/3.11.6}"
 SLURM_CUDA_MODULE="${SLURM_CUDA_MODULE:-cuda/12.1.1}"  # the version python_cuda/3.11.6 depends on
 
 FORCE=0
+REINSTALL=0
 SKIP_MODULES=0
 
 # --- Argument parsing --------------------------------------------------------
@@ -51,6 +77,7 @@ usage() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force) FORCE=1 ;;
+    --reinstall) REINSTALL=1 ;;
     --skip-modules) SKIP_MODULES=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; echo "Try --help." >&2; exit 2 ;;
@@ -148,31 +175,93 @@ setup_venv() {
 }
 
 # --- 4. Install pinned dependencies ------------------------------------------
+
+# Commit recorded for an installed distribution, or empty if absent. pip writes
+# this into direct_url.json for VCS installs; it is the only reliable way to tell
+# which commit is in the venv, since every engibench commit reports version 0.2.0.
+installed_commit() {
+  python - "$1" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    from importlib.metadata import distribution
+    raw = distribution(sys.argv[1]).read_text("direct_url.json") or "{}"
+    print(json.loads(raw).get("vcs_info", {}).get("commit_id", ""))
+except Exception:
+    pass
+PY
+}
+
 install_deps() {
   log "Upgrading pip"
   python -m pip install --quiet --upgrade pip
 
-  # Install engibench at the pin first so the editable engiopt install below
-  # finds it already satisfied and does not pull a different version. The [all]
-  # extra is required (mirrors pyproject.toml): engibench's problem
-  # auto-discovery imports every problem module unconditionally, and
-  # thermoelastic3d has a top-level `import napari`, so napari/mmapy/pyamg must
-  # be present even though the benchmark excludes that problem.
-  log "Installing engibench[all] @ $ENGIBENCH_COMMIT"
-  pip install "engibench[all] @ git+${ENGIBENCH_REPO}@${ENGIBENCH_COMMIT}"
+  # The [all] extra is required (mirrors pyproject.toml): engibench's problem
+  # auto-discovery imports every problem module unconditionally, so every
+  # problem's deps must be present even for problems the benchmark excludes.
+  local spec="engibench[all] @ git+${ENGIBENCH_REPO}@${ENGIBENCH_COMMIT}"
+  local current
+  current="$(installed_commit engibench)"
 
+  if [[ -z "$current" ]]; then
+    log "Installing engibench[all] @ ${ENGIBENCH_COMMIT:0:8}"
+    pip install "$spec"
+  elif [[ "$current" != "$ENGIBENCH_COMMIT" || "$REINSTALL" -eq 1 ]]; then
+    if [[ "$current" != "$ENGIBENCH_COMMIT" ]]; then
+      log "engibench pin moved: ${current:0:8} -> ${ENGIBENCH_COMMIT:0:8}; reinstalling"
+    else
+      log "Reinstalling engibench at ${ENGIBENCH_COMMIT:0:8} (--reinstall)"
+    fi
+    # Two steps, deliberately. The first resolves any dependency the new commit
+    # added but may leave the old code in place, because pip sees the constant
+    # version 0.2.0 as already satisfying the requirement. The second replaces
+    # the code itself; --no-deps keeps it from rebuilding torch and friends.
+    pip install "$spec"
+    pip install --force-reinstall --no-deps \
+      "engibench @ git+${ENGIBENCH_REPO}@${ENGIBENCH_COMMIT}"
+  else
+    log "engibench already at pin ${ENGIBENCH_COMMIT:0:8}; nothing to do"
+  fi
+
+  # engiopt is editable off the clone, which setup_clone has already checked out
+  # to the pin, so its code is current by construction; this refreshes metadata
+  # and picks up any dependency the new commit added.
   log "Installing engiopt (editable) from $ENGIOPT_DIR"
   pip install -e "$ENGIOPT_DIR"
 }
 
 # --- 5. Verify ---------------------------------------------------------------
 verify() {
-  log "Verifying imports"
-  python - <<'PY'
-import engibench
-import engiopt
-print(f"  engibench OK ({getattr(engibench, '__version__', 'unknown')})")
-print(f"  engiopt   OK ({getattr(engiopt, '__version__', 'unknown')})")
+  log "Verifying imports and pinned commits"
+  # Asserting on the commit, not __version__: every engibench commit reports
+  # 0.2.0, so the version tells you nothing about which code is installed.
+  python - "$ENGIBENCH_COMMIT" "$(git -C "$ENGIOPT_DIR" rev-parse HEAD)" <<'PY'
+import json, sys
+from importlib.metadata import distribution
+
+import engibench  # noqa: F401
+import engiopt  # noqa: F401
+
+
+def commit(name: str) -> str:
+    try:
+        raw = distribution(name).read_text("direct_url.json") or "{}"
+        return json.loads(raw).get("vcs_info", {}).get("commit_id", "")
+    except Exception:
+        return ""
+
+
+want_bench, engiopt_head = sys.argv[1], sys.argv[2]
+got_bench = commit("engibench")
+print(f"  engibench OK (commit {got_bench[:8] or 'unknown'})")
+print(f"  engiopt   OK (clone at {engiopt_head[:8]})")
+
+if got_bench != want_bench:
+    print(
+        f"ERROR: engibench is at {got_bench[:8] or 'unknown'} but the pin is "
+        f"{want_bench[:8]}. Re-run with --reinstall.",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 PY
 }
 
