@@ -258,3 +258,36 @@ def test_repeated_refusals_never_reach_the_server():
         assert "CONFIRMATION REQUIRED" in tools["slice_and_print"].invoke(PRINT_ARGS)
 
     client.call_tool_sync.assert_not_called()
+
+
+# --- what the human is told ---------------------------------------------------
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("tool", "args", "expected"),
+    [
+        ("slice_and_print", {}, True),  # start_print defaults to True upstream
+        ("slice_and_print", {"start_print": True}, True),
+        ("slice_and_print", {"start_print": False}, False),
+        ("upload_gcode", {}, True),
+        ("upload_gcode", {"start_print": False}, False),
+        ("delete_printer_file", {"path": "a.gcode"}, False),
+        ("send_printer_command", {"command": "STOP_PRINT"}, False),
+    ],
+)
+def test_starts_print_classification(tool, args, expected):
+    """Absent start_print means yes: both upstream tools default it to True."""
+    assert pc.starts_print(tool, args) is expected
+
+
+@pytest.mark.unit
+def test_model_message_and_ui_agree_on_whether_it_prints():
+    """The card and the model must not disagree about the consequence."""
+    args = {**PRINT_ARGS, "start_print": True}
+    assert pc.starts_print("slice_and_print", args)
+    assert "START A PRINT" in pc.describe_pending("slice_and_print", args)
+
+    quiet = {**PRINT_ARGS, "start_print": False}
+    assert not pc.starts_print("slice_and_print", quiet)
+    assert "START A PRINT" not in pc.describe_pending("slice_and_print", quiet)

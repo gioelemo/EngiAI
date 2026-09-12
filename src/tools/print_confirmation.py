@@ -171,23 +171,32 @@ def _format_value(value: Any) -> str:
     return text
 
 
+def starts_print(tool_name: str, kwargs: dict[str, Any]) -> bool:
+    """Whether this call would put filament on a bed.
+
+    Shared by the model-facing message and the UI card so the two cannot drift:
+    the person clicking Confirm must be told at least as clearly as the model is.
+    ``start_print`` defaults to True in both upstream tools, so a call that omits
+    it entirely still counts -- absent means yes, not no.
+    """
+    if tool_name not in {"slice_and_print", "upload_gcode"}:
+        return False
+    return bool(kwargs.get("start_print", True))
+
+
 def describe_pending(tool_name: str, kwargs: dict[str, Any]) -> str:
     """The message handed back to the model in place of running the tool.
 
     States plainly that nothing has happened yet, so the model reports a request
     for confirmation rather than announcing a print it did not start.
     """
-    starts_print = bool(kwargs.get("start_print", True)) and tool_name in {
-        "slice_and_print",
-        "upload_gcode",
-    }
     lines = [
         "CONFIRMATION REQUIRED — this action was NOT performed.",
         "",
         f"Tool: {tool_name}",
     ]
     lines.extend(f"  {key}: {_format_value(kwargs[key])}" for key in sorted(kwargs))
-    if starts_print:
+    if starts_print(tool_name, kwargs):
         lines.append("")
         lines.append("This would START A PRINT on physical hardware.")
     lines.extend(

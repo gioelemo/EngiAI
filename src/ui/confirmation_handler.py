@@ -323,18 +323,39 @@ def render_print_confirmations() -> None:
 
     for token, entry in pending.items():
         with st.container(border=True):
-            st.warning(
-                f"🖨️ **Printer action awaiting your confirmation — "
-                f"`{entry['tool']}`**\n\nNothing has been sent to the printer yet."
-            )
             args = entry.get("args") or {}
-            if args:
+            if print_confirmation.starts_print(entry["tool"], args):
+                # The consequence, not the tool name, is what the person is
+                # actually deciding about. The model already gets this warning;
+                # showing it only there would tell the machine and not the human.
+                st.error(
+                    "🖨️ **This will START A PRINT on physical hardware.**\n\n"
+                    "Nothing has been sent to the printer yet."
+                )
+            else:
+                st.warning(
+                    f"🖨️ **Printer action awaiting your confirmation — "
+                    f"`{entry['tool']}`**\n\nNothing has been sent to the "
+                    "printer yet."
+                )
+            st.caption(f"Tool: `{entry['tool']}`")
+            # Unset optional arguments are noise in a safety decision; the
+            # server's own defaults apply either way.
+            shown = {
+                key: value
+                for key, value in args.items()
+                if value is not None and value != ""
+            }
+            if shown:
                 st.markdown(
                     "\n".join(
-                        f"- **{key}**: `{print_confirmation._format_value(args[key])}`"
-                        for key in sorted(args)
+                        f"- **{key}**: `{print_confirmation._format_value(shown[key])}`"
+                        for key in sorted(shown)
                     )
                 )
+            omitted = len(args) - len(shown)
+            if omitted:
+                st.caption(f"{omitted} optional argument(s) left at their default.")
             confirm_col, cancel_col = st.columns(2)
             if confirm_col.button(
                 "✅ Confirm and run",
