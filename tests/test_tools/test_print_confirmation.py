@@ -286,7 +286,7 @@ def test_repeated_refusals_never_reach_the_server():
     ],
 )
 def test_starts_print_classification(tool, args, expected):
-    """Absent start_print means yes: both upstream tools default it to True."""
+    """Absent start_print follows each tool's own upstream default."""
     assert pc.starts_print(tool, args) is expected
 
 
@@ -390,3 +390,55 @@ def test_different_calls_still_get_their_own_requests():
     pc.guard("slice_and_print", PRINT_ARGS)
     pc.guard("slice_and_print", {**PRINT_ARGS, "stl_path": "other.stl"})
     assert len(pc.pending_confirmations()) == 2
+
+
+# --- slice_stl is only conditionally exempt -----------------------------------
+
+
+@pytest.mark.unit
+def test_slice_stl_without_an_output_path_is_exempt():
+    """The common form writes beside its input; gating it would be pure friction."""
+    assert not pc.is_gated("slice_stl", {"stl_path": "a.stl", "config_ini": "c.ini"})
+    assert pc.guard("slice_stl", {"stl_path": "a.stl", "config_ini": "c.ini"}) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "output_path",
+    [
+        "/app/data/prusa_tokens.json",  # the OAuth tokens, on a read-write mount
+        "/app/outputs/fine.gcode",
+        "relative.gcode",
+    ],
+)
+def test_slice_stl_with_an_output_path_is_gated(output_path):
+    """output_path goes to PrusaSlicer verbatim, so a human sees the destination."""
+    args = {"stl_path": "a.stl", "config_ini": "c.ini", "output_path": output_path}
+    assert pc.is_gated("slice_stl", args)
+    assert pc.guard("slice_stl", args) is not None
+
+
+@pytest.mark.unit
+def test_slice_stl_cannot_overwrite_the_token_file_unapproved():
+    """The concrete attack: g-code written over prusa_tokens.json."""
+    client = _client(
+        [_tool("slice_stl", _schema("stl_path", "config_ini", "output_path"))]
+    )
+    tools = {t.name: t for t in load_mcp_tools(client, gate=pc.guard)}
+
+    result = tools["slice_stl"].invoke(
+        {
+            "stl_path": "a.stl",
+            "config_ini": "c.ini",
+            "output_path": "/app/data/prusa_tokens.json",
+        }
+    )
+
+    assert "CONFIRMATION REQUIRED" in result
+    client.call_tool_sync.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("blank", ["", "   ", None])
+def test_blank_output_path_still_counts_as_absent(blank):
+    assert not pc.is_gated("slice_stl", {"output_path": blank})

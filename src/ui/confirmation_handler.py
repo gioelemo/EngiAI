@@ -305,6 +305,22 @@ def handle_confirmation_response(user_input: str) -> None:
             )
 
 
+def _identify(args: dict) -> str:
+    """A short phrase distinguishing one pending action from another.
+
+    Deliberately only the identifying fields, not every argument: the follow-up
+    message asks the agent to reissue its own call, and restating a truncated
+    config bundle back at it would invite a paraphrase whose fingerprint no
+    longer matches the approval.
+    """
+    parts = [
+        str(args[key])
+        for key in ("stl_path", "file_path", "path", "command", "printer_uuid")
+        if args.get(key)
+    ]
+    return f" for {' on '.join(parts)}" if parts else ""
+
+
 def render_print_confirmations() -> None:
     """Show a Confirm/Cancel card for each printer action awaiting approval.
 
@@ -364,8 +380,16 @@ def render_print_confirmations() -> None:
                 width="stretch",
             ):
                 print_confirmation.approve(token)
+                # Name the action. With two cards open -- especially two calls to
+                # the same tool -- a generic "I confirm" leaves the agent unable
+                # to tell which was approved, so it may retry the wrong one. The
+                # arguments themselves are not restated: the approval is
+                # fingerprinted over the exact call, so the agent has to reissue
+                # the one it already made rather than a paraphrase of it.
                 st.session_state.selected_suggestion = (
-                    "I confirm the printer action. Please proceed with it now."
+                    f"I confirm the {entry['tool']} action"
+                    f"{_identify(args)}. Please repeat that exact tool call now, "
+                    "with exactly the same arguments as before."
                 )
                 st.rerun()
             if cancel_col.button(

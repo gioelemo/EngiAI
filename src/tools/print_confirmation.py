@@ -57,10 +57,15 @@ logger = logging.getLogger(__name__)
 # that is NOT on this list is gated, so a mutating tool added upstream is refused
 # until someone reviews it rather than being callable the moment it ships.
 #
-# `slice_stl` is here because it only reads an STL and writes g-code locally;
-# `connect_login` because it authenticates and touches no printer. The
+# `connect_login` is here because it authenticates and touches no printer. The
 # `get_printer_*` family is pure reads -- gating those would put a confirmation
 # prompt in front of "is the printer busy?".
+#
+# `slice_stl` is here only CONDITIONALLY, see _CONDITIONALLY_SAFE. It looked
+# read-only and is not: it takes a model-controlled `output_path` and hands it to
+# PrusaSlicer verbatim, and this container mounts /app/data read-write with the
+# OAuth token file in it. An ungated call could overwrite prusa_tokens.json with
+# g-code. Only the form that names no destination is exempt.
 UNGATED_TOOLS: frozenset[str] = frozenset(
     {
         "connect_login",
@@ -74,6 +79,22 @@ UNGATED_TOOLS: frozenset[str] = frozenset(
         "slice_stl",
     }
 )
+
+
+def _slice_stl_is_safe(kwargs: dict[str, Any]) -> bool:
+    """A slice_stl call is exempt only when it names no output destination.
+
+    With `output_path` empty the server writes beside the input STL, which is a
+    directory the caller already had. With it set, PrusaSlicer writes wherever it
+    points -- including over the OAuth token file on the read-write /app/data
+    mount -- so that form needs a human to see the destination first.
+    """
+    return not str(kwargs.get("output_path") or "").strip()
+
+
+# Tools on UNGATED_TOOLS that are exempt only for particular arguments. The
+# predicate returns True when THIS call is safe to run without confirmation.
+_CONDITIONALLY_SAFE: dict[str, Any] = {"slice_stl": _slice_stl_is_safe}
 
 # Commands to send_printer_command that start a print. The tool takes a free-form
 # command string, so the tool name alone cannot say whether a call prints.
@@ -139,12 +160,21 @@ def _purge_expired() -> None:
         del _pending[token]
 
 
-def is_gated(tool_name: str) -> bool:
-    """Whether ``tool_name`` requires human approval before it runs.
+def is_gated(tool_name: str, kwargs: dict[str, Any] | None = None) -> bool:
+    """Whether this call requires human approval before it runs.
 
-    Unknown tools are gated. See :data:`UNGATED_TOOLS`.
+    Unknown tools are gated (see :data:`UNGATED_TOOLS`). A tool on the allowlist
+    can still be gated for particular arguments -- ``slice_stl`` pointed at an
+    explicit ``output_path`` is the case that exists -- so pass ``kwargs``
+    whenever they are known. Omitting them answers only "is this tool ever
+    exempt", which is what the argument-free callers want.
     """
-    return tool_name not in UNGATED_TOOLS
+    if tool_name not in UNGATED_TOOLS:
+        return True
+    predicate = _CONDITIONALLY_SAFE.get(tool_name)
+    if predicate is None:
+        return False
+    return not predicate(kwargs or {})
 
 
 def request_confirmation(tool_name: str, kwargs: dict[str, Any]) -> str:
@@ -344,7 +374,7 @@ def guard(tool_name: str, kwargs: dict[str, Any]) -> str | None:
 
     This is the whole safety property: the caller runs the tool only on ``None``.
     """
-    if not is_gated(tool_name):
+    if not is_gated(tool_name, kwargs):
         return None
     if consume_approval(tool_name, kwargs):
         return None

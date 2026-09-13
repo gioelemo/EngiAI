@@ -177,11 +177,15 @@ def initialize_session_state() -> None:
     # Set session ID for HPC tools
     set_current_session_id(st.session_state.session_id)
 
-    # Scope printer confirmations to this browser session. Must happen here,
-    # before the agent runs: Streamlit serves every session from one process and
-    # the approval store is process-global, so without this one user could see
-    # and approve another user's print.
-    bind_print_session(st.session_state.session_id)
+    # Scope printer confirmations to this browser session AND the open chat.
+    # Must happen here, before the agent runs: Streamlit serves every session
+    # from one process and the approval store is process-global, so without this
+    # one user could see and approve another user's print. The chat id is part of
+    # it because one browser switches between conversations -- a request raised in
+    # chat A must not appear in, or be approvable from, chat B.
+    bind_print_session(
+        f"{st.session_state.session_id}:{st.session_state.get('active_chat_id')}"
+    )
 
     # Initialize STL viewer settings
     _initialize_stl_settings()
