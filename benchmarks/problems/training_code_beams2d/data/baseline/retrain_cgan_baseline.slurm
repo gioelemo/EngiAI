@@ -39,6 +39,12 @@ export HF_DATASETS_CACHE="${SCRATCH:-$HOME}/datasets"
 mkdir -p "$HF_HOME" "$HF_DATASETS_CACHE"
 
 # --- isolated per-seed run dir (keeps model.pth / images from colliding) ------
+# The reference template lives in this repo, so resolve the checkout from this
+# script's own location rather than assuming a working directory -- the job
+# cds into $RUN_DIR on scratch before training.
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
+PROBLEM_DIR="training_code_beams2d"
+
 RUN_DIR="${SCRATCH:-$HOME}/engiopt_clean_baseline/cgan_cnn_2d_seed${SEED}"
 mkdir -p "$RUN_DIR"
 cd "$RUN_DIR"
@@ -48,7 +54,17 @@ cd "$RUN_DIR"
 # seeds 1-5 baselines were retrained at 100 to match grid_100ep. Seeds 6-10 MUST
 # match or the per-seed model-quality grade is confounded.
 echo "[seed ${SEED}] retraining cgan_cnn_2d @ 100 epochs -> engiopt-clean-100"
-python -m engiopt.cgan_cnn_2d.cgan_cnn_2d \
+# engiopt's training script no longer logs a W&B artifact: since PR #75 it
+# calls save_checkpoint_package(checkpoint_backend="hf") and publishes to
+# HuggingFace instead. Our evaluation resolves checkpoints by the W&B name
+# {problem}_{algo}_generator:seed_{n}, so a retrain through it would produce
+# nothing our scorer can read.
+#
+# Train the REFERENCE TEMPLATE instead. It still logs that artifact, and it is
+# also the code agents are shown and graded against -- which makes the baseline
+# literally "what the reference implementation scores", the thing
+# model_quality = baseline_mmd / agent_mmd is supposed to mean.
+python "$REPO_ROOT/benchmarks/problems/${PROBLEM_DIR}/templates/cgan_cnn_2d/cgan_cnn_2d.py" \
     --problem-id beams2d --seed "$SEED" --n-epochs 100 \
     --track --save-model \
     --wandb-project engiopt-clean-100 --wandb-entity gioelemo-ethz

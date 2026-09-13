@@ -38,13 +38,29 @@ export HF_DATASETS_CACHE="${SCRATCH:-$HOME}/datasets"
 mkdir -p "$HF_HOME" "$HF_DATASETS_CACHE"
 
 # --- isolated per-seed run dir (keeps model.pth / images from colliding) ------
+# The reference template lives in this repo, so resolve the checkout from this
+# script's own location rather than assuming a working directory -- the job
+# cds into $RUN_DIR on scratch before training.
+REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
+PROBLEM_DIR="training_code_beams2d"
+
 RUN_DIR="${SCRATCH:-$HOME}/engiopt_clean_baseline/diffusion_2d_cond_seed${SEED}"
 mkdir -p "$RUN_DIR"
 cd "$RUN_DIR"
 
 # --- retrain the reference diffusion model (100 epochs) into engiopt-clean-100 -
 echo "[seed ${SEED}] retraining diffusion_2d_cond @ 100 epochs -> engiopt-clean-100"
-python -m engiopt.diffusion_2d_cond.diffusion_2d_cond \
+# engiopt's training script no longer logs a W&B artifact: since PR #75 it
+# calls save_checkpoint_package(checkpoint_backend="hf") and publishes to
+# HuggingFace instead. Our evaluation resolves checkpoints by the W&B name
+# {problem}_{algo}_generator:seed_{n}, so a retrain through it would produce
+# nothing our scorer can read.
+#
+# Train the REFERENCE TEMPLATE instead. It still logs that artifact, and it is
+# also the code agents are shown and graded against -- which makes the baseline
+# literally "what the reference implementation scores", the thing
+# model_quality = baseline_mmd / agent_mmd is supposed to mean.
+python "$REPO_ROOT/benchmarks/problems/${PROBLEM_DIR}/templates/diffusion_2d_cond/diffusion_2d_cond.py" \
     --problem-id beams2d --seed "$SEED" --n-epochs 100 \
     --track --save-model \
     --wandb-project engiopt-clean-100 --wandb-entity gioelemo-ethz
