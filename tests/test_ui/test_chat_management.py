@@ -42,6 +42,24 @@ def test_generate_title_success():
 
 
 @pytest.mark.unit
+def test_generate_title_uses_local_text_without_model_call():
+    """Ollama chats avoid a second blocking generation just for the title."""
+    with (
+        patch(
+            "src.ui.chat_management.get_selected_model",
+            return_value="ollama:qwen3.5:4b-mxfp8",
+        ),
+        patch("src.ui.chat_management.init_chat_model") as mock_init,
+    ):
+        result = generate_chat_title(
+            "  Optimize   a cantilever beam with volume constraints please  "
+        )
+
+    assert result == "Optimize a cantilever beam with volume"
+    mock_init.assert_not_called()
+
+
+@pytest.mark.unit
 def test_generate_title_google_genai():
     """google_genai provider works the same — no special handling needed."""
     mock_llm = _mock_llm("Topology Analysis")

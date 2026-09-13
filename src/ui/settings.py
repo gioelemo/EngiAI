@@ -113,7 +113,8 @@ def _load_settings_from_db() -> None:
         "stl_height": 400,
         "stl_shininess": 100,
         "stl_auto_rotate": True,
-        "enable_streaming": True,
+        # This is a post-generation typewriter animation, not model streaming.
+        "enable_streaming": False,
         "job_monitor_refresh_interval": 60,  # seconds
         "job_monitor_auto_add": False,  # Ask before monitoring by default
         # SLURM/HPC configuration
@@ -322,9 +323,12 @@ def _render_chat_quick_settings() -> None:
     """Render compact chat settings for card layout."""
     # Streaming text toggle
     enable_streaming = st.checkbox(
-        "Enable streaming text display",
-        value=st.session_state.get("enable_streaming", True),
-        help="Display AI responses with a typewriter effect. Disable for instant display.",
+        "Enable typewriter animation",
+        value=st.session_state.get("enable_streaming", False),
+        help=(
+            "Replay completed AI responses with a fixed-speed typewriter effect. "
+            "Disable for instant display."
+        ),
         key="enable_streaming_card_widget",
     )
     if enable_streaming != st.session_state.get("enable_streaming"):

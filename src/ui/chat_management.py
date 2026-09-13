@@ -168,9 +168,18 @@ def generate_chat_title(user_message: str) -> str:
     """
     max_title_length = 50
     truncate_at = 47
+    model_name = get_selected_model()
+
+    # A local title-generation request can take longer than the actual answer
+    # when a thinking model is active. Use the normalized opening words instead;
+    # the title remains useful without extending the visible Thinking spinner.
+    if model_name.startswith("ollama:"):
+        normalized = " ".join(user_message.split())
+        title = " ".join(normalized.split()[:6])
+        return title if len(title) <= max_title_length else title[:truncate_at] + "..."
 
     try:
-        llm = init_chat_model(get_selected_model(), temperature=0.3)
+        llm = init_chat_model(model_name, temperature=0.3)
 
         prompt = f"""Generate a very short title (maximum 4-5 words) that summarizes this question or request:
 

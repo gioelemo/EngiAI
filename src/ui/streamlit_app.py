@@ -131,7 +131,9 @@ def _initialize_stl_settings() -> None:
         "media_save_dir": str(Path(__file__).parent.parent.parent / "outputs"),
         "media_auto_save": False,
         # Chat and streaming
-        "enable_streaming": True,
+        # Avoid delaying completed local responses with the fixed-speed
+        # typewriter animation. Users can opt back in from Settings.
+        "enable_streaming": False,
         # Job monitoring
         "job_monitor_refresh_interval": 60,  # seconds
         "job_monitor_auto_add": False,  # Ask before monitoring by default
@@ -1196,7 +1198,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
 
             # Get and display new messages with streaming (based on user preference)
             new_messages = st.session_state.agent_state["messages"][messages_before:]
-            use_streaming = st.session_state.get("enable_streaming", True)
+            use_streaming = st.session_state.get("enable_streaming", False)
             full_response, suggested_prompts = format_and_display_messages(
                 new_messages, use_streaming=use_streaming
             )
