@@ -34,6 +34,8 @@ the new algorithm's source to blank for each tier), which lives elsewhere.
 
 from __future__ import annotations
 
+import importlib
+import inspect
 import logging
 import re
 from collections.abc import Mapping
@@ -642,53 +644,244 @@ def introspect_engiopt_algorithm(algo_dir: Path) -> AlgorithmContract:
 # ---------------------------------------------------------------------------
 
 
-def _discover_engiopt_algorithm_dirs() -> list[Path]:
-    """Find every engiopt algorithm directory in the installed package.
+def _engiopt_generators() -> dict[str, type]:
+    """Every generator engiopt declares, as ``{algo_id: adapter class}``.
 
-    Returns directories that contain BOTH ``<name>/<name>.py`` and
-    ``<name>/evaluate_<name>.py`` -- the engiopt convention. This naturally
-    excludes ``surrogate_model``, which is a sub-package (no
-    ``surrogate_model.py`` / ``evaluate_surrogate_model.py`` file).
+    Replaces a filesystem walk that accepted a directory only when it held both
+    ``<name>/<name>.py`` and ``<name>/evaluate_<name>.py``. Since EngiOpt PR #75
+    the models live under ``engiopt/generators/`` and the eval companions are
+    gone, so that walk finds nothing -- and, being a heuristic over someone
+    else's source tree, it would have gone on finding nothing quietly.
+
+    ``BUILTIN_GENERATORS`` is upstream's own registry, populated the same way
+    ``engibench``'s ``BUILTIN_PROBLEMS`` is. Reading it means a generator added
+    upstream shows up here with no change on our side.
     """
     try:
-        import engiopt  # noqa: PLC0415  (heavy import; only when discovering)
+        from engiopt.utils.all_generators import (  # noqa: PLC0415  (heavy import)
+            BUILTIN_GENERATORS,
+        )
     except ImportError:
         logger.warning(
             "engiopt is not installed; ALGORITHM_MANIFEST will be empty. "
             "Install engiopt to use the algorithm contracts."
         )
-        return []
+        return {}
+    return dict(BUILTIN_GENERATORS)
 
-    if engiopt.__file__ is None:  # pragma: no cover - namespace package edge
-        logger.warning("engiopt has no __file__; cannot discover algorithm dirs.")
-        return []
 
-    root = Path(engiopt.__file__).parent
-    dirs: list[Path] = []
-    for child in root.iterdir():
-        if not child.is_dir() or child.name.startswith("_"):
+# Architecture family per algorithm. Deliberately a table rather than a
+# derivation: `family` exists only to pick a `family_handlers` branch, which is a
+# validator concern with no counterpart upstream. engiopt declares `conditional`,
+# which is close but not the same thing -- `cgan_vae` is conditional yet belongs
+# to the `vae` branch.
+#
+# `cgan_bezier` is absent on purpose. It is a 14th entry in engiopt's registry
+# (it had no evaluate_*.py before, so it was invisible to the old discovery), but
+# `family_handlers.get_handler` still has no branch for it and raises
+# NotImplementedError. Leaving it out keeps the manifest at the same 13 algorithms
+# as before; add a handler and a row here together.
+_FAMILY: Mapping[str, str] = MappingProxyType(
+    {
+        "cgan_1d": "cgan",
+        "cgan_2d": "cgan",
+        "cgan_cnn_2d": "cgan",
+        "cgan_cnn_3d": "cgan",
+        "cgan_vae": "vae",
+        "diffusion_1d": "diffusion",
+        "diffusion_2d_cond": "diffusion",
+        "gan_1d": "gan",
+        "gan_2d": "gan",
+        "gan_bezier": "gan",
+        "gan_cnn_2d": "gan",
+        "pixel_cnn_pp_2d": "pixelcnn",
+        "vqgan": "vqgan",
+    }
+)
+
+
+def _engiopt_class_names(adapter: type) -> dict[str, str]:
+    """Map each class the adapter pulls in from its algorithm's training module.
+
+    The adapter imports the network under an alias (``Generator as
+    CGANCNN2DNet``), but ``__name__`` still carries the name the training file
+    declares -- which is the name the agent's own code has to define, and so the
+    one the validator and the prompts must quote. Returned keyed by real class
+    name; the caller matches it onto a model type.
+
+    This reads objects, not text. The regex it replaces scanned the deleted eval
+    companion for ``from engiopt.<a>.<a> import X``.
+    """
+    module = importlib.import_module(adapter.__module__)
+    training_module = f"engiopt.generators.{adapter.algo_id}.{adapter.algo_id}"
+    return {
+        obj.__name__: obj.__name__
+        for obj in vars(module).values()
+        if inspect.isclass(obj) and getattr(obj, "__module__", "") == training_module
+    }
+
+
+def contract_from_generator(adapter: type) -> AlgorithmContract:
+    """Build an :class:`AlgorithmContract` from engiopt's declared facts.
+
+    Every field that used to be inferred is now stated by the model itself:
+
+    ================================  ==========================================
+    Contract field                    Declared source
+    ================================  ==========================================
+    ``algo``                          ``algo_id``
+    ``model_types``                   stems of ``checkpoint_files``
+    ``primary_checkpoint_key``        ``primary_state_key``
+    ``checkpoint_filename_override``  ``checkpoint_files`` when it is not
+                                      ``<model_type>.pth``
+    ================================  ==========================================
+
+    Two consequences worth knowing. ``model_types`` now lists only what is
+    needed to *load* the model, so the discriminator half of a GAN is no longer
+    tracked -- it was never fetched by an evaluation, and upstream does not
+    declare it. And where our inference disagreed with upstream, upstream wins:
+    ``cgan_vae`` saves ``multiview_3d_vaegan.pth`` rather than the guessed
+    ``models.pth``, and ``vqgan``'s primary state key is ``transformer``, not
+    ``vqgan``.
+    """
+    files: tuple[str, ...] = tuple(adapter.checkpoint_files)
+    if not files:
+        msg = f"{adapter.algo_id!r} declares no checkpoint_files."
+        raise ValueError(msg)
+
+    model_types = tuple(Path(name).stem for name in files)
+    state_key = adapter.primary_state_key
+    # Prefer the file whose stem matches the state key (the common case); fall
+    # back to the first declared file, which is the one `build` loads.
+    primary = state_key if state_key in model_types else model_types[0]
+    primary_file = files[model_types.index(primary)]
+
+    algo = adapter.algo_id
+    family = _FAMILY.get(algo)
+    if family is None:
+        msg = (
+            f"{algo!r} has no _FAMILY entry, so family_handlers cannot dispatch "
+            f"for it. Add a row (and a handler) to support it."
+        )
+        raise ValueError(msg)
+
+    override = OVERRIDES.get(algo)
+    class_names = _class_names_for(model_types, adapter, override)
+
+    # `class_names` and `family` stay ours; everything structural comes from the
+    # model's own declaration. Where an override used to state a structural fact,
+    # say so when the two disagree rather than letting the stale value win.
+    if override is not None and override.primary_model_type not in (None, primary):
+        logger.info(
+            "%s: engiopt declares primary model type %r; the local override said "
+            "%r. Using the declared value.",
+            algo,
+            primary,
+            override.primary_model_type,
+        )
+
+    return AlgorithmContract(
+        algo=algo,
+        family=family,
+        model_types=model_types,
+        class_names=class_names,
+        primary_model_type=primary,
+        primary_checkpoint_key=state_key,
+        checkpoint_filename_override=(
+            primary_file if primary_file != f"{primary}.pth" else None
+        ),
+        conditioning_layout=(
+            override.conditioning_layout
+            if override is not None and override.conditioning_layout is not None
+            else "spatial_4d"
+        ),
+    )
+
+
+def _class_names_for(
+    model_types: tuple[str, ...],
+    adapter: type,
+    override: ContractOverride | None,
+) -> dict[str, str]:
+    """The class name the agent's candidate must expose, per model type.
+
+    Not taken from engiopt, deliberately. This names a class in *our* template,
+    which is not always engiopt's: ``diffusion_2d_cond`` checkpoints a
+    ``UNet2DConditionModel`` from ``diffusers``, while the adapter imports
+    ``DiffusionSampler`` -- a noise-schedule utility that is not the thing saved.
+    Deriving from the adapter would quietly change what every diffusion prompt
+    asks the agent to define.
+
+    Order of preference: an explicit override, then the class the adapter imports
+    from the algorithm's training module, then the capitalise convention.
+    """
+    declared = _engiopt_class_names(adapter)
+    overridden: Mapping[str, str] = (
+        override.class_names if override is not None and override.class_names else {}
+    )
+    # An override written against the old model-type name still applies when both
+    # sides name exactly one model. `cgan_vae` is the case: engiopt declares the
+    # checkpoint as `multiview_3d_vaegan.pth` where we called the bundle `models`,
+    # but it is the same single network, and the class the agent must expose
+    # (`Generator3D`) did not change with the filename.
+    if (
+        len(model_types) == 1
+        and len(overridden) == 1
+        and not (set(overridden) & set(model_types))
+    ):
+        return {model_types[0]: next(iter(overridden.values()))}
+
+    resolved: dict[str, str] = {}
+    for model_type in model_types:
+        if model_type in overridden:
+            resolved[model_type] = overridden[model_type]
             continue
-        if (child / f"{child.name}.py").exists() and (
-            child / f"evaluate_{child.name}.py"
-        ).exists():
-            dirs.append(child)
-    return sorted(dirs, key=lambda p: p.name)
+        match = next(
+            (
+                n
+                for n in sorted(declared, key=len, reverse=True)
+                if model_type.lower() in n.lower()
+            ),
+            None,
+        )
+        resolved[model_type] = match or model_type.capitalize()
+    return resolved
+
+
+def _assign_class_names(
+    algo: str, model_types: tuple[str, ...], declared: dict[str, str]
+) -> dict[str, str]:
+    """Pair each model type with the class the training module declares for it.
+
+    One declared class is the unambiguous case. With several (``vqgan`` brings
+    ``VQGAN`` and ``VQGANTransformer``), match case-insensitively on the model
+    type, longest name first so ``transformer`` does not bind to ``VQGAN``.
+    """
+    names = sorted(declared, key=len, reverse=True)
+    if not names:
+        msg = f"{algo!r}: its adapter imports no class from the training module."
+        raise ValueError(msg)
+
+    assigned: dict[str, str] = {}
+    for model_type in model_types:
+        match = next((n for n in names if model_type.lower() in n.lower()), None)
+        assigned[model_type] = match or names[-1]
+    return assigned
 
 
 def _build_manifest() -> dict[str, AlgorithmContract]:
-    """Build ``{algo: AlgorithmContract}`` by introspecting every engiopt algo.
+    """Build ``{algo: AlgorithmContract}`` from engiopt's generator registry.
 
-    Each algorithm whose introspection fails is logged and skipped -- so a
-    single broken algorithm doesn't take the whole manifest down. The set of
-    algos that succeed is the runtime answer to "which algorithms can the
-    benchmark target right now?"
+    A generator whose contract cannot be built is logged and skipped, so one
+    broken model does not take the manifest down with it. The set that succeeds
+    is the runtime answer to "which algorithms can the benchmark target?".
     """
     manifest: dict[str, AlgorithmContract] = {}
-    for algo_dir in _discover_engiopt_algorithm_dirs():
+    for algo, adapter in sorted(_engiopt_generators().items()):
         try:
-            manifest[algo_dir.name] = introspect_engiopt_algorithm(algo_dir)
-        except ValueError as exc:
-            logger.warning("Skipping engiopt algorithm %r: %s", algo_dir.name, exc)
+            manifest[algo] = contract_from_generator(adapter)
+        except (ValueError, ImportError, AttributeError) as exc:
+            logger.warning("Skipping engiopt generator %r: %s", algo, exc)
     return manifest
 
 
