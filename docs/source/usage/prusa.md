@@ -57,6 +57,11 @@ if you have it installed) and no paste-back is required.
 You only need to re-run `make prusa-login` if you revoke the app in your Prusa
 Account dashboard or delete the token file.
 
+The chatbot deliberately does not expose the MCP server's `connect_login` tool.
+Students can use the printer tools but cannot submit Prusa credentials through
+the chat. If token refresh ever fails, an administrator must repeat the host-side
+login above.
+
 ### 2. Docker Deployment (Recommended)
 
 Once tokens exist on disk, start the stack:

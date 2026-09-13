@@ -507,6 +507,28 @@ def test_a_reachable_server_still_binds_its_tools(monkeypatch):
 
 
 @pytest.mark.unit
+def test_admin_login_tool_is_not_exposed_to_the_agent(monkeypatch):
+    monkeypatch.setenv("SKIP_MCP", "false")
+    login_tool = MagicMock()
+    login_tool.name = "connect_login"
+    printer_tool = MagicMock()
+    printer_tool.name = "get_printers"
+
+    with (
+        patch("src.agents.base_agent.init_chat_model") as init,
+        patch(
+            "src.agents.prusa_agent.load_mcp_tools",
+            return_value=[login_tool, printer_tool],
+        ),
+    ):
+        init.return_value.bind_tools.return_value = MagicMock()
+        agent = PrusaAgent()
+
+    assert [tool.name for tool in agent.tools] == ["get_printers"]
+    assert "connect_login" not in agent.tools_by_name
+
+
+@pytest.mark.unit
 def test_the_client_url_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("SKIP_MCP", "false")
     monkeypatch.setenv("PRUSA_MCP_URL", "http://prusa-mcp-server:8765")
