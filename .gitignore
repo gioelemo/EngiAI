@@ -205,6 +205,8 @@ data/chats/
 data/local_import_state.json
 data/connect_state.json
 data/prusa_tokens.json
+# Generated locally with `prusa-slicer --save`; a machine-specific test fixture.
+data/default_print_config.ini
 data/mmore/
 # Persisted whiteboard scenes (CANVAS_STATE_DIR); runtime state, not source.
 data/canvas/

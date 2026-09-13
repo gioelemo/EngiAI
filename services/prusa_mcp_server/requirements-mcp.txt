@@ -2,7 +2,7 @@
 # Pinned to a commit: this dependency is unpinned upstream, and an unpinned
 # resolve is what silently installed a breaking mcp major and crash-looped the
 # container. 23c07a1 is "feat!: migrate to MCP Python SDK v2".
-prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@23c07a117
+prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@3ad22b143a02d6a3d25da262667a47bf3d06064b
 # prusa-mcp requires mcp[cli]>=2.0.0 with no ceiling, which is the same shape
 # that let mcp 2.0 install itself into this image and crash-loop the container.
 # Bound the major explicitly and keep it in step with the chatbot's pin in

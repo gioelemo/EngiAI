@@ -91,6 +91,12 @@ services:
     volumes:
       # Mount data directory to share the OAuth token file with the host
       - ./data:/app/data
+      # Slicing reads the STL and writes the g-code beside it, and the STLs the
+      # chatbot produces land in ./outputs (mounted at the same path in that
+      # container). Without this the slicer cannot see anything EngiAI exported
+      # and every slice of a generated design fails with "STL not found".
+      # Read-write: _slice_to_gcode defaults its output next to the input.
+      - ./outputs:/app/outputs
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1', 8765)); s.close()"]

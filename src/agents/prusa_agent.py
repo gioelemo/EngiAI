@@ -17,6 +17,7 @@ import os
 from src.agents.base_agent import BaseAgent
 from src.tools.mcp_client import MCPSSEClient
 from src.tools.mcp_tools import load_mcp_tools
+from src.tools.print_confirmation import guard
 from src.utils.prompts import PRUSA_AGENT_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -65,7 +66,12 @@ class PrusaAgent(BaseAgent):
         if not self.mcp_client:
             return []
         try:
-            tools = load_mcp_tools(self.mcp_client)
+            # Every tool the server advertises is exposed automatically, so a
+            # tool added server-side is callable here without any change in this
+            # repo. `guard` is what keeps that from meaning a chat message can
+            # start a print: it refuses the hardware-moving tools until a human
+            # has approved that exact call.
+            tools = load_mcp_tools(self.mcp_client, gate=guard)
             return [tool for tool in tools if tool.name not in _ADMIN_ONLY_TOOLS]
         except Exception:
             logger.warning(

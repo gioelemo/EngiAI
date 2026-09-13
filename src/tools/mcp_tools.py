@@ -61,6 +61,9 @@ _TYPE_MAP: dict[str, type] = {
 }
 
 HiddenArgs = Callable[[], dict[str, Any]]
+# Returns text to hand back to the model instead of running the tool, or
+# None to let the call through. See src/tools/print_confirmation.guard.
+ToolGate = Callable[[str, dict[str, Any]], "str | None"]
 
 
 def _preview(value: Any) -> str:
@@ -212,6 +215,7 @@ def load_mcp_tools(
     client: Any,
     *,
     hidden_args: HiddenArgs | None = None,
+    gate: ToolGate | None = None,
 ) -> list[StructuredTool]:
     """List an MCP server's tools and wrap each as a LangChain ``StructuredTool``.
 
@@ -231,6 +235,13 @@ def load_mcp_tools(
 
             It is also called during this function, i.e. at agent-construction
             time, so it must be safe to call before any turn has run.
+        gate: Optional per-call veto, consulted with ``(tool_name, kwargs)``
+            **after** ``hidden_args`` has been applied, so it judges the call as
+            it would actually be sent. Returning a string aborts the call and
+            hands that string back to the model as the tool result; returning
+            ``None`` lets it through. Used to put printer actions behind a human
+            confirmation (:mod:`src.tools.print_confirmation`); the server is
+            never contacted for a vetoed call.
 
     Returns:
         One ``StructuredTool`` per tool the server advertises.
@@ -254,6 +265,11 @@ def load_mcp_tools(
                 logger.debug(
                     f"call_tool wrapper called for '{tool_name}' with kwargs: {kwargs}"
                 )
+                if gate is not None:
+                    refusal = gate(tool_name, kwargs)
+                    if refusal is not None:
+                        logger.info("Tool '%s' held for confirmation", tool_name)
+                        return refusal
                 return call_mcp_tool_sync(client, tool_name, **kwargs)
 
             return call_tool

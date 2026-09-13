@@ -5,12 +5,22 @@ FROM python:${PYTHON_VERSION}-slim
 
 WORKDIR /app
 
-# Minimal system dependencies.
-# prusa-mcp now authenticates via OAuth2 Bearer tokens (no browser automation),
-# so no Playwright / Chromium / X libraries are required — git is only needed
-# so pip can clone prusa-mcp from GitHub.
+# System dependencies.
+# prusa-mcp authenticates via OAuth2 Bearer tokens (no browser automation), so no
+# Playwright / Chromium is required; git is needed so pip can clone prusa-mcp from
+# GitHub.
+#
+# prusa-slicer is what `slice_stl` / `slice_and_print` shell out to -- server.py
+# resolves PRUSASLICER_CLI, default "prusa-slicer", which is exactly the binary
+# Debian installs. Without it those tools raise "PrusaSlicer CLI not found" and
+# the container cannot slice at all.
+#
+# It is not free: Debian ships one binary for GUI and CLI, so this pulls the
+# wxWidgets/GTK/GL stack -- 258 packages. --no-install-recommends keeps it to the
+# hard dependencies. There is no headless-only package to prefer instead.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
+    prusa-slicer \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy the MCP server wrapper
