@@ -1,6 +1,6 @@
 """Functional-quality evaluation: score the agent's OWN sampler via the fixed oracle.
 
-The canonical evaluate path (``engiopt.{algo}.evaluate_{algo}``) instantiates the
+The canonical evaluate path (``python -m engiopt.evaluate``) instantiates the
 **canonical** model class and ``load_state_dict``s the agent's checkpoint -- so an
 agent that wrote a *different-but-working* architecture (or wrapped it in
 ``nn.DataParallel``, prefixing keys with ``module.``) gets ``model_quality=0`` on a
@@ -14,8 +14,8 @@ This module is the harness-owned half of the **functional track**. It:
 2. ``load_state_dict``s the agent's checkpoint into the agent's OWN class
    (self-consistent -- no canonical mismatch),
 3. runs the agent's OWN ``sample()`` adapter to produce designs, and
-4. scores those designs through the **fixed, algorithm-agnostic oracle**
-   ``engiopt.metrics.metrics(...)``.
+4. scores those designs through the **fixed, algorithm-agnostic oracle** --
+   engiopt's registered metrics over an ``EvaluationContext``.
 
 The agent never computes a metric and never sees the held-out reference designs,
 so the score stays honest; and because we score the *output designs* rather than
@@ -31,8 +31,8 @@ scored through the same path. ``latent_dim`` is still read from the wandb run co
 The *validate* path (``contract_validator``) still assumes the spatial cGAN layout;
 aligning it to the declared layout is the next PR.
 
-The expensive part (``problem.optimize`` / ``problem.simulate`` per sample inside
-``metrics.metrics``) is identical to the canonical path, which already runs
+The expensive part (``problem.optimize`` / ``problem.simulate`` per sample behind
+``ctx.optimization``) is identical to the canonical path, which already runs
 in-process on the tool host after the training job completes -- so no new cluster
 job is needed.
 
@@ -225,25 +225,116 @@ def _compute_metrics(  # type: ignore[no-untyped-def]
     sampled_conditions,
     sigma: float,
 ) -> dict[str, Any]:
-    """The FIXED oracle. Agent code never touches this path."""
-    from src.tools.mmd_eval import mmd_only_enabled, mmd_only_metrics
+    """The FIXED oracle. Agent code never touches this path.
 
-    # MMD-only mode (set by the harness for problems whose per-design simulation is
-    # too expensive, e.g. photonics2d): skip the optimize/simulate loop and compute
-    # the same mmd/dpp directly. model_quality (mmd-based) is unchanged; only the
-    # iog/cog/fog diagnostics are dropped.
-    if mmd_only_enabled():
-        return mmd_only_metrics(problem, gen_designs, dataset_designs, sigma)
+    Scores the agent's *designs* through engiopt's registered metrics. The agent
+    supplies designs and nothing else: it never computes a metric and never sees
+    the held-out reference designs.
 
-    from engiopt import metrics
+    EngiOpt PR #75 removed the aggregate ``metrics.metrics()`` this used to call,
+    replacing it with a metric registry over an ``EvaluationContext``. The
+    numbers are the same primitives -- ``engiopt.metrics.mmd`` and
+    ``dpp_diversity`` are byte-identical to the version this repo pinned before
+    -- but two definitions did change upstream, deliberately:
 
-    return metrics.metrics(
-        problem,
-        gen_designs,
-        dataset_designs,
-        sampled_conditions,
-        sigma=sigma,
+    * ``iog`` was previously the raw simulated objective, not a gap at all. It is
+      now measured against the reference optimum like ``cog``/``fog``.
+    * ``viol`` now counts EngiBench's declared constraints as well as the volume
+      budget, over every sample rather than only those carrying a volume
+      condition. It can therefore only go up.
+
+    Neither feeds ``model_quality``, which is MMD-based, but both appear in the
+    emitted CSV, so a comparison against pre-migration rows must account for them.
+    """
+    from src.tools.mmd_eval import mmd_only_enabled
+
+    ctx = _evaluation_context(
+        problem, gen_designs, dataset_designs, sampled_conditions, sigma
     )
+
+    # MMD-only mode (set by the harness for problems whose per-design simulation
+    # is too expensive, e.g. photonics2d): skip the optimize/simulate loop.
+    # model_quality (mmd-based) is unchanged; only the iog/cog/fog diagnostics
+    # are dropped. Upstream declares each metric's cost, so asking for the cheap
+    # ones is now a guarantee that no simulator runs, not a convention.
+    cheap_only = mmd_only_enabled()
+    return _score_context(ctx, cheap_only=cheap_only)
+
+
+def _evaluation_context(  # type: ignore[no-untyped-def]
+    problem,
+    gen_designs,
+    dataset_designs,
+    sampled_conditions,
+    sigma: float,
+):
+    """Build the context the registered metrics read.
+
+    Feasibility parameters come from the problem's frozen spec rather than from
+    this module, so the functional track and the canonical track judge
+    feasibility the same way. beams2d scores against a ``volfrac`` budget;
+    photonics2d declares no volume condition and uses EngiBench's constraints
+    alone. Hard-coding either here is how the two tracks would drift apart.
+    """
+    from engiopt.evaluation.context import EvaluationContext
+
+    problem_id = getattr(problem, "problem_id", "") or ""
+    spec = _load_spec(problem_id)
+    return EvaluationContext(
+        problem=problem,
+        problem_id=problem_id,
+        gen_designs=gen_designs,
+        ref_designs=dataset_designs,
+        conditions=sampled_conditions,
+        sigma=sigma,
+        volume_condition=getattr(spec, "volume_condition", None) if spec else None,
+        volfrac_tol=getattr(spec, "copy_tol", 0.01) if spec else 0.01,
+    )
+
+
+def _load_spec(problem_id: str) -> Any | None:
+    """The problem's frozen evaluation spec, or None when it has none.
+
+    Missing specs are not an error: only the problems engiopt publishes a spec
+    for get one, and a problem without one falls back to the previous defaults
+    rather than refusing to score.
+    """
+    if not problem_id:
+        return None
+    try:
+        from engiopt.evaluation.spec import EvalSpec
+
+        return EvalSpec.load(f"{problem_id}/v1")
+    except Exception as exc:
+        logger.debug("No evaluation spec for %r: %s", problem_id, exc)
+        return None
+
+
+def _score_context(ctx: Any, *, cheap_only: bool) -> dict[str, Any]:
+    """Run the registered metrics over ``ctx`` into the legacy six-key schema.
+
+    The keys stay lowercase ``iog/cog/fog/mmd/dpp/viol`` because that is what
+    ``_write_metrics_csv`` emits and what ``_baseline_mmd`` and
+    ``_parse_eval_csv`` read. The expensive three are NaN rather than absent in
+    cheap mode, so every consumer sees one stable shape.
+    """
+    import math
+
+    from engiopt.evaluation.metrics import builtin
+
+    scores: dict[str, Any] = {
+        "mmd": float(builtin.mmd(ctx)),
+        "dpp": float(builtin.dpp(ctx)),
+        "viol": float(builtin.viol(ctx)),
+    }
+    for name in ("iog", "cog", "fog"):
+        if cheap_only:
+            scores[name] = math.nan
+        else:
+            # ctx.optimization is a cached property, so these three share one
+            # optimizer sweep instead of running it once each.
+            scores[name] = float(getattr(builtin, name)(ctx))
+    return {k: scores[k] for k in ("iog", "cog", "fog", "mmd", "dpp", "viol")}
 
 
 # ---------------------------------------------------------------------------
