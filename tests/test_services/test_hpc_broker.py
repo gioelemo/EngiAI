@@ -5,7 +5,6 @@ from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
-
 from hpc_broker import (
     BrokerConfig,
     BrokerError,
