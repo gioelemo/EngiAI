@@ -217,6 +217,7 @@ EOF
 CLIENT_CONFIG_DIR="$(/usr/bin/dscl . -read "/Users/$CLIENT_USER" NFSHomeDirectory | /usr/bin/awk '{print $2}')/.config/engiai"
 /usr/bin/install -d -m 0700 -o "$CLIENT_USER" -g staff "$CLIENT_CONFIG_DIR"
 /usr/bin/install -m 0600 -o "$CLIENT_USER" -g staff "$TOKEN_FILE" "$CLIENT_CONFIG_DIR/hpc-broker.token"
+/usr/bin/install -m 0644 -o "$CLIENT_USER" -g staff "$IDENTITY_FILE.pub" "$CLIENT_CONFIG_DIR/euler-broker.pub"
 
 /bin/launchctl bootout system/$SERVICE_LABEL >/dev/null 2>&1 || true
 /bin/launchctl bootstrap system "$PLIST_PATH"
@@ -230,3 +231,4 @@ printf 'HPC_HOST_ALIAS=euler\n'
 printf 'HPC_BROKER_URL=http://host.docker.internal:8780\n'
 printf 'HPC_BROKER_TOKEN_HOST_FILE=%s/hpc-broker.token\n' "$CLIENT_CONFIG_DIR"
 printf 'HPC_BROKER_TOKEN_FILE=/run/secrets/hpc_broker_token\n'
+printf 'Public key copy: %s/euler-broker.pub\n' "$CLIENT_CONFIG_DIR"
