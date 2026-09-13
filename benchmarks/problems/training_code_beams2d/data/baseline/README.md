@@ -9,6 +9,29 @@ trial **UNSCORABLE** -- `model_quality_score` and `training_code_score` both
 `None`, reason `no_committed_baseline` -- so every graded algorithm needs its
 seeds present here.
 
+## These reproduce exactly — on MPS
+
+These CSVs were computed on **MPS**, and the current evaluator reproduces them
+bit-for-bit there. `tests/test_benchmarks/test_baseline_reproduction.py` asserts
+it for seeds 1-3 (slow-marked; skipped without MPS and a W&B session).
+
+On CPU the same checkpoints give an MMD about **0.07% away** — small against the
+0.035..0.588 spread across seeds, but not zero. The cause is structural, so it
+will not go away: a network is built on CPU and moved to the device, so
+construction draws from the CPU RNG while `z = th.randn(..., device=mps)` draws
+from the MPS stream. Those streams are independent, so on MPS nothing done
+CPU-side before sampling can perturb `z`; on CPU both share one stream and
+ordering changes the draw.
+
+This is why EngiOpt PR #75's re-seed inside `Generator.sample()` — which really
+does change `z` on CPU — is **inert on the device these baselines were made
+with**. Verified across seeds 1-5 at delta exactly 0 when the engiopt evaluation
+layer was adopted.
+
+Practical consequence: **re-score on MPS**, or expect a small mismatch that is
+device drift rather than a stale baseline. A CPU run is not evidence that these
+CSVs have gone bad.
+
 `evaluate_agent.py` preflights this before a run and aborts on a gap, and the
 plot/table scripts refuse to average a cell containing an unscorable trial. To
 score a run that legitimately has no baseline (a smoke test), set
