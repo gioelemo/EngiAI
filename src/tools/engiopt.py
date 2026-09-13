@@ -2031,6 +2031,81 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
     }
 
 
+def _spec_sampling(problem_id: str) -> tuple[int | None, float | None]:
+    """``(n_samples, sigma)`` from the problem's frozen spec, or ``(None, None)``.
+
+    These used to be CLI flags on the per-algorithm eval scripts. They now live
+    in the spec so that two people evaluating the same checkpoint cannot quietly
+    use different settings -- which is the point of freezing it.
+    """
+    try:
+        from engiopt.evaluation.spec import EvalSpec
+
+        spec = EvalSpec.load(f"{problem_id}/v1")
+    except Exception as exc:
+        logger.debug("No evaluation spec for %r: %s", problem_id, exc)
+        return None, None
+    n = getattr(spec, "n_samples", None)
+    sigma = getattr(spec, "sigma", None)
+    return (
+        int(n) if n is not None else None,
+        float(sigma) if sigma is not None else None,
+    )
+
+
+def _stage_local_model_package(
+    *,
+    problem_id: str,
+    algorithm: str,
+    seed: int,
+    wandb_entity: str | None,
+    wandb_project: str,
+) -> Path:
+    """Download a W&B checkpoint into the layout ``engiopt.evaluate`` expects.
+
+    Upstream dropped W&B as a checkpoint source entirely -- it reads HuggingFace,
+    or a local directory. Ours are in W&B, so this bridges the two: the artifact's
+    files plus a ``run_config.json`` carrying the run config the adapter's
+    ``build`` needs (``latent_dim``, ``generator_output_activation``, ...).
+
+    ``run_config.json`` is required, not optional: without it the package cannot
+    be loaded at all. Omitting ``metadata.json`` is fine -- the condition keys
+    then fall back to the problem's scalar conditions, which is what the training
+    run used.
+    """
+    import json
+    import tempfile
+
+    import wandb
+
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    contract = ALGORITHM_MANIFEST.get(algorithm)
+    if contract is None:
+        msg = f"No algorithm contract for {algorithm!r}; cannot resolve its artifact."
+        raise RuntimeError(msg)
+
+    name = contract.artifact_name(problem_id, contract.primary_model_type)
+    ref = f"{name}:seed_{seed}"
+    path = (
+        f"{wandb_entity}/{wandb_project}/{ref}"
+        if wandb_entity
+        else f"{wandb_project}/{ref}"
+    )
+
+    artifact = wandb.Api().artifact(path, type="model")
+    run = artifact.logged_by()
+    if run is None or not hasattr(run, "config"):
+        msg = f"Artifact {path} has no originating run, so its config is unavailable."
+        raise RuntimeError(msg)
+
+    package_dir = Path(tempfile.mkdtemp(prefix=f"engiai_eval_{algorithm}_seed{seed}_"))
+    artifact.download(root=str(package_dir))
+    (package_dir / "run_config.json").write_text(json.dumps(dict(run.config)))
+    logger.info("Staged %s for evaluation at %s", ref, package_dir)
+    return package_dir
+
+
 @tool
 def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
     problem_id: ProblemId = "beams2d",
@@ -2247,34 +2322,76 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             "MMD-only eval (in-process; simulation metrics skipped)",
         )
 
-    eval_module = f"engiopt.{algorithm}.evaluate_{algorithm}"
+    # `python -m engiopt.evaluate` replaces the 13 deleted evaluate_<algo>.py
+    # scripts. Its flags are NOT a rename of theirs:
+    #
+    #   --seed        -> --seeds (variadic)
+    #   --n-samples   -> gone; the problem's frozen spec owns it
+    #   --sigma       -> gone; likewise
+    #   --wandb-*     -> gone; W&B is no longer a checkpoint source upstream
+    #
+    # For beams2d and photonics2d the spec's values are 50 / 10.0 -- exactly what
+    # this tool passed explicitly -- so nothing changes numerically. They are
+    # still accepted as arguments here because callers and the CSV schema use
+    # them, and a mismatch against the spec is worth reporting rather than
+    # silently ignoring.
+    spec_n_samples, spec_sigma = _spec_sampling(problem_id)
+    if spec_n_samples is not None and spec_n_samples != n_samples:
+        logger.warning(
+            "%s spec fixes n_samples=%s; the requested %s is ignored by "
+            "engiopt.evaluate.",
+            problem_id,
+            spec_n_samples,
+            n_samples,
+        )
+    if spec_sigma is not None and spec_sigma != sigma:
+        logger.warning(
+            "%s spec fixes sigma=%s; the requested %s is ignored by engiopt.evaluate.",
+            problem_id,
+            spec_sigma,
+            sigma,
+        )
 
-    # Build command
+    # Upstream reads checkpoints from HuggingFace now, but ours live in W&B, so
+    # stage the artifact as a local package and point the evaluator at it.
+    try:
+        package_dir = _stage_local_model_package(
+            problem_id=problem_id,
+            algorithm=algorithm,
+            seed=seed,
+            wandb_entity=wandb_entity,
+            wandb_project=wandb_project,
+        )
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": f"Could not stage the checkpoint for evaluation: {exc}",
+        }
+
     cmd = [
         sys.executable,
         "-m",
-        eval_module,
+        "engiopt.evaluate",
         "--problem-id",
         str(problem_id),
-        "--seed",
+        "--generators",
+        algorithm,
+        "--seeds",
         str(seed),
-        "--n-samples",
-        str(n_samples),
-        "--sigma",
-        str(sigma),
-        "--wandb-project",
-        wandb_project,
+        "--model-source",
+        "local",
+        "--local-model-dir",
+        str(package_dir),
         "--output-csv",
         output_csv,
+        "--no-show-disagreement",
     ]
-    if wandb_entity:
-        cmd.extend(["--wandb-entity", wandb_entity])
-
-    # EngiOpt's evaluation script writes intermediate results into
-    # outputs/eval_{algorithm}_{problem_id}_seed{seed}/ — create it upfront
-    # so the subprocess doesn't fail with "non-existent directory".
-    eval_output_dir = Path(f"outputs/eval_{algorithm}_{problem_id}_seed{seed}")
-    eval_output_dir.mkdir(parents=True, exist_ok=True)
+    # Metric cost is declared upstream, so asking for the cheap set is a
+    # guarantee no simulator runs -- not a convention we have to maintain.
+    if mmd_only_enabled():
+        cmd.extend(["--metrics", "mmd", "dpp"])
+    else:
+        cmd.append("--include-expensive")
 
     try:
         result = subprocess.run(
