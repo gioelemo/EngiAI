@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from src.tools import search as search_module
 
@@ -10,20 +11,23 @@ from src.tools import search as search_module
 @pytest.mark.unit
 def test_duckduckgo_is_the_default_search_tool():
     """DuckDuckGo results are normalized to a stable agent-facing contract."""
-    ddgs = MagicMock()
-    ddgs.text.return_value = [
-        {
-            "title": "Example result",
-            "href": "https://example.com/result",
-            "body": "A useful snippet.",
-        }
-    ]
+    response = MagicMock()
+    response.text = """
+        <table>
+          <tr><td>1.</td><td><a class="result-link"
+            href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fresult">
+            Example result</a></td></tr>
+          <tr><td></td><td class="result-snippet">A useful snippet.</td></tr>
+          <tr><td></td><td><span class="link-text">example.com</span></td></tr>
+        </table>
+    """
 
     with (
         patch.object(search_module.config, "search_provider", "duckduckgo"),
         patch.object(search_module.config, "search_region", "ch-de"),
         patch.object(search_module.config, "search_timeout_seconds", 7),
-        patch.object(search_module, "DDGS", return_value=ddgs) as ddgs_class,
+        patch.object(search_module.requests, "get", return_value=response) as get,
+        patch.object(search_module, "DDGS") as ddgs_class,
     ):
         tool = search_module.create_search_tool(max_results=3)
         result = tool.invoke({"query": "engineering design"})
@@ -36,13 +40,48 @@ def test_duckduckgo_is_the_default_search_tool():
             "snippet": "A useful snippet.",
         }
     ]
-    ddgs_class.assert_called_once_with(timeout=7)
+    get.assert_called_once_with(
+        search_module.DUCKDUCKGO_LITE_URL,
+        params={"q": "engineering design", "kl": "ch-de"},
+        headers={"User-Agent": search_module.SEARCH_USER_AGENT},
+        timeout=7,
+    )
+    ddgs_class.assert_not_called()
+
+
+@pytest.mark.unit
+def test_duckduckgo_uses_free_fallback_when_lite_is_blocked():
+    """A blocked DuckDuckGo endpoint falls back without paid API credits."""
+    ddgs = MagicMock()
+    ddgs.text.return_value = [
+        {
+            "title": "Fallback result",
+            "href": "https://example.com/fallback",
+            "body": "Fallback snippet.",
+        }
+    ]
+
+    with (
+        patch.object(search_module.config, "search_provider", "duckduckgo"),
+        patch.object(
+            search_module.requests,
+            "get",
+            side_effect=requests.RequestException("blocked"),
+        ) as get,
+        patch.object(search_module, "DDGS", return_value=ddgs),
+    ):
+        result = search_module.create_search_tool(max_results=2).invoke(
+            {"query": "engineering design"}
+        )
+
+    assert result[0]["url"] == "https://example.com/fallback"
+    assert get.call_count == 2
     ddgs.text.assert_called_once_with(
         "engineering design",
-        region="ch-de",
+        region=search_module.config.search_region,
         safesearch="moderate",
-        max_results=3,
-        backend="duckduckgo",
+        max_results=2,
+        backend=search_module.KEYLESS_FALLBACK_BACKENDS,
     )
 
 
@@ -54,6 +93,11 @@ def test_duckduckgo_failure_is_recoverable():
 
     with (
         patch.object(search_module.config, "search_provider", "duckduckgo"),
+        patch.object(
+            search_module.requests,
+            "get",
+            side_effect=requests.RequestException("blocked"),
+        ) as get,
         patch.object(search_module, "DDGS", return_value=ddgs),
     ):
         result = search_module.create_search_tool().invoke({"query": "test"})
@@ -66,7 +110,8 @@ def test_duckduckgo_failure_is_recoverable():
             )
         }
     ]
-    assert ddgs.text.call_count == 2
+    assert get.call_count == 2
+    assert ddgs.text.call_count == 1
 
 
 @pytest.mark.unit

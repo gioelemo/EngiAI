@@ -226,8 +226,9 @@ cat .env | grep API_KEY
 
 **Check the selected search provider**:
 - The default `SEARCH_PROVIDER=duckduckgo` requires internet access but no key.
-- DuckDuckGo may occasionally rate-limit automated requests; EngiAI retries once
-  and returns a recoverable error rather than ending the conversation.
+- EngiAI uses DuckDuckGo Lite first. If DuckDuckGo temporarily blocks automated
+  requests, it retries once and then uses keyless search-engine fallbacks. No
+  Tavily credits are consumed in this mode.
 - For Tavily, verify `SEARCH_PROVIDER=tavily` and `TAVILY_API_KEY` in `.env`.
 
 ### Database Errors
