@@ -15,7 +15,11 @@ import pytest
 
 
 def _engiopt_algorithm_source(algo: str, file_name: str) -> Path:
-    """Resolve ``engiopt/<algo>/<file_name>`` from the installed package.
+    """Resolve ``engiopt/generators/<algo>/<file_name>`` from the installed package.
+
+    The ``generators/`` level arrived with EngiOpt PR #75, which mirrored
+    ``engibench/problems/<name>/``. The training files kept their names, so every
+    fixture below resolves unchanged once the parent directory is right.
 
     Also force-loads ``engibench.utils.all_problems`` so its top-level
     ``BUILTIN_PROBLEMS = list_problems()`` initializer runs once in the
@@ -31,9 +35,9 @@ def _engiopt_algorithm_source(algo: str, file_name: str) -> Path:
         import engibench.utils.all_problems  # noqa: F401
     except Exception as e:  # pragma: no cover - environment-specific guard
         pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
-    candidate = Path(engiopt.__file__).parent / algo / file_name
+    candidate = Path(engiopt.__file__).parent / "generators" / algo / file_name
     if not candidate.exists():
-        pytest.skip(f"engiopt {algo}/{file_name} not found at {candidate}")
+        pytest.skip(f"engiopt generators/{algo}/{file_name} not found at {candidate}")
     return candidate
 
 

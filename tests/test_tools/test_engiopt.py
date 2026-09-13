@@ -1681,7 +1681,7 @@ def test_import_generator_class_import_error():
     """ImportError for cgan_cnn_2d returns (None, error_dict)."""
     with patch.dict(
         "sys.modules",
-        {"engiopt.cgan_cnn_2d.cgan_cnn_2d": None},
+        {"engiopt.generators.cgan_cnn_2d.cgan_cnn_2d": None},
     ):
         cls, err = _import_generator_class("cgan_cnn_2d")
     assert cls is None
@@ -1715,7 +1715,7 @@ def test_checkpoint_n_conds_reads_gan_generator_width():
     Conv2d -- and asserting against a guessed shape would just re-encode the
     guess. n_conds=3 and num_filters[0]//2=128 are distinguishable on purpose.
     """
-    from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator
+    from engiopt.generators.cgan_cnn_2d.cgan_cnn_2d import Generator
 
     gen = Generator(latent_dim=32, n_conds=3, design_shape=(120, 120))
     assert _checkpoint_n_conds(gen.state_dict()) == 3

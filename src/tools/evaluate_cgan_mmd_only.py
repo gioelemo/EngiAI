@@ -3,7 +3,7 @@
 A drop-in twin of ``engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d`` (which is a fixed,
 non-editable installed package) that loads the same wandb generator artifact and
 generates the same designs, but scores them with :func:`mmd_only_metrics` instead
-of ``engiopt.metrics.metrics`` -- skipping the per-design ``optimize()``/
+of ``engiopt.generators.metrics.metrics`` -- skipping the per-design ``optimize()``/
 ``simulate()`` loop that makes photonics eval cost ~80 min/seed. The produced CSV
 has the identical schema (``iog,cog,fog,mmd,dpp,viol,seed,problem_id,model_id,
 n_samples,sigma``) with a real ``mmd``/``dpp`` and ``NaN`` for the simulation-
@@ -53,7 +53,7 @@ def run_mmd_only_eval(  # noqa: PLR0913
     from engibench.utils.all_problems import BUILTIN_PROBLEMS
     import wandb
 
-    from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator
+    from engiopt.generators.cgan_cnn_2d.cgan_cnn_2d import Generator
     from engiopt.dataset_sample_conditions import sample_conditions
 
     problem = BUILTIN_PROBLEMS[problem_id]()

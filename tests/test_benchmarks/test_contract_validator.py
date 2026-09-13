@@ -47,6 +47,25 @@ def _copy_with_substitution(src: Path, dst: Path, old: str, new: str) -> Path:
     return dst
 
 
+def _assert_upstream_honours_its_contracts(report: object) -> None:
+    """Assert the three contracts engiopt's own source still satisfies.
+
+    ``artifact_name`` is deliberately not among them. Since EngiOpt PR #75 the
+    training scripts save through ``save_checkpoint_package(checkpoint_backend=
+    "hf")`` and never call ``wandb.Artifact(...)``, so asserting it against
+    upstream source now tests a convention upstream has left behind.
+
+    The CHECK itself stays, and stays load-bearing -- EngiAI's own templates log
+    wandb artifacts and ``functional_eval._download_checkpoint`` resolves them by
+    that exact suffix. It simply became a harness contract rather than an engiopt
+    one, and is covered against our templates and agent candidates instead. See
+    ``test_engiai_template_still_honours_artifact_name``.
+    """
+    assert report.symbol.ok, report.symbol.detail  # type: ignore[attr-defined]
+    assert report.signature.ok, report.signature.detail  # type: ignore[attr-defined]
+    assert report.checkpoint.ok, report.checkpoint.detail  # type: ignore[attr-defined]
+
+
 @pytest.mark.unit
 def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
     """Positive: the canonical engiopt file honours all four contracts."""
@@ -54,8 +73,7 @@ def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -91,8 +109,7 @@ def test_engiopt_cgan_cnn_3d_passes_all_four(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -110,8 +127,7 @@ def test_engiopt_cgan_2d_passes_all_four(cgan_2d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -128,8 +144,7 @@ def test_engiopt_gan_cnn_2d_passes_all_four(gan_cnn_2d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -149,8 +164,7 @@ def test_engiopt_gan_1d_passes_all_four(gan_1d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -168,8 +182,7 @@ def test_engiopt_cgan_1d_passes_all_four(cgan_1d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -190,8 +203,7 @@ def test_engiopt_pixel_cnn_pp_2d_passes_all_four(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -213,8 +225,7 @@ def test_engiopt_diffusion_1d_passes_all_four(diffusion_1d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -243,8 +254,7 @@ def test_engiopt_gan_bezier_passes_all_four(gan_bezier_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -269,8 +279,7 @@ def test_engiopt_cgan_vae_passes_all_four(cgan_vae_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -291,8 +300,7 @@ def test_engiopt_vqgan_passes_all_four(vqgan_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -317,8 +325,7 @@ def test_engiopt_diffusion_2d_cond_passes_all_four(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -343,8 +350,7 @@ def test_engiopt_gan_2d_passes_all_four_via_family_aware_construct(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit

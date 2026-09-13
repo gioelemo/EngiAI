@@ -775,7 +775,7 @@ def _import_generator_class(
     # ruff: noqa: I001, PLC0415
     try:
         if algorithm == "cgan_cnn_2d":
-            from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator  # type: ignore[import-untyped]
+            from engiopt.generators.cgan_cnn_2d.cgan_cnn_2d import Generator  # type: ignore[import-untyped]
 
             return Generator, None
         else:
@@ -867,7 +867,7 @@ def _load_diffusion_model(
     try:
         import torch as th
         from diffusers import UNet2DConditionModel  # type: ignore[import-untyped]
-        from engiopt.diffusion_2d_cond.diffusion_2d_cond import (  # type: ignore[import-untyped]
+        from engiopt.generators.diffusion_2d_cond.diffusion_2d_cond import (  # type: ignore[import-untyped]
             beta_schedule,
             DiffusionSampler,
         )

@@ -276,7 +276,7 @@ def sample_cgan_baseline(  # noqa: PLR0913
     import numpy as np
     import torch as th
     import wandb
-    from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator
+    from engiopt.generators.cgan_cnn_2d.cgan_cnn_2d import Generator
 
     ref = (
         f"{entity + '/' if entity else ''}{project}"

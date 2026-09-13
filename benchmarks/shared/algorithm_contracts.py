@@ -832,20 +832,37 @@ def _class_names_for(
         return {model_types[0]: next(iter(overridden.values()))}
 
     resolved: dict[str, str] = {}
+    names = sorted(declared, key=len, reverse=True)
     for model_type in model_types:
         if model_type in overridden:
             resolved[model_type] = overridden[model_type]
             continue
-        match = next(
-            (
-                n
-                for n in sorted(declared, key=len, reverse=True)
-                if model_type.lower() in n.lower()
-            ),
-            None,
+        resolved[model_type] = (
+            _match_class(model_type, names) or model_type.capitalize()
         )
-        resolved[model_type] = match or model_type.capitalize()
     return resolved
+
+
+def _match_class(model_type: str, names: list[str]) -> str | None:
+    """Pair one model type with the class the training module declares for it.
+
+    Containment is tried both ways round. ``vqgan`` names its types after its
+    classes (``transformer`` -> ``VQGANTransformer``), while ``gan_bezier`` names
+    its checkpoint after the file (``bezier_generator.pth``) for a class simply
+    called ``Generator`` -- so neither direction alone is enough. Longest name
+    first, so ``transformer`` does not bind to ``VQGAN``.
+
+    A single declared class settles it outright: there is nothing to choose
+    between, and the capitalise fallback would invent a name
+    (``Bezier_generator``) that no candidate could ever expose.
+    """
+    if len(names) == 1:
+        return names[0]
+    lowered = model_type.lower()
+    for name in names:
+        if lowered in name.lower() or name.lower() in lowered:
+            return name
+    return None
 
 
 def _assign_class_names(
