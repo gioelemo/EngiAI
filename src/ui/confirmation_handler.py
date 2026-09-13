@@ -340,6 +340,13 @@ def render_print_confirmations() -> None:
     for token, entry in pending.items():
         with st.container(border=True):
             args = entry.get("args") or {}
+            # Unset optional arguments are noise in a safety decision; the
+            # server's own defaults apply either way.
+            shown = {
+                key: value
+                for key, value in args.items()
+                if value is not None and value != ""
+            }
             if print_confirmation.starts_print(entry["tool"], args):
                 # The consequence, not the tool name, is what the person is
                 # actually deciding about. The model already gets this warning;
@@ -350,25 +357,24 @@ def render_print_confirmations() -> None:
                 )
             else:
                 st.warning(
-                    f"🖨️ **Printer action awaiting your confirmation — "
-                    f"`{entry['tool']}`**\n\nNothing has been sent to the "
-                    "printer yet."
+                    "🖨️ **Printer action awaiting your confirmation.**\n\n"
+                    "Nothing has been sent to the printer yet."
                 )
-            st.caption(f"Tool: `{entry['tool']}`")
-            # Unset optional arguments are noise in a safety decision; the
-            # server's own defaults apply either way.
-            shown = {
-                key: value
-                for key, value in args.items()
-                if value is not None and value != ""
-            }
-            if shown:
-                st.markdown(
-                    "\n".join(
-                        f"- **{key}**: `{print_confirmation._format_value(shown[key])}`"
+            # st.code, not st.markdown: every value below originates in an
+            # LLM-generated tool call. Interpolated into Markdown, a value
+            # carrying a backtick or a newline escapes its code span and can
+            # rewrite the card the user is reading to decide whether to move
+            # real hardware. st.code renders its argument literally.
+            st.code(
+                "\n".join(
+                    [f"tool: {entry['tool']}"]
+                    + [
+                        f"{key}: {print_confirmation._format_value(args[key])}"
                         for key in sorted(shown)
-                    )
-                )
+                    ]
+                ),
+                language=None,
+            )
             omitted = len(args) - len(shown)
             if omitted:
                 st.caption(f"{omitted} optional argument(s) left at their default.")

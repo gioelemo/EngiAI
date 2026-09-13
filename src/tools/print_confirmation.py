@@ -241,6 +241,11 @@ def approve(token: str) -> bool:
             )
             return False
         entry["approved"] = True
+        # Restart the clock. The TTL bounds how long an approval stays spendable;
+        # measured from the request it would instead be shared with however long
+        # the person took to read the card, so a slow reader's Confirm could land
+        # on an already-dead approval and silently do nothing.
+        entry["expires_at"] = time.time() + APPROVAL_TTL_SECONDS
         tool = entry["tool"]
     logger.info("Printer action %s approved by user", tool)
     return True
@@ -312,7 +317,12 @@ def _format_value(value: Any) -> str:
     bury the two lines that actually matter (which printer, and whether it
     starts).
     """
-    text = str(value)
+    # Flatten newlines before truncating. These values come from an LLM-generated
+    # tool call, and a multi-line one would otherwise break a one-line-per-argument
+    # summary into something that can be made to look like extra fields -- in the
+    # model-facing message as much as in the UI, so it belongs here rather than at
+    # either render site.
+    text = " ".join(str(value).splitlines())
     limit = 120
     if len(text) > limit:
         return f"{text[:limit]}... ({len(text)} chars)"
