@@ -142,12 +142,25 @@ class SupervisorAgent:
         model_kwargs: dict[str, Any] = {"temperature": self.temperature}
         if self.seed is not None:
             model_kwargs["seed"] = self.seed
-        if self.model_name.startswith("ollama:"):
-            model_kwargs["num_ctx"] = config.ollama_num_ctx
+        is_ollama = self.model_name.startswith("ollama:")
+        if is_ollama:
+            model_kwargs.update(
+                {
+                    "num_ctx": config.ollama_num_ctx,
+                    "reasoning": False,
+                    "num_predict": 1024,
+                }
+            )
 
         self.llm = init_chat_model(self.model_name, **model_kwargs)
         # Create structured LLM for routing decisions
-        self.routing_llm = self.llm.with_structured_output(
+        routing_model = self.llm
+        if is_ollama:
+            routing_model = init_chat_model(
+                self.model_name,
+                **{**model_kwargs, "num_predict": 256},
+            )
+        self.routing_llm = routing_model.with_structured_output(
             RouteDecision, method="function_calling"
         )
 
@@ -460,12 +473,7 @@ class SupervisorAgent:
             {"role": "system", "content": cap_prompt},
             *state["messages"],
         ]
-        invoke_kwargs: dict[str, Any] = {}
-        if self.model_name.startswith("ollama:"):
-            # General answers do not benefit from an unbounded hidden thinking
-            # phase. Keep them responsive and cap pathological generations.
-            invoke_kwargs = {"reasoning": False, "num_predict": 1024}
-        response = self.llm.invoke(messages, **invoke_kwargs)
+        response = self.llm.invoke(messages)
         message = (
             response
             if isinstance(response, AIMessage)
@@ -476,12 +484,7 @@ class SupervisorAgent:
 
     def _invoke_routing_llm(self, messages: list) -> RouteDecision:
         """Get one routing decision without letting local thinking run away."""
-        invoke_kwargs: dict[str, Any] = {}
-        if self.model_name.startswith("ollama:"):
-            # Routing is a small structured classification task. Hidden
-            # reasoning made trivial requests take minutes on local Qwen models.
-            invoke_kwargs = {"reasoning": False, "num_predict": 256}
-        return cast(RouteDecision, self.routing_llm.invoke(messages, **invoke_kwargs))
+        return cast(RouteDecision, self.routing_llm.invoke(messages))
 
     def _engineering_node(self, state: SupervisorState):
         """Delegate to engineering agent."""

@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from config import config
 from src.agents.supervisor_agent import RouteDecision, SupervisorAgent, SupervisorState
 
 # NOTE: this module used to stub engibench into ``sys.modules`` here ("mock heavy
@@ -81,6 +82,7 @@ def _mock_agents():
             "prusa": mock_prusa,
             "excalidraw": mock_excalidraw,
             "cli": mock_cli,
+            "init_chat_model": mock_llm,
         }
 
 
@@ -127,9 +129,19 @@ def test_ollama_routing_disables_reasoning_and_caps_generation(_mock_agents):
     result = agent._invoke_routing_llm(messages)
 
     assert result is decision
-    agent.routing_llm.invoke.assert_called_once_with(
-        messages, reasoning=False, num_predict=256
-    )
+    agent.routing_llm.invoke.assert_called_once_with(messages)
+    assert _mock_agents["init_chat_model"].call_args_list[0].kwargs == {
+        "temperature": agent.temperature,
+        "num_ctx": config.ollama_num_ctx,
+        "reasoning": False,
+        "num_predict": 1024,
+    }
+    assert _mock_agents["init_chat_model"].call_args_list[1].kwargs == {
+        "temperature": agent.temperature,
+        "num_ctx": config.ollama_num_ctx,
+        "reasoning": False,
+        "num_predict": 256,
+    }
 
 
 @pytest.mark.unit
