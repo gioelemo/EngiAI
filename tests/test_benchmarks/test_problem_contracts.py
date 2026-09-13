@@ -301,14 +301,19 @@ def test_introspect_photonics2d(_engibench_available: None) -> None:
     """photonics2d: different spatial shape AND different n_conds from beams2d."""
     contract = introspect_engibench_problem("photonics2d")
     assert contract.design_shape == (120, 120)
-    # v1 exposes six conditions, not v0's three: alongside the physical
-    # lambda1/lambda2/blur_radius it surfaces num_elems_x, num_elems_y and
-    # num_optimization_steps. Those three are mesh/solver settings that are
-    # constant across a dataset, so they are degenerate conditioning
-    # dimensions -- but n_conds feeds the generative-model conditioning width
-    # (generate_prompts.py: n_conds = len(problem.conditions_keys)), so the
-    # number has to match what the problem actually reports.
-    assert contract.n_conds == 6
+    # v1 declares six conditions but only three are usable as model input:
+    # alongside lambda1/lambda2/blur_radius it surfaces num_elems_x, num_elems_y
+    # and num_optimization_steps, which are solver settings that do not vary per
+    # row and are therefore not dataset columns at all.
+    #
+    # This assertion previously read 6, on the reasoning that n_conds "has to
+    # match what the problem actually reports". That was the bug: a six-wide
+    # generator was built and the dataset then indexed by all six keys, raising
+    # `ValueError: Column 'num_elems_x' doesn't exist` -- so photonics2d training
+    # could never run. n_conds is the width a MODEL takes, which is the scalar
+    # conditions present in the dataset. Pinned by an OVERRIDES entry and checked
+    # against engiopt in test_photonics2d_n_conds_matches_engiopt.
+    assert contract.n_conds == 3
 
 
 @pytest.mark.unit
@@ -437,3 +442,32 @@ class TestProblemContractOverrideDefaults:
         assert ov.design_shape is None
         assert ov.n_conds is None
         assert ov.reason == ""
+
+
+@pytest.mark.slow
+def test_photonics2d_n_conds_matches_engiopt() -> None:
+    """The photonics2d n_conds override must match what engiopt would feed a model.
+
+    The override exists because deriving this loads the dataset and
+    PROBLEM_MANIFEST is built at import (19s warm, and it needs the network
+    cold). That trade buys speed at the cost of a hard-coded number, so this is
+    the test that keeps the number honest: marked slow because it pays exactly
+    the dataset cost the override avoids.
+
+    If engibench changes photonics2d's conditions again, this fails here rather
+    than as a `Column '...' doesn't exist` deep inside a training run.
+    """
+    engiopt_transforms = pytest.importorskip("engiopt.transforms")
+    all_problems = pytest.importorskip("engibench.utils.all_problems")
+
+    problem = all_problems.BUILTIN_PROBLEMS["photonics2d"]()
+    problem.reset(seed=1)
+    scalar_keys = engiopt_transforms.get_scalar_condition_keys(
+        problem, problem.dataset["train"]
+    )
+
+    assert PROBLEM_MANIFEST["photonics2d"].n_conds == len(scalar_keys), (
+        f"photonics2d override says n_conds="
+        f"{PROBLEM_MANIFEST['photonics2d'].n_conds} but engiopt would feed "
+        f"{len(scalar_keys)} conditions {scalar_keys}. Update the OVERRIDES entry."
+    )

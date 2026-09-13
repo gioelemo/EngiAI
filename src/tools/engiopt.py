@@ -809,6 +809,33 @@ _N_CONDS_TENSOR_AXES = {
 }
 
 
+def _model_n_conds(problem: Any) -> int:
+    """Width of the condition tensor a generator takes for ``problem``.
+
+    Not ``len(problem.conditions)``: a problem's declared conditions can include
+    values no model can be conditioned on. photonics2d v1 declares six but only
+    three are dataset columns -- the rest are solver settings that do not vary
+    per design. Building a six-wide model against a three-wide checkpoint is a
+    shape error at load time, which is what `_checkpoint_n_conds` exists to
+    report; this makes it not happen in the first place.
+    """
+    from benchmarks.shared.problem_contracts import (
+        PROBLEM_MANIFEST,
+    )
+
+    contract = PROBLEM_MANIFEST.get(getattr(problem, "problem_id", "") or "")
+    if contract is not None:
+        return contract.n_conds
+    keys = getattr(problem, "conditions_keys", None)
+    if keys is not None:
+        try:
+            columns = set(problem.dataset["train"].column_names)
+        except Exception:
+            return len(fields(problem.conditions))
+        return sum(1 for k in keys if k in columns)
+    return len(fields(problem.conditions))
+
+
 def _checkpoint_n_conds(state_dict: Any) -> int | None:
     """Conditioning width baked into ``state_dict``.
 
@@ -905,7 +932,7 @@ def _load_diffusion_model(
 
         # Refuse a checkpoint whose conditioning width no longer matches the
         # problem's, rather than letting load_state_dict raise a bare shape error.
-        problem_n_conds = len(fields(problem.conditions))
+        problem_n_conds = _model_n_conds(problem)
         ckpt_n_conds = _checkpoint_n_conds(ckpt.get("model"))
         if ckpt_n_conds is not None and ckpt_n_conds != problem_n_conds:
             return (
@@ -938,7 +965,7 @@ def _load_diffusion_model(
             ),
             layers_per_block=layers_per_block,
             transformer_layers_per_block=1,
-            encoder_hid_dim=len(fields(problem.conditions)),
+            encoder_hid_dim=_model_n_conds(problem),
             only_cross_attention=True,
         ).to(device)  # type: ignore[attr-defined]
 
@@ -1686,13 +1713,13 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
                 logger.info("GAN Model Parameters (using defaults):")
                 logger.info("=" * 60)
                 logger.info(f"  latent_dim: {latent_dim}")
-                logger.info(f"  n_conds: {len(fields(problem.conditions))}")
+                logger.info(f"  n_conds: {_model_n_conds(problem)}")
                 logger.info(f"  design_shape: {problem.design_space.shape}")
                 logger.info("=" * 60)
 
             # Initialize the model
             is_conditional = SUPPORTED_ALGORITHMS[algorithm]["conditional"]
-            n_conds = len(fields(problem.conditions)) if is_conditional else 0
+            n_conds = _model_n_conds(problem) if is_conditional else 0
 
             ckpt_n_conds = _checkpoint_n_conds(ckpt.get("generator"))
             if is_conditional and ckpt_n_conds is not None and ckpt_n_conds != n_conds:

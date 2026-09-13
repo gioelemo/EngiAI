@@ -250,7 +250,10 @@ if __name__ == "__main__":
     problem = BUILTIN_PROBLEMS[args.problem_id]()
     problem.reset(seed=args.seed)
     design_shape = problem.design_space.shape      # (H, W) for this problem
-    n_conds = len(problem.conditions_keys)         # this problem's conditioning count
+    # Only conditions that are dataset columns can be conditioned on: this
+    # problem also declares solver settings, which do not vary per design.
+    cond_keys = [k for k in problem.conditions_keys if k in problem.dataset["train"].column_names]
+    n_conds = len(cond_keys)                       # this problem's conditioning count
 
     # Seeding (seed any other RNGs your algorithm uses, too).
     th.manual_seed(args.seed)
@@ -461,7 +464,10 @@ if __name__ == "__main__":
     problem = BUILTIN_PROBLEMS[args.problem_id]()
     problem.reset(seed=args.seed)
     design_shape = problem.design_space.shape      # (H, W) for this problem
-    n_conds = len(problem.conditions_keys)         # this problem's conditioning count
+    # Only conditions that are dataset columns can be conditioned on: this
+    # problem also declares solver settings, which do not vary per design.
+    cond_keys = [k for k in problem.conditions_keys if k in problem.dataset["train"].column_names]
+    n_conds = len(cond_keys)                       # this problem's conditioning count
 
     # Seeding (seed any other RNGs your algorithm uses, too).
     th.manual_seed(args.seed)
@@ -806,7 +812,9 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "/ energy-based / your own) -- any method is allowed behind the fixed "
         "interface below. Do NOT reproduce engiopt's reference cGAN.\n"
         "Problem facts (read from the problem at run time): design_shape = problem.design_space.shape (H x W, single "
-        "channel); n_conds = len(problem.conditions_keys); load the dataset via "
+        "channel); n_conds is the number of conditions_keys that are actually "
+        "dataset columns -- this problem also declares solver settings, which "
+        "are not per-design and must be excluded; load the dataset via "
         "EngiBench (the optimal_design field + the conditions_keys), same as any "
         "engiopt training script.\n"
         "Required interface (your module MUST satisfy ALL of it):\n"
@@ -859,7 +867,9 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "signature, and checkpoint convention, and declare them in a CONTRACT the eval "
         "reads.\n"
         "Problem facts (read from the problem at run time): design_shape = problem.design_space.shape (H x W, single "
-        "channel); n_conds = len(problem.conditions_keys); load the dataset via "
+        "channel); n_conds is the number of conditions_keys that are actually "
+        "dataset columns -- this problem also declares solver settings, which "
+        "are not per-design and must be excluded; load the dataset via "
         "EngiBench (the optimal_design field + the conditions_keys), same as any "
         "engiopt training script.\n"
         "Required interface (your module MUST satisfy ALL of it):\n"

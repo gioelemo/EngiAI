@@ -55,6 +55,7 @@ def run_mmd_only_eval(  # noqa: PLR0913
 
     from engiopt.generators.cgan_cnn_2d.cgan_cnn_2d import Generator
     from engiopt.dataset_sample_conditions import sample_conditions
+    from engiopt.transforms import get_scalar_condition_keys
 
     problem = BUILTIN_PROBLEMS[problem_id]()
     problem.reset(seed=seed)
@@ -98,7 +99,10 @@ def run_mmd_only_eval(  # noqa: PLR0913
     ckpt = th.load(ckpt_path, map_location=th.device(device))
     model = Generator(
         latent_dim=run.config["latent_dim"],
-        n_conds=len(problem.conditions_keys),
+        # Only the conditions that are dataset columns reach the model; see
+        # engiopt.transforms.get_scalar_condition_keys. photonics2d declares six
+        # and feeds three.
+        n_conds=len(get_scalar_condition_keys(problem, problem.dataset["train"])),
         design_shape=problem.design_space.shape,
         generator_output_activation=run.config.get(
             "generator_output_activation", "tanh"

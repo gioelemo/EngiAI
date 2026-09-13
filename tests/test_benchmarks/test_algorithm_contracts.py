@@ -24,7 +24,6 @@ Three layers:
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from types import MappingProxyType
 
 import pytest
@@ -405,7 +404,7 @@ class _FakeGenerator:
     algo_id = "fake_gan"
     conditional = True
     design_kinds = ("2d",)
-    checkpoint_files = ("generator.pth",)
+    checkpoint_files: tuple[str, ...] = ("generator.pth",)
     primary_state_key = "generator"
     output_clip = (1e-3, 1.0)
     __module__ = "engiopt.generators.fake_gan.adapter"
@@ -449,7 +448,8 @@ def test_cgan_cnn_2d_contract_matches_its_declaration() -> None:
     assert contract.effective_primary_checkpoint_key == "generator"
     assert contract.checkpoint_filename("generator") == "generator.pth"
     assert (
-        contract.artifact_name("beams2d", "generator") == "beams2d_cgan_cnn_2d_generator"
+        contract.artifact_name("beams2d", "generator")
+        == "beams2d_cgan_cnn_2d_generator"
     )
 
 

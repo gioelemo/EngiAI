@@ -42,6 +42,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from benchmarks.shared.agent_contract import (
     CONDITIONING_LAYOUTS,
@@ -644,7 +645,7 @@ def introspect_engiopt_algorithm(algo_dir: Path) -> AlgorithmContract:
 # ---------------------------------------------------------------------------
 
 
-def _engiopt_generators() -> dict[str, type]:
+def _engiopt_generators() -> dict[str, Any]:
     """Every generator engiopt declares, as ``{algo_id: adapter class}``.
 
     Replaces a filesystem walk that accepted a directory only when it held both
@@ -700,7 +701,7 @@ _FAMILY: Mapping[str, str] = MappingProxyType(
 )
 
 
-def _engiopt_class_names(adapter: type) -> dict[str, str]:
+def _engiopt_class_names(adapter: Any) -> dict[str, str]:
     """Map each class the adapter pulls in from its algorithm's training module.
 
     The adapter imports the network under an alias (``Generator as
@@ -721,7 +722,7 @@ def _engiopt_class_names(adapter: type) -> dict[str, str]:
     }
 
 
-def contract_from_generator(adapter: type) -> AlgorithmContract:
+def contract_from_generator(adapter: Any) -> AlgorithmContract:
     """Build an :class:`AlgorithmContract` from engiopt's declared facts.
 
     Every field that used to be inferred is now stated by the model itself:
@@ -800,7 +801,7 @@ def contract_from_generator(adapter: type) -> AlgorithmContract:
 
 def _class_names_for(
     model_types: tuple[str, ...],
-    adapter: type,
+    adapter: Any,
     override: ContractOverride | None,
 ) -> dict[str, str]:
     """The class name the agent's candidate must expose, per model type.

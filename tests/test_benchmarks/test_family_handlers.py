@@ -836,7 +836,8 @@ class TestConstructModel:
         it.
         """
         engiopt_pixelcnn = pytest.importorskip(
-            "engiopt.generators.pixel_cnn_pp_2d.pixel_cnn_pp_2d", reason="engiopt required"
+            "engiopt.generators.pixel_cnn_pp_2d.pixel_cnn_pp_2d",
+            reason="engiopt required",
         )
         cls = engiopt_pixelcnn.PixelCNNpp
 

@@ -14,8 +14,12 @@ package):
 This module captures that contract per-problem in :class:`ProblemContract`.
 Most of each contract is derivable from the engibench class via
 :func:`introspect_engibench_problem`; a small :data:`OVERRIDES` table
-fills the fields the heuristics can't determine unambiguously
-(currently empty -- every Box-based design_space auto-derives cleanly).
+fills the fields the heuristics can't determine unambiguously.
+
+One caveat that bites: the DECLARED conditions are not always the width a
+generator can take. photonics2d v1 declares six but only three are dataset
+columns, the rest being solver settings that do not vary per row. Use the
+contract's ``n_conds``, not ``len(problem.conditions_keys)``.
 
 Extensibility
 =============
@@ -100,9 +104,11 @@ class ProblemContract:
 class ProblemContractOverride:
     """Per-problem overrides for fields auto-introspection can't determine.
 
-    Currently empty (every engibench problem with a single ``Box``
-    design_space auto-derives cleanly). Reserved for the
-    ``Dict``-design-space case (airfoil) when it joins the grid.
+    ``design_shape`` auto-derives cleanly for every engibench problem with a
+    single ``Box`` design_space, so it is reserved for the ``Dict`` case
+    (airfoil) when it joins the grid. ``n_conds`` is overridden where the
+    declared conditions are not the width a generator can take -- see the
+    photonics2d entry in :data:`OVERRIDES`.
     """
 
     design_shape: tuple[int, ...] | None = None
@@ -113,11 +119,34 @@ class ProblemContractOverride:
     reason: str = ""
 
 
-# Manual overrides for the (currently empty) set of engibench problems
-# where pure introspection produces incomplete or wrong contracts. Add
-# an entry here if a new problem ships with a ``Dict`` design_space or
-# a non-dataclass conditions object.
-OVERRIDES: dict[str, ProblemContractOverride] = {}
+# Manual overrides for engibench problems where pure introspection produces an
+# incomplete or wrong contract. Add an entry here if a new problem ships with a
+# ``Dict`` design_space, a non-dataclass conditions object, or conditions that
+# are not all usable as model input.
+OVERRIDES: dict[str, ProblemContractOverride] = {
+    # photonics2d v1 declares six conditions but only three are dataset columns.
+    # `num_elems_x`, `num_elems_y` and `num_optimization_steps` are solver
+    # settings that do not vary per row, so they are not sampled per design and
+    # cannot be fed to a generator.
+    #
+    # Counting all six is what made the photonics2d template unrunnable: it
+    # built a six-wide generator and then indexed the dataset by all six keys,
+    # raising `ValueError: Column 'num_elems_x' doesn't exist`. Stated here
+    # rather than derived because deriving it loads the dataset, and this
+    # manifest is built at import.
+    #
+    # `test_photonics2d_n_conds_matches_engiopt` checks this against
+    # `engiopt.transforms.get_scalar_condition_keys`, so it cannot drift
+    # silently if engibench changes the problem again.
+    "photonics2d": ProblemContractOverride(
+        n_conds=3,
+        reason=(
+            "v1 declares 6 conditions; only lambda1/lambda2/blur_radius are "
+            "dataset columns. The other 3 are solver settings, not per-sample "
+            "conditions, so a generator cannot take them."
+        ),
+    ),
+}
 
 
 # Problems that engibench ships (so they appear in ``BUILTIN_PROBLEMS``)
@@ -162,12 +191,45 @@ def _n_conds_from_conditions(conditions: Any) -> int:
     or whose conditions aren't a dataclass instance. The dataclass
     convention is uniform across every currently shipping engibench
     problem.
+
+    Counts the DECLARED conditions, which is not the same as the width a
+    generator takes -- see :func:`_n_model_conds`, which is what callers want.
     """
     if conditions is None:
         return 0
     if not dataclasses.is_dataclass(conditions):
         return 0
     return len(dataclasses.fields(conditions))
+
+
+def _n_model_conds(problem: Any) -> int | None:
+    """Width of the condition tensor a generator actually receives, or None.
+
+    A problem's declared conditions are a superset of what can be fed to a model
+    as a dense ``(n, n_conds)`` input. photonics2d v1 declares six but only three
+    are dataset columns -- ``num_elems_x``, ``num_elems_y`` and
+    ``num_optimization_steps`` are solver settings that do not vary per row, so
+    they are not in the dataset and cannot be sampled per design. thermoelastic2d
+    has the other case: boundary conditions as 65x65 matrices, which cannot be
+    stacked alongside scalars.
+
+    Counting declared fields instead is what made the photonics2d template
+    unrunnable: it built a six-wide generator and then indexed the dataset by all
+    six keys, raising ``ValueError: Column 'num_elems_x' doesn't exist``.
+
+    Returns ``None`` when the dataset cannot be reached (no network, or a problem
+    without one), leaving the caller to fall back on the declared count.
+    """
+    try:
+        from engiopt.transforms import (  # noqa: PLC0415  (heavy import)
+            get_scalar_condition_keys,
+        )
+
+        dataset = problem.dataset["train"]
+    except Exception as exc:
+        logger.debug("Cannot resolve scalar conditions for the problem: %s", exc)
+        return None
+    return len(get_scalar_condition_keys(problem, dataset))
 
 
 def introspect_engibench_problem(problem_id: str) -> ProblemContract:
@@ -224,7 +286,11 @@ def introspect_engibench_problem(problem_id: str) -> ProblemContract:
             raise ValueError(msg)
         design_shape = introspected
 
-    # 2. n_conds
+    # 2. n_conds -- the width a generator takes. Declared conditions are the
+    # default; where that is not the usable width, an OVERRIDES entry states it,
+    # because deriving it means touching the dataset and this manifest is built
+    # eagerly at import (measured: 19s warm, and it would need the network cold).
+    # `_n_model_conds` is the authority the override is tested against.
     if override is not None and override.n_conds is not None:
         n_conds = override.n_conds
     else:
