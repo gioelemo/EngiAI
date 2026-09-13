@@ -18,7 +18,9 @@ from src.ui.chat_management import (
     hydrate_chat,
     initialize_chat_state,
     load_chats_from_database,
+    model_option_label,
     save_active_chat_to_storage,
+    select_model,
     switch_to_chat,
     sync_active_chat_to_session,
     toggle_pin_chat,
@@ -474,6 +476,88 @@ def test_ensure_agent_builds_once_and_reuses():
     assert first is built
     assert second is built
     create.assert_called_once()
+
+
+@pytest.mark.unit
+def test_select_model_rebuilds_only_this_sessions_agent():
+    """Changing profile drops the cached agent and preserves conversation state."""
+    st = make_st(
+        selected_llm_model="ollama:fast",
+        agent=MagicMock(),
+        agent_model="ollama:fast",
+        waiting_for_confirmation=False,
+        agent_state={"messages": ["kept"]},
+    )
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.config") as mock_cfg,
+    ):
+        mock_cfg.llm_model = "ollama:fast"
+        mock_cfg.llm_model_options = ["ollama:fast", "ollama:balanced"]
+        assert select_model("ollama:balanced") is True
+
+    assert st.session_state.selected_llm_model == "ollama:balanced"
+    assert st.session_state.agent is None
+    assert st.session_state.agent_model is None
+    assert st.session_state.agent_state == {"messages": ["kept"]}
+
+
+@pytest.mark.unit
+def test_select_model_waits_for_pending_confirmation():
+    """A model switch cannot detach an unresolved human confirmation."""
+    agent = MagicMock()
+    st = make_st(
+        selected_llm_model="ollama:fast",
+        agent=agent,
+        agent_model="ollama:fast",
+        waiting_for_confirmation=True,
+    )
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.config") as mock_cfg,
+    ):
+        mock_cfg.llm_model = "ollama:fast"
+        mock_cfg.llm_model_options = ["ollama:fast", "ollama:balanced"]
+        assert select_model("ollama:balanced") is False
+
+    assert st.session_state.selected_llm_model == "ollama:fast"
+    assert st.session_state.agent is agent
+
+
+@pytest.mark.unit
+def test_ensure_agent_rebuilds_for_selected_model():
+    """The next send after a switch builds the selected model, not the default."""
+    replacement = MagicMock()
+    st = make_st(
+        selected_llm_model="ollama:balanced",
+        agent=MagicMock(),
+        agent_model="ollama:fast",
+    )
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.config") as mock_cfg,
+        patch(
+            "src.ui.chat_management.create_supervisor", return_value=replacement
+        ) as create,
+    ):
+        mock_cfg.llm_model = "ollama:fast"
+        mock_cfg.llm_model_options = ["ollama:fast", "ollama:balanced"]
+        assert ensure_agent() is replacement
+
+    create.assert_called_once_with("ollama:balanced")
+    assert st.session_state.agent_model == "ollama:balanced"
+
+
+@pytest.mark.unit
+def test_model_option_label_uses_lab_profiles_and_safe_fallback():
+    """Known deployment profiles are concise; arbitrary models remain readable."""
+    assert model_option_label("ollama:qwen3.5:4b-mxfp8") == "Fast 4B"
+    assert model_option_label("ollama:qwen3.5:9b-mxfp8") == "Balanced 9B"
+    assert model_option_label("ollama:qwen3.8:27b-mxfp8") == "Complex 27B"
+    assert model_option_label("openai:gpt-4.1") == "gpt-4.1"
 
 
 @pytest.mark.unit

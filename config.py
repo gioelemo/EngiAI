@@ -79,6 +79,9 @@ class Config:
 
         # Model configuration
         self.llm_model: str = os.getenv("LLM_MODEL", "openai:gpt-4.1")
+        self.llm_model_options: list[str] = self._parse_model_options(
+            os.getenv("LLM_MODEL_OPTIONS")
+        )
         self.llm_temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.7"))
         self.llm_seed: int | None = self._parse_seed(os.getenv("LLM_SEED"))
 
@@ -171,6 +174,13 @@ class Config:
             raise ValueError(
                 f"LLM_SEED must be an integer or empty, got '{seed_str}'"
             ) from e
+
+    def _parse_model_options(self, options_str: str | None) -> list[str]:
+        """Return the selectable model list, keeping the default first."""
+        configured = [
+            model.strip() for model in (options_str or "").split(",") if model.strip()
+        ]
+        return list(dict.fromkeys([self.llm_model, *configured]))
 
     def _validate_config(self) -> None:
         """Validate that all required configuration is present."""

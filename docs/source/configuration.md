@@ -331,6 +331,17 @@ LLM_MODEL=google_genai:gemini-2.5-flash  # Gemini 2.5 Flash
 LLM_MODEL=ollama:qwen3.5:4b      # Qwen 3.5 4B (local)
 ```
 
+To let each browser session switch between a small set of deployed models,
+provide a comma-separated allow-list. `LLM_MODEL` remains the default:
+
+```bash
+LLM_MODEL=ollama:qwen3.5:4b-mxfp8
+LLM_MODEL_OPTIONS=ollama:qwen3.5:4b-mxfp8,ollama:qwen3.5:9b-mxfp8,ollama:qwen3.8:27b-mxfp8
+```
+
+Changing the mode in the sidebar rebuilds only that browser session's agent on
+its next message. It does not change the model selected by other users.
+
 ### Model Parameters
 
 ```bash

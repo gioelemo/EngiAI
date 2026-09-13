@@ -24,7 +24,46 @@ logger = logging.getLogger(__name__)
 _CHAT_LIST_LOAD_ERROR = "__conversation_list__"
 
 
-def create_supervisor() -> SupervisorAgent:
+def get_selected_model() -> str:
+    """Return the model selected for this browser session."""
+    selected = st.session_state.get("selected_llm_model", config.llm_model)
+    if selected not in config.llm_model_options:
+        selected = config.llm_model
+        st.session_state.selected_llm_model = selected
+    return selected
+
+
+def select_model(model_name: str) -> bool:
+    """Select a model and invalidate this session's cached supervisor.
+
+    Returns True when the selection changed. A pending human confirmation must
+    stay attached to the agent that raised it, so model changes are deferred
+    until that interaction has been resolved.
+    """
+    if model_name not in config.llm_model_options:
+        raise ValueError(f"Model is not enabled for this deployment: {model_name}")
+    if st.session_state.get("waiting_for_confirmation", False):
+        return False
+    if model_name == get_selected_model():
+        return False
+
+    st.session_state.selected_llm_model = model_name
+    st.session_state.agent = None
+    st.session_state.agent_model = None
+    return True
+
+
+def model_option_label(model_name: str) -> str:
+    """Return a compact label for the lab's local model profiles."""
+    labels = {
+        "ollama:qwen3.5:4b-mxfp8": "Fast 4B",
+        "ollama:qwen3.5:9b-mxfp8": "Balanced 9B",
+        "ollama:qwen3.8:27b-mxfp8": "Complex 27B",
+    }
+    return labels.get(model_name, model_name.split(":", 1)[-1])
+
+
+def create_supervisor(model_name: str | None = None) -> SupervisorAgent:
     """Create a SupervisorAgent.
 
     Conversations are kept apart by the ``thread_id`` in each chat's config
@@ -37,7 +76,7 @@ def create_supervisor() -> SupervisorAgent:
     logger.info("Creating SupervisorAgent")
 
     # Each sub-agent (RAG, ArXiv) uses MMORE, which provides shared knowledge
-    return SupervisorAgent()
+    return SupervisorAgent(model_name=model_name or get_selected_model())
 
 
 _supervisor_state: dict[str, str | None] = {"init_error": None}
@@ -48,7 +87,7 @@ def get_supervisor_init_error() -> str | None:
     return _supervisor_state["init_error"]
 
 
-def _try_create_supervisor() -> "SupervisorAgent | None":
+def _try_create_supervisor(model_name: str) -> "SupervisorAgent | None":
     """Create a SupervisorAgent, returning None if initialization fails (e.g. missing API key).
 
     Short-circuits after the first failure to avoid repeated attempts and log spam
@@ -57,7 +96,7 @@ def _try_create_supervisor() -> "SupervisorAgent | None":
     if _supervisor_state["init_error"] is not None:
         return None
     try:
-        return create_supervisor()
+        return create_supervisor(model_name)
     except Exception as e:
         logger.exception("Failed to initialize SupervisorAgent")
         _supervisor_state["init_error"] = str(e)
@@ -81,9 +120,17 @@ def ensure_agent() -> "SupervisorAgent | None":
     Returns:
         The session's agent, or None if it could not be built.
     """
+    model_name = get_selected_model()
     agent = st.session_state.get("agent")
     if agent is not None:
-        return agent
+        agent_model = st.session_state.get("agent_model")
+        if agent_model is None:
+            # Session state can survive a hot reload from a version that did
+            # not track the cached agent's model yet.
+            st.session_state.agent_model = model_name
+            return agent
+        if agent_model == model_name:
+            return agent
 
     # Clear any previous failure first. _try_create_supervisor latches the error
     # process-wide to avoid log spam when loading many chats, but construction
@@ -100,9 +147,10 @@ def ensure_agent() -> "SupervisorAgent | None":
     # click. Every later call returns the cached instance above and shows
     # nothing.
     with st.spinner("Starting the assistant..."):
-        agent = _try_create_supervisor()
+        agent = _try_create_supervisor(model_name)
 
     st.session_state.agent = agent
+    st.session_state.agent_model = model_name if agent is not None else None
     return agent
 
 
@@ -122,7 +170,7 @@ def generate_chat_title(user_message: str) -> str:
     truncate_at = 47
 
     try:
-        llm = init_chat_model(config.llm_model, temperature=0.3)
+        llm = init_chat_model(get_selected_model(), temperature=0.3)
 
         prompt = f"""Generate a very short title (maximum 4-5 words) that summarizes this question or request:
 
@@ -689,16 +737,15 @@ def initialize_chat_state() -> None:
         "config": {"configurable": {"thread_id": "streamlit-session"}},
         "waiting_for_confirmation": False,
         "messages_before_confirmation": 0,
+        "selected_llm_model": config.llm_model,
+        "agent_model": None,
     }
 
     for key, value in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = value
 
-    # The agent belongs to a chat and is built when that chat is first opened
-    # (see hydrate_chat). Building one here would be wasted work: this runs
-    # before load_chats_from_database, and the instance was replaced moments
-    # later by the active chat's own. The key is still defined so the call
-    # sites that read st.session_state.agent resolve.
+    # The agent belongs to the browser session and is built on the first send.
+    # The key is still defined so call sites can read it before that happens.
     if "agent" not in st.session_state:
         st.session_state.agent = None

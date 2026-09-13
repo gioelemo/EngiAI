@@ -66,6 +66,7 @@ def test_config_llm_defaults():
     # Model should be a string
     assert isinstance(config.llm_model, str)
     assert len(config.llm_model) > 0
+    assert config.llm_model_options[0] == config.llm_model
 
     # Temperature should be a float
     assert isinstance(config.llm_temperature, float)
@@ -73,6 +74,27 @@ def test_config_llm_defaults():
 
     # HPC host should have a default
     assert isinstance(config.hpc_host_alias, str)
+
+
+@pytest.mark.unit
+def test_config_parses_llm_model_options_with_default_first():
+    """The UI allow-list is ordered, deduplicated, and includes the default."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ",
+            {
+                "LLM_MODEL": "ollama:fast",
+                "LLM_MODEL_OPTIONS": "ollama:balanced, ollama:fast, ollama:complex",
+            },
+            clear=True,
+        ):
+            cfg = Config()
+
+    assert cfg.llm_model_options == [
+        "ollama:fast",
+        "ollama:balanced",
+        "ollama:complex",
+    ]
 
 
 @pytest.mark.unit

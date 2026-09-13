@@ -53,10 +53,13 @@ from src.ui.chat_management import (  # noqa: E402
     delete_chat,
     ensure_agent,
     get_db,
+    get_selected_model,
     get_supervisor_init_error,
     initialize_chat_state,
     load_chats_from_database,
+    model_option_label,
     save_active_chat_to_storage,
+    select_model,
     switch_to_chat,
     sync_active_chat_to_session,
     toggle_pin_chat,
@@ -1553,6 +1556,44 @@ def render_job_monitor_compact() -> None:
             st.rerun()
 
 
+def render_model_selector() -> str:
+    """Render the per-session model selector and return the active model."""
+    model_options = config.llm_model_options
+    selected_model = get_selected_model()
+
+    with st.expander("Model mode", expanded=len(model_options) > 1):
+        if len(model_options) > 1:
+            selector_key = "llm_model_selector"
+            if st.session_state.get(selector_key) not in model_options:
+                st.session_state[selector_key] = selected_model
+            chosen_model = st.segmented_control(
+                "Choose response mode",
+                options=model_options,
+                format_func=model_option_label,
+                key=selector_key,
+                disabled=st.session_state.get("waiting_for_confirmation", False),
+                width="stretch",
+            )
+            if (
+                chosen_model
+                and chosen_model != selected_model
+                and select_model(chosen_model)
+            ):
+                selected_model = chosen_model
+                st.toast(f"Model changed to {model_option_label(chosen_model)}")
+            if st.session_state.get("waiting_for_confirmation", False):
+                st.caption("Finish or cancel the pending action before changing model.")
+
+        provider, separator, model = selected_model.partition(":")
+        if separator:
+            st.caption(f"**Provider:** {provider.capitalize()}")
+            st.caption(f"**Model:** {model}")
+        else:
+            st.caption(f"**Model:** {selected_model}")
+
+    return selected_model
+
+
 def render_sidebar() -> None:
     """Render the sidebar with chat management controls."""
     # Constants for chat display
@@ -1584,16 +1625,8 @@ def render_sidebar() -> None:
     # Paid-provider usage is shown only when Tavily is explicitly selected.
     render_tavily_usage_widget()
 
-    # Current model display
-    with st.expander("🤖 Current Model", expanded=False):
-        model_display = config.llm_model
-        # Extract provider and model for cleaner display
-        if ":" in model_display:
-            provider, model = model_display.split(":", 1)
-            st.caption(f"**Provider:** {provider.capitalize()}")
-            st.caption(f"**Model:** {model}")
-        else:
-            st.caption(f"**Model:** {model_display}")
+    # The choice is session-scoped; the agent is rebuilt lazily on next send.
+    render_model_selector()
 
     st.markdown("---")
 
@@ -1795,9 +1828,8 @@ def main() -> None:
 
     # Warn if the configured LLM provider needs a key and none is set.
     # Keyless providers (e.g. Ollama) don't trigger this warning.
-    _provider = (
-        config.llm_model.split(":", 1)[0].lower() if ":" in config.llm_model else ""
-    )
+    _active_model = get_selected_model()
+    _provider = _active_model.split(":", 1)[0].lower() if ":" in _active_model else ""
     if (
         _provider in {"openai", "google_genai", "google", "anthropic"}
         and not is_api_key_configured(config.openai_api_key)
@@ -1805,7 +1837,7 @@ def main() -> None:
     ):
         st.warning(
             "**No LLM provider key found.** "
-            f"`LLM_MODEL='{config.llm_model}'` requires an API key. "
+            f"The selected model `{_active_model}` requires an API key. "
             "Please set `OPENAI_API_KEY` or `GOOGLE_API_KEY` in your `.env` file. "
             "The chatbot will not work until at least one is configured.",
             icon="⚠️",
