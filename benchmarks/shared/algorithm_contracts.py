@@ -362,16 +362,15 @@ OVERRIDES: dict[str, ContractOverride] = {
     # acknowledge the bundle.
     "cgan_vae": ContractOverride(
         family="vae",
-        model_types=("models",),
         class_names={"models": "Generator3D"},  # primary model exposed via eval import
-        primary_model_type="models",
         primary_checkpoint_key="generator",
         reason=(
-            "all 3 nets bundled into one 'models' wandb artifact; "
-            "inside that bundle the primary model (Generator3D) is "
-            "saved under the state_dict key 'generator', so the "
-            "wandb-suffix and dict-key diverge -- same pattern as "
-            "cgan_cnn_3d."
+            "all 3 nets are bundled into one checkpoint, and inside it the "
+            "primary model (Generator3D) is saved under the state_dict key "
+            "'generator' -- so the file name and the dict key diverge, the same "
+            "pattern as cgan_cnn_3d. The file is named by engiopt "
+            "(multiview_3d_vaegan.pth); the old 'models' guess here was simply "
+            "wrong, so only the class name and the dict key are pinned now."
         ),
     ),
     # PixelCNN++ class doesn't share a substring with "model" by enough to
@@ -410,6 +409,15 @@ OVERRIDES: dict[str, ContractOverride] = {
     # ``vqgan.py``), so introspection can't find it. ``vqgan`` substring also
     # multi-matches (``VQGAN`` and ``VQGANTransformer``) -- must be explicit.
     "vqgan": ContractOverride(
+        # engiopt declares primary_state_key="transformer": the transformer is
+        # what its evaluator loads to generate. Ours means something different --
+        # the class a candidate must expose and that the validator CONSTRUCTS for
+        # its forward-pass check -- and VQGANTransformer is not constructible from
+        # the family's standard kwargs (it takes no `device`). VQGAN is the entry
+        # point, so the local meaning is pinned here rather than following the
+        # declaration into a TypeError.
+        primary_model_type="vqgan",
+        primary_checkpoint_key="vqgan",
         family="vqgan",
         class_names={
             "cvqgan": "VQGAN",
@@ -417,10 +425,11 @@ OVERRIDES: dict[str, ContractOverride] = {
             "discriminator": "Discriminator",
             "transformer": "VQGANTransformer",
         },
-        primary_model_type="vqgan",
         reason=(
-            "cvqgan/vqgan share the VQGAN class; Discriminator imported from "
-            "vqgan.utils; vqgan substring multi-matches VQGANTransformer."
+            "engiopt's primary_state_key is the transformer, which it loads to "
+            "generate; ours is the class the validator constructs, and "
+            "VQGANTransformer takes no `device`. cvqgan/vqgan share the VQGAN "
+            "class; Discriminator is imported from vqgan.utils."
         ),
     ),
 }
@@ -769,17 +778,31 @@ def contract_from_generator(adapter: Any) -> AlgorithmContract:
     override = OVERRIDES.get(algo)
     class_names = _class_names_for(model_types, adapter, override)
 
-    # `class_names` and `family` stay ours; everything structural comes from the
-    # model's own declaration. Where an override used to state a structural fact,
-    # say so when the two disagree rather than letting the stale value win.
-    if override is not None and override.primary_model_type not in (None, primary):
-        logger.info(
-            "%s: engiopt declares primary model type %r; the local override said "
-            "%r. Using the declared value.",
-            algo,
-            primary,
-            override.primary_model_type,
-        )
+    # Structural facts come from the model's own declaration, EXCEPT where an
+    # override deliberately states otherwise. The two can legitimately disagree
+    # about "primary" because they mean different things by it: engiopt's
+    # `primary_state_key` says which weights matter for LOADING, while ours says
+    # which class a candidate must expose and which the validator constructs for
+    # its forward-pass check. vqgan is the case -- upstream's primary is the
+    # transformer, but VQGAN is the constructible entry point.
+    if override is not None and override.primary_model_type is not None:
+        if override.primary_model_type not in model_types:
+            msg = (
+                f"{algo!r}: override sets primary_model_type "
+                f"{override.primary_model_type!r}, which engiopt does not declare "
+                f"among {model_types}."
+            )
+            raise ValueError(msg)
+        if override.primary_model_type != primary:
+            logger.debug(
+                "%s: using the override's primary %r over engiopt's %r.",
+                algo,
+                override.primary_model_type,
+                primary,
+            )
+        primary = override.primary_model_type
+        primary_file = files[model_types.index(primary)]
+        state_key = override.primary_checkpoint_key or primary
 
     return AlgorithmContract(
         algo=algo,

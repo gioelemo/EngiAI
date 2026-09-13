@@ -354,13 +354,15 @@ def test_engiopt_gan_2d_passes_all_four_via_family_aware_construct(
 
 
 @pytest.mark.unit
-def test_validate_with_module_returns_imported_module(cgan_cnn_2d_path: Path) -> None:
+def test_validate_with_module_returns_imported_module(
+    engiai_cgan_template_path: Path,
+) -> None:
     """The public helper returns the same passing report AND the module.
 
     Lets a caller run extra checks (e.g. a forward pass) on the module
     without re-importing -- and re-executing -- the candidate file.
     """
-    report, mod = validate_with_module(cgan_cnn_2d_path)
+    report, mod = validate_with_module(engiai_cgan_template_path)
     assert report.ok
     assert mod is not None
     # The module is the real imported candidate: its `Generator` alias resolves.
@@ -515,11 +517,11 @@ def test_docstring_mentioning_generator_key_does_not_satisfy_checkpoint(
 
 @pytest.mark.unit
 def test_missing_artifact_name_fails_artifact_name(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Negative: renaming the wandb artifact's `_generator` suffix breaks contract 4."""
     dst = tmp_path / "wrong_artifact.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Strip every occurrence of the canonical `_generator` artifact name
     # (the cgan_cnn_2d source has it as part of f"{args.problem_id}_{args.algo}_generator").
     # We replace the literal `_generator` -> `_net_g` only inside the
@@ -583,7 +585,7 @@ def test_unsaved_dict_with_generator_key_does_not_satisfy_checkpoint(
 
 @pytest.mark.unit
 def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Positive: inline ``torch.save({"generator": ...}, ...)`` should satisfy contract 3.
 
@@ -593,7 +595,7 @@ def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
     end up persisting a dict with the ``"generator"`` key.
     """
     dst = tmp_path / "inline_save.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Rewrite the B8 block to use an inline save instead of a variable.
     text = text.replace(
         "ckpt_gen = {\n"
@@ -619,7 +621,7 @@ def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
 
 @pytest.mark.unit
 def test_seed_alias_on_wrong_artifact_does_not_satisfy_artifact_name(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Negative: a seed alias on a non-generator artifact isn't enough.
 
@@ -639,7 +641,7 @@ def test_seed_alias_on_wrong_artifact_does_not_satisfy_artifact_name(
     specific variable (or inlines a generator Artifact directly).
     """
     dst = tmp_path / "alias_on_wrong_artifact.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Strip the seed alias from the generator log_artifact call; leave
     # the discriminator's log_artifact call (still has its seed alias)
     # exactly as-is. The generator artifact is now logged WITHOUT an
@@ -662,7 +664,7 @@ def test_seed_alias_on_wrong_artifact_does_not_satisfy_artifact_name(
 
 @pytest.mark.unit
 def test_inline_log_artifact_with_inline_generator_satisfies_artifact_name(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Positive: ``wandb.log_artifact(wandb.Artifact(..._generator...), aliases=[seed_...])`` works.
 
@@ -672,7 +674,7 @@ def test_inline_log_artifact_with_inline_generator_satisfies_artifact_name(
     constructed directly inside the log_artifact call.
     """
     dst = tmp_path / "inline_log_artifact.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Replace the four-line `artifact_gen = ...` + `add_file` + `log_artifact`
     # block with a single inline `log_artifact(wandb.Artifact(...), aliases=...)`
     # call. Drop the add_file call to keep the rewrite mechanical (the test

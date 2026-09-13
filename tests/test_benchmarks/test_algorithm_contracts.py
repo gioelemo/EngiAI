@@ -505,8 +505,14 @@ def test_upstream_wins_where_it_disagrees_with_the_old_guesses() -> None:
     assert vae.effective_primary_checkpoint_key == "generator"
     assert vae.class_names[vae.primary_model_type] == "Generator3D"
 
+    # vqgan is the counter-case: upstream declares primary_state_key="transformer"
+    # and an override deliberately keeps ours at "vqgan". The two mean different
+    # things by "primary" -- theirs is which weights to LOAD, ours is which class
+    # a candidate exposes and the validator constructs, and VQGANTransformer
+    # takes no `device`. Following the declaration there was a TypeError.
     vqgan = ALGORITHM_MANIFEST["vqgan"]
-    assert vqgan.primary_model_type == "transformer"
+    assert vqgan.primary_model_type == "vqgan"
+    assert vqgan.class_names["vqgan"] == "VQGAN"
     assert vqgan.class_names["transformer"] == "VQGANTransformer"
 
 
