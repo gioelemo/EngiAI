@@ -121,7 +121,8 @@ def test_supervisor_agent_custom_model(_mock_agents):
 @pytest.mark.unit
 def test_ollama_routing_disables_reasoning_and_caps_generation(_mock_agents):
     """Local routing stays bounded instead of spending minutes thinking."""
-    agent = SupervisorAgent(model_name="ollama:qwen-test")
+    with patch.object(config, "llm_router_model", None):
+        agent = SupervisorAgent(model_name="ollama:qwen-test")
     decision = RouteDecision(agent="supervisor_response", reasoning="general")
     agent.routing_llm.invoke.return_value = decision
     messages = [{"role": "user", "content": "hello"}]
@@ -142,12 +143,26 @@ def test_ollama_routing_disables_reasoning_and_caps_generation(_mock_agents):
         "reasoning": False,
         "num_predict": 256,
     }
+    assert _mock_agents["init_chat_model"].call_args_list[1].args == (
+        "ollama:qwen-test",
+    )
+
+
+@pytest.mark.unit
+def test_supervisor_uses_dedicated_router_model(_mock_agents):
+    """The selected response model can share one lightweight router."""
+    with patch.object(config, "llm_router_model", "ollama:router"):
+        agent = SupervisorAgent(model_name="ollama:response")
+
+    assert agent.router_model_name == "ollama:router"
+    assert _mock_agents["init_chat_model"].call_args_list[1].args == ("ollama:router",)
 
 
 @pytest.mark.unit
 def test_ollama_routing_retries_missing_decision_with_reasoning(_mock_agents):
     """Qwen 9B gets one bounded fallback when direct routing is empty."""
-    agent = SupervisorAgent(model_name="ollama:qwen-test")
+    with patch.object(config, "llm_router_model", None):
+        agent = SupervisorAgent(model_name="ollama:qwen-test")
     decision = RouteDecision(agent="supervisor_response", reasoning="general")
     agent.routing_llm.invoke.side_effect = [None, decision]
     messages = [{"role": "user", "content": "hello"}]

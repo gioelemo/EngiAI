@@ -154,11 +154,24 @@ class SupervisorAgent:
 
         self.llm = init_chat_model(self.model_name, **model_kwargs)
         # Create structured LLM for routing decisions
+        self.router_model_name = config.llm_router_model or self.model_name
+        router_is_ollama = self.router_model_name.startswith("ollama:")
         routing_model = self.llm
-        if is_ollama:
+        if self.router_model_name != self.model_name or router_is_ollama:
+            routing_kwargs: dict[str, Any] = {"temperature": self.temperature}
+            if self.seed is not None:
+                routing_kwargs["seed"] = self.seed
+            if router_is_ollama:
+                routing_kwargs.update(
+                    {
+                        "num_ctx": config.ollama_num_ctx,
+                        "reasoning": False,
+                        "num_predict": 256,
+                    }
+                )
             routing_model = init_chat_model(
-                self.model_name,
-                **{**model_kwargs, "num_predict": 256},
+                self.router_model_name,
+                **routing_kwargs,
             )
         self.routing_llm = routing_model.with_structured_output(
             RouteDecision, method="function_calling"
@@ -485,7 +498,7 @@ class SupervisorAgent:
     def _invoke_routing_llm(self, messages: list) -> RouteDecision:
         """Get one routing decision without letting local thinking run away."""
         decision = self.routing_llm.invoke(messages)
-        if decision is None and self.model_name.startswith("ollama:"):
+        if decision is None and self.router_model_name.startswith("ollama:"):
             # Qwen 3.5 9B can emit no function call with thinking disabled.
             # Retry within the routing model's 256-token ceiling so this remains
             # bounded while preserving support for that otherwise capable model.

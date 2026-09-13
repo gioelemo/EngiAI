@@ -337,10 +337,13 @@ provide a comma-separated allow-list. `LLM_MODEL` remains the default:
 ```bash
 LLM_MODEL=ollama:qwen3.5:4b-mxfp8
 LLM_MODEL_OPTIONS=ollama:qwen3.5:4b-mxfp8,ollama:qwen3.5:9b-mxfp8,ollama:qwen3.8:27b-mxfp8
+LLM_ROUTER_MODEL=ollama:qwen3.5:4b-mxfp8
 ```
 
 Changing the mode in the sidebar rebuilds only that browser session's agent on
 its next message. It does not change the model selected by other users.
+`LLM_ROUTER_MODEL` can keep the small structured routing step on a fast model
+while the selected model handles the actual work and response.
 
 ### Model Parameters
 
@@ -432,6 +435,7 @@ See the [Database Setup Guide](database_setup.md) for detailed instructions on:
 |----------|---------|---------|
 | `POSTGRES_PASSWORD` | `change_me` | Consumed by `docker-compose.yml` only — no Python reads it. It sets the container's superuser password *and* is substituted into the fallback `DATABASE_URL`. Change it before deploying. |
 | `OLLAMA_NUM_CTX` | `32768` | Context window passed as `num_ctx` to Ollama-backed models. Applied only when `LLM_MODEL` starts with `ollama:`. Parsed at import time, so a non-integer value fails immediately. |
+| `LLM_ROUTER_MODEL` | selected model | Optional model used only for supervisor routing. A small local model reduces latency while the selected profile still performs the actual task. |
 
 ## VS Code Settings
 

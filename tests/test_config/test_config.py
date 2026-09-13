@@ -98,6 +98,18 @@ def test_config_parses_llm_model_options_with_default_first():
 
 
 @pytest.mark.unit
+def test_config_parses_optional_router_model():
+    """A dedicated router model is optional and whitespace-normalized."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ", {"LLM_ROUTER_MODEL": " ollama:fast "}, clear=True
+        ):
+            cfg = Config()
+
+    assert cfg.llm_router_model == "ollama:fast"
+
+
+@pytest.mark.unit
 def test_config_validation_missing_llm_keys_warns(caplog):
     """Test that config logs a warning when neither OPENAI_API_KEY nor GOOGLE_API_KEY is set."""
     with patch("config.load_dotenv"):

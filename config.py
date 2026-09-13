@@ -82,6 +82,8 @@ class Config:
         self.llm_model_options: list[str] = self._parse_model_options(
             os.getenv("LLM_MODEL_OPTIONS")
         )
+        router_model = os.getenv("LLM_ROUTER_MODEL", "").strip()
+        self.llm_router_model: str | None = router_model or None
         self.llm_temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.7"))
         self.llm_seed: int | None = self._parse_seed(os.getenv("LLM_SEED"))
 
