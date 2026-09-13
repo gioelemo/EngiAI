@@ -12,6 +12,7 @@ import streamlit as st
 
 from src.agents.cli_agent import CLIAgent
 from src.models.state import MessagesState
+from src.tools import print_confirmation
 from src.ui.canvas_sync import pull_canvas_after_turn
 from src.ui.message_processing import format_and_display_messages
 
@@ -302,3 +303,105 @@ def handle_confirmation_response(user_input: str) -> None:
             st.session_state.messages.append(
                 {"role": "assistant", "content": cancel_msg}
             )
+
+
+def _identify(args: dict) -> str:
+    """A short phrase distinguishing one pending action from another.
+
+    Deliberately only the identifying fields, not every argument: the follow-up
+    message asks the agent to reissue its own call, and restating a truncated
+    config bundle back at it would invite a paraphrase whose fingerprint no
+    longer matches the approval.
+    """
+    parts = [
+        str(args[key])
+        for key in ("stl_path", "file_path", "path", "command", "printer_uuid")
+        if args.get(key)
+    ]
+    return f" for {' on '.join(parts)}" if parts else ""
+
+
+def render_print_confirmations() -> None:
+    """Show a Confirm/Cancel card for each printer action awaiting approval.
+
+    Buttons rather than the typed "yes" the CLI flow uses. A click is something
+    only a person at the keyboard can produce; chat text is not, and the whole
+    point of the gate is that the model cannot approve its own call.
+
+    Rendered on every rerun for as long as something is pending, so the card
+    survives the turn that produced it. Confirming re-submits a short message so
+    the agent calls the tool again -- this time the gate finds a matching
+    approval, consumes it, and lets the call through.
+    """
+    pending = print_confirmation.pending_confirmations()
+    if not pending:
+        return
+
+    for token, entry in pending.items():
+        with st.container(border=True):
+            args = entry.get("args") or {}
+            # Unset optional arguments are noise in a safety decision; the
+            # server's own defaults apply either way.
+            shown = {
+                key: value
+                for key, value in args.items()
+                if value is not None and value != ""
+            }
+            if print_confirmation.starts_print(entry["tool"], args):
+                # The consequence, not the tool name, is what the person is
+                # actually deciding about. The model already gets this warning;
+                # showing it only there would tell the machine and not the human.
+                st.error(
+                    "🖨️ **This will START A PRINT on physical hardware.**\n\n"
+                    "Nothing has been sent to the printer yet."
+                )
+            else:
+                st.warning(
+                    "🖨️ **Printer action awaiting your confirmation.**\n\n"
+                    "Nothing has been sent to the printer yet."
+                )
+            # st.code, not st.markdown: every value below originates in an
+            # LLM-generated tool call. Interpolated into Markdown, a value
+            # carrying a backtick or a newline escapes its code span and can
+            # rewrite the card the user is reading to decide whether to move
+            # real hardware. st.code renders its argument literally.
+            st.code(
+                "\n".join(
+                    [f"tool: {entry['tool']}"]
+                    + [
+                        f"{key}: {print_confirmation._format_value(args[key])}"
+                        for key in sorted(shown)
+                    ]
+                ),
+                language=None,
+            )
+            omitted = len(args) - len(shown)
+            if omitted:
+                st.caption(f"{omitted} optional argument(s) left at their default.")
+            confirm_col, cancel_col = st.columns(2)
+            if confirm_col.button(
+                "✅ Confirm and run",
+                key=f"print_confirm_{token}",
+                type="primary",
+                width="stretch",
+            ):
+                print_confirmation.approve(token)
+                # Name the action. With two cards open -- especially two calls to
+                # the same tool -- a generic "I confirm" leaves the agent unable
+                # to tell which was approved, so it may retry the wrong one. The
+                # arguments themselves are not restated: the approval is
+                # fingerprinted over the exact call, so the agent has to reissue
+                # the one it already made rather than a paraphrase of it.
+                st.session_state.selected_suggestion = (
+                    f"I confirm the {entry['tool']} action"
+                    f"{_identify(args)}. Please repeat that exact tool call now, "
+                    "with exactly the same arguments as before."
+                )
+                st.rerun()
+            if cancel_col.button(
+                "✖️ Cancel",
+                key=f"print_cancel_{token}",
+                width="stretch",
+            ):
+                print_confirmation.cancel(token)
+                st.rerun()
