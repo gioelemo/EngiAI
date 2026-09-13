@@ -26,8 +26,14 @@ These must be set for the assistant to function:
 # OpenAI API Key (Required for all LLM operations)
 OPENAI_API_KEY=sk-your-openai-api-key-here
 
-# Tavily API Key (Required for web search)
-TAVILY_API_KEY=tvly-your-tavily-api-key-here
+# Web search (DuckDuckGo is keyless and is the default)
+SEARCH_PROVIDER=duckduckgo
+SEARCH_REGION=us-en
+SEARCH_TIMEOUT_SECONDS=10
+
+# Optional Tavily backend
+# SEARCH_PROVIDER=tavily
+# TAVILY_API_KEY=tvly-your-tavily-api-key-here
 
 # Google API Key (Required for all LLM operations)
 GOOGLE_API_KEY=sk-your-google-api-key-here
@@ -39,7 +45,7 @@ MMORE_RAG_URL=http://localhost:8000
 **Where to get keys:**
 - **OpenAI**: [https://platform.openai.com/api-keys](https://platform.openai.com/api-keys)
 - **Google**: [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey)
-- **Tavily**: [https://tavily.com/](https://tavily.com/)
+- **Tavily** (optional): [https://tavily.com/](https://tavily.com/)
 
 **External Services:**
 - **MMORE**: runs from the official upstream image as part of the Docker stack,
@@ -237,6 +243,9 @@ them per run; set them here only to disable a route permanently.
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `SKIP_SEARCH` | `false` | Disables web search. The `SearchAgent` is not constructed at all, and the routing prompt is told not to route to it (`SupervisorAgent._build_routing_prompt`). |
+| `SEARCH_PROVIDER` | `duckduckgo` | Web-search backend: keyless `duckduckgo`, or `tavily` with `TAVILY_API_KEY`. |
+| `SEARCH_REGION` | `us-en` | DuckDuckGo result region. |
+| `SEARCH_TIMEOUT_SECONDS` | `10` | Timeout for each DuckDuckGo request. One retry is attempted after a transient failure. |
 | `SKIP_ARXIV` | `false` | Disables the ArXiv route. Unlike `SKIP_SEARCH` the agent is still constructed; `_arxiv_node` returns an "unavailable" message and the routing prompt redirects paper lookups to RAG (`SupervisorAgent._arxiv_node`). |
 | `SKIP_MCP` | `false` | Master switch over **both** MCP integrations — the Prusa printer and the whiteboard canvas. `true` disables the canvas regardless of `SKIP_CANVAS`, which is what keeps the eval harness and CI unchanged. Note `docker-compose.yml` sets this to `false` for the chatbot regardless of `.env`. |
 | `SKIP_CANVAS` | `false` | Disables the whiteboard agent on its own, leaving the printer integration alone. `.env.example` ships `True`, since a fresh checkout has no canvas server running. |

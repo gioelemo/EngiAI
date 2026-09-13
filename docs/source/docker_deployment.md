@@ -6,7 +6,7 @@ This guide explains how to deploy the EngiAI chatbot using Docker on Windows Ser
 
 - Docker installed on your system
 - Docker Compose (optional, but recommended)
-- API keys for OpenAI and Tavily and Google
+- Credentials for the selected LLM provider, or a local Ollama model
 
 ### External Services
 
@@ -40,10 +40,10 @@ These services run as separate containers/processes and the EngiAI connects to t
    cp .env.example .env
    ```
 
-2. **Edit the `.env` file** and add your API keys:
+2. **Edit the `.env` file** and configure the LLM and search providers:
    ```bash
    OPENAI_API_KEY=your_actual_openai_key
-   TAVILY_API_KEY=your_actual_tavily_key
+   SEARCH_PROVIDER=duckduckgo
    ```
 
 3. **Build and run with Docker Compose**:
@@ -83,7 +83,7 @@ These services run as separate containers/processes and the EngiAI connects to t
      --name engiai \
      -p 8501:8501 \
      -e OPENAI_API_KEY=your_openai_key \
-     -e TAVILY_API_KEY=your_tavily_key \
+     -e SEARCH_PROVIDER=duckduckgo \
      -v $(pwd)/data:/app/data \
      engiai-chatbot
    ```
@@ -157,10 +157,10 @@ If you build the image on your local machine and want to deploy on Windows Serve
 
 ## Environment Variables
 
-### Required Variables
-- `OPENAI_API_KEY`: Your OpenAI API key
-- `GOOGLE_API_KEY`: Your Google API key
-- `TAVILY_API_KEY`: Your Tavily API key
+### Provider Variables
+- `OPENAI_API_KEY` or `GOOGLE_API_KEY`: Credential for the selected remote LLM
+- `SEARCH_PROVIDER`: `duckduckgo` by default; set to `tavily` only when desired
+- `TAVILY_API_KEY`: Required only when `SEARCH_PROVIDER=tavily`
 
 ### Important Variables
 - `SKIP_MCP`: Skip Prusa MCP server initialization (default: `false` in Docker)

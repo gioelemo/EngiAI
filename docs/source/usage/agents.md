@@ -105,7 +105,8 @@ See the [HPC Integration Guide](hpc.md) for setup details.
 
 ### Search Agent
 
-Performs web searches for technical information using Tavily API.
+Performs web searches for technical information using keyless DuckDuckGo by
+default. Tavily can be selected explicitly for deployments that provide a key.
 
 **Example queries:**
 ```

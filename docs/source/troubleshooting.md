@@ -224,9 +224,11 @@ cat .env | grep API_KEY
 
 **Symptom**: Search tool fails
 
-**Check Tavily API key**:
-- Verify key in `.env` file
-- Test at https://tavily.com/
+**Check the selected search provider**:
+- The default `SEARCH_PROVIDER=duckduckgo` requires internet access but no key.
+- DuckDuckGo may occasionally rate-limit automated requests; EngiAI retries once
+  and returns a recoverable error rather than ending the conversation.
+- For Tavily, verify `SEARCH_PROVIDER=tavily` and `TAVILY_API_KEY` in `.env`.
 
 ### Database Errors
 

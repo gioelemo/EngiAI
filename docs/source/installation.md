@@ -48,13 +48,13 @@ cd EngiAI
 
 ```bash
 cp .env.example .env
-# Edit .env with your API keys
+# Edit .env with your LLM provider configuration
 ```
 
 Required configuration:
 - **OpenAI API Key**: Get from [OpenAI Platform](https://platform.openai.com/api-keys)
 - **Google API Key**: Get from [Google AI Studio](https://aistudio.google.com/apikey)
-- **Tavily API Key**: Get from [Tavily](https://tavily.com/)
+- **Web search**: DuckDuckGo is enabled by default without an API key. Tavily is optional.
 - **MMORE_RAG_URL**: URL to MMORE service (default: `http://localhost:8000`)
 
 Optional (for Prusa 3D printer integration):

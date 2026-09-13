@@ -160,7 +160,7 @@ class SupervisorAgent:
         )
         skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
         self.search_agent: SearchAgent | None = None
-        if not skip_search and config.tavily_api_key:
+        if not skip_search and config.search_available:
             self.search_agent = SearchAgent(
                 model_name=self.model_name,
                 temperature=self.temperature,
@@ -168,9 +168,10 @@ class SupervisorAgent:
             )
         else:
             logger.info(
-                "SearchAgent disabled (SKIP_SEARCH=%s, Tavily configured=%s)",
+                "SearchAgent disabled (SKIP_SEARCH=%s, provider=%s, available=%s)",
                 skip_search,
-                bool(config.tavily_api_key),
+                config.search_provider,
+                config.search_available,
             )
         # Initialize RAG agent with MMORE
         self.rag_agent = RAGAgent(

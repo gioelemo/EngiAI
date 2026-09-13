@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 MIN_TEMPERATURE = 0.0
 MAX_TEMPERATURE = 2.0
 MIN_SEED = 0
+SUPPORTED_SEARCH_PROVIDERS = {"duckduckgo", "tavily"}
 
 # HTTP status codes
 HTTP_OK = 200
@@ -65,6 +66,16 @@ class Config:
         self.openai_api_key: str = os.getenv("OPENAI_API_KEY") or ""
         self.tavily_api_key: str = os.getenv("TAVILY_API_KEY") or ""
         self.google_api_key: str = os.getenv("GOOGLE_API_KEY") or ""
+
+        # Web search defaults to DuckDuckGo so a deployment does not require
+        # paid search credits. Tavily remains available as an explicit opt-in.
+        self.search_provider: str = (
+            os.getenv("SEARCH_PROVIDER", "duckduckgo").strip().lower()
+        )
+        self.search_region: str = os.getenv("SEARCH_REGION", "us-en").strip() or "us-en"
+        self.search_timeout_seconds: int = int(
+            os.getenv("SEARCH_TIMEOUT_SECONDS", "10")
+        )
 
         # Model configuration
         self.llm_model: str = os.getenv("LLM_MODEL", "openai:gpt-4.1")
@@ -163,6 +174,15 @@ class Config:
 
     def _validate_config(self) -> None:
         """Validate that all required configuration is present."""
+        if self.search_provider not in SUPPORTED_SEARCH_PROVIDERS:
+            supported = ", ".join(sorted(SUPPORTED_SEARCH_PROVIDERS))
+            raise ValueError(
+                f"SEARCH_PROVIDER must be one of: {supported}; "
+                f"got '{self.search_provider}'"
+            )
+        if self.search_timeout_seconds <= 0:
+            raise ValueError("SEARCH_TIMEOUT_SECONDS must be a positive integer")
+
         # Only warn about missing LLM keys for providers that actually need one.
         # Providers like Ollama run locally and don't require an API key.
         provider = (
@@ -181,10 +201,20 @@ class Config:
             )
 
         skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
-        if not self.tavily_api_key and not skip_search:
+        if (
+            self.search_provider == "tavily"
+            and not self.tavily_api_key
+            and not skip_search
+        ):
             logger.warning(
-                "TAVILY_API_KEY is not set. Web search functionality will be unavailable."
+                "SEARCH_PROVIDER is set to Tavily, but TAVILY_API_KEY is not set. "
+                "Web search functionality will be unavailable."
             )
+
+    @property
+    def search_available(self) -> bool:
+        """Whether the configured web-search provider can be used."""
+        return self.search_provider == "duckduckgo" or bool(self.tavily_api_key)
 
     def _set_env_vars(self) -> None:
         """Set environment variables for compatibility with existing code."""

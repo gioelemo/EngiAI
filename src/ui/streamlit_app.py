@@ -1295,6 +1295,9 @@ def _format_usage_text(usage: int, limit: int, percentage: float) -> str:
 
 def render_tavily_usage_widget() -> None:
     """Render a compact Tavily API usage widget in the sidebar."""
+    if config.search_provider != "tavily":
+        return
+
     try:
         # Fetch usage data (with caching to avoid too many requests)
         cache_key = "tavily_usage_cache"
@@ -1578,7 +1581,7 @@ def render_sidebar() -> None:
         "Don't share personal data. Limit use - API key usage applies.", icon="⚠️"
     )
 
-    # Tavily API usage widget
+    # Paid-provider usage is shown only when Tavily is explicitly selected.
     render_tavily_usage_widget()
 
     # Current model display
@@ -1808,12 +1811,16 @@ def main() -> None:
             icon="⚠️",
         )
 
-    # Warn if Tavily key is missing or a placeholder, unless search is
-    # intentionally disabled.
+    # Warn only when Tavily was explicitly selected without a usable key.
     _skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
-    if not is_api_key_configured(config.tavily_api_key) and not _skip_search:
+    if (
+        config.search_provider == "tavily"
+        and not is_api_key_configured(config.tavily_api_key)
+        and not _skip_search
+    ):
         st.warning(
-            "**`TAVILY_API_KEY` is not set.** Web search functionality will be unavailable.",
+            "**`SEARCH_PROVIDER=tavily`, but `TAVILY_API_KEY` is not set.** "
+            "Web search functionality will be unavailable.",
             icon="⚠️",
         )
 

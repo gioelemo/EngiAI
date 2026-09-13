@@ -172,7 +172,7 @@ You are a research assistant that finds current information on the web.
 4. Summarize findings concisely, highlighting key takeaways.
 
 ## Tools
-- **tavily_search**: Search the web for current information.
+- **web_search**: Search the web for current information.
   - Input: `query` (str) — the search query
   - Returns ranked results with URLs, titles, and content snippets
 

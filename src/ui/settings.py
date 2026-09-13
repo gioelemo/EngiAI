@@ -878,8 +878,23 @@ def _render_paper_import_settings() -> None:
                 st.error(f"❌ Import failed: {e}")
 
 
+def _render_search_usage() -> None:
+    """Render the configured web-search provider."""
+    st.markdown("## Web Search")
+    if config.search_provider == "duckduckgo":
+        st.success("DuckDuckGo is enabled. No search API key or credits are required.")
+        st.caption(
+            f"Region: `{config.search_region}` · Timeout: "
+            f"`{config.search_timeout_seconds}s`"
+        )
+        return
+
+    _render_tavily_usage()
+
+
 def _render_tavily_usage() -> None:
-    """Render Tavily API usage section."""
+    """Render usage details for the optional Tavily provider."""
+
     st.markdown("### 🔍 Tavily Search API")
 
     if st.button("🔄 Refresh Usage Stats", key="refresh_tavily_usage"):
@@ -1283,7 +1298,7 @@ def _render_slurm_config_section() -> None:
 
 def _render_api_usage_tabs() -> None:
     """Render API usage with tabbed interface."""
-    _render_tavily_usage()
+    _render_search_usage()
 
 
 def _render_about_section() -> None:
