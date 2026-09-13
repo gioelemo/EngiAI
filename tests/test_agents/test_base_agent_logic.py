@@ -105,6 +105,24 @@ def test_llm_call_repairs_web_fetch_alias_for_search_agents():
     }
 
 
+@pytest.mark.unit
+def test_ollama_empty_response_retries_without_reasoning():
+    """Thinking-only Ollama responses get one direct-answer retry."""
+    agent = make_cli_agent()
+    agent.model_name = "ollama:qwen-test"
+    agent.llm_with_tools.invoke.side_effect = [
+        AIMessage(content=""),
+        AIMessage(content="Connection succeeded."),
+    ]
+    messages = [HumanMessage(content="Test the connection")]
+
+    response = agent._invoke_llm_with_tools(messages)
+
+    assert response.content == "Connection succeeded."
+    assert agent.llm_with_tools.invoke.call_count == 2
+    agent.llm_with_tools.invoke.assert_any_call(messages, reasoning=False)
+
+
 # --- _should_continue ---
 
 

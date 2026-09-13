@@ -159,7 +159,7 @@ def _run_case(model: str, case: Case) -> Result:
 
     started = time.perf_counter()
     try:
-        reply = agent.llm_with_tools.invoke(messages)
+        reply = agent._invoke_llm_with_tools(messages)
     except Exception as exc:
         return Result(
             model=model,
@@ -217,7 +217,7 @@ def _run_case(model: str, case: Case) -> Result:
     )
     roundtrip_started = time.perf_counter()
     try:
-        followup = agent.llm_with_tools.invoke([*messages, reply, tool_message])
+        followup = agent._invoke_llm_with_tools([*messages, reply, tool_message])
     except Exception as exc:
         return Result(
             model=model,
@@ -275,7 +275,7 @@ def _run_error_recovery(model: str) -> Result:
 
     started = time.perf_counter()
     try:
-        reply = agent.llm_with_tools.invoke(messages)
+        reply = agent._invoke_llm_with_tools(messages)
     except Exception as exc:
         return Result(
             model=model,
