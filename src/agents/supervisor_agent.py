@@ -484,7 +484,18 @@ class SupervisorAgent:
 
     def _invoke_routing_llm(self, messages: list) -> RouteDecision:
         """Get one routing decision without letting local thinking run away."""
-        return cast(RouteDecision, self.routing_llm.invoke(messages))
+        decision = self.routing_llm.invoke(messages)
+        if decision is None and self.model_name.startswith("ollama:"):
+            # Qwen 3.5 9B can emit no function call with thinking disabled.
+            # Retry within the routing model's 256-token ceiling so this remains
+            # bounded while preserving support for that otherwise capable model.
+            logger.warning(
+                "Ollama router returned no structured decision; retrying with reasoning"
+            )
+            decision = self.routing_llm.invoke(messages, reasoning=True)
+        if not isinstance(decision, RouteDecision):
+            raise TypeError("Routing model returned no structured decision")
+        return decision
 
     def _engineering_node(self, state: SupervisorState):
         """Delegate to engineering agent."""

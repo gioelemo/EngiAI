@@ -10,7 +10,7 @@ Tests cover:
 - Integration workflows
 """
 
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -142,6 +142,23 @@ def test_ollama_routing_disables_reasoning_and_caps_generation(_mock_agents):
         "reasoning": False,
         "num_predict": 256,
     }
+
+
+@pytest.mark.unit
+def test_ollama_routing_retries_missing_decision_with_reasoning(_mock_agents):
+    """Qwen 9B gets one bounded fallback when direct routing is empty."""
+    agent = SupervisorAgent(model_name="ollama:qwen-test")
+    decision = RouteDecision(agent="supervisor_response", reasoning="general")
+    agent.routing_llm.invoke.side_effect = [None, decision]
+    messages = [{"role": "user", "content": "hello"}]
+
+    result = agent._invoke_routing_llm(messages)
+
+    assert result is decision
+    assert agent.routing_llm.invoke.call_args_list == [
+        call(messages),
+        call(messages, reasoning=True),
+    ]
 
 
 @pytest.mark.unit
