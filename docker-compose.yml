@@ -203,6 +203,7 @@ services:
       - SKIP_CANVAS=false  # Enable the whiteboard canvas agent
       - CANVAS_MCP_URL=http://excalidraw-mcp-server:8766  # Connect to canvas MCP server
       - MMORE_RAG_URL=http://mmore-rag-service:8000  # Connect to mmore RAG service
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}  # Reach host-native Ollama from Docker
       - DATABASE_URL=${DATABASE_URL:-postgresql://engiai_user:${POSTGRES_PASSWORD:-change_me}@postgres:5432/engineer_assistant}
       - SSH_AUTH_SOCK=/ssh-agent
       - PAPERS_SOURCE_DIR=/app/papers  # Container path (different from host)
