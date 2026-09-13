@@ -5,6 +5,8 @@ Covers edge cases and error paths in _tool_node, _should_continue,
 and _clarification_response that are not exercised by other test files.
 """
 
+from unittest.mock import Mock
+
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
@@ -62,6 +64,45 @@ def test_tool_node_non_ai_last_message_returns_empty():
     }
     result = agent._tool_node(state)
     assert result == {"messages": []}
+
+
+@pytest.mark.unit
+def test_llm_call_repairs_web_fetch_alias_for_search_agents():
+    """Local models may call web_fetch despite only web_search being bound."""
+    agent = make_cli_agent()
+
+    @tool
+    def web_search(query: str) -> str:  # noqa: ARG001
+        """Search the web."""
+        return "result"
+
+    agent.tools = [web_search]
+    agent.tools_by_name = {"web_search": web_search}
+    response = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "tc1",
+                "name": "web_fetch",
+                "args": {
+                    "url": "https://example.com/page",
+                    "prompt": "find the current value",
+                },
+            }
+        ],
+    )
+    agent.llm_with_tools = Mock()
+    agent.llm_with_tools.invoke.return_value = response
+
+    result = agent._llm_call(
+        {"messages": [HumanMessage(content="look this up")], "llm_calls": 0}
+    )
+
+    repaired = result["messages"][0].tool_calls[0]
+    assert repaired["name"] == "web_search"
+    assert repaired["args"] == {
+        "query": "find the current value https://example.com/page"
+    }
 
 
 # --- _should_continue ---

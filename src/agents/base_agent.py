@@ -123,6 +123,32 @@ class BaseAgent(ABC):
 
         response = self.llm_with_tools.invoke(messages)
 
+        # Some locally served agent models have learned the common ``web_fetch``
+        # tool name even when only EngiAI's ``web_search`` tool is bound. Repair
+        # that narrow alias before it reaches the graph. Searching for the URL
+        # plus the model's extraction prompt provides useful page snippets while
+        # preserving the keyless search tool's existing network safeguards.
+        if (
+            isinstance(response, AIMessage)
+            and response.tool_calls
+            and "web_search" in self.tools_by_name
+        ):
+            for tool_call in response.tool_calls:
+                if tool_call.get("name") != "web_fetch":
+                    continue
+                args = tool_call.get("args", {})
+                query_parts = [
+                    str(args.get(key, "")).strip()
+                    for key in ("prompt", "query", "url")
+                    if str(args.get(key, "")).strip()
+                ]
+                tool_call["name"] = "web_search"
+                tool_call["args"] = {"query": " ".join(query_parts)}
+                logger.warning(
+                    "%s: repaired hallucinated web_fetch call to web_search",
+                    self.__class__.__name__,
+                )
+
         # Guard: Gemini (and potentially other models) hallucinate tool calls
         # even when bind_tools([]) was used.  Strip them so they never enter
         # the message history or get counted by scorers.
