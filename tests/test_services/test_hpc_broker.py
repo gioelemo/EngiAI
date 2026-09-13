@@ -1,11 +1,12 @@
 """Unit tests for the native Euler broker policy and structured operations."""
 
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
 
-from services.hpc_broker import (
+from hpc_broker import (
     BrokerConfig,
     BrokerError,
     HPCBroker,
@@ -135,7 +136,8 @@ def test_submit_validates_uploads_and_audits(broker: HPCBroker):
     )
     assert job_id == "12345"
     assert resources["gpus"] == 1
-    broker.runner.upload.assert_called_once()
+    runner = cast(Any, broker.runner)
+    runner.upload.assert_called_once()
     audit = broker.config.audit_log.read_text(encoding="utf-8")
     assert '"operation":"submit_job"' in audit
     assert '"job_id":"12345"' in audit
@@ -143,7 +145,8 @@ def test_submit_validates_uploads_and_audits(broker: HPCBroker):
 
 @pytest.mark.unit
 def test_submit_enforces_active_job_limit(broker: HPCBroker):
-    broker.runner.run.side_effect = ["1\n2\n3\n4"]
+    runner = cast(Any, broker.runner)
+    runner.run.side_effect = ["1\n2\n3\n4"]
     with pytest.raises(BrokerError, match="already has 4 active jobs"):
         broker.submit("job.slurm", "~/slurm_jobs", _script("--time=00:10:00"))
-    broker.runner.upload.assert_not_called()
+    runner.upload.assert_not_called()
