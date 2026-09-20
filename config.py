@@ -3,6 +3,7 @@ Configuration module inspired from https://github.com/SoheylM/agentic-eng-design
 Handles loading of environment variables and configuration settings.
 """
 
+import json
 import logging
 import os
 from typing import Any
@@ -82,8 +83,14 @@ class Config:
         self.llm_model_options: list[str] = self._parse_model_options(
             os.getenv("LLM_MODEL_OPTIONS")
         )
+        self.llm_model_labels: dict[str, str] = self._parse_model_labels(
+            os.getenv("LLM_MODEL_LABELS")
+        )
         router_model = os.getenv("LLM_ROUTER_MODEL", "").strip()
         self.llm_router_model: str | None = router_model or None
+        self.llm_router_temperature: float = float(
+            os.getenv("LLM_ROUTER_TEMPERATURE", "0.1")
+        )
         self.llm_temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.7"))
         self.llm_seed: int | None = self._parse_seed(os.getenv("LLM_SEED"))
 
@@ -97,6 +104,12 @@ class Config:
             raise ValueError(
                 f"LLM_TEMPERATURE must be between {MIN_TEMPERATURE} and {MAX_TEMPERATURE}, "
                 f"got {self.llm_temperature}"
+            )
+        if not MIN_TEMPERATURE <= self.llm_router_temperature <= MAX_TEMPERATURE:
+            raise ValueError(
+                "LLM_ROUTER_TEMPERATURE must be between "
+                f"{MIN_TEMPERATURE} and {MAX_TEMPERATURE}, "
+                f"got {self.llm_router_temperature}"
             )
 
         # Validate seed if provided
@@ -183,6 +196,26 @@ class Config:
             model.strip() for model in (options_str or "").split(",") if model.strip()
         ]
         return list(dict.fromkeys([self.llm_model, *configured]))
+
+    def _parse_model_labels(self, labels_str: str | None) -> dict[str, str]:
+        """Parse optional user-facing model labels from a JSON object."""
+        if not labels_str or not labels_str.strip():
+            return {}
+        try:
+            labels = json.loads(labels_str)
+        except json.JSONDecodeError as exc:
+            raise ValueError("LLM_MODEL_LABELS must be a JSON object") from exc
+        if not isinstance(labels, dict) or not all(
+            isinstance(model, str)
+            and bool(model.strip())
+            and isinstance(label, str)
+            and bool(label.strip())
+            for model, label in labels.items()
+        ):
+            raise ValueError(
+                "LLM_MODEL_LABELS must map non-empty model names to non-empty labels"
+            )
+        return {model.strip(): label.strip() for model, label in labels.items()}
 
     def _validate_config(self) -> None:
         """Validate that all required configuration is present."""

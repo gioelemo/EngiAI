@@ -23,7 +23,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))
@@ -152,7 +158,7 @@ def _text_or_calls(message: AIMessage, valid_tools: set[str]) -> bool:
 
 def _run_case(model: str, case: Case) -> Result:
     agent = _build_agent(case.agent_type, model)
-    messages = [
+    messages: list[AnyMessage] = [
         SystemMessage(content=agent._get_system_prompt()),
         HumanMessage(content=case.prompt),
     ]
@@ -247,7 +253,7 @@ def _run_case(model: str, case: Case) -> Result:
 def _run_error_recovery(model: str) -> Result:
     agent = SearchAgent(model_name=model, temperature=0)
     call_id = "synthetic-search-failure"
-    messages = [
+    messages: list[AnyMessage] = [
         SystemMessage(content=agent._get_system_prompt()),
         HumanMessage(content="Search the web for ETH Zurich engineering design."),
         AIMessage(

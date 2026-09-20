@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from config import config
 from src.ui.chat_management import (
     chat_is_listable,
     create_new_chat,
@@ -552,12 +553,16 @@ def test_ensure_agent_rebuilds_for_selected_model():
 
 
 @pytest.mark.unit
-def test_model_option_label_uses_lab_profiles_and_safe_fallback():
-    """Known deployment profiles are concise; arbitrary models remain readable."""
-    assert model_option_label("ollama:qwen3.5:4b-mxfp8") == "Fast 4B"
-    assert model_option_label("ollama:qwen3.5:9b-mxfp8") == "Balanced 9B"
-    assert model_option_label("ollama:qwen3.8:27b-mxfp8") == "Complex 27B"
-    assert model_option_label("openai:gpt-4.1") == "gpt-4.1"
+def test_model_option_label_uses_configured_profiles_and_safe_fallback():
+    """Deployment labels are configurable; arbitrary models remain readable."""
+    labels = {
+        "ollama:qwen3.5:4b-mxfp8": "Fast 4B",
+        "ollama:qwen3.5:9b-mxfp8": "Balanced 9B",
+    }
+    with patch.object(config, "llm_model_labels", labels):
+        assert model_option_label("ollama:qwen3.5:4b-mxfp8") == "Fast 4B"
+        assert model_option_label("ollama:qwen3.5:9b-mxfp8") == "Balanced 9B"
+        assert model_option_label("openai:gpt-4.1") == "gpt-4.1"
 
 
 @pytest.mark.unit

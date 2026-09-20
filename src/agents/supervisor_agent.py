@@ -158,7 +158,9 @@ class SupervisorAgent:
         router_is_ollama = self.router_model_name.startswith("ollama:")
         routing_model = self.llm
         if self.router_model_name != self.model_name or router_is_ollama:
-            routing_kwargs: dict[str, Any] = {"temperature": self.temperature}
+            routing_kwargs: dict[str, Any] = {
+                "temperature": config.llm_router_temperature
+            }
             if self.seed is not None:
                 routing_kwargs["seed"] = self.seed
             if router_is_ollama:
@@ -496,19 +498,28 @@ class SupervisorAgent:
         return {"messages": [message], "next": "FINISH"}
 
     def _invoke_routing_llm(self, messages: list) -> RouteDecision:
-        """Get one routing decision without letting local thinking run away."""
-        decision = self.routing_llm.invoke(messages)
-        if decision is None and self.router_model_name.startswith("ollama:"):
-            # Qwen 3.5 9B can emit no function call with thinking disabled.
-            # Retry within the routing model's 256-token ceiling so this remains
-            # bounded while preserving support for that otherwise capable model.
-            logger.warning(
-                "Ollama router returned no structured decision; retrying with reasoning"
-            )
-            decision = self.routing_llm.invoke(messages, reasoning=True)
-        if not isinstance(decision, RouteDecision):
-            raise TypeError("Routing model returned no structured decision")
-        return decision
+        """Return a bounded routing decision and never crash the user chat."""
+        for attempt in range(2):
+            try:
+                decision = self.routing_llm.invoke(messages)
+            except Exception as exc:
+                logger.warning(
+                    "Routing attempt %d failed with %s",
+                    attempt + 1,
+                    type(exc).__name__,
+                )
+                continue
+            if isinstance(decision, RouteDecision):
+                return decision
+            logger.warning("Routing attempt %d returned no decision", attempt + 1)
+
+        logger.error(
+            "Routing unavailable; falling back to a direct supervisor response"
+        )
+        return RouteDecision(
+            agent="supervisor_response",
+            reasoning="The structured router was unavailable; respond safely.",
+        )
 
     def _engineering_node(self, state: SupervisorState):
         """Delegate to engineering agent."""

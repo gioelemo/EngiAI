@@ -321,7 +321,6 @@ class SlurmPolicy:
             "job-name",
             "mail-type",
             "mail-user",
-            "mem",
             "mem-per-cpu",
             "ntasks",
             "output",
@@ -381,11 +380,11 @@ class SlurmPolicy:
                 f"SLURM request uses {gpus} GPUs; broker limit is {self.limits.max_gpus}"
             )
 
-        memory_gb = 0.0
-        if "mem" in directives:
-            memory_gb = _parse_memory_gb(directives["mem"])
-        elif "mem-per-cpu" in directives:
-            memory_gb = _parse_memory_gb(directives["mem-per-cpu"]) * total_cpus
+        memory_gb = (
+            _parse_memory_gb(directives["mem-per-cpu"]) * total_cpus
+            if "mem-per-cpu" in directives
+            else 0.0
+        )
         if memory_gb > self.limits.max_memory_gb:
             raise BrokerError(
                 f"SLURM request uses {memory_gb:g} GB; broker limit is {self.limits.max_memory_gb:g} GB"
@@ -640,6 +639,18 @@ class HPCBroker:
         output = self.runner.run('squeue -h -u "$USER" -o "%A"')
         return len({line.strip() for line in output.splitlines() if line.strip()})
 
+    def _remove_rejected_submission(self, remote_path: str) -> None:
+        """Best-effort cleanup without hiding the original submission failure."""
+        try:
+            self.remove_file(remote_path)
+        except Exception as cleanup_error:
+            logger.exception("Could not remove a rejected SLURM script")
+            self.audit(
+                "submit_cleanup_failed",
+                remote_path=remote_path,
+                error=type(cleanup_error).__name__,
+            )
+
     def submit(
         self, filename: str, remote_dir: str, content: bytes
     ) -> tuple[str, dict[str, float | int]]:
@@ -665,15 +676,20 @@ class HPCBroker:
                     HTTPStatus.TOO_MANY_REQUESTS,
                 )
             self.upload(remote_path, content)
-            output = self.runner.run(
-                f"cd {_shell_path(remote_dir)} && sbatch -- {shlex.quote(filename)}"
-            )
-        match = re.search(r"Submitted batch job (\d+)", output)
-        if not match:
-            raise BrokerError(
-                f"Could not parse job id from sbatch output: {output}",
-                HTTPStatus.BAD_GATEWAY,
-            )
+            try:
+                output = self.runner.run(
+                    f"cd {_shell_path(remote_dir)} && sbatch -- {shlex.quote(filename)}"
+                )
+            except Exception:
+                self._remove_rejected_submission(remote_path)
+                raise
+            match = re.search(r"Submitted batch job (\d+)", output)
+            if not match:
+                self._remove_rejected_submission(remote_path)
+                raise BrokerError(
+                    f"Could not parse job id from sbatch output: {output}",
+                    HTTPStatus.BAD_GATEWAY,
+                )
         job_id = match.group(1)
         self.audit(
             "submit_job", job_id=job_id, remote_path=remote_path, resources=resources
@@ -888,6 +904,14 @@ class BrokerRequestHandler(BaseHTTPRequestHandler):
         try:
             status, data = self._dispatch()
         except BrokerError as exc:
+            self.server.broker.audit(
+                "request_rejected",
+                client=self.client_address[0],
+                method=self.command,
+                path=urlparse(self.path).path[:512],
+                status=int(exc.status),
+                reason=str(exc)[:1000],
+            )
             self._send(int(exc.status), {"error": str(exc)})
         except Exception as exc:  # pragma: no cover - last-resort service guard
             logger.exception("Unhandled broker request failure")

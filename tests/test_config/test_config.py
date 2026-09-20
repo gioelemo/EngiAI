@@ -53,8 +53,12 @@ def test_config_has_required_attributes():
     assert hasattr(config, "search_provider")
     assert hasattr(config, "search_available")
     assert hasattr(config, "llm_model")
+    assert hasattr(config, "llm_model_labels")
+    assert hasattr(config, "llm_router_temperature")
     assert hasattr(config, "llm_temperature")
     assert isinstance(config.llm_model, str)
+    assert isinstance(config.llm_model_labels, dict)
+    assert isinstance(config.llm_router_temperature, float)
     assert isinstance(config.llm_temperature, float)
 
 
@@ -71,6 +75,8 @@ def test_config_llm_defaults():
     # Temperature should be a float
     assert isinstance(config.llm_temperature, float)
     assert 0.0 <= config.llm_temperature <= 2.0
+    assert isinstance(config.llm_router_temperature, float)
+    assert 0.0 <= config.llm_router_temperature <= 2.0
 
     # HPC host should have a default
     assert isinstance(config.hpc_host_alias, str)
@@ -107,6 +113,44 @@ def test_config_parses_optional_router_model():
             cfg = Config()
 
     assert cfg.llm_router_model == "ollama:fast"
+
+
+@pytest.mark.unit
+def test_config_parses_model_labels_and_router_temperature():
+    """Deployment labels and routing temperature are configurable."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ",
+            {
+                "LLM_MODEL_LABELS": '{"ollama:fast":"Fast", "openai:gpt":"Cloud"}',
+                "LLM_ROUTER_TEMPERATURE": "0.2",
+            },
+            clear=True,
+        ):
+            cfg = Config()
+
+    assert cfg.llm_model_labels == {
+        "ollama:fast": "Fast",
+        "openai:gpt": "Cloud",
+    }
+    assert cfg.llm_router_temperature == 0.2
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "environment,message",
+    [
+        ({"LLM_MODEL_LABELS": "[]"}, "LLM_MODEL_LABELS"),
+        ({"LLM_MODEL_LABELS": '{"ollama:fast":""}'}, "LLM_MODEL_LABELS"),
+        ({"LLM_ROUTER_TEMPERATURE": "2.1"}, "LLM_ROUTER_TEMPERATURE"),
+    ],
+)
+def test_config_rejects_invalid_model_ui_settings(environment, message):
+    """Invalid deployment UI settings fail clearly during startup."""
+    with patch("config.load_dotenv"):
+        with patch.dict("os.environ", environment, clear=True):
+            with pytest.raises(ValueError, match=message):
+                Config()
 
 
 @pytest.mark.unit

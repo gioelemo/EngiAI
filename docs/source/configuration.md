@@ -75,6 +75,10 @@ These enhance functionality but aren't required:
 ```bash
 # LLM Configuration
 LLM_MODEL=openai:gpt-4.1  # Default model
+LLM_MODEL_OPTIONS=openai:gpt-4.1,ollama:qwen3.5:9b-mxfp8
+LLM_MODEL_LABELS={"openai:gpt-4.1":"Cloud","ollama:qwen3.5:9b-mxfp8":"Local 9B"}
+LLM_ROUTER_MODEL=ollama:qwen3.5:4b-mxfp8
+LLM_ROUTER_TEMPERATURE=0.1
 LLM_TEMPERATURE=0.7       # Temperature for responses (0.0-2.0)
 
 # HPC Cluster Configuration
@@ -435,7 +439,10 @@ See the [Database Setup Guide](database_setup.md) for detailed instructions on:
 |----------|---------|---------|
 | `POSTGRES_PASSWORD` | `change_me` | Consumed by `docker-compose.yml` only — no Python reads it. It sets the container's superuser password *and* is substituted into the fallback `DATABASE_URL`. Change it before deploying. |
 | `OLLAMA_NUM_CTX` | `32768` | Context window passed as `num_ctx` to Ollama-backed models. Applied only when `LLM_MODEL` starts with `ollama:`. Parsed at import time, so a non-integer value fails immediately. |
+| `LLM_MODEL_OPTIONS` | selected model | Comma-separated allow-list shown in the per-session model selector. The default model is inserted automatically if omitted. |
+| `LLM_MODEL_LABELS` | `{}` | Optional JSON object mapping model identifiers to friendly selector labels. Unknown models fall back to their identifier. |
 | `LLM_ROUTER_MODEL` | selected model | Optional model used only for supervisor routing. A small local model reduces latency while the selected profile still performs the actual task. |
+| `LLM_ROUTER_TEMPERATURE` | `0.1` | Temperature used only for structured supervisor routing. Kept separate from response creativity because some small local models fail to emit structured output at exactly zero. |
 
 ## VS Code Settings
 

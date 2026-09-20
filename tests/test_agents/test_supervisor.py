@@ -121,7 +121,10 @@ def test_supervisor_agent_custom_model(_mock_agents):
 @pytest.mark.unit
 def test_ollama_routing_disables_reasoning_and_caps_generation(_mock_agents):
     """Local routing stays bounded instead of spending minutes thinking."""
-    with patch.object(config, "llm_router_model", None):
+    with (
+        patch.object(config, "llm_router_model", None),
+        patch.object(config, "llm_seed", None),
+    ):
         agent = SupervisorAgent(model_name="ollama:qwen-test")
     decision = RouteDecision(agent="supervisor_response", reasoning="general")
     agent.routing_llm.invoke.return_value = decision
@@ -138,7 +141,7 @@ def test_ollama_routing_disables_reasoning_and_caps_generation(_mock_agents):
         "num_predict": 1024,
     }
     assert _mock_agents["init_chat_model"].call_args_list[1].kwargs == {
-        "temperature": agent.temperature,
+        "temperature": config.llm_router_temperature,
         "num_ctx": config.ollama_num_ctx,
         "reasoning": False,
         "num_predict": 256,
@@ -159,8 +162,8 @@ def test_supervisor_uses_dedicated_router_model(_mock_agents):
 
 
 @pytest.mark.unit
-def test_ollama_routing_retries_missing_decision_with_reasoning(_mock_agents):
-    """Qwen 9B gets one bounded fallback when direct routing is empty."""
+def test_ollama_routing_retries_missing_decision_without_changing_mode(_mock_agents):
+    """An empty local route gets one identical bounded retry."""
     with patch.object(config, "llm_router_model", None):
         agent = SupervisorAgent(model_name="ollama:qwen-test")
     decision = RouteDecision(agent="supervisor_response", reasoning="general")
@@ -172,8 +175,25 @@ def test_ollama_routing_retries_missing_decision_with_reasoning(_mock_agents):
     assert result is decision
     assert agent.routing_llm.invoke.call_args_list == [
         call(messages),
-        call(messages, reasoning=True),
+        call(messages),
     ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("side_effect", [[None, None], [RuntimeError("bad route")] * 2])
+def test_routing_failures_fall_back_to_safe_supervisor_response(
+    _mock_agents, side_effect
+):
+    """Routing failures must not terminate an otherwise healthy user chat."""
+    with patch.object(config, "llm_router_model", None):
+        agent = SupervisorAgent(model_name="ollama:qwen-test")
+    agent.routing_llm.invoke.side_effect = side_effect
+    messages = [{"role": "user", "content": "hello"}]
+
+    result = agent._invoke_routing_llm(messages)
+
+    assert result.agent == "supervisor_response"
+    assert agent.routing_llm.invoke.call_args_list == [call(messages), call(messages)]
 
 
 @pytest.mark.unit
@@ -464,7 +484,7 @@ def test_supervisor_routing_parametrized(agent_name, query):
 
 @pytest.mark.unit
 def test_supervisor_handles_invalid_agent_name():
-    """Test supervisor handles LLM returning invalid agent name via Pydantic validation."""
+    """A malformed structured route falls back instead of crashing the chat."""
     from pydantic import ValidationError
 
     mock_llm = MagicMock()
@@ -494,8 +514,10 @@ def test_supervisor_handles_invalid_agent_name():
             "next": "",
         }
 
-        with pytest.raises(ValidationError):
-            agent._supervisor_node(state)
+        result = agent._supervisor_node(state)
+
+    assert result["next"] == "supervisor_response"
+    assert mock_structured_llm.invoke.call_count == 2
 
 
 @pytest.mark.unit

@@ -54,13 +54,8 @@ def select_model(model_name: str) -> bool:
 
 
 def model_option_label(model_name: str) -> str:
-    """Return a compact label for the lab's local model profiles."""
-    labels = {
-        "ollama:qwen3.5:4b-mxfp8": "Fast 4B",
-        "ollama:qwen3.5:9b-mxfp8": "Balanced 9B",
-        "ollama:qwen3.8:27b-mxfp8": "Complex 27B",
-    }
-    return labels.get(model_name, model_name.split(":", 1)[-1])
+    """Return a deployment-configured label or a readable model identifier."""
+    return config.llm_model_labels.get(model_name, model_name.split(":", 1)[-1])
 
 
 def create_supervisor(model_name: str | None = None) -> SupervisorAgent:

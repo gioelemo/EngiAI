@@ -377,8 +377,8 @@ module = [
   "engiopt.*",
   "fabric",
   "flask",
-  # The CI mypy job installs only mypy/numpy/pytest/types-requests and runs
-  # bare `mypy`, so google.genai is a missing import there even though it
+  # The CI mypy job installs only a minimal subset of runtime dependencies and
+  # runs bare `mypy`, so google.genai is a missing import there even though it
   # ships py.typed locally. "google" itself is needed as well, not just the
   # submodules: the import is `from google import genai`, which mypy resolves
   # against the `google` namespace package.

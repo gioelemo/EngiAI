@@ -52,6 +52,21 @@ directly. During off-campus setup, the reverse tunnel from a VPN-connected
 administrator Mac can provide the second route without placing VPN credentials
 on the shared workstation.
 
+#### Rotating the broker token
+
+The native broker reads its bearer token only when the LaunchDaemon starts.
+After an administrator replaces both the protected service token and the client
+copy mounted into Docker, restart the broker before testing the new token:
+
+```bash
+sudo launchctl kickstart -k system/ch.ethz.ideal.engiai-hpc-broker
+docker compose restart chatbot
+```
+
+Restarting the chatbot is required when the client token was replaced rather
+than edited in place, because Docker may otherwise retain the old bind-mounted
+file inode. Never paste either token into logs, tickets, or chat messages.
+
 ### Personal/development deployment: direct SSH
 
 Set up your HPC credentials in `.env`:
