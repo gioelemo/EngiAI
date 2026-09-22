@@ -279,7 +279,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         guard response == .OK, let url = panel.url else { return }
 
         dockerManager.setProjectDirectory(url)
-        refreshStatus()
+        // A different checkout is a different stack, so diffing against the old folder's
+        // services would announce drops that never happened.
+        refreshStatus(reportUnexpectedChanges: false)
 
         do {
             try dockerManager.validateConfiguration()
@@ -288,11 +290,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         }
     }
 
+    /// Read from the bundle rather than written here, so it cannot drift from
+    /// MARKETING_VERSION in the project.
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
+    }
+
     @objc private func showAbout() {
         showAlert(
             title: "EngiAI",
             message: """
-            Version 1.0.0
+            Version \(appVersion)
 
             A macOS menu bar launcher for the EngiAI
             Docker Compose stack.
@@ -347,7 +355,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
 
     // MARK: - Status
 
-    private func refreshStatus() {
+    /// Re-reads the stack and updates the menu.
+    ///
+    /// Reporting is on by default, including when the menu is opened: a container that
+    /// died since the last poll is news, and whoever opens the menu first should not
+    /// silently absorb it into the baseline. Already-reported drops cannot repeat, since
+    /// the poll that announced one also moved `lastStatus` past it. Callers that caused
+    /// the change themselves pass false.
+    private func refreshStatus(reportUnexpectedChanges: Bool = true) {
         projectMenuItem.title = "Project: \(dockerManager.projectDirectory.lastPathComponent)"
         projectMenuItem.toolTip = dockerManager.projectDirectory.path
 
@@ -357,8 +372,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         Task {
             let status = await dockerManager.currentStatus()
             guard runningOperation == nil else { return }
-            // Opening the menu should not re-announce drops the poll already reported.
-            handle(status, reportUnexpectedChanges: false)
+            handle(status, reportUnexpectedChanges: reportUnexpectedChanges)
         }
     }
 
@@ -528,11 +542,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             defaultValue: saved
         ) else { return }
 
-        guard HPCManager.isValidEulerUser(user) else {
-            showAlert(title: "Invalid Username",
-                      message: "“\(user)” is not a valid Euler username. Use only letters, numbers, hyphens and underscores.")
-            return
-        }
+        guard validatedEulerUser(user) != nil else { return }
 
         // Show the exact privileged command before anything is authorized, so running as
         // root is never a black box.
@@ -573,7 +583,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
                                               message: "Enter your Euler username.",
                                               placeholder: "euler username",
                                               defaultValue: "") else { return }
-            user = entered
+            guard let valid = validatedEulerUser(entered) else { return }
+            user = valid
             defaults.set(user, forKey: HPCManager.eulerUserDefaultsKey)
         }
         if host.isEmpty {
@@ -609,7 +620,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
               let host = promptForText(title: "Set Up Cluster Environment",
                                        message: "Enter the cluster login host.",
                                        placeholder: HPCManager.defaultEulerHost,
-                                       defaultValue: savedHost) else {
+                                       defaultValue: savedHost),
+              validatedEulerUser(user) != nil else {
             return
         }
 
@@ -623,6 +635,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
                 presentConfigurationError(error)
             }
         }
+    }
+
+    /// Applies the installer's own username rule to anything the user types.
+    ///
+    /// Shared by all three HPC entry points so the rule is uniform: every one of them
+    /// writes to the same defaults key, and that value both goes to `ssh` as a
+    /// destination — where a leading "-" would be read as an option — and pre-fills the
+    /// command that later runs as root.
+    private func validatedEulerUser(_ value: String) -> String? {
+        guard HPCManager.isValidEulerUser(value) else {
+            showAlert(title: "Invalid Username",
+                      message: "“\(value)” is not a valid Euler username. Use only letters, numbers, hyphens and underscores.")
+            return nil
+        }
+        return value
     }
 
     /// A single-field input prompt, used for the Euler username and host.
@@ -701,7 +728,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             }
             runningOperation = nil
             operationTask = nil
-            refreshStatus()
+            // We just changed the stack on purpose; a stop must not report itself as an
+            // unexpected drop. This still refreshes the baseline for the next poll.
+            refreshStatus(reportUnexpectedChanges: false)
         }
     }
 

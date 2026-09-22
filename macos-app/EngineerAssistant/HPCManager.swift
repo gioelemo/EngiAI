@@ -92,7 +92,6 @@ struct HPCManager {
     static let eulerHostDefaultsKey = "EulerHost"
     static let defaultEulerHost = "euler.ethz.ch"
 
-    private static let brokerServiceLabel = "ch.ethz.ideal.engiai-hpc-broker"
     private static let brokerDaemonPath = "/Library/LaunchDaemons/ch.ethz.ideal.engiai-hpc-broker.plist"
 
     /// The engineer-assistant checkout the scripts live in.
@@ -111,17 +110,6 @@ struct HPCManager {
     /// Whether the broker's LaunchDaemon has been installed on this Mac.
     var isBrokerInstalled: Bool {
         FileManager.default.fileExists(atPath: Self.brokerDaemonPath)
-    }
-
-    /// Whether launchd currently has the broker service loaded.
-    func isBrokerLoaded() async -> Bool {
-        let result = await DockerManager.runProcess(
-            executableURL: URL(fileURLWithPath: "/bin/launchctl"),
-            arguments: ["print", "system/\(Self.brokerServiceLabel)"],
-            workingDirectory: nil,
-            environment: ProcessInfo.processInfo.environment
-        )
-        return result.succeeded
     }
 
     // MARK: - Local Broker Install

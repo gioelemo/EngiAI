@@ -193,8 +193,8 @@ ehthumbs.db
 Thumbs.db
 
 # Xcode (macos-app launcher)
-**/xcuserdata/
-**/*.xcuserstate
+xcuserdata/
+*.xcuserstate
 macos-app/build/
 DerivedData/
 
