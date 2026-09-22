@@ -184,9 +184,12 @@ final class DockerManager {
     }
 
     /// Walks up from `url` to the nearest enclosing directory that looks like a checkout.
+    ///
+    /// Both callers pass absolute paths, so the loop ends at "/". The empty check makes it
+    /// terminate unconditionally rather than relying on that.
     private static func enclosingCheckout(of url: URL) -> URL? {
         var directory = url.standardizedFileURL.deletingLastPathComponent()
-        while directory.path != "/" {
+        while directory.path != "/", !directory.path.isEmpty {
             if looksLikeCheckout(directory) { return directory }
             directory = directory.deletingLastPathComponent()
         }
@@ -349,15 +352,20 @@ final class DockerManager {
             return .unavailable(.projectUnusable(reason))
         }
 
+        // No `-f`: the working directory already anchors Compose, and letting it resolve
+        // its own files means a COMPOSE_FILE set in the project .env is honoured. Naming
+        // the compose file here would describe a different stack than the one the wrapper
+        // script starts, which does honour it — with an overlay that adds a service, this
+        // menu would simply never mention it.
         async let psResult = Self.runProcess(
             executableURL: dockerExecutable,
-            arguments: ["compose", "-f", Self.composeFileName, "ps", "--all", "--format", "json"],
+            arguments: ["compose", "ps", "--all", "--format", "json"],
             workingDirectory: projectDirectory,
             environment: environment
         )
         async let definedResult = Self.runProcess(
             executableURL: dockerExecutable,
-            arguments: ["compose", "-f", Self.composeFileName, "config", "--services"],
+            arguments: ["compose", "config", "--services"],
             workingDirectory: projectDirectory,
             environment: environment
         )
@@ -428,7 +436,7 @@ final class DockerManager {
         #!/bin/bash
         cd \(Self.shellQuoted(projectDirectory.path)) || exit 1
         echo "Tailing EngiAI logs — press Control-C to stop."
-        exec \(Self.shellQuoted(dockerCommand)) compose -f \(Self.shellQuoted(Self.composeFileName)) logs -f
+        exec \(Self.shellQuoted(dockerCommand)) compose logs -f
 
         """
 
