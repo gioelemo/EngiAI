@@ -192,6 +192,12 @@ cython_debug/
 ehthumbs.db
 Thumbs.db
 
+# Xcode (macos-app launcher)
+**/xcuserdata/
+**/*.xcuserstate
+macos-app/build/
+DerivedData/
+
 # Generated outputs (images, designs, STL files)
 outputs/
 
