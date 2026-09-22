@@ -1617,8 +1617,9 @@ def test_find_or_download_model_missing_path():
 
 
 @pytest.mark.unit
-def test_find_or_download_model_artifacts_dir(tmp_path, monkeypatch):
-    """When no checkpoint_path, searches artifacts/ directory."""
+@pytest.mark.parametrize("checkpoint_path", [None, "", "None", "null", " NULL "])
+def test_find_or_download_model_artifacts_dir(tmp_path, monkeypatch, checkpoint_path):
+    """Omitted and text-null paths reuse cached models without W&B access."""
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     model_dir = artifacts / "beams2d_cgan_cnn_2d_generator:v1"
@@ -1626,7 +1627,9 @@ def test_find_or_download_model_artifacts_dir(tmp_path, monkeypatch):
     (model_dir / "generator.pth").write_bytes(b"fake")
 
     monkeypatch.chdir(tmp_path)
-    path, err = _find_or_download_model(None, "beams2d", "cgan_cnn_2d")
+    with patch("src.tools.engiopt.download_wandb_model") as download:
+        path, err = _find_or_download_model(checkpoint_path, "beams2d", "cgan_cnn_2d")
+    download.invoke.assert_not_called()
     assert err is None
     assert path is not None
     assert "generator.pth" in path

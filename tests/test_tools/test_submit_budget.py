@@ -209,7 +209,7 @@ def test_cancel_session_jobs_scancels_all_in_one_call(full_slurm):
         cancelled = cancel_session_jobs("s1")
 
     assert cancelled == ["111", "222"]
-    mock_conn.run_command.assert_called_once_with("scancel 111 222")
+    mock_conn.cancel_jobs.assert_called_once_with(["111", "222"])
 
 
 @pytest.mark.unit
@@ -255,7 +255,7 @@ def test_cancel_session_jobs_best_effort_swallows_errors(full_slurm):
         mock_conn_class.return_value = mock_conn
         submit_slurm_job.invoke({"slurm_file": full_slurm})
 
-        mock_conn.run_command.side_effect = RuntimeError("ssh down")
+        mock_conn.cancel_jobs.side_effect = RuntimeError("ssh down")
         # Must not raise despite the SSH error.
         cancelled = cancel_session_jobs("s1")
     assert cancelled == ["111"]

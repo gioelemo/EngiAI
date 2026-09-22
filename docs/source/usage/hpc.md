@@ -10,6 +10,65 @@ EngiAI integrates with high-performance computing (HPC) clusters for running com
 
 ## Configuration
 
+### Shared lab deployment: managed broker
+
+On a shared workstation, do not mount the technical Euler account's SSH key into
+the chatbot container. Install the native broker instead:
+
+```bash
+sudo scripts/install_hpc_broker_macos.sh \
+  --euler-user TECHNICAL_EULER_USER \
+  --client-user ideal-lab \
+  --known-hosts /path/to/verified-euler-known-hosts
+```
+
+The installer creates a hidden `_engiai_hpc` macOS service account, generates a
+dedicated Ed25519 key under `/var/db/engiai-hpc`, and runs the broker as a
+loopback-only LaunchDaemon. The private key is readable only by the service
+account. Authorize the printed public key on Euler once, then configure the
+values printed by the installer in `.env`. In particular, set `SSH_HOST_DIR` to
+an empty directory so no unrelated host SSH keys are copied into Docker.
+Supply a `known_hosts` file copied from an administrator machine that has
+already verified Euler. Do not build this file with an unauthenticated
+`ssh-keyscan` during deployment.
+
+The broker exposes only the operations EngiAI needs: controlled file transfer,
+SLURM validation/submission, status, cancellation, diagnostics, and output
+download. It rejects paths outside its configured working directories, forbids
+job-side account/QoS/reservation overrides, applies CPU/GPU/memory/time/array and
+active-job ceilings, and writes a JSONL audit trail to
+`/var/log/engiai-hpc-audit.jsonl`.
+
+The bearer token available to Docker is an authorization capability, not the
+Euler credential. A user who controls the shared Docker account can potentially
+reuse that capability to invoke the same bounded broker operations; they still
+cannot retrieve the Euler private key. Enforce the authoritative spending and
+access limits on Euler itself with a least-privilege technical account and an
+appropriate SLURM account/QoS.
+
+The default broker configuration tries direct `euler.ethz.ch:22` first and the
+temporary lab tunnel at `127.0.0.1:2222` second. At ETH it therefore connects
+directly. During off-campus setup, the reverse tunnel from a VPN-connected
+administrator Mac can provide the second route without placing VPN credentials
+on the shared workstation.
+
+#### Rotating the broker token
+
+The native broker reads its bearer token only when the LaunchDaemon starts.
+After an administrator replaces both the protected service token and the client
+copy mounted into Docker, restart the broker before testing the new token:
+
+```bash
+sudo launchctl kickstart -k system/ch.ethz.ideal.engiai-hpc-broker
+docker compose restart chatbot
+```
+
+Restarting the chatbot is required when the client token was replaced rather
+than edited in place, because Docker may otherwise retain the old bind-mounted
+file inode. Never paste either token into logs, tickets, or chat messages.
+
+### Personal/development deployment: direct SSH
+
 Set up your HPC credentials in `.env`:
 
 ```bash
@@ -153,7 +212,10 @@ then evaluate it against the dataset baseline"
 
 ## SSH in Docker
 
-When running in Docker, SSH keys are automatically mounted from `~/.ssh`. See the [Docker Deployment Guide](../docker_deployment.md) for details on SSH agent forwarding with passphrase-protected keys.
+Direct-SSH development mounts keys from `SSH_HOST_DIR` (default: `~/.ssh`). A
+shared lab deployment must use the managed broker above and point
+`SSH_HOST_DIR` at an empty directory. See the
+[Docker Deployment Guide](../docker_deployment.md) for direct SSH agent details.
 
 ## Troubleshooting
 

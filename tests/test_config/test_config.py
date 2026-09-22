@@ -25,6 +25,7 @@ def test_config_loads_from_env():
             "TAVILY_API_KEY": "test-tavily-key",
             "GOOGLE_API_KEY": "test-google-key",
             "HPC_HOST_ALIAS": "test-cluster",
+            "SEARCH_PROVIDER": "tavily",
         },
     ):
         # Reload config to pick up mocked env vars
@@ -36,6 +37,7 @@ def test_config_loads_from_env():
         assert config.tavily_api_key == "test-tavily-key"
         assert config.google_api_key == "test-google-key"
         assert config.hpc_host_alias == "test-cluster"
+        assert config.search_provider == "tavily"
 
 
 @pytest.mark.unit
@@ -48,9 +50,15 @@ def test_config_has_required_attributes():
     assert hasattr(config, "tavily_api_key")
     assert hasattr(config, "google_api_key")
     assert hasattr(config, "hpc_host_alias")
+    assert hasattr(config, "search_provider")
+    assert hasattr(config, "search_available")
     assert hasattr(config, "llm_model")
+    assert hasattr(config, "llm_model_labels")
+    assert hasattr(config, "llm_router_temperature")
     assert hasattr(config, "llm_temperature")
     assert isinstance(config.llm_model, str)
+    assert isinstance(config.llm_model_labels, dict)
+    assert isinstance(config.llm_router_temperature, float)
     assert isinstance(config.llm_temperature, float)
 
 
@@ -62,13 +70,87 @@ def test_config_llm_defaults():
     # Model should be a string
     assert isinstance(config.llm_model, str)
     assert len(config.llm_model) > 0
+    assert config.llm_model_options[0] == config.llm_model
 
     # Temperature should be a float
     assert isinstance(config.llm_temperature, float)
     assert 0.0 <= config.llm_temperature <= 2.0
+    assert isinstance(config.llm_router_temperature, float)
+    assert 0.0 <= config.llm_router_temperature <= 2.0
 
     # HPC host should have a default
     assert isinstance(config.hpc_host_alias, str)
+
+
+@pytest.mark.unit
+def test_config_parses_llm_model_options_with_default_first():
+    """The UI allow-list is ordered, deduplicated, and includes the default."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ",
+            {
+                "LLM_MODEL": "ollama:fast",
+                "LLM_MODEL_OPTIONS": "ollama:balanced, ollama:fast, ollama:complex",
+            },
+            clear=True,
+        ):
+            cfg = Config()
+
+    assert cfg.llm_model_options == [
+        "ollama:fast",
+        "ollama:balanced",
+        "ollama:complex",
+    ]
+
+
+@pytest.mark.unit
+def test_config_parses_optional_router_model():
+    """A dedicated router model is optional and whitespace-normalized."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ", {"LLM_ROUTER_MODEL": " ollama:fast "}, clear=True
+        ):
+            cfg = Config()
+
+    assert cfg.llm_router_model == "ollama:fast"
+
+
+@pytest.mark.unit
+def test_config_parses_model_labels_and_router_temperature():
+    """Deployment labels and routing temperature are configurable."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ",
+            {
+                "LLM_MODEL_LABELS": '{"ollama:fast":"Fast", "openai:gpt":"Cloud"}',
+                "LLM_ROUTER_TEMPERATURE": "0.2",
+            },
+            clear=True,
+        ):
+            cfg = Config()
+
+    assert cfg.llm_model_labels == {
+        "ollama:fast": "Fast",
+        "openai:gpt": "Cloud",
+    }
+    assert cfg.llm_router_temperature == 0.2
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "environment,message",
+    [
+        ({"LLM_MODEL_LABELS": "[]"}, "LLM_MODEL_LABELS"),
+        ({"LLM_MODEL_LABELS": '{"ollama:fast":""}'}, "LLM_MODEL_LABELS"),
+        ({"LLM_ROUTER_TEMPERATURE": "2.1"}, "LLM_ROUTER_TEMPERATURE"),
+    ],
+)
+def test_config_rejects_invalid_model_ui_settings(environment, message):
+    """Invalid deployment UI settings fail clearly during startup."""
+    with patch("config.load_dotenv"):
+        with patch.dict("os.environ", environment, clear=True):
+            with pytest.raises(ValueError, match=message):
+                Config()
 
 
 @pytest.mark.unit
@@ -87,9 +169,13 @@ def test_config_validation_missing_llm_keys_warns(caplog):
 
 @pytest.mark.unit
 def test_config_validation_missing_tavily_key_warns(caplog):
-    """Test that config logs a warning when TAVILY_API_KEY is missing."""
+    """Tavily opt-in warns when its API key is missing."""
     with patch("config.load_dotenv"):
-        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}, clear=True):
+        with patch.dict(
+            "os.environ",
+            {"OPENAI_API_KEY": "test-key", "SEARCH_PROVIDER": "tavily"},
+            clear=True,
+        ):
             with caplog.at_level(logging.WARNING, logger="config"):
                 cfg = Config()
     assert cfg.tavily_api_key == ""
@@ -109,16 +195,44 @@ def test_config_validation_missing_google_key_no_llm_warning(caplog):
 
 
 @pytest.mark.unit
-def test_config_validation_both_llm_keys_missing_warns(caplog):
-    """Test that config logs warnings when both LLM keys and Tavily key are missing."""
+def test_config_defaults_to_keyless_duckduckgo(caplog):
+    """Missing Tavily credentials do not disable the default search provider."""
     with patch("config.load_dotenv"):
         with patch.dict("os.environ", {}, clear=True):
             with caplog.at_level(logging.WARNING, logger="config"):
-                Config()
+                cfg = Config()
+    assert cfg.search_provider == "duckduckgo"
+    assert cfg.search_available is True
     assert any(
         "OPENAI_API_KEY" in msg or "GOOGLE_API_KEY" in msg for msg in caplog.messages
     )
-    assert any("TAVILY_API_KEY" in msg for msg in caplog.messages)
+    assert not any("TAVILY_API_KEY" in msg for msg in caplog.messages)
+
+
+@pytest.mark.unit
+def test_config_rejects_unknown_search_provider():
+    """Search provider typos fail at startup instead of silently disabling search."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ",
+            {"LLM_MODEL": "ollama:test", "SEARCH_PROVIDER": "unknown"},
+            clear=True,
+        ):
+            with pytest.raises(ValueError, match="SEARCH_PROVIDER"):
+                Config()
+
+
+@pytest.mark.unit
+def test_config_tavily_is_unavailable_without_key():
+    """The Tavily backend requires its API key."""
+    with patch("config.load_dotenv"):
+        with patch.dict(
+            "os.environ",
+            {"LLM_MODEL": "ollama:test", "SEARCH_PROVIDER": "tavily"},
+            clear=True,
+        ):
+            cfg = Config()
+    assert cfg.search_available is False
 
 
 @pytest.mark.unit

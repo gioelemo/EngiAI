@@ -108,7 +108,7 @@ ArXiv Agent searches arXiv → downloads papers → adds to RAG → summarizes
 Performs web searches for technical information.
 
 **Tools**:
-- Tavily search API
+- DuckDuckGo web search (default) or Tavily (optional)
 
 #### HPC Agent
 **Module**: `src.agents.hpc_agent`
@@ -160,7 +160,7 @@ Tools are reusable functions that agents use to complete tasks.
 - `engibench.py` - Engineering optimization
 - `mmore_client.py` - MMORE RAG service client
 - `arxiv_tools.py` - Paper search
-- `search.py` - Web search (Tavily)
+- `search.py` - Provider-neutral web search
 - `hpc.py` - SLURM operations
 - `connection.py` - SSH/SFTP (Fabric)
 - `stl_export.py` - 3D model generation
@@ -187,7 +187,8 @@ Tools are reusable functions that agents use to complete tasks.
 - **EngiBench**: Topology optimization problems
 - **Prusa Connect**: 3D printer management
 - **Weights & Biases**: Experiment tracking
-- **Tavily**: Web search API
+- **DuckDuckGo**: Default keyless web search
+- **Tavily**: Optional keyed web-search backend
 - **ArXiv API**: Research papers
 
 ## Data Flow

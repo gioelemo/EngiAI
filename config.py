@@ -3,6 +3,7 @@ Configuration module inspired from https://github.com/SoheylM/agentic-eng-design
 Handles loading of environment variables and configuration settings.
 """
 
+import json
 import logging
 import os
 from typing import Any
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 MIN_TEMPERATURE = 0.0
 MAX_TEMPERATURE = 2.0
 MIN_SEED = 0
+SUPPORTED_SEARCH_PROVIDERS = {"duckduckgo", "tavily"}
 
 # HTTP status codes
 HTTP_OK = 200
@@ -66,8 +68,29 @@ class Config:
         self.tavily_api_key: str = os.getenv("TAVILY_API_KEY") or ""
         self.google_api_key: str = os.getenv("GOOGLE_API_KEY") or ""
 
+        # Web search defaults to DuckDuckGo so a deployment does not require
+        # paid search credits. Tavily remains available as an explicit opt-in.
+        self.search_provider: str = (
+            os.getenv("SEARCH_PROVIDER", "duckduckgo").strip().lower()
+        )
+        self.search_region: str = os.getenv("SEARCH_REGION", "us-en").strip() or "us-en"
+        self.search_timeout_seconds: int = int(
+            os.getenv("SEARCH_TIMEOUT_SECONDS", "10")
+        )
+
         # Model configuration
         self.llm_model: str = os.getenv("LLM_MODEL", "openai:gpt-4.1")
+        self.llm_model_options: list[str] = self._parse_model_options(
+            os.getenv("LLM_MODEL_OPTIONS")
+        )
+        self.llm_model_labels: dict[str, str] = self._parse_model_labels(
+            os.getenv("LLM_MODEL_LABELS")
+        )
+        router_model = os.getenv("LLM_ROUTER_MODEL", "").strip()
+        self.llm_router_model: str | None = router_model or None
+        self.llm_router_temperature: float = float(
+            os.getenv("LLM_ROUTER_TEMPERATURE", "0.1")
+        )
         self.llm_temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.7"))
         self.llm_seed: int | None = self._parse_seed(os.getenv("LLM_SEED"))
 
@@ -81,6 +104,12 @@ class Config:
             raise ValueError(
                 f"LLM_TEMPERATURE must be between {MIN_TEMPERATURE} and {MAX_TEMPERATURE}, "
                 f"got {self.llm_temperature}"
+            )
+        if not MIN_TEMPERATURE <= self.llm_router_temperature <= MAX_TEMPERATURE:
+            raise ValueError(
+                "LLM_ROUTER_TEMPERATURE must be between "
+                f"{MIN_TEMPERATURE} and {MAX_TEMPERATURE}, "
+                f"got {self.llm_router_temperature}"
             )
 
         # Validate seed if provided
@@ -161,8 +190,44 @@ class Config:
                 f"LLM_SEED must be an integer or empty, got '{seed_str}'"
             ) from e
 
+    def _parse_model_options(self, options_str: str | None) -> list[str]:
+        """Return the selectable model list, keeping the default first."""
+        configured = [
+            model.strip() for model in (options_str or "").split(",") if model.strip()
+        ]
+        return list(dict.fromkeys([self.llm_model, *configured]))
+
+    def _parse_model_labels(self, labels_str: str | None) -> dict[str, str]:
+        """Parse optional user-facing model labels from a JSON object."""
+        if not labels_str or not labels_str.strip():
+            return {}
+        try:
+            labels = json.loads(labels_str)
+        except json.JSONDecodeError as exc:
+            raise ValueError("LLM_MODEL_LABELS must be a JSON object") from exc
+        if not isinstance(labels, dict) or not all(
+            isinstance(model, str)
+            and bool(model.strip())
+            and isinstance(label, str)
+            and bool(label.strip())
+            for model, label in labels.items()
+        ):
+            raise ValueError(
+                "LLM_MODEL_LABELS must map non-empty model names to non-empty labels"
+            )
+        return {model.strip(): label.strip() for model, label in labels.items()}
+
     def _validate_config(self) -> None:
         """Validate that all required configuration is present."""
+        if self.search_provider not in SUPPORTED_SEARCH_PROVIDERS:
+            supported = ", ".join(sorted(SUPPORTED_SEARCH_PROVIDERS))
+            raise ValueError(
+                f"SEARCH_PROVIDER must be one of: {supported}; "
+                f"got '{self.search_provider}'"
+            )
+        if self.search_timeout_seconds <= 0:
+            raise ValueError("SEARCH_TIMEOUT_SECONDS must be a positive integer")
+
         # Only warn about missing LLM keys for providers that actually need one.
         # Providers like Ollama run locally and don't require an API key.
         provider = (
@@ -181,10 +246,20 @@ class Config:
             )
 
         skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
-        if not self.tavily_api_key and not skip_search:
+        if (
+            self.search_provider == "tavily"
+            and not self.tavily_api_key
+            and not skip_search
+        ):
             logger.warning(
-                "TAVILY_API_KEY is not set. Web search functionality will be unavailable."
+                "SEARCH_PROVIDER is set to Tavily, but TAVILY_API_KEY is not set. "
+                "Web search functionality will be unavailable."
             )
+
+    @property
+    def search_available(self) -> bool:
+        """Whether the configured web-search provider can be used."""
+        return self.search_provider == "duckduckgo" or bool(self.tavily_api_key)
 
     def _set_env_vars(self) -> None:
         """Set environment variables for compatibility with existing code."""

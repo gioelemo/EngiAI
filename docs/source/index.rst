@@ -137,7 +137,7 @@ Technology Stack
 * **Frameworks**: LangGraph, LangChain, Streamlit, Fabric
 * **LLMs**: OpenAI GPT-4o/GPT-4.1, Google Gemini-3-Flash, Ollama (Qwen3, Qwen3.5)
 * **Storage**: MMORE (RAG), PostgreSQL/SQLite (relational)
-* **Integrations**: EngiBench/EngiOpt, Prusa Connect, Weights & Biases, Tavily
+* **Integrations**: EngiBench/EngiOpt, Prusa Connect, Weights & Biases, DuckDuckGo/Tavily
 
 Deployment Options
 ------------------

@@ -22,6 +22,7 @@ from src.tools.connection import HPCConnection  # noqa: E402
 from src.tools.hpc import (  # noqa: E402
     CREDENTIAL_EXPIRATION_SECONDS,
     clear_ssh_credentials,
+    create_hpc_connection,
     get_ssh_credentials,
     set_current_session_id,
     set_ssh_credentials,
@@ -112,7 +113,8 @@ def _load_settings_from_db() -> None:
         "stl_height": 400,
         "stl_shininess": 100,
         "stl_auto_rotate": True,
-        "enable_streaming": True,
+        # This is a post-generation typewriter animation, not model streaming.
+        "enable_streaming": False,
         "job_monitor_refresh_interval": 60,  # seconds
         "job_monitor_auto_add": False,  # Ask before monitoring by default
         # SLURM/HPC configuration
@@ -321,9 +323,12 @@ def _render_chat_quick_settings() -> None:
     """Render compact chat settings for card layout."""
     # Streaming text toggle
     enable_streaming = st.checkbox(
-        "Enable streaming text display",
-        value=st.session_state.get("enable_streaming", True),
-        help="Display AI responses with a typewriter effect. Disable for instant display.",
+        "Enable typewriter animation",
+        value=st.session_state.get("enable_streaming", False),
+        help=(
+            "Replay completed AI responses with a fixed-speed typewriter effect. "
+            "Disable for instant display."
+        ),
         key="enable_streaming_card_widget",
     )
     if enable_streaming != st.session_state.get("enable_streaming"):
@@ -877,8 +882,23 @@ def _render_paper_import_settings() -> None:
                 st.error(f"❌ Import failed: {e}")
 
 
+def _render_search_usage() -> None:
+    """Render the configured web-search provider."""
+    st.markdown("## Web Search")
+    if config.search_provider == "duckduckgo":
+        st.success("DuckDuckGo is enabled. No search API key or credits are required.")
+        st.caption(
+            f"Region: `{config.search_region}` · Timeout: "
+            f"`{config.search_timeout_seconds}s`"
+        )
+        return
+
+    _render_tavily_usage()
+
+
 def _render_tavily_usage() -> None:
-    """Render Tavily API usage section."""
+    """Render usage details for the optional Tavily provider."""
+
     st.markdown("### 🔍 Tavily Search API")
 
     if st.button("🔄 Refresh Usage Stats", key="refresh_tavily_usage"):
@@ -951,6 +971,31 @@ def _render_tavily_usage() -> None:
 def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
     """Render SSH/HPC credentials section."""
     st.markdown("## 🔐 HPC Connection")
+
+    if os.getenv("HPC_BROKER_URL", "").strip():
+        st.success(
+            "Euler is configured through the managed HPC broker. The technical "
+            "account's SSH key remains outside Docker and is not available in "
+            "this interface."
+        )
+        if st.button(
+            "Test managed Euler connection",
+            icon=":material/cable:",
+            width="stretch",
+        ):
+            with st.spinner("Testing the managed Euler connection..."):
+                try:
+                    hpc = create_hpc_connection(config.hpc_host_alias)
+                    result = hpc.get_remote_directory()
+                    st.success(f"Connection successful. Remote directory: `{result}`")
+                except Exception as exc:
+                    st.error(f"Managed Euler connection failed: {exc}")
+        st.caption(
+            "Resource ceilings and audit logging are enforced by the host broker. "
+            "Contact the lab administrator to change the technical account."
+        )
+        return
+
     st.markdown(
         "Configure SSH credentials for connecting to HPC clusters. "
         "You can use either password authentication or your existing SSH config."
@@ -1083,7 +1128,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                                     password=ssh_password,
                                     port=int(ssh_port),
                                 )
-                                result = hpc.run_command("pwd")
+                                result = hpc.get_remote_directory()
                                 st.success(
                                     f"✅ Connection successful! Remote directory: `{result}`"
                                 )
@@ -1134,7 +1179,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                     clear_ssh_credentials()
 
                     hpc = HPCConnection(host_alias=config.hpc_host_alias)
-                    result = hpc.run_command("pwd")
+                    result = hpc.get_remote_directory()
                     st.success(
                         f"✅ Connection successful! Remote directory: `{result}`"
                     )
@@ -1257,7 +1302,7 @@ def _render_slurm_config_section() -> None:
 
 def _render_api_usage_tabs() -> None:
     """Render API usage with tabbed interface."""
-    _render_tavily_usage()
+    _render_search_usage()
 
 
 def _render_about_section() -> None:
