@@ -27,8 +27,8 @@ dependencies = [
     # transitively through langchain-google-genai, but pinned here because the
     # voice feature imports google.genai directly.
     "google-genai==2.23.0",
-    "langchain==1.4.0",
-    "langchain-core==1.6.2",
+    "langchain==1.4.2",
+    "langchain-core==1.6.3",
     "langchain-google-genai==4.4.0",
     # Pinned to the 2.x major deliberately: prusa-mcp migrated to MCP SDK v2,
     # and client and server must agree. The MCP client is built on the SDK
