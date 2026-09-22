@@ -9,6 +9,18 @@ from src.tools import search as search_module
 
 
 @pytest.mark.unit
+def test_keyless_fallback_backends_are_available():
+    """Catch disabled DDGS engines instead of silently losing fallback coverage."""
+    engines = search_module.DDGS()._get_engines(
+        "text", search_module.KEYLESS_FALLBACK_BACKENDS
+    )
+    assert {engine.name for engine in engines} == set(
+        search_module.KEYLESS_FALLBACK_BACKENDS.split(",")
+    )
+    assert len({engine.provider for engine in engines}) >= 2
+
+
+@pytest.mark.unit
 def test_duckduckgo_is_the_default_search_tool():
     """DuckDuckGo results are normalized to a stable agent-facing contract."""
     response = MagicMock()

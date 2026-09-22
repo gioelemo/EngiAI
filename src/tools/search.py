@@ -18,7 +18,8 @@ from config import config
 logger = logging.getLogger(__name__)
 
 DUCKDUCKGO_LITE_URL = "https://lite.duckduckgo.com/lite/"
-KEYLESS_FALLBACK_BACKENDS = "brave,bing"
+# DDGS no longer exposes Bing text search; Yahoo still provides that index.
+KEYLESS_FALLBACK_BACKENDS = "brave,google,yahoo"
 SEARCH_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36"
