@@ -167,9 +167,39 @@ final class DockerManager {
     /// UserDefaults key holding the path to the engineer-assistant checkout.
     static let projectDirectoryDefaultsKey = "ProjectDirectoryPath"
 
+    /// Where to look for the checkout when the user has not chosen a folder.
+    ///
+    /// The launcher's own sources live in `macos-app/` inside the checkout, so the
+    /// build-time location of this file identifies the checkout the app belongs to —
+    /// no path has to be hardcoded. The built bundle itself lives in DerivedData
+    /// rather than in the repo, so it is only a useful signal when someone has copied
+    /// the app into a checkout; that case is checked second. The home-directory guess
+    /// is the last resort for a bundle installed somewhere unrelated, such as
+    /// /Applications on a machine whose sources have moved.
     static var defaultProjectDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        if let checkout = enclosingCheckout(of: URL(fileURLWithPath: #filePath)) { return checkout }
+        if let checkout = enclosingCheckout(of: Bundle.main.bundleURL) { return checkout }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Desktop/engineer-assistant")
+    }
+
+    /// Walks up from `url` to the nearest enclosing directory that looks like a checkout.
+    private static func enclosingCheckout(of url: URL) -> URL? {
+        var directory = url.standardizedFileURL.deletingLastPathComponent()
+        while directory.path != "/" {
+            if looksLikeCheckout(directory) { return directory }
+            directory = directory.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    /// A directory is a plausible checkout when it holds both files the launcher drives:
+    /// the compose file and the wrapper script. Matching on the compose file alone would
+    /// claim any unrelated Compose project the app happened to sit inside.
+    private static func looksLikeCheckout(_ directory: URL) -> Bool {
+        let fileManager = FileManager.default
+        return fileManager.fileExists(atPath: directory.appendingPathComponent(composeFileName).path)
+            && fileManager.fileExists(atPath: directory.appendingPathComponent(wrapperScriptName).path)
     }
 
     /// The engineer-assistant checkout the launcher operates on.
