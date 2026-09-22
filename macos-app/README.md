@@ -1,170 +1,116 @@
-# Engineer Assistant macOS App
+# EngiAI — macOS launcher
 
-This directory contains the Swift macOS application for launching Engineer Assistant.
+A menu bar app that drives the EngiAI Docker Compose stack in this repository: start
+and stop the services, see per-service health, open the dashboard, tail logs, and run
+the HPC broker setup.
 
-## Development Setup
+It is an AppKit app with an explicit `main.swift` and no window — `LSUIElement` is set,
+so there is no Dock icon and no main menu, only the status item.
 
-### Prerequisites
+## Requirements
 
-1. **macOS 12.0+** (Monterey or later)
-2. **Xcode 14.0+** (download from Mac App Store)
-3. **Docker Desktop** (must be installed on user's machine)
+- macOS 15.6 or later
+- Xcode 16 or later (the project builds against the macOS 15.6 deployment target)
+- Docker Desktop, for anything that actually touches the stack
 
-### Quick Start
+## Layout
 
-1. Open Terminal and navigate to this directory:
-   ```bash
-   cd macos-app
-   ```
-
-2. Open the Xcode project:
-   ```bash
-   open EngineerAssistant.xcodeproj
-   ```
-
-   Or create it by following the steps below.
-
-## Creating the Xcode Project
-
-### Step 1: Create New Project in Xcode
-
-1. Launch Xcode
-2. Select **File > New > Project**
-3. Choose **macOS > App**
-4. Click **Next**
-5. Configure your project:
-   - **Product Name**: EngineerAssistant
-   - **Team**: Your Apple Developer Team (or None for local development)
-   - **Organization Identifier**: com.yourname.engineerassistant
-   - **Interface**: SwiftUI
-   - **Language**: Swift
-   - **Use Core Data**: Unchecked
-   - **Include Tests**: Checked (optional)
-6. Click **Next**
-7. Save in: `/Users/gioelemolinari/Desktop/engineer-assistant/macos-app/`
-
-### Step 2: Project Structure
-
-Your project should have this structure:
 ```
 macos-app/
-├── EngineerAssistant.xcodeproj/
+├── EngineerAssistant.xcodeproj    # scheme: EngineerAssistant, product: EngiAI.app
 ├── EngineerAssistant/
-│   ├── EngineerAssistantApp.swift
-│   ├── ContentView.swift
-│   ├── Assets.xcassets/
-│   └── EngineerAssistant.entitlements
-└── README.md (this file)
+│   ├── main.swift                 # NSApplication bootstrap, .accessory activation policy
+│   ├── AppDelegate.swift          # status item, menu, notifications, HPC actions
+│   ├── DockerManager.swift        # compose operations, status parsing, project folder
+│   ├── HPCManager.swift           # Euler broker installer, SSH reachability probe
+│   ├── TerminalLauncher.swift     # runs a .command file in Terminal
+│   └── Assets.xcassets            # app icon, menu bar icon, logo
+└── EngiAITests/                   # Swift Testing suites
 ```
 
-### Step 3: Add Source Files
+There is no `Info.plist`: the target uses `GENERATE_INFOPLIST_FILE = YES`, and the keys
+that matter are build settings (`INFOPLIST_KEY_LSUIElement`, `INFOPLIST_KEY_CFBundleDisplayName`).
+Nothing from the repo is copied into the bundle — the app reads the checkout in place.
 
-Copy the provided Swift files into the project:
-- `AppDelegate.swift` - Menu bar app lifecycle
-- `DockerManager.swift` - Docker operations
-- `ServiceMonitor.swift` - Service status monitoring
-- `DashboardView.swift` - Main UI (optional for full GUI)
-
-### Step 4: Configure Entitlements
-
-The app needs to run Docker commands, so disable App Sandbox:
-
-1. Select your project in Xcode
-2. Select the **EngineerAssistant** target
-3. Go to **Signing & Capabilities** tab
-4. Remove **App Sandbox** (or set to NO in entitlements file)
-5. Add **Network Client** capability if using SwiftUI version
-
-### Step 5: Bundle Resources
-
-Add the docker-compose file as a resource:
-
-1. In Xcode, right-click on **EngineerAssistant** folder
-2. Select **Add Files to "EngineerAssistant"...**
-3. Navigate to parent directory and select:
-   - `docker-compose.mcp.yml`
-   - `Dockerfile`
-   - `.env.template` (create this from your .env)
-4. Check **Copy items if needed**
-5. Check **Create folder references** (blue folder icon)
-6. Ensure **Add to targets** includes EngineerAssistant
-
-## Next Steps
-
-After creating the project, you'll implement:
-
-1. **Basic Menu Bar App** (start here)
-   - Menu bar icon and menu
-   - Start/Stop services
-   - Open browser
-
-2. **Docker Integration**
-   - Check Docker Desktop status
-   - Execute docker-compose commands
-   - Monitor service health
-
-3. **Service Monitoring** (optional)
-   - Real-time service status
-   - Log viewing
-   - Health checks
-
-4. **Full GUI** (optional)
-   - Dashboard with service status
-   - Configuration UI
-   - Log viewer
-
-## Building & Running
-
-### Development Build
-
-1. Select **Product > Run** (⌘R)
-2. The app will launch in development mode
-3. Test start/stop functionality
-
-### Release Build
-
-1. Select **Product > Archive**
-2. Click **Distribute App**
-3. Choose **Copy App** for local distribution
-4. Or choose **Developer ID** for public distribution (requires Apple Developer account)
-
-### Create DMG Installer
+## Build, run, test
 
 ```bash
-# Install create-dmg if not already installed
-brew install create-dmg
+cd macos-app
 
-# Build release version first in Xcode (Product > Archive)
-# Then run:
-create-dmg \
-  --volname "Engineer Assistant" \
-  --volicon "EngineerAssistant.icns" \
-  --window-pos 200 120 \
-  --window-size 600 400 \
-  --icon-size 100 \
-  --icon "EngineerAssistant.app" 175 120 \
-  --app-drop-link 425 120 \
-  "EngineerAssistant-1.0.0.dmg" \
-  "build/Release/EngineerAssistant.app"
+# build
+xcodebuild -project EngineerAssistant.xcodeproj -scheme EngineerAssistant build
+
+# test
+xcodebuild -project EngineerAssistant.xcodeproj -scheme EngineerAssistant \
+  -destination 'platform=macOS' test
 ```
+
+Or open `EngineerAssistant.xcodeproj` and use ⌘R / ⌘U. On launch, look for the EngiAI
+mark in the menu bar — dimmed when nothing is running, a warning triangle when the stack
+is partial, unhealthy, or unreachable.
+
+The app is ad-hoc signed and runs **outside the App Sandbox** (`ENABLE_APP_SANDBOX = NO`),
+which it has to be in order to exec `docker`. One consequence worth knowing: notification
+authorization fails for an unsigned app running from DerivedData, so banners are silently
+suppressed there and the menu's status line is the only feedback channel.
+
+## How the project folder is resolved
+
+`DockerManager.defaultProjectDirectory` looks for the checkout in this order, and the
+first hit wins:
+
+1. The path stored by **Choose Project Folder…** in `UserDefaults`, if set
+2. The nearest enclosing checkout of `#filePath` — i.e. the checkout this binary was
+   built from, since these sources live inside it
+3. The nearest enclosing checkout of the app bundle — covers copying `EngiAI.app` into
+   a different clone; the bundle normally sits in DerivedData rather than in the repo,
+   which is why this ranks below the source path
+4. `~/Desktop/engineer-assistant`, as a last resort for a bundle installed elsewhere
+
+"Enclosing checkout" means the nearest ancestor directory holding **both**
+`docker-compose.yml` and `docker-compose-wrapper.sh`. Requiring both matters: matching on
+the compose file alone would let the app adopt any unrelated Compose project it happened
+to sit under. Use **Choose Project Folder…** to override any of it; the choice persists.
+
+Before every operation the folder is validated for `docker-compose.yml`,
+`docker-compose-wrapper.sh`, and `.env`. A missing `.env` is offered as a one-click copy
+from `.env.example`.
+
+## What it runs
+
+| Menu action | Command |
+|---|---|
+| Start Services | `bash docker-compose-wrapper.sh up -d` |
+| Stop Services | `bash docker-compose-wrapper.sh down` |
+| Status / Services submenu | `docker compose ps --all --format json` and `config --services` |
+| View Logs | `docker compose logs -f`, in Terminal |
+
+Everything runs with the project folder as the working directory and without `-f`, so
+Compose resolves its own files — including a `COMPOSE_FILE` set in the project `.env`,
+which is how the GPU and demo overlays are selected. Start, stop, status, and logs
+therefore all describe the same stack.
+
+Because a GUI app inherits launchd's minimal `PATH`, `DockerManager` splices Docker's own
+bin directory plus the usual prefixes into the environment it hands to every subprocess.
+
+## HPC submenu
+
+- **Check Cluster Connection** — a non-interactive `ssh` probe with `BatchMode=yes` and
+  `StrictHostKeyChecking=yes`, so it reports an untrusted host key instead of accepting
+  one on your behalf. This tests *your* SSH access, not the broker's.
+- **Set Up HPC Access…** — runs `scripts/install_hpc_broker_macos.sh` as root behind the
+  system authorization prompt. The exact command is shown before anything is authorized,
+  and the username is validated first because it is interpolated into that command.
+- **Set Up Cluster Environment…** — copies `scripts/setup_engiopt_remote.sh` to the login
+  node and runs it there, in Terminal, using your own SSH session.
 
 ## Troubleshooting
 
-### App won't launch Docker
-- Ensure App Sandbox is disabled in entitlements
-- Check that Docker Desktop is installed
-- Verify docker command is in PATH
+| Menu says | Meaning |
+|---|---|
+| Docker Desktop not installed | No `docker` in `/usr/local/bin`, `/opt/homebrew/bin`, or inside `Docker.app`. An **Install Docker Desktop…** item appears. |
+| Project folder not set up | The folder is missing, or lacks the compose file, wrapper script, or `.env`. The alert names the specific file. |
+| Partially running (n/m) | Fewer containers up than services declared in the compose file. |
 
-### Can't find docker-compose.yml
-- Check the file is in Bundle Resources build phase
-- Verify path in DockerManager.swift
-
-### Permission errors
-- The app needs to run outside App Sandbox
-- May need to grant Full Disk Access in System Preferences
-
-## Resources
-
-- [Swift Documentation](https://swift.org/documentation/)
-- [SwiftUI Tutorials](https://developer.apple.com/tutorials/swiftui)
-- [App Distribution Guide](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
+Compose failures show the first lines of stderr with **Copy Details** for the full text,
+since an `NSAlert` cannot scroll.
