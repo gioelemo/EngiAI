@@ -8,7 +8,7 @@ and _clarification_response that are not exercised by other test files.
 from unittest.mock import Mock
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 
 from src.tools.hpc import SUBMISSION_BUDGET_EXHAUSTED_MARKER
@@ -121,6 +121,60 @@ def test_ollama_empty_response_retries_without_reasoning():
     assert response.content == "Connection succeeded."
     assert agent.llm_with_tools.invoke.call_count == 2
     agent.llm_with_tools.invoke.assert_any_call(messages, reasoning=False)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("structured", [False, True])
+def test_ollama_suggestions_only_response_retries_for_actual_answer(structured):
+    agent = make_cli_agent()
+    agent.model_name = "ollama:qwen-test"
+    suggestions = "```suggested_prompts\nSearch again\n---\nRead more\n```"
+    content = [{"type": "text", "text": suggestions}] if structured else suggestions
+    agent.llm_with_tools.invoke.side_effect = [
+        AIMessage(content=content),
+        AIMessage(content="Here are the two documentation links."),
+    ]
+    messages = [
+        SystemMessage(
+            content="Search carefully.\n## Suggested Next Prompts\nAlways suggest."
+        ),
+        HumanMessage(content="Find the documentation"),
+    ]
+    response = agent._invoke_llm_with_tools(messages)
+    assert response.content == "Here are the two documentation links."
+    retry = agent.llm_with_tools.invoke.call_args.args[0]
+    assert retry[0].content == "Search carefully."
+    assert "actual request" in retry[-1].content
+    assert "Suggested Next Prompts" in messages[0].content
+    assert agent.llm_with_tools.invoke.call_count == 2
+
+
+@pytest.mark.unit
+def test_ollama_repeated_empty_answer_stops_with_visible_failure():
+    agent = make_cli_agent()
+    agent.model_name = "ollama:qwen-test"
+    agent.llm_with_tools.invoke.return_value = AIMessage(
+        content="```suggested_prompts\nTry again\n```"
+    )
+    response = agent._invoke_llm_with_tools([HumanMessage(content="Find a paper")])
+    assert "did not produce a readable answer" in response.content
+    assert agent.llm_with_tools.invoke.call_count == 2
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("tool_call", [False, True])
+def test_ollama_valid_answer_or_tool_call_is_not_retried(tool_call):
+    agent = make_cli_agent()
+    agent.model_name = "ollama:qwen-test"
+    response = AIMessage(
+        content="" if tool_call else "Answer.\n```suggested_prompts\nRead more\n```",
+        tool_calls=[{"name": "web_search", "args": {}, "id": "tc1"}]
+        if tool_call
+        else [],
+    )
+    agent.llm_with_tools.invoke.return_value = response
+    assert agent._invoke_llm_with_tools([HumanMessage(content="Search")]) is response
+    assert agent.llm_with_tools.invoke.call_count == 1
 
 
 # --- _should_continue ---
