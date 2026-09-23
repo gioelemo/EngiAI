@@ -1,0 +1,91 @@
+---
+name: macOS app CI
+
+# Runs only for the macOS launcher, and only once a change has landed on main.
+# The workflow file itself is in the path filter so a change to the CI
+# definition is still exercised.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "macos-app/**"
+      - ".github/workflows/macos-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-app-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: macos-app
+
+jobs:
+  build-and-test:
+    # Pinned rather than macos-latest: the target's deployment target is macOS
+    # 15.6, and the macos-15 image's Xcode 16 ships the 15.5 SDK, which rejects
+    # a deployment target newer than itself. macos-26 carries Xcode 26.
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i macos
+
+      # Two things are deliberate in both xcodebuild steps:
+      #
+      # Ad-hoc signing ("Sign to Run Locally"), which is how the app is signed
+      # locally too -- the project sets no DEVELOPMENT_TEAM and a runner holds
+      # no certificate. Disabling signing outright is not an option: an
+      # unsigned binary will not execute on the arm64 runners, so the hosted
+      # test bundle could not launch its host app.
+      #
+      # DerivedData outside the checkout. A build product that inherits
+      # extended attributes from its directory ("resource fork, Finder
+      # information, or similar detritus not allowed") fails codesign, which is
+      # what happens when the checkout sits in a file-provider-backed folder
+      # such as an iCloud Desktop.
+      - name: Build (Release)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project EngineerAssistant.xcodeproj \
+            -scheme EngineerAssistant \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -quiet \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM=
+
+      - name: Test (Debug)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project EngineerAssistant.xcodeproj \
+            -scheme EngineerAssistant \
+            -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM=
+
+      # The failure log alone rarely explains a failed Swift Testing run; the
+      # result bundle carries the per-test detail.
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-app-test-results
+          path: ${{ runner.temp }}/TestResults.xcresult
+          retention-days: 7
