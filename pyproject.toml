@@ -28,16 +28,16 @@ dependencies = [
     # voice feature imports google.genai directly.
     "google-genai==2.23.0",
     "langchain==1.4.2",
-    "langchain-core==1.6.3",
+    "langchain-core==1.6.4",
     "langchain-google-genai==4.4.0",
     # Pinned to the 2.x major deliberately: prusa-mcp migrated to MCP SDK v2,
     # and client and server must agree. The MCP client is built on the SDK
     # directly (`from mcp import ClientSession`), not through an adapter layer.
     "mcp>=2,<3",
     "langchain-ollama==1.1.0",
-    "langchain-openai==1.6.2",
+    "langchain-openai==1.6.3",
     "langchain-tavily==0.2.18",
-    "langgraph==1.2.11",
+    "langgraph==1.2.12",
     "langgraph-checkpoint-postgres==3.1.2",
     "matplotlib==3.11.2",
     # Imported directly across the codebase but previously undeclared, arriving
