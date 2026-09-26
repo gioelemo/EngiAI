@@ -2165,6 +2165,39 @@ def _spec_sampling(problem_id: str) -> tuple[int | None, float | None]:
     )
 
 
+def _per_seed_spec_file(problem_id: str, seed: int, path: Path) -> Path:
+    """Write the problem's frozen spec, drawing its test set with the model's seed.
+
+    ``engiopt.evaluate`` draws the conditions and reference designs once, from the
+    spec's ``condition_seed`` (1), whatever seed the model was trained with. The
+    committed baselines -- and the MMD-only twin and ``functional_eval`` -- draw
+    them per seed, and ``model_quality`` divides one MMD by the other. Unless the
+    canonical track draws per seed too, every seed but 1 is graded against a
+    baseline measured on a different reference set.
+
+    ``condition_digest`` fingerprints the canonical draw only, so it is dropped for
+    other seeds; the pinned dataset revision and the problem-definition check still
+    hold the data fixed. The version names the seed, so the CSV's ``spec_version``
+    says which draw produced the row, and upstream's verifier cannot mistake it for
+    canonical v1.
+    """
+    import json
+    from dataclasses import asdict, replace
+
+    from engiopt.evaluation.spec import EvalSpec
+
+    spec = EvalSpec.load(f"{problem_id}/v1")
+    if spec.condition_seed != seed:
+        spec = replace(
+            spec,
+            condition_seed=seed,
+            condition_digest=None,
+            version=f"{spec.version}-seed{seed}",
+        )
+    path.write_text(json.dumps(asdict(spec)))
+    return path
+
+
 def _stage_local_model_package(
     *,
     problem_id: str,
@@ -2474,6 +2507,10 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             wandb_entity=wandb_entity,
             wandb_project=wandb_project,
         )
+        # Beside the package, not in it: the loader reads that directory.
+        spec_file = _per_seed_spec_file(
+            problem_id, seed, package_dir.with_name(f"{package_dir.name}_spec.json")
+        )
     except Exception as exc:
         return {
             "success": False,
@@ -2486,6 +2523,8 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
         "engiopt.evaluate",
         "--problem-id",
         str(problem_id),
+        "--spec",
+        str(spec_file),
         "--generators",
         algorithm,
         "--seeds",

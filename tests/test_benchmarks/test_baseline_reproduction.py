@@ -131,3 +131,79 @@ def test_committed_baseline_is_reproducible(seed: int) -> None:
         f"divided by the committed value, so a drift here silently re-grades every "
         f"trial. Find the cause before regenerating the CSVs."
     )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
+def test_canonical_evaluator_reproduces_committed_baseline(
+    seed: int, tmp_path: Path
+) -> None:
+    """The canonical track -- ``python -m engiopt.evaluate`` -- matches exactly too.
+
+    The test above samples through the library, one draw per seed, so it cannot
+    see how the canonical subprocess draws its test set. That subprocess draws it
+    from the spec's ``condition_seed``, which is 1 for every model, so without the
+    per-seed spec ``evaluate_model`` passes, seeds 2-5 land ~16% off (seed 2:
+    0.0406 vs 0.0349) while seed 1 still matches. This runs the same staging and
+    spec helpers evaluate_model uses, limited to ``mmd`` so it stays fast.
+    """
+    th = pytest.importorskip("torch")
+    pytest.importorskip("wandb")
+    pytest.importorskip("engiopt")
+    if not th.backends.mps.is_available():
+        pytest.skip("baselines were computed on MPS; see the module docstring")
+
+    import subprocess
+    import sys
+
+    from src.tools.engiopt import _per_seed_spec_file, _stage_local_model_package
+
+    want = _committed_mmd(seed)
+    try:
+        package = _stage_local_model_package(
+            problem_id="beams2d",
+            algorithm="cgan_cnn_2d",
+            seed=seed,
+            wandb_entity="gioelemo-ethz",
+            wandb_project="engiopt-clean-100",
+        )
+    except Exception as exc:
+        pytest.skip(f"reference checkpoint unavailable: {type(exc).__name__}: {exc}")
+
+    out = tmp_path / "metrics.csv"
+    spec = _per_seed_spec_file("beams2d", seed, tmp_path / "spec.json")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "engiopt.evaluate",
+            "--problem-id",
+            "beams2d",
+            "--spec",
+            str(spec),
+            "--generators",
+            "cgan_cnn_2d",
+            "--seeds",
+            str(seed),
+            "--model-source",
+            "local",
+            "--local-model-dir",
+            str(package),
+            "--output-csv",
+            str(out),
+            "--no-show-disagreement",
+            "--metrics",
+            "mmd",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    got = float(list(csv.DictReader(out.open()))[-1]["mmd"])
+
+    assert got == pytest.approx(want, abs=1e-12), (
+        f"seed {seed}: committed baseline mmd={want!r} but the canonical evaluator "
+        f"gives {got!r} (delta {got - want:+.3e}). If only seeds other than 1 "
+        f"drift, the per-seed spec is not reaching engiopt.evaluate."
+    )
