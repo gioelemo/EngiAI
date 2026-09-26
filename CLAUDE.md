@@ -12,6 +12,9 @@ EngiAI is an AI-powered multi-agent system for mechanical engineering design, fe
 # Install dependencies
 make install              # pip install -e ".[dev,test]"
 pip install -e ".[all]"   # dev + test + docs (all = engiai[dev,test,docs])
+# engibench/engiopt are git-commit pins whose version never changes, so after a
+# pin change `make install` silently keeps the OLD code. Force the new commit:
+pip install --force-reinstall --no-deps "engiopt @ git+https://github.com/IDEALLab/EngiOpt.git@<sha>"
 
 # Run tests
 pytest                              # All tests
@@ -262,6 +265,27 @@ python benchmarks/evaluations/evaluate_agent.py \
 
 `--algorithm` selects the source template: `cgan_cnn_2d` (default) or
 `diffusion_2d_cond`. Photonics2D is cGAN-only.
+
+**Evaluation layer** (EngiOpt PR #75, pin `7a98ba52`). Models live under
+`engiopt/generators/<algo>/` and the per-algorithm `evaluate_<algo>.py` scripts
+are gone. Algorithm contracts are read from engiopt's `BUILTIN_GENERATORS`, not
+scraped from its source. Canonical `evaluate_model` stages the W&B artifact as a
+local package and runs `python -m engiopt.evaluate`; photonics grades through the
+in-process MMD-only twin (`src/tools/evaluate_cgan_mmd_only.py`), since its solve
+costs ~80 min/seed.
+
+- **Re-score on MPS.** The committed baselines were computed on MPS and reproduce
+  bit-exactly there (`tests/test_benchmarks/test_baseline_reproduction.py`). On
+  CPU they land ~0.07% off because `z` then shares the CPU RNG stream — device
+  drift, not a stale baseline.
+- **Baselines retrain from the in-repo reference template**, not engiopt's
+  training script, which now publishes to HuggingFace and logs no W&B artifact.
+  Submit `retrain_*.slurm` from its own directory: sbatch runs a spooled copy, so
+  the job finds the repo through `$SLURM_SUBMIT_DIR`.
+- **`hpc_train_*` is not migrated.** `generate_training_command` still builds
+  `python engiopt/<algo>/<algo>.py`, which no longer exists, and the
+  `hpc_train_*` / `training_code_beams2d` `generate_baselines.sh` scripts still
+  call the deleted `engiopt.<algo>.evaluate_<algo>` modules.
 
 ### Prompt Styles
 

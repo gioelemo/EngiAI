@@ -61,11 +61,15 @@ Both steps require a GPU host + `wandb login`. The training default is 200
 epochs, so **pin `--n-epochs 100`** to match.
 
 **Step 1 — retrain the reference in the clean project (GPU).** Uploads a
-`beams2d_{algorithm}_*` model artifact per seed to `engiopt-clean-100`:
+`beams2d_{algorithm}_*` model artifact per seed to `engiopt-clean-100`. On Euler,
+`sbatch retrain_cgan_baseline.slurm` / `retrain_diffusion_baseline.slurm` from this
+directory; elsewhere, from the repo root, run the in-repo reference template
+(engiopt's own training script publishes to HuggingFace since PR #75 and logs no
+W&B artifact):
 
 ```bash
 for SEED in 1 2 3 4 5; do
-  python -m engiopt.diffusion_2d_cond.diffusion_2d_cond \
+  python benchmarks/problems/training_code_beams2d/templates/diffusion_2d_cond/diffusion_2d_cond.py \
     --problem-id beams2d --seed "$SEED" --n-epochs 100 \
     --track --save-model \
     --wandb-project engiopt-clean-100 --wandb-entity gioelemo-ethz
