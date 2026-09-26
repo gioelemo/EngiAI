@@ -7,9 +7,9 @@ submittable SLURM job.
 
 Why a new tool (the gap ``generate_training_command`` can't fill)
 ----------------------------------------------------------------
-``engiopt.generate_training_command`` hard-codes
-``python engiopt/<algo>/<algo>.py`` -- it can only run a script that already
-ships inside the EngiOpt clone on the cluster. The training-code benchmark asks
+``engiopt.generate_training_command`` only runs the fixed in-repo reference
+template for ``(problem, algorithm)``, embedded in its SLURM file -- it cannot
+run anything else. The training-code benchmark asks
 the agent to author a *new* file, so it must be transferred to the cluster and
 run as ``python <remote_path>.py``. :func:`generate_training_slurm` does exactly
 that: it uploads the candidate and emits a SLURM wrapper that runs it, reusing

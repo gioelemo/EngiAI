@@ -6,12 +6,16 @@ Most tests are unit tests that don't require actual WandB authentication or mode
 """
 
 import os
+import shutil
+import subprocess
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 
 from src.tools.engiopt import (
     SUPPORTED_ALGORITHMS,
+    SUPPORTED_PROBLEMS,
     HPCContext,
     HPCInputs,
     TrainingConfig,
@@ -28,6 +32,7 @@ from src.tools.engiopt import (
     _get_artifact_info,
     _import_generator_class,
     _parse_hpc_inputs,
+    _reference_template,
     _resolve_inference_device,
     _resolve_slurm_config,
     _validate_download_inputs,
@@ -1220,6 +1225,83 @@ def test_generate_training_command_invalid_algorithm():
 
     assert result["success"] is False
     assert "unsupported algorithm" in result["error"].lower()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("problem_id", sorted(SUPPORTED_PROBLEMS))
+@pytest.mark.parametrize("algorithm", sorted(SUPPORTED_ALGORITHMS))
+def test_every_supported_pair_has_a_reference_template(problem_id, algorithm):
+    """Every (problem, algorithm) the tool accepts has a script for the job to run."""
+    assert _reference_template(problem_id, algorithm).is_file()
+
+
+@pytest.mark.unit
+def test_generate_training_command_embeds_reference_template(monkeypatch, tmp_path):
+    """The job writes the reference template verbatim, then runs it.
+
+    engiopt's own training scripts (since PR #75) publish to HuggingFace and log no
+    W&B artifact, so the job must run the in-repo template -- with ``--algo`` pinned
+    so its artifact is the ``{problem}_{algo}_<type>`` name evaluate_model resolves.
+    """
+    monkeypatch.setenv("USE_WANDB", "True")
+    monkeypatch.chdir(tmp_path)
+    cfg = TrainingConfig(
+        algorithm="diffusion_2d_cond", problem_id="photonics2d", epochs=3, seed=7
+    )
+
+    result = generate_training_command.invoke({"cfg": cfg})
+
+    assert result["success"] is True
+    template = _reference_template("photonics2d", "diffusion_2d_cond")
+    assert result["training_script"] == str(
+        Path("benchmarks/problems/training_code_photonics2d/templates")
+        / "diffusion_2d_cond/diffusion_2d_cond.py"
+    )
+    script = Path(result["slurm_file"]).read_text()
+    source = template.read_text().rstrip("\n")
+    assert f"<<'ENGIAI_REFERENCE_TEMPLATE'\n{source}\nENGIAI_REFERENCE_TEMPLATE\n" in (
+        script
+    )
+    assert (
+        'python diffusion_2d_cond.py --problem-id "photonics2d" '
+        "--algo diffusion_2d_cond --track --save-model --n-epochs 3 --seed 7"
+    ) in script
+    assert "${SLURM_JOB_ID}" in script  # a per-job run dir
+    assert "engiopt/diffusion_2d_cond/" not in script
+    # The caller sees the script with the embedded source elided.
+    assert source not in result["slurm_script"]
+    assert len(result["slurm_script"]) * 5 < len(script)
+
+
+@pytest.mark.unit
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("problem_id", sorted(SUPPORTED_PROBLEMS))
+@pytest.mark.parametrize("algorithm", sorted(SUPPORTED_ALGORITHMS))
+def test_generated_training_job_is_valid_bash(
+    monkeypatch, tmp_path, problem_id, algorithm
+):
+    """The heredoc must close cleanly around every template's source."""
+    monkeypatch.setenv("USE_WANDB", "True")
+    monkeypatch.chdir(tmp_path)
+    cfg = TrainingConfig(algorithm=algorithm, problem_id=problem_id)
+
+    result = generate_training_command.invoke({"cfg": cfg})
+
+    assert result["success"] is True
+    subprocess.run(["bash", "-n", result["slurm_file"]], check=True)
+
+
+@pytest.mark.unit
+def test_generate_training_command_rejects_unsafe_wandb_entity(monkeypatch, tmp_path):
+    """wandb_entity lands in a shell command on the cluster."""
+    monkeypatch.chdir(tmp_path)
+    cfg = TrainingConfig(wandb_entity="me; rm -rf ~")
+
+    result = generate_training_command.invoke({"cfg": cfg})
+
+    assert result["success"] is False
+    assert "wandb_entity" in result["error"]
+    assert not (tmp_path / "outputs").exists()
 
 
 @pytest.mark.unit

@@ -8,6 +8,7 @@ library and are available on the engibench WandB project.
 
 import logging
 import os
+import re
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -1964,6 +1965,59 @@ def _api_status_message(wandb_key: str, hf_token: str) -> str:
 
 
 # ============================================================
+# Helper: the reference training script a job runs
+# ============================================================
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Closes the quoted heredoc that writes the training script into the job's run
+# directory. Quoted, so bash expands nothing inside the embedded source.
+_TEMPLATE_HEREDOC = "ENGIAI_REFERENCE_TEMPLATE"
+
+# Interpolated into the command bash runs on the cluster.
+_SAFE_WANDB_ENTITY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _reference_template(problem_id: str, algorithm: str) -> Path:
+    """The in-repo reference training script for ``(problem_id, algorithm)``.
+
+    Since EngiOpt PR #75 its own training scripts publish checkpoints to
+    HuggingFace (``IDEALLab/engiopt-*``, public) and log no W&B artifact, so a run
+    through them could never be read back by ``evaluate_model``. The reference
+    templates still log ``{problem_id}_{algo}_<type>`` to W&B, and they are the
+    code the training-code benchmark grades agents against.
+    """
+    return (
+        _REPO_ROOT
+        / "benchmarks"
+        / "problems"
+        / f"training_code_{problem_id}"
+        / "templates"
+        / algorithm
+        / f"{algorithm}.py"
+    )
+
+
+def _embedded_training_block(
+    run_dir: str, script_name: str, source: str, command: str
+) -> str:
+    """Write ``source`` into ``run_dir`` as ``script_name``, then run ``command``.
+
+    The script travels inside the SLURM file rather than being uploaded, so
+    generating a job needs no cluster connection, the job file records exactly
+    the code that ran, and concurrent jobs cannot overwrite a shared copy.
+    ``run_dir`` also keeps each job's relative checkpoint/image writes apart.
+    """
+    return (
+        f'mkdir -p "{run_dir}" && cd "{run_dir}" || exit 1\n'
+        f"cat > {script_name} <<'{_TEMPLATE_HEREDOC}'\n"
+        f"{source.rstrip(chr(10))}\n"
+        f"{_TEMPLATE_HEREDOC}\n"
+        f"{command}"
+    )
+
+
+# ============================================================
 # Main function (now short, compliant, and clean)
 # ============================================================
 
@@ -1979,6 +2033,32 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
             "error": f"Unsupported algorithm '{cfg.algorithm}'. "
             f"Supported: {', '.join(SUPPORTED_ALGORITHMS.keys())}",
         }
+    if cfg.problem_id not in SUPPORTED_PROBLEMS:
+        return {
+            "success": False,
+            "error": f"Unsupported problem '{cfg.problem_id}'. "
+            f"Supported: {', '.join(SUPPORTED_PROBLEMS)}",
+        }
+    if cfg.wandb_entity is not None and not _SAFE_WANDB_ENTITY_RE.match(
+        cfg.wandb_entity
+    ):
+        return {
+            "success": False,
+            "error": f"Invalid wandb_entity '{cfg.wandb_entity}': it is passed to a "
+            "shell command on the cluster, so it must match [A-Za-z0-9_.-]+.",
+        }
+
+    template = _reference_template(cfg.problem_id, cfg.algorithm)
+    if not template.is_file():
+        return {
+            "success": False,
+            "error": f"No reference training script for {cfg.algorithm} on "
+            f"{cfg.problem_id} (expected {template.relative_to(_REPO_ROOT)}).",
+        }
+    source = template.read_text(encoding="utf-8")
+    if _TEMPLATE_HEREDOC in source.splitlines():
+        msg = f"{template} contains the heredoc delimiter {_TEMPLATE_HEREDOC!r}."
+        raise RuntimeError(msg)
 
     # Resolve SLURM configuration
     slurm = _resolve_slurm_config(cfg)
@@ -1999,10 +2079,12 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
     use_wandb = os.getenv("USE_WANDB") == "True"
     track_flag = "--track" if use_wandb else "--no-track"
 
-    # Build base command
+    # Build base command. --algo pins the W&B artifact to
+    # {problem_id}_{algorithm}_<type>, the name evaluate_model resolves.
+    script_name = f"{cfg.algorithm}.py"
     command = (
-        f"python engiopt/{cfg.algorithm}/{cfg.algorithm}.py "
-        f'--problem-id "{cfg.problem_id}" {track_flag} '
+        f'python {script_name} --problem-id "{cfg.problem_id}" '
+        f"--algo {cfg.algorithm} {track_flag} "
     )
 
     # Add wandb entity only if explicitly specified (otherwise use WANDB_ENTITY env var)
@@ -2012,8 +2094,28 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
     # Add remaining flags
     command += f"--save-model --n-epochs {cfg.epochs} --seed {cfg.seed}"
 
-    # Build SLURM script and save
-    slurm_script = _build_slurm_script(cfg, slurm, command)
+    # Build SLURM script and save. The job id keeps concurrent runs of the same
+    # (problem, algorithm, seed) in separate directories.
+    run_dir = (
+        f"${{SCRATCH:-$HOME}}/engiai_training/"
+        f"reference_{cfg.problem_id}_{cfg.algorithm}_seed{cfg.seed}_${{SLURM_JOB_ID}}"
+    )
+    slurm_script = _build_slurm_script(
+        cfg, slurm, _embedded_training_block(run_dir, script_name, source, command)
+    )
+    # What the caller sees: the same script with the embedded source elided, so
+    # several hundred lines of training code do not land in the agent's context.
+    template_rel = str(template.relative_to(_REPO_ROOT))
+    slurm_preview = _build_slurm_script(
+        cfg,
+        slurm,
+        _embedded_training_block(
+            run_dir,
+            script_name,
+            f"# ... {len(source.splitlines())} lines of {template_rel} ...",
+            command,
+        ),
+    )
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
     slurm_file = (
@@ -2030,12 +2132,14 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
     return {
         "success": True,
         "command": command,
-        "slurm_script": slurm_script,
+        "slurm_script": slurm_preview,
         "slurm_file": str(slurm_file),
+        "training_script": template_rel,
         "validation": validation,
         "api_keys_status": api_status,
         "message": f"✅ Generated SLURM script for {cfg.algorithm} ({cfg.problem_id}).\n"
-        f"Saved to {slurm_file}\n\nAPI Keys:\n{api_status}",
+        f"Saved to {slurm_file} (training script {template_rel} embedded)."
+        f"\n\nAPI Keys:\n{api_status}",
     }
 
 

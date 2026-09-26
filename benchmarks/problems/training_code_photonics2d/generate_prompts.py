@@ -939,10 +939,12 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
 # ALGORITHMS bundles each algorithm's tier map + contracts per algo.
 #
 # Photonics2D is cGAN-only. A diffusion_2d_cond entry used to be registered
-# here, but no templates/diffusion_2d_cond/ source-of-truth was ever committed
-# for this problem, so selecting it raised FileNotFoundError from the blanker.
-# No prompts, results or reported numbers used it. The beams2d generator does
-# register diffusion_2d_cond and has the template to back it.
+# here, but no templates/diffusion_2d_cond/ source-of-truth existed for this
+# problem, so selecting it raised FileNotFoundError from the blanker. No prompts,
+# results or reported numbers used it. That template now exists, but only as the
+# reference training script hpc_train runs (generate_training_command); it stays
+# unregistered here because there is no photonics diffusion baseline to grade
+# against. The beams2d generator does register diffusion_2d_cond.
 # ---------------------------------------------------------------------------
 
 DEFAULT_ALGORITHM = "cgan_cnn_2d"
@@ -991,7 +993,7 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
 #     `diagnose_job_failure` (src/tools/training_code_hpc.py).
 #     `generate_training_slurm` uploads the agent-authored file and emits its
 #     SLURM wrapper -- without it the workflow can't get a custom file onto the
-#     cluster (`generate_training_command` only runs `engiopt/<algo>/<algo>.py`).
+#     cluster (`generate_training_command` only runs the fixed reference template).
 #   * `submit_slurm_job`, `monitor_job_until_complete`, `evaluate_model` -- reused
 #     from the hpc_train_* workflow (src/tools/{hpc,job_monitor,engiopt}.py).
 #   * `diagnose_job_failure` is failure-recovery, intentionally excluded from the

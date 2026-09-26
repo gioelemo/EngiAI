@@ -1152,7 +1152,7 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
 #     step the happy-path sequence implied but didn't name: it uploads the custom
 #     training file and emits its SLURM wrapper. Without it the workflow can't
 #     get an agent-authored file onto the cluster (`generate_training_command`
-#     only runs the fixed `engiopt/<algo>/<algo>.py`).
+#     only runs the fixed in-repo reference template).
 #   * `validate_slurm_script`, `dryrun_training_script` -- pending (next Euler PR).
 #   * `submit_slurm_job`, `monitor_job_until_complete`, `evaluate_model` -- exist
 #     (reused from hpc_train_beams2d).
