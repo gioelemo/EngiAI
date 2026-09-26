@@ -38,11 +38,19 @@ export HF_DATASETS_CACHE="${SCRATCH:-$HOME}/datasets"
 mkdir -p "$HF_HOME" "$HF_DATASETS_CACHE"
 
 # --- isolated per-seed run dir (keeps model.pth / images from colliding) ------
-# The reference template lives in this repo, so resolve the checkout from this
-# script's own location rather than assuming a working directory -- the job
-# cds into $RUN_DIR on scratch before training.
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
+# The reference template lives in this repo. Resolve the checkout from the
+# submit directory, not from this script's path: sbatch runs a spooled COPY of
+# the file, so BASH_SOURCE points into slurmd's spool dir, not the checkout.
+# That is why the job must be submitted from this directory (see Submit above).
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/../../../../.." && pwd)"
 PROBLEM_DIR="training_code_beams2d"
+TEMPLATE="$REPO_ROOT/benchmarks/problems/${PROBLEM_DIR}/templates/diffusion_2d_cond/diffusion_2d_cond.py"
+if [[ ! -f "$TEMPLATE" ]]; then
+    echo "ERROR: reference template not found at $TEMPLATE" >&2
+    echo "       (submit from this script's own directory: cd there, then sbatch)" >&2
+    exit 1
+fi
 
 RUN_DIR="${SCRATCH:-$HOME}/engiopt_clean_baseline/diffusion_2d_cond_seed${SEED}"
 mkdir -p "$RUN_DIR"
@@ -60,7 +68,7 @@ echo "[seed ${SEED}] retraining diffusion_2d_cond @ 100 epochs -> engiopt-clean-
 # also the code agents are shown and graded against -- which makes the baseline
 # literally "what the reference implementation scores", the thing
 # model_quality = baseline_mmd / agent_mmd is supposed to mean.
-python "$REPO_ROOT/benchmarks/problems/${PROBLEM_DIR}/templates/diffusion_2d_cond/diffusion_2d_cond.py" \
+python "$TEMPLATE" \
     --problem-id beams2d --seed "$SEED" --n-epochs 100 \
     --track --save-model \
     --wandb-project engiopt-clean-100 --wandb-entity gioelemo-ethz
