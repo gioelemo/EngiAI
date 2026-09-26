@@ -282,10 +282,18 @@ costs ~80 min/seed.
   training script, which now publishes to HuggingFace and logs no W&B artifact.
   Submit `retrain_*.slurm` from its own directory: sbatch runs a spooled copy, so
   the job finds the repo through `$SLURM_SUBMIT_DIR`.
-- **`hpc_train_*` is not migrated.** `generate_training_command` still builds
-  `python engiopt/<algo>/<algo>.py`, which no longer exists, and the
-  `hpc_train_*` / `training_code_beams2d` `generate_baselines.sh` scripts still
-  call the deleted `engiopt.<algo>.evaluate_<algo>` modules.
+- **hpc_train trains from the same templates.** `generate_training_command`
+  embeds `training_code_<problem>/templates/<algo>/<algo>.py` in the SLURM file
+  (a quoted heredoc) and runs it with `--algo` pinned, from a per-job scratch
+  dir. `training_code_photonics2d/templates/diffusion_2d_cond/` exists only for
+  this — batch 16, since 32 overflows a 24 GB rtx_4090 at 120x120 — and is
+  deliberately not a registered training-code tier. hpc_train_photonics2d runs
+  MMD-only like training_code_photonics2d, but its diffusion eval still exceeds
+  `evaluate_model`'s 30-min subprocess timeout on a Mac.
+- **Baseline scripts evaluate through `python -m src.tools.evaluate_checkpoint`**,
+  i.e. `evaluate_model`. The official `engibench/engiopt` W&B models behind the
+  hpc_train baselines are gone upstream, so those CSVs cannot be regenerated —
+  keep them.
 
 ### Prompt Styles
 
