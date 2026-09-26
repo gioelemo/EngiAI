@@ -23,19 +23,208 @@ Usage:
     print(status)
 """
 
+import base64
 import logging
 import os
 import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, Protocol
 
+import requests
 from fabric import Connection
 
 logger = logging.getLogger(__name__)
 
 # Type alias for progress callback
 ProgressCallback = Callable[[str, str], None]
+
+
+class HPCConnectionLike(Protocol):
+    """Operations used by EngiAI regardless of the SSH transport."""
+
+    host_alias: str
+    auth_mode: str
+
+    def get_remote_directory(self) -> str: ...
+    def ensure_remote_dir(self, remote_dir: str) -> None: ...
+    def put_file(self, local_file: str, remote_path: str) -> None: ...
+    def get_file(self, remote_file: str, local_path: str) -> None: ...
+    def test_slurm_script(self, remote_path: str) -> str: ...
+    def remove_remote_file(self, remote_path: str) -> None: ...
+    def submit_job(self, slurm_file: str, remote_dir: str = "~/slurm_jobs") -> str: ...
+    def get_job_status(self, job_id: str) -> str: ...
+    def get_job_final_state(self, job_id: str) -> tuple[str, str]: ...
+    def cancel_job(self, job_id: str) -> None: ...
+    def cancel_jobs(self, job_ids: list[str]) -> None: ...
+    def get_job_output(
+        self, job_id: str, remote_dir: str = "~/slurm_jobs", local_dir: str = "outputs"
+    ) -> None: ...
+    def get_job_diagnostics(
+        self, job_id: str, remote_dir: str = "~/slurm_jobs"
+    ) -> tuple[str, str]: ...
+    def list_active_jobs(self) -> str: ...
+    def close(self) -> None: ...
+
+
+class HPCBrokerConnection:
+    """HPC connection backed by the native, key-holding host broker."""
+
+    def __init__(
+        self,
+        broker_url: str,
+        token: str,
+        host_alias: str = "euler",
+        progress_callback: ProgressCallback | None = None,
+        timeout: int = 120,
+    ) -> None:
+        if not broker_url or not token:
+            raise RuntimeError("HPC broker URL and token are required")
+        self.base_url = broker_url.rstrip("/")
+        self.token = token
+        self.host_alias = host_alias or "euler"
+        self.progress_callback = progress_callback
+        self.timeout = timeout
+        self.auth_mode = "managed broker"
+
+    def _emit_progress(self, step: str, message: str) -> None:
+        if self.progress_callback:
+            self.progress_callback(step, message)
+        logger.info("[%s] %s", step, message)
+
+    def _request(
+        self,
+        path: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            response = requests.post(
+                f"{self.base_url}{path}",
+                json=payload or {},
+                headers={"Authorization": f"Bearer {self.token}"},
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
+        except requests.RequestException as exc:
+            detail = ""
+            if exc.response is not None:
+                try:
+                    detail = str(exc.response.json().get("error", ""))
+                except (ValueError, AttributeError):
+                    detail = exc.response.text[-500:]
+            message = detail or type(exc).__name__
+            raise RuntimeError(f"HPC broker request failed: {message}") from exc
+        except ValueError as exc:
+            raise RuntimeError("HPC broker returned invalid JSON") from exc
+        if not isinstance(data, dict):
+            raise TypeError("HPC broker returned an invalid response")
+        return data
+
+    @staticmethod
+    def _encode_file(path: Path) -> str:
+        return base64.b64encode(path.read_bytes()).decode("ascii")
+
+    def get_remote_directory(self) -> str:
+        return str(self._request("/v1/test")["remote_directory"])
+
+    def ensure_remote_dir(self, remote_dir: str) -> None:
+        self._request("/v1/directories", {"remote_dir": remote_dir})
+
+    def put_file(self, local_file: str, remote_path: str) -> None:
+        local_path = Path(local_file)
+        if not local_path.exists():
+            raise FileNotFoundError(f"Local file not found: {local_file}")
+        self._request(
+            "/v1/files/upload",
+            {
+                "remote_path": remote_path,
+                "content_base64": self._encode_file(local_path),
+            },
+        )
+
+    def get_file(self, remote_file: str, local_path: str) -> None:
+        data = self._request("/v1/files/download", {"remote_path": remote_file})
+        try:
+            content = base64.b64decode(str(data["content_base64"]), validate=True)
+        except (KeyError, ValueError) as exc:
+            raise RuntimeError("HPC broker returned invalid file content") from exc
+        destination = Path(local_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(content)
+
+    def test_slurm_script(self, remote_path: str) -> str:
+        return str(
+            self._request("/v1/slurm/validate", {"remote_path": remote_path})["output"]
+        )
+
+    def remove_remote_file(self, remote_path: str) -> None:
+        self._request("/v1/files/remove", {"remote_path": remote_path})
+
+    def submit_job(
+        self,
+        slurm_file: str,
+        remote_dir: str = "~/slurm_jobs",
+    ) -> str:
+        local_path = Path(slurm_file)
+        if not local_path.exists():
+            raise FileNotFoundError(f"SLURM script not found: {slurm_file}")
+        self._emit_progress("transfer", f"Transferring {local_path.name} to Euler")
+        data = self._request(
+            "/v1/jobs/submit",
+            {
+                "filename": local_path.name,
+                "remote_dir": remote_dir,
+                "content_base64": self._encode_file(local_path),
+            },
+        )
+        job_id = str(data["job_id"])
+        self._emit_progress("complete", f"Job submitted successfully! Job ID: {job_id}")
+        return job_id
+
+    def get_job_status(self, job_id: str) -> str:
+        return str(self._request(f"/v1/jobs/{job_id}/status")["output"])
+
+    def get_job_final_state(self, job_id: str) -> tuple[str, str]:
+        data = self._request(f"/v1/jobs/{job_id}/final")
+        return str(data.get("state", "")), str(data.get("exit_code", ""))
+
+    def cancel_job(self, job_id: str) -> None:
+        self.cancel_jobs([job_id])
+
+    def cancel_jobs(self, job_ids: list[str]) -> None:
+        self._request("/v1/jobs/cancel", {"job_ids": job_ids})
+
+    def get_job_output(
+        self,
+        job_id: str,
+        remote_dir: str = "~/slurm_jobs",
+        local_dir: str = "outputs",
+    ) -> None:
+        data = self._request(f"/v1/jobs/{job_id}/outputs", {"remote_dir": remote_dir})
+        destination = Path(local_dir)
+        destination.mkdir(parents=True, exist_ok=True)
+        for item in data.get("files", []):
+            name = Path(str(item["name"])).name
+            content = base64.b64decode(str(item["content_base64"]), validate=True)
+            (destination / name).write_bytes(content)
+
+    def get_job_diagnostics(
+        self,
+        job_id: str,
+        remote_dir: str = "~/slurm_jobs",
+    ) -> tuple[str, str]:
+        data = self._request(
+            f"/v1/jobs/{job_id}/diagnostics", {"remote_dir": remote_dir}
+        )
+        return str(data.get("sacct", "")), str(data.get("logs", ""))
+
+    def list_active_jobs(self) -> str:
+        return str(self._request("/v1/jobs/active")["output"])
+
+    def close(self) -> None:
+        """The broker owns SSH process lifetimes; there is no client socket to close."""
 
 
 class HPCConnection:
@@ -67,6 +256,7 @@ class HPCConnection:
         """
         self.host_alias = host_alias
         self.progress_callback = progress_callback
+        self.auth_mode = "password" if host and user and password else "SSH config"
 
         # Determine authentication mode
         if host and user and password:
@@ -157,6 +347,22 @@ class HPCConnection:
             raise RuntimeError(msg)
         return result.stdout.strip()
 
+    def get_remote_directory(self) -> str:
+        """Return the Euler working directory for a connection smoke test."""
+        return self.run_command("pwd")
+
+    def ensure_remote_dir(self, remote_dir: str) -> None:
+        """Create an allowed working directory on the remote host."""
+        self.run_command(f"mkdir -p {remote_dir}")
+
+    def test_slurm_script(self, remote_path: str) -> str:
+        """Ask SLURM to validate a staged script without submitting it."""
+        return self.run_command(f"sbatch --test-only {remote_path}")
+
+    def remove_remote_file(self, remote_path: str) -> None:
+        """Remove a staged remote file."""
+        self.run_command(f"rm -f {remote_path}")
+
     def put_file(self, local_file: str, remote_path: str) -> None:
         """
         Copy a file to remote using SFTP.
@@ -218,7 +424,7 @@ class HPCConnection:
 
         # Ensure remote directory exists (silently)
         try:
-            self.run_command(f"mkdir -p {remote_dir}")
+            self.ensure_remote_dir(remote_dir)
         except RuntimeError as e:
             msg = f"Failed to create remote directory {remote_dir}: {e}"
             raise RuntimeError(msg) from e
@@ -318,6 +524,33 @@ class HPCConnection:
         logger.info(f"Cancelling job {job_id}")
         self.run_command(f"scancel {job_id}")
         logger.info(f"Job {job_id} cancelled")
+
+    def cancel_jobs(self, job_ids: list[str]) -> None:
+        """Cancel one or more jobs in one SSH round-trip."""
+        if not job_ids:
+            return
+        self.run_command("scancel " + " ".join(job_ids))
+
+    def list_active_jobs(self) -> str:
+        """List active jobs owned by the SSH account."""
+        return self.run_command("squeue -u $USER")
+
+    def get_job_diagnostics(
+        self,
+        job_id: str,
+        remote_dir: str = "~/slurm_jobs",
+    ) -> tuple[str, str]:
+        """Return the accounting line and recent stdout/stderr for a job."""
+        sacct = self.run_command(
+            f"sacct -j {job_id} --format=State,ExitCode --noheader --parsable2 "
+            f"2>/dev/null | head -1 || true"
+        )
+        logs = self.run_command(
+            f"{{ tail -n 400 {remote_dir}/engiopt_*_{job_id}.err 2>/dev/null; "
+            f"echo '----- STDOUT -----'; "
+            f"tail -n 100 {remote_dir}/engiopt_*_{job_id}.out 2>/dev/null; }} || true"
+        )
+        return sacct, logs
 
     def get_job_output(
         self,

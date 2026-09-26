@@ -43,7 +43,7 @@ The system uses a hierarchical supervisor pattern where `SupervisorAgent` routes
 - **EngineeringAgent** - Topology optimization via EngiBench/EngiOpt, STL export
 - **RAGAgent** - Document Q&A using MMORE multimodal RAG service
 - **ArXivAgent** - Research paper search and analysis
-- **SearchAgent** - Web search via Tavily API
+- **SearchAgent** - Keyless DuckDuckGo web search by default; Tavily optional
 - **HPCAgent** - SLURM job submission on Euler cluster
 - **CLIAgent** - Local command execution (requires confirmation)
 - **PrusaAgent** - 3D printer control via Prusa MCP server

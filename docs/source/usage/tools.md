@@ -186,7 +186,7 @@ result = convert_design_to_stl.invoke(
 
 ## Search Tools
 
-- `create_search_tool()` — Factory that returns a Tavily web search tool
+- `create_search_tool()` — Factory that returns a provider-neutral `web_search` tool (DuckDuckGo by default; Tavily optional)
 
 ## Human Input Tools
 

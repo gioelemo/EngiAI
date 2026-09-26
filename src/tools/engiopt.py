@@ -1376,6 +1376,14 @@ def _find_or_download_model(
 
     logger = logging.getLogger(__name__)
 
+    # Local models sometimes serialize an omitted optional argument as text.
+    if isinstance(checkpoint_path, str) and checkpoint_path.strip().lower() in {
+        "",
+        "none",
+        "null",
+    }:
+        checkpoint_path = None
+
     # If path provided, just validate it exists
     if checkpoint_path:
         checkpoint_file = Path(checkpoint_path)
@@ -1459,8 +1467,8 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
     3. Download a model from WandB if none exist locally
 
     Args:
-        checkpoint_path: Path to the generator.pth checkpoint file. If None, will auto-select
-            or download a model (default: None)
+        checkpoint_path: Path to the generator.pth checkpoint file. Omit this argument
+            or pass JSON null to auto-select a local model before trying a download.
         problem_id: Engineering problem identifier. Supported: "beams2d", "photonics2d"
         algorithm: Model architecture type (default: "cgan_cnn_2d")
         conditions: List of condition dictionaries for conditional models. Each dict should have:

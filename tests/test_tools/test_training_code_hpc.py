@@ -64,7 +64,6 @@ def _write_candidate(tmp_path: Path, name: str = "cgan_cnn_2d_candidate.py") -> 
 @pytest.fixture
 def mock_conn():
     conn = MagicMock()
-    conn.run_command.return_value = ""
     return conn
 
 
@@ -95,7 +94,7 @@ def test_generate_training_slurm_uploads_and_writes_slurm(
     assert result["remote_script"] == "$HOME/training_scripts/cgan_cnn_2d_candidate.py"
 
     # The candidate was uploaded to the remote scripts dir.
-    mock_conn.run_command.assert_called_once_with("mkdir -p ~/training_scripts")
+    mock_conn.ensure_remote_dir.assert_called_once_with("~/training_scripts")
     mock_conn.put_file.assert_called_once_with(
         str(candidate), "~/training_scripts/cgan_cnn_2d_candidate.py"
     )
@@ -358,7 +357,7 @@ def test_generate_training_slurm_upload_failure_is_structured(tmp_path, monkeypa
     candidate = _write_candidate(tmp_path)
 
     failing = MagicMock()
-    failing.run_command.side_effect = RuntimeError("ssh unreachable")
+    failing.ensure_remote_dir.side_effect = RuntimeError("ssh unreachable")
 
     with patch(
         "src.tools.training_code_hpc.create_hpc_connection", return_value=failing
@@ -427,12 +426,9 @@ def test_validate_slurm_script_test_only_pass(tmp_path):
     slurm.write_text(_VALID_SLURM)
 
     conn = MagicMock()
-    # mkdir -> "", then sbatch --test-only -> acceptance message.
-    conn.run_command.side_effect = [
-        "",  # mkdir
-        "sbatch: Job 999 to start at 2026-05-29T12:00:00",  # sbatch --test-only
-        "",  # rm cleanup
-    ]
+    conn.test_slurm_script.return_value = (
+        "sbatch: Job 999 to start at 2026-05-29T12:00:00"
+    )
 
     with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
         result = validate_slurm_script.invoke(
@@ -444,7 +440,9 @@ def test_validate_slurm_script_test_only_pass(tmp_path):
     assert result["checks"]["test_only"]["ok"] is True
     assert "Job 999" in result["checks"]["test_only"]["detail"]
     # The staged copy is removed after validation.
-    assert any("rm -f" in c.args[0] for c in conn.run_command.call_args_list)
+    conn.remove_remote_file.assert_called_once_with(
+        "~/.engiai_slurm_validate/train.slurm"
+    )
 
 
 @pytest.mark.unit
@@ -453,13 +451,9 @@ def test_validate_slurm_script_test_only_rejection(tmp_path):
     slurm.write_text(_VALID_SLURM)
 
     conn = MagicMock()
-    # mkdir ok; sbatch --test-only exits non-zero -> run_command raises; then
-    # the finally-clause rm cleanup runs.
-    conn.run_command.side_effect = [
-        "",  # mkdir
-        RuntimeError("SSH command failed\nError: sbatch: error: invalid partition"),
-        "",  # rm cleanup (in finally)
-    ]
+    conn.test_slurm_script.side_effect = RuntimeError(
+        "SSH command failed\nError: sbatch: error: invalid partition"
+    )
 
     with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
         result = validate_slurm_script.invoke(
@@ -470,7 +464,9 @@ def test_validate_slurm_script_test_only_rejection(tmp_path):
     assert result["checks"]["test_only"]["ok"] is False
     assert "sbatch: error" in result["checks"]["test_only"]["detail"]
     # Cleanup still runs even when validation failed.
-    assert any("rm -f" in c.args[0] for c in conn.run_command.call_args_list)
+    conn.remove_remote_file.assert_called_once_with(
+        "~/.engiai_slurm_validate/train.slurm"
+    )
 
 
 @pytest.mark.unit
@@ -548,7 +544,6 @@ def test_dryrun_training_script_submit_failure_is_structured(tmp_path, monkeypat
     candidate = _write_candidate(tmp_path)
 
     conn = MagicMock()
-    conn.run_command.return_value = ""
     conn.submit_job.side_effect = RuntimeError("sbatch rejected")
 
     with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
@@ -646,11 +641,10 @@ def test_diagnose_job_failure_rejects_unsafe_remote_dir(mock_conn):
 @pytest.mark.unit
 def test_diagnose_job_failure_parses_state_and_signature():
     conn = MagicMock()
-    # First run_command -> sacct; second -> concatenated logs.
-    conn.run_command.side_effect = [
+    conn.get_job_diagnostics.return_value = (
         "FAILED|1:0",
         "Traceback...\nRuntimeError: CUDA out of memory\n----- STDOUT -----\n",
-    ]
+    )
 
     with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
         result = diagnose_job_failure.invoke({"job_id": "777", "host_alias": "euler"})
@@ -665,7 +659,7 @@ def test_diagnose_job_failure_parses_state_and_signature():
 @pytest.mark.unit
 def test_diagnose_job_failure_ssh_error_is_structured():
     conn = MagicMock()
-    conn.run_command.side_effect = RuntimeError("connection refused")
+    conn.get_job_diagnostics.side_effect = RuntimeError("connection refused")
 
     with patch("src.tools.training_code_hpc.create_hpc_connection", return_value=conn):
         result = diagnose_job_failure.invoke({"job_id": "777", "host_alias": "euler"})

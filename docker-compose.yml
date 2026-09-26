@@ -209,6 +209,7 @@ services:
       - SKIP_CANVAS=false  # Enable the whiteboard canvas agent
       - CANVAS_MCP_URL=http://excalidraw-mcp-server:8766  # Connect to canvas MCP server
       - MMORE_RAG_URL=http://mmore-rag-service:8000  # Connect to mmore RAG service
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}  # Reach host-native Ollama from Docker
       - DATABASE_URL=${DATABASE_URL:-postgresql://engiai_user:${POSTGRES_PASSWORD:-change_me}@postgres:5432/engineer_assistant}
       - SSH_AUTH_SOCK=/ssh-agent
       - PAPERS_SOURCE_DIR=/app/papers  # Container path (different from host)
@@ -217,8 +218,13 @@ services:
       - ./data:/app/data
       - ./outputs:/app/outputs
       - ./artifacts:/app/artifacts
-      - ~/.ssh:/root/.ssh-host:ro
+      # Production broker deployments point SSH_HOST_DIR at an empty directory;
+      # the Euler private key belongs only to the native host broker.
+      - ${SSH_HOST_DIR:-~/.ssh}:/root/.ssh-host:ro
       - ${SSH_AUTH_SOCK:-/dev/null}:/ssh-agent
+      # The bearer token authorises the narrow broker API. It is not an Euler
+      # credential; the private key is never mounted into Docker.
+      - ${HPC_BROKER_TOKEN_HOST_FILE:-/dev/null}:/run/secrets/hpc_broker_token:ro
       # Mount timezone data to ensure correct timezone in container
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro

@@ -6,6 +6,7 @@ including job submission, status monitoring, cancellation, and output retrieval.
 """
 
 import logging
+import os
 import re
 import time
 from collections.abc import Generator
@@ -17,7 +18,7 @@ from cryptography.fernet import Fernet
 from langchain_core.tools import tool
 
 from config import config
-from src.tools.connection import HPCConnection
+from src.tools.connection import HPCBrokerConnection, HPCConnection, HPCConnectionLike
 from src.tools.engibench import get_current_session_id
 
 logger = logging.getLogger(__name__)
@@ -132,8 +133,7 @@ def cancel_session_jobs(session_id: str, host_alias: str | None = None) -> list[
         host_alias = config.hpc_host_alias
     try:
         hpc = create_hpc_connection(host_alias)
-        # scancel accepts multiple ids -> cancel the whole trial in one SSH round-trip.
-        hpc.run_command("scancel " + " ".join(job_ids))
+        hpc.cancel_jobs(job_ids)
         logger.info(
             "cancel_session_jobs: scancelled %d in-flight job(s) for session %s: %s",
             len(job_ids),
@@ -365,7 +365,18 @@ def cleanup_expired_credentials() -> int:
     return len(expired)
 
 
-def create_hpc_connection(host_alias: str) -> HPCConnection:
+def _broker_token() -> str:
+    """Read the broker capability from an environment value or mounted file."""
+    token_file = os.getenv("HPC_BROKER_TOKEN_FILE", "").strip()
+    if token_file:
+        try:
+            return Path(token_file).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise RuntimeError(f"Cannot read HPC_BROKER_TOKEN_FILE: {exc}") from exc
+    return os.getenv("HPC_BROKER_TOKEN", "").strip()
+
+
+def create_hpc_connection(host_alias: str) -> HPCConnectionLike:
     """
     Create an HPC connection using session credentials or SSH config.
 
@@ -373,13 +384,32 @@ def create_hpc_connection(host_alias: str) -> HPCConnection:
         host_alias: Host alias for SSH config fallback
 
     Returns:
-        HPCConnection instance
+        Direct SSH or managed-broker connection instance
     """
     # Clean up expired credentials periodically
     cleanup_expired_credentials()
 
     # Get progress callback if set
     progress_callback = get_hpc_progress_callback()
+
+    # Production deployments keep the technical account's private key in a
+    # native host service. Broker mode deliberately takes precedence over
+    # browser-supplied passwords so the shared UI never handles that credential.
+    broker_url = os.getenv("HPC_BROKER_URL", "").strip()
+    if broker_url:
+        token = _broker_token()
+        if not token:
+            raise RuntimeError(
+                "HPC_BROKER_URL is configured but no HPC_BROKER_TOKEN or "
+                "HPC_BROKER_TOKEN_FILE is available"
+            )
+        logger.info("Creating managed HPC broker connection for %s", host_alias)
+        return HPCBrokerConnection(
+            broker_url=broker_url,
+            token=token,
+            host_alias=host_alias,
+            progress_callback=progress_callback,
+        )
 
     # Use secure context manager to ensure password is cleared after use
     with get_ssh_credentials_secure() as creds:
@@ -424,7 +454,7 @@ def test_hpc_connection(host_alias: str | None = None) -> dict[str, Any]:
 
     try:
         hpc = create_hpc_connection(host_alias)
-        output = hpc.run_command("pwd")
+        output = hpc.get_remote_directory()
     except Exception as e:
         return {
             "status": "failed",
@@ -432,10 +462,9 @@ def test_hpc_connection(host_alias: str | None = None) -> dict[str, Any]:
             "error": str(e),
         }
     else:
-        auth_mode = "password" if get_ssh_credentials() else "SSH config"
         return {
             "status": "success",
-            "message": f"SSH connection successful to {host_alias} ({auth_mode})",
+            "message": (f"SSH connection successful to {host_alias} ({hpc.auth_mode})"),
             "remote_directory": output,
         }
 

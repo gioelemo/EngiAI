@@ -16,7 +16,7 @@ src/
 │   ├── hpc_agent.py            # HPC/SLURM job management
 │   ├── prusa_agent.py          # Prusa 3D printer control
 │   ├── rag_agent.py            # Document Q&A via MMORE
-│   ├── search_agent.py         # Web search (Tavily)
+│   ├── search_agent.py         # Web search (DuckDuckGo or Tavily)
 │   └── supervisor_agent.py     # Supervisor routing to specialized agents
 │
 ├── models/                     # Data models and state definitions
@@ -42,7 +42,7 @@ src/
 │   ├── mmore_client.py         # MMORE RAG service HTTP client
 │   ├── problems.py             # Problem registry (single source of truth)
 │   ├── rag_tools.py            # RAG retrieval tools
-│   ├── search.py               # Web search via Tavily
+│   ├── search.py               # Provider-neutral web search
 │   ├── stl_export.py           # CAD file conversion to STL
 │   ├── training_code_gen.py    # Local tools for training-code generation
 │   ├── training_code_hpc.py    # Euler/SSH tools for training-code generation
@@ -87,7 +87,7 @@ Contains agent implementations using LangGraph for workflow orchestration.
 - **`EngineeringAgent`**: Handles engineering design, topology optimization, and STL export
 - **`RAGAgent`**: Document Q&A over indexed papers via MMORE multimodal RAG
 - **`ArXivAgent`**: Research paper search and analysis via the arXiv API
-- **`SearchAgent`**: Performs web searches and retrieves technical information (Tavily)
+- **`SearchAgent`**: Performs web searches and retrieves technical information (DuckDuckGo by default; Tavily optional)
 - **`HPCAgent`**: Manages HPC cluster operations, SLURM job submission, and monitoring
 - **`CLIAgent`**: Runs local command-line commands (requires human confirmation)
 - **`PrusaAgent`**: Controls Prusa 3D printers via Prusa Connect (MCP server)
@@ -118,7 +118,7 @@ Contains LangChain tools that agents can use. Each tool is decorated with `@tool
 - **`mmore_client.py`**: HTTP client for the MMORE multimodal RAG service
 - **`problems.py`**: Problem registry (single source of truth for all supported problem types)
 - **`rag_tools.py`**: Document retrieval and Q&A tools backed by MMORE
-- **`search.py`**: Web search using Tavily API for retrieving technical information
+- **`search.py`**: Web search using keyless DuckDuckGo by default, with Tavily as an optional backend
 - **`stl_export.py`**: Watertight STL generation from 2D topology optimization results (xeltofab marching-cubes backend)
 - **`web_crawler.py`**: Web crawling for scientific article/content retrieval
 

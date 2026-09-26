@@ -27,13 +27,15 @@ cd EngiAI
 
 ```bash
 cp .env.example .env
-# Edit .env with your OpenAI, Google and Tavily API keys
+# Edit .env with your LLM provider configuration
 ```
 
 Get API keys from:
 - [OpenAI](https://platform.openai.com/api-keys)
 - [Google](https://aistudio.google.com/apikey)
-- [Tavily](https://tavily.com/)
+
+Web search uses DuckDuckGo by default and requires no API key. Tavily remains
+available by setting `SEARCH_PROVIDER=tavily` and `TAVILY_API_KEY`.
 
 **Important:** Verify `MMORE_RAG_URL=http://localhost:8000` in your `.env` file points to your running MMORE service.
 

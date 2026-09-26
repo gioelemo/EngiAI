@@ -13,6 +13,7 @@ dependencies = [
     "beautifulsoup4==4.15.0",
     "cryptography==50.0.1",
     "cvxopt",
+    "ddgs==9.16.0",
     "elevenlabs>=1.0.0",
     # EngiBench and EngiOpt are pinned to specific commits for reproducibility and because the required fixes are not yet available in a tagged release.
     # When appropriate tagged versions are available, replace these with those tags (for example: engibench==<version>).
@@ -31,20 +32,20 @@ dependencies = [
     # Gemini text-to-speech in the UI (src/ui/voices.py). Already resolved
     # transitively through langchain-google-genai, but pinned here because the
     # voice feature imports google.genai directly.
-    "google-genai==2.22.0",
-    "langchain==1.4.0",
-    "langchain-core==1.6.2",
+    "google-genai==2.25.0",
+    "langchain==1.4.2",
+    "langchain-core==1.6.4",
     "langchain-google-genai==4.4.0",
     # Pinned to the 2.x major deliberately: prusa-mcp migrated to MCP SDK v2,
     # and client and server must agree. The MCP client is built on the SDK
     # directly (`from mcp import ClientSession`), not through an adapter layer.
     "mcp>=2,<3",
     "langchain-ollama==1.1.0",
-    "langchain-openai==1.6.2",
+    "langchain-openai==1.6.3",
     "langchain-tavily==0.2.18",
-    "langgraph==1.2.11",
+    "langgraph==1.2.12",
     "langgraph-checkpoint-postgres==3.1.2",
-    "matplotlib==3.11.1",
+    "matplotlib==3.11.2",
     # Imported directly across the codebase but previously undeclared, arriving
     # only as transitive deps of torch/engibench/engiopt/mcp. That works until an
     # upstream drops one, at which point this repo breaks with an ImportError and
@@ -68,14 +69,14 @@ dependencies = [
     "pillow==12.3.0",
     "psycopg[binary]>=3.2.0",
     "reportlab==5.0.1",
-    "psycopg2-binary==2.9.12",
+    "psycopg2-binary==2.9.13",
     "pyyaml>=6.0",
     "python-dotenv==1.2.3",
     "requests==2.32.5",
     "scipy>=1.11",  # stats.false_discovery_control (BH) requires >= 1.11
-    "sqlalchemy==2.0.52",
+    "sqlalchemy==2.0.54",
     "st-copy==2.0.0",
-    "streamlit==1.63.0",
+    "streamlit==1.64.0",
     # Pinned to a tag, not a bare URL: the component ships a compiled frontend
     # bundle, and pip caches by version -- an unpinned URL left environments
     # holding 0.1.0 with no signal that a newer build existed. Bump this ref
@@ -93,9 +94,9 @@ dependencies = [
     "torchvision==0.23.0",
     "trimesh>=4.0.0",
     "xeltofab==0.3.6",
-    "wandb==0.29.0",
+    "wandb==0.30.0",
     "watchdog==6.0.0",
-    "weave==0.53.8",
+    "weave==0.53.9",
 ]
 
 [project.optional-dependencies]
@@ -374,14 +375,16 @@ module = [
   "datasets",
   "diffusers",
   "dotenv",
+  "ddgs",
+  "ddgs.*",
   "elevenlabs",
   "elevenlabs.*",
   "engibench.*",
   "engiopt.*",
   "fabric",
   "flask",
-  # The CI mypy job installs only mypy/numpy/pytest/types-requests and runs
-  # bare `mypy`, so google.genai is a missing import there even though it
+  # The CI mypy job installs only a minimal subset of runtime dependencies and
+  # runs bare `mypy`, so google.genai is a missing import there even though it
   # ships py.typed locally. "google" itself is needed as well, not just the
   # submodules: the import is `from google import genai`, which mypy resolves
   # against the `google` namespace package.

@@ -142,10 +142,40 @@ class SupervisorAgent:
         model_kwargs: dict[str, Any] = {"temperature": self.temperature}
         if self.seed is not None:
             model_kwargs["seed"] = self.seed
+        is_ollama = self.model_name.startswith("ollama:")
+        if is_ollama:
+            model_kwargs.update(
+                {
+                    "num_ctx": config.ollama_num_ctx,
+                    "reasoning": False,
+                    "num_predict": 1024,
+                }
+            )
 
         self.llm = init_chat_model(self.model_name, **model_kwargs)
         # Create structured LLM for routing decisions
-        self.routing_llm = self.llm.with_structured_output(
+        self.router_model_name = config.llm_router_model or self.model_name
+        router_is_ollama = self.router_model_name.startswith("ollama:")
+        routing_model = self.llm
+        if self.router_model_name != self.model_name or router_is_ollama:
+            routing_kwargs: dict[str, Any] = {
+                "temperature": config.llm_router_temperature
+            }
+            if self.seed is not None:
+                routing_kwargs["seed"] = self.seed
+            if router_is_ollama:
+                routing_kwargs.update(
+                    {
+                        "num_ctx": config.ollama_num_ctx,
+                        "reasoning": False,
+                        "num_predict": 256,
+                    }
+                )
+            routing_model = init_chat_model(
+                self.router_model_name,
+                **routing_kwargs,
+            )
+        self.routing_llm = routing_model.with_structured_output(
             RouteDecision, method="function_calling"
         )
 
@@ -160,7 +190,7 @@ class SupervisorAgent:
         )
         skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
         self.search_agent: SearchAgent | None = None
-        if not skip_search and config.tavily_api_key:
+        if not skip_search and config.search_available:
             self.search_agent = SearchAgent(
                 model_name=self.model_name,
                 temperature=self.temperature,
@@ -168,9 +198,10 @@ class SupervisorAgent:
             )
         else:
             logger.info(
-                "SearchAgent disabled (SKIP_SEARCH=%s, Tavily configured=%s)",
+                "SearchAgent disabled (SKIP_SEARCH=%s, provider=%s, available=%s)",
                 skip_search,
-                bool(config.tavily_api_key),
+                config.search_provider,
+                config.search_available,
             )
         # Initialize RAG agent with MMORE
         self.rag_agent = RAGAgent(
@@ -323,7 +354,7 @@ class SupervisorAgent:
         ]
 
         # Use structured output to get routing decision from LLM
-        route_decision = cast(RouteDecision, self.routing_llm.invoke(messages))
+        route_decision = self._invoke_routing_llm(messages)
         next_agent = route_decision.agent
 
         # Store follow-up flag so _route_after_agent knows whether to
@@ -367,9 +398,7 @@ class SupervisorAgent:
                     )
                 )
                 retry_messages = [*messages, redirect_hint]
-                retry_decision = cast(
-                    RouteDecision, self.routing_llm.invoke(retry_messages)
-                )
+                retry_decision = self._invoke_routing_llm(retry_messages)
                 next_agent = retry_decision.agent
                 self._expects_followup = retry_decision.more_steps_after
                 logger.info(
@@ -460,8 +489,37 @@ class SupervisorAgent:
             *state["messages"],
         ]
         response = self.llm.invoke(messages)
+        message = (
+            response
+            if isinstance(response, AIMessage)
+            else AIMessage(content=response.content)
+        )
 
-        return {"messages": [AIMessage(content=response.content)], "next": "FINISH"}
+        return {"messages": [message], "next": "FINISH"}
+
+    def _invoke_routing_llm(self, messages: list) -> RouteDecision:
+        """Return a bounded routing decision and never crash the user chat."""
+        for attempt in range(2):
+            try:
+                decision = self.routing_llm.invoke(messages)
+            except Exception as exc:
+                logger.warning(
+                    "Routing attempt %d failed with %s",
+                    attempt + 1,
+                    type(exc).__name__,
+                )
+                continue
+            if isinstance(decision, RouteDecision):
+                return decision
+            logger.warning("Routing attempt %d returned no decision", attempt + 1)
+
+        logger.error(
+            "Routing unavailable; falling back to a direct supervisor response"
+        )
+        return RouteDecision(
+            agent="supervisor_response",
+            reasoning="The structured router was unavailable; respond safely.",
+        )
 
     def _engineering_node(self, state: SupervisorState):
         """Delegate to engineering agent."""

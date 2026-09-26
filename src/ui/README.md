@@ -78,7 +78,8 @@ The UI automatically uses the configuration from `config.py`. Make sure your env
 
 - `OPENAI_API_KEY`: Your OpenAI API key (required)
 - `GOOGLE_API_KEY`: Your Google API key (required)
-- `TAVILY_API_KEY`: Tavily search API key (for search agent)
+- `SEARCH_PROVIDER`: Web-search backend (`duckduckgo` by default or `tavily`)
+- `TAVILY_API_KEY`: Required only when `SEARCH_PROVIDER=tavily`
 
 ## Customization
 

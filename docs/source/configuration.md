@@ -26,8 +26,14 @@ These must be set for the assistant to function:
 # OpenAI API Key (Required for all LLM operations)
 OPENAI_API_KEY=sk-your-openai-api-key-here
 
-# Tavily API Key (Required for web search)
-TAVILY_API_KEY=tvly-your-tavily-api-key-here
+# Web search (DuckDuckGo is keyless and is the default)
+SEARCH_PROVIDER=duckduckgo
+SEARCH_REGION=us-en
+SEARCH_TIMEOUT_SECONDS=10
+
+# Optional Tavily backend
+# SEARCH_PROVIDER=tavily
+# TAVILY_API_KEY=tvly-your-tavily-api-key-here
 
 # Google API Key (Required for all LLM operations)
 GOOGLE_API_KEY=sk-your-google-api-key-here
@@ -39,7 +45,7 @@ MMORE_RAG_URL=http://localhost:8000
 **Where to get keys:**
 - **OpenAI**: [https://platform.openai.com/api-keys](https://platform.openai.com/api-keys)
 - **Google**: [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey)
-- **Tavily**: [https://tavily.com/](https://tavily.com/)
+- **Tavily** (optional): [https://tavily.com/](https://tavily.com/)
 
 **External Services:**
 - **MMORE**: runs from the official upstream image as part of the Docker stack,
@@ -69,6 +75,10 @@ These enhance functionality but aren't required:
 ```bash
 # LLM Configuration
 LLM_MODEL=openai:gpt-4.1  # Default model
+LLM_MODEL_OPTIONS=openai:gpt-4.1,ollama:qwen3.5:9b-mxfp8
+LLM_MODEL_LABELS={"openai:gpt-4.1":"Cloud","ollama:qwen3.5:9b-mxfp8":"Local 9B"}
+LLM_ROUTER_MODEL=ollama:qwen3.5:4b-mxfp8
+LLM_ROUTER_TEMPERATURE=0.1
 LLM_TEMPERATURE=0.7       # Temperature for responses (0.0-2.0)
 
 # HPC Cluster Configuration
@@ -237,6 +247,9 @@ them per run; set them here only to disable a route permanently.
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `SKIP_SEARCH` | `false` | Disables web search. The `SearchAgent` is not constructed at all, and the routing prompt is told not to route to it (`SupervisorAgent._build_routing_prompt`). |
+| `SEARCH_PROVIDER` | `duckduckgo` | Web-search backend: keyless `duckduckgo`, or `tavily` with `TAVILY_API_KEY`. |
+| `SEARCH_REGION` | `us-en` | DuckDuckGo result region. |
+| `SEARCH_TIMEOUT_SECONDS` | `10` | Timeout for each DuckDuckGo request. One retry is attempted after a transient failure. |
 | `SKIP_ARXIV` | `false` | Disables the ArXiv route. Unlike `SKIP_SEARCH` the agent is still constructed; `_arxiv_node` returns an "unavailable" message and the routing prompt redirects paper lookups to RAG (`SupervisorAgent._arxiv_node`). |
 | `SKIP_MCP` | `false` | Master switch over **both** MCP integrations — the Prusa printer and the whiteboard canvas. `true` disables the canvas regardless of `SKIP_CANVAS`, which is what keeps the eval harness and CI unchanged. Note `docker-compose.yml` sets this to `false` for the chatbot regardless of `.env`. |
 | `SKIP_CANVAS` | `false` | Disables the whiteboard agent on its own, leaving the printer integration alone. `.env.example` ships `True`, since a fresh checkout has no canvas server running. |
@@ -321,6 +334,20 @@ LLM_MODEL=google_genai:gemini-2.5-flash  # Gemini 2.5 Flash
 # Ollama (local models)
 LLM_MODEL=ollama:qwen3.5:4b      # Qwen 3.5 4B (local)
 ```
+
+To let each browser session switch between a small set of deployed models,
+provide a comma-separated allow-list. `LLM_MODEL` remains the default:
+
+```bash
+LLM_MODEL=ollama:qwen3.5:4b-mxfp8
+LLM_MODEL_OPTIONS=ollama:qwen3.5:4b-mxfp8,ollama:qwen3.5:9b-mxfp8,ollama:qwen3.8:27b-mxfp8
+LLM_ROUTER_MODEL=ollama:qwen3.5:4b-mxfp8
+```
+
+Changing the mode in the sidebar rebuilds only that browser session's agent on
+its next message. It does not change the model selected by other users.
+`LLM_ROUTER_MODEL` can keep the small structured routing step on a fast model
+while the selected model handles the actual work and response.
 
 ### Model Parameters
 
@@ -412,6 +439,10 @@ See the [Database Setup Guide](database_setup.md) for detailed instructions on:
 |----------|---------|---------|
 | `POSTGRES_PASSWORD` | `change_me` | Consumed by `docker-compose.yml` only — no Python reads it. It sets the container's superuser password *and* is substituted into the fallback `DATABASE_URL`. Change it before deploying. |
 | `OLLAMA_NUM_CTX` | `32768` | Context window passed as `num_ctx` to Ollama-backed models. Applied only when `LLM_MODEL` starts with `ollama:`. Parsed at import time, so a non-integer value fails immediately. |
+| `LLM_MODEL_OPTIONS` | selected model | Comma-separated allow-list shown in the per-session model selector. The default model is inserted automatically if omitted. |
+| `LLM_MODEL_LABELS` | `{}` | Optional JSON object mapping model identifiers to friendly selector labels. Unknown models fall back to their identifier. |
+| `LLM_ROUTER_MODEL` | selected model | Optional model used only for supervisor routing. A small local model reduces latency while the selected profile still performs the actual task. |
+| `LLM_ROUTER_TEMPERATURE` | `0.1` | Temperature used only for structured supervisor routing. Kept separate from response creativity because some small local models fail to emit structured output at exactly zero. |
 
 ## VS Code Settings
 

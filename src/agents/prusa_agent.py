@@ -22,6 +22,8 @@ from src.utils.prompts import PRUSA_AGENT_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 
+_ADMIN_ONLY_TOOLS = frozenset({"connect_login"})
+
 
 class PrusaAgent(BaseAgent):
     """Agent specialized in 3D printer management via Prusa Connect."""
@@ -69,7 +71,8 @@ class PrusaAgent(BaseAgent):
             # repo. `guard` is what keeps that from meaning a chat message can
             # start a print: it refuses the hardware-moving tools until a human
             # has approved that exact call.
-            return load_mcp_tools(self.mcp_client, gate=guard)
+            tools = load_mcp_tools(self.mcp_client, gate=guard)
+            return [tool for tool in tools if tool.name not in _ADMIN_ONLY_TOOLS]
         except Exception:
             logger.warning(
                 "Prusa MCP server unreachable at %s; the printer agent will "

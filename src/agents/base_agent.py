@@ -121,7 +121,33 @@ class BaseAgent(ABC):
             prompt = strip_suggested_prompts(prompt)
         messages: list[AnyMessage] = [SystemMessage(content=prompt)] + state["messages"]
 
-        response = self.llm_with_tools.invoke(messages)
+        response = self._invoke_llm_with_tools(messages)
+
+        # Some locally served agent models have learned the common ``web_fetch``
+        # tool name even when only EngiAI's ``web_search`` tool is bound. Repair
+        # that narrow alias before it reaches the graph. Searching for the URL
+        # plus the model's extraction prompt provides useful page snippets while
+        # preserving the keyless search tool's existing network safeguards.
+        if (
+            isinstance(response, AIMessage)
+            and response.tool_calls
+            and "web_search" in self.tools_by_name
+        ):
+            for tool_call in response.tool_calls:
+                if tool_call.get("name") != "web_fetch":
+                    continue
+                args = tool_call.get("args", {})
+                query_parts = [
+                    str(args.get(key, "")).strip()
+                    for key in ("prompt", "query", "url")
+                    if str(args.get(key, "")).strip()
+                ]
+                tool_call["name"] = "web_search"
+                tool_call["args"] = {"query": " ".join(query_parts)}
+                logger.warning(
+                    "%s: repaired hallucinated web_fetch call to web_search",
+                    self.__class__.__name__,
+                )
 
         # Guard: Gemini (and potentially other models) hallucinate tool calls
         # even when bind_tools([]) was used.  Strip them so they never enter
@@ -140,6 +166,33 @@ class BaseAgent(ABC):
             "messages": [response],
             "llm_calls": state.get("llm_calls", 0) + 1,
         }
+
+    def _invoke_llm_with_tools(self, messages: list[AnyMessage]) -> AIMessage:
+        """Invoke the bound model, recovering empty Ollama final responses.
+
+        Some thinking-capable Ollama models occasionally spend their entire output
+        budget in the hidden ``thinking`` field after a tool result. LangChain then
+        receives an empty final message. A single retry with reasoning disabled asks
+        the same model to emit the user-facing answer directly.
+        """
+        response = self.llm_with_tools.invoke(messages)
+        has_content = (
+            bool(response.content.strip())
+            if isinstance(response.content, str)
+            else bool(response.content)
+        )
+        if (
+            self.model_name.startswith("ollama:")
+            and isinstance(response, AIMessage)
+            and not has_content
+            and not response.tool_calls
+        ):
+            logger.warning(
+                "%s: retrying empty Ollama response with reasoning disabled",
+                self.__class__.__name__,
+            )
+            response = self.llm_with_tools.invoke(messages, reasoning=False)
+        return response
 
     def _tool_node(self, state: MessagesState) -> dict:
         """Execute tool calls from the LLM.
