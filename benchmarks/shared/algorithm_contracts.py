@@ -44,7 +44,6 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -282,50 +281,22 @@ def resolve_algorithm_contract(
 
 
 # ---------------------------------------------------------------------------
-# Legacy introspection
+# Overrides
 # ---------------------------------------------------------------------------
-# The pre-EngiOpt-PR-#75 source-scraping heuristics. Nothing calls them any more
-# -- ALGORITHM_MANIFEST is built by contract_from_generator below -- and the
-# evaluate_<algo>.py files they read no longer exist upstream.
-
-# Captures ``wandb.Artifact(f"{args.problem_id}_{args.algo}_<model_type>", ...)``.
-# ``\w+`` covers ``generator``, ``discriminator``, ``model``, ``models``,
-# ``generator_3d`` (cgan_cnn_3d uses the suffixed form), etc.
-_ARTIFACT_RE = re.compile(
-    r"""wandb\.Artifact\(\s*
-        f["']\{args\.problem_id\}_\{args\.algo\}_(\w+)["']""",
-    re.VERBOSE,
-)
-
-# Captures CamelCase class names from ``from engiopt.<algo>.<algo> import X, Y``.
-# Scoped to a single line (``[^\S\n]`` = whitespace excluding newlines) so the
-# capture group doesn't accidentally absorb the start of the next import line.
-_EVAL_IMPORT_RE = re.compile(
-    r"^[^\S\n]*from[^\S\n]+engiopt\.\w+\.\w+[^\S\n]+import[^\S\n]+([\w,\s]+?)[^\S\n]*$",
-    re.MULTILINE,
-)
-
-# Captures top-level ``class Name(<bases>):`` definitions where one of the
-# bases ends in ``Module`` (covers ``nn.Module`` and aliases).
-_TOPLEVEL_MODULE_CLASS_RE = re.compile(
-    r"^class\s+([A-Z]\w*)\s*\([^)]*Module\b", re.MULTILINE
-)
 
 
 @dataclass(frozen=True)
 class ContractOverride:
     """Per-algorithm overrides for fields engiopt's declaration doesn't settle.
 
-    ``None`` means "keep the value built from engiopt's declaration." Of the
-    supplied fields, :func:`contract_from_generator` applies ``class_names``,
-    ``primary_model_type`` (together with ``primary_checkpoint_key``) and
-    ``conditioning_layout``; ``family`` comes from ``_FAMILY`` and
-    ``model_types`` from ``checkpoint_files``, so those two are not read. Keep
-    entries minimal.
+    ``None`` means "keep the value built from engiopt's declaration."
+    :func:`contract_from_generator` applies ``class_names``, and
+    ``primary_model_type`` together with ``primary_checkpoint_key``, and
+    ``conditioning_layout``; the family comes from ``_FAMILY``. Keep entries
+    minimal, with a comment saying why each is needed, so a later reader can tell
+    whether engiopt has since made it unnecessary.
     """
 
-    family: str | None = None
-    model_types: tuple[str, ...] | None = None
     class_names: Mapping[str, str] | None = None
     primary_model_type: str | None = None
     primary_checkpoint_key: str | None = None
@@ -335,10 +306,6 @@ class ContractOverride:
     # cross-attention takes ``seq_3d`` = ``(B, 1, n_conds)``); engiopt doesn't
     # declare it. ``None`` keeps the AlgorithmContract default (spatial_4d).
     conditioning_layout: str | None = None
-    # Reason this override is needed -- shown in errors and in the manifest
-    # report. Helps future maintainers know whether the override is still
-    # required or whether engiopt has since cleaned the algorithm up.
-    reason: str = ""
 
 
 # Manual overrides for the (small) set of engiopt algorithms where engiopt's
@@ -350,55 +317,32 @@ OVERRIDES: dict[str, ContractOverride] = {
     # engiopt's own ``DiffusionSampler`` (which is a noise-schedule utility,
     # not an ``nn.Module``). Deriving the class from the adapter lands on
     # ``DiffusionSampler``, the wrong target -- the checkpoint + state_dict
-    # belong to UNet2DConditionModel. Override accordingly.
+    # belong to UNet2DConditionModel. Override accordingly. ``seq_3d`` routes
+    # the conditions as ``(B, 1, n_conds)`` for the UNet's
+    # ``encoder_hidden_states`` cross-attention; the cGAN default ``spatial_4d``
+    # would mis-shape them.
     "diffusion_2d_cond": ContractOverride(
-        family="diffusion",
         class_names={"model": "UNet2DConditionModel"},
         conditioning_layout="seq_3d",
-        reason=(
-            "trained model is UNet2DConditionModel imported from "
-            "diffusers; DiffusionSampler is a noise-schedule utility, "
-            "not the model that's checkpointed. seq_3d routes conditions as "
-            "(B, 1, n_conds) for the UNet's encoder_hidden_states "
-            "cross-attention (the cGAN default spatial_4d would mis-shape it)."
-        ),
     ),
     # Model is `Unet1D` imported from the external denoising_diffusion_pytorch
     # library, not a class defined in engiopt's own file. The contract
     # validator's family handler will need to accept imported model classes.
-    "diffusion_1d": ContractOverride(
-        family="diffusion",
-        class_names={"model": "Unet1D"},
-        reason="model class 'Unet1D' is imported from denoising_diffusion_pytorch.",
-    ),
-    # Single bundled checkpoint (``multiview_3d_vaegan.pth``) carrying all 3
-    # networks (encoder, generator, discriminator). VAE family handler will
-    # need to acknowledge the bundle.
-    "cgan_vae": ContractOverride(
-        family="vae",
-        class_names={"models": "Generator3D"},  # primary model the adapter imports
-        primary_checkpoint_key="generator",
-        reason=(
-            "all 3 nets are bundled into one checkpoint, and inside it the "
-            "primary model (Generator3D) is saved under the state_dict key "
-            "'generator' -- so the file name and the dict key diverge, the same "
-            "pattern as cgan_cnn_3d. The file is named by engiopt "
-            "(multiview_3d_vaegan.pth); the old 'models' guess here was simply "
-            "wrong, so only the class name and the dict key are pinned now."
-        ),
-    ),
+    "diffusion_1d": ContractOverride(class_names={"model": "Unet1D"}),
+    # Single bundled checkpoint (``multiview_3d_vaegan.pth``, named by engiopt)
+    # carrying all 3 networks (encoder, generator, discriminator); the primary
+    # model inside it, Generator3D, is saved under the state_dict key
+    # ``"generator"``, which engiopt declares itself. The override pins only the
+    # class, which the adapter does not settle; it is keyed by the old ``models``
+    # bundle name, which ``_class_names_for`` maps onto the single declared file.
+    "cgan_vae": ContractOverride(class_names={"models": "Generator3D"}),
     # PixelCNN++ class doesn't share a substring with "model" by enough to
     # disambiguate. Set explicitly.
-    "pixel_cnn_pp_2d": ContractOverride(
-        family="pixelcnn",
-        class_names={"model": "PixelCNNpp"},
-        reason="class 'PixelCNNpp' doesn't substring-match model_type 'model'.",
-    ),
+    "pixel_cnn_pp_2d": ContractOverride(class_names={"model": "PixelCNNpp"}),
     # Model types suffixed with ``_3d``; ``"generator_3d".capitalize()`` is
     # ``"Generator_3d"`` (not ``"Generator3D"``), so the capitalize heuristic
     # misses. Make the mapping explicit.
     "cgan_cnn_3d": ContractOverride(
-        family="cgan",
         class_names={
             "generator_3d": "Generator3D",
             "discriminator_3d": "Discriminator3D",
@@ -413,20 +357,14 @@ OVERRIDES: dict[str, ContractOverride] = {
         # the right key: an override that sets ``primary_model_type`` also
         # supplies the key (see :func:`contract_from_generator`).
         primary_checkpoint_key="generator",
-        reason=(
-            "``_3d`` suffix breaks the capitalize-match to ``Generator3D``; "
-            'state_dict key is ``"generator"`` while the wandb artifact '
-            "suffix is ``_generator_3d``."
-        ),
     ),
     # ``cvqgan`` and ``vqgan`` both instantiate the ``VQGAN`` class (the
     # conditional version with a different config). ``discriminator`` is
     # imported from ``engiopt.generators.vqgan.utils`` (not a top-level class
-    # in ``vqgan.py``), so introspection couldn't find it. ``vqgan`` substring
-    # also multi-matches (``VQGAN`` and ``VQGANTransformer``) -- must be
-    # explicit. engiopt's adapter declares only ``vqgan.pth`` and
-    # ``transformer.pth``, so the ``cvqgan`` / ``discriminator`` entries
-    # currently reach no contract.
+    # in ``vqgan.py``). ``vqgan`` substring also multi-matches (``VQGAN`` and
+    # ``VQGANTransformer``) -- must be explicit. engiopt's adapter declares only
+    # ``vqgan.pth`` and ``transformer.pth``, so the ``cvqgan`` /
+    # ``discriminator`` entries currently reach no contract.
     "vqgan": ContractOverride(
         # engiopt declares primary_state_key="transformer": the transformer is
         # what its evaluator loads to generate. Ours means something different --
@@ -437,238 +375,14 @@ OVERRIDES: dict[str, ContractOverride] = {
         # declaration into a TypeError.
         primary_model_type="vqgan",
         primary_checkpoint_key="vqgan",
-        family="vqgan",
         class_names={
             "cvqgan": "VQGAN",
             "vqgan": "VQGAN",
             "discriminator": "Discriminator",
             "transformer": "VQGANTransformer",
         },
-        reason=(
-            "engiopt's primary_state_key is the transformer, which it loads to "
-            "generate; ours is the class the validator constructs, and "
-            "VQGANTransformer takes no `device`. cvqgan/vqgan share the VQGAN "
-            "class; Discriminator is imported from vqgan.utils."
-        ),
     ),
 }
-
-
-def _read_text(path: Path) -> str:
-    """Best-effort read; empty string if missing or unreadable."""
-    try:
-        return path.read_text(encoding="utf-8")
-    except OSError:
-        return ""
-
-
-def _discover_model_types(training_source: str) -> tuple[str, ...]:
-    """Pull ``model_type`` strings out of ``wandb.Artifact(...)`` calls.
-
-    Deduplicates and preserves first-seen order so the result is
-    deterministic across runs and reproducible across machines.
-    """
-    seen: list[str] = []
-    for match in _ARTIFACT_RE.finditer(training_source):
-        mt = match.group(1)
-        if mt not in seen:
-            seen.append(mt)
-    return tuple(seen)
-
-
-def _discover_candidate_classes(training_source: str, eval_source: str) -> list[str]:
-    """Candidate model class names from BOTH the eval imports and the training
-    file's top-level ``class X(nn.Module):`` definitions.
-
-    The (pre-EngiOpt-PR-#75) eval companion's ``from engiopt... import`` line
-    was the highest-signal source (it named exactly the classes the eval
-    companion needed), but some algos (cgan_bezier, diffusion_1d) didn't
-    import their model classes there. The top-level class scan is the fallback.
-    """
-    candidates: list[str] = []
-    for match in _EVAL_IMPORT_RE.finditer(eval_source):
-        for raw in match.group(1).split(","):
-            name = raw.strip()
-            if name and name[0].isupper() and name not in candidates:
-                candidates.append(name)
-    for match in _TOPLEVEL_MODULE_CLASS_RE.finditer(training_source):
-        name = match.group(1)
-        if name not in candidates:
-            candidates.append(name)
-    return candidates
-
-
-def _match_class_for_model_type(model_type: str, candidates: list[str]) -> str | None:
-    """Map ``model_type`` to one of ``candidates`` via two heuristics.
-
-    1. **Capitalised** (first letter upper, rest lower, via ``str.capitalize``):
-       ``generator`` -> ``Generator``. Note this is *not* ``str.title``, so
-       underscore-suffixed types like ``generator_3d`` produce
-       ``Generator_3d`` (not ``Generator_3D``) -- those need OVERRIDES.
-    2. **Unique case-insensitive substring**: ``vqgan`` matches ``VQGAN`` and
-       ``VQGANTransformer`` -- only accept if there's EXACTLY one such
-       candidate (multi-match means we can't choose safely).
-
-    Returns ``None`` if neither resolves -- the caller must fill in via
-    :data:`OVERRIDES`.
-    """
-    capitalised = model_type.capitalize()
-    if capitalised in candidates:
-        return capitalised
-    lower_mt = model_type.lower()
-    matches = [c for c in candidates if lower_mt in c.lower()]
-    if len(matches) == 1:
-        return matches[0]
-    return None
-
-
-def _infer_family(model_types: tuple[str, ...], algo: str) -> str | None:
-    """Best-effort family inference from model_types + algo name.
-
-    Returns ``None`` if undeterminable -- the caller must override.
-    """
-    # GAN/cGAN: both generator and discriminator (with or without the _3d
-    # suffix that cgan_cnn_3d uses).
-    has_gen = any(
-        mt == "generator" or mt.startswith("generator_") for mt in model_types
-    )
-    has_disc = any(
-        mt == "discriminator" or mt.startswith("discriminator_") for mt in model_types
-    )
-    if has_gen and has_disc:
-        return "cgan" if algo.startswith("cgan") else "gan"
-    if "vqgan" in model_types or "cvqgan" in model_types:
-        return "vqgan"
-    if algo.startswith("diffusion") and model_types == ("model",):
-        return "diffusion"
-    if algo.startswith("pixel"):
-        return "pixelcnn"
-    if "surrogate" in algo:
-        return "surrogate"
-    return None
-
-
-def _pick_primary(model_types: tuple[str, ...]) -> str:
-    """Choose the model_type whose artifact ``evaluate_model`` downloads.
-
-    Preference: ``generator`` > ``model`` > ``vqgan`` > first listed.
-    """
-    for preferred in ("generator", "model", "vqgan"):
-        if preferred in model_types:
-            return preferred
-    # Some algos suffix the type (e.g. ``generator_3d``) -- pick the first
-    # one starting with ``generator``.
-    for mt in model_types:
-        if mt.startswith("generator"):
-            return mt
-    return model_types[0]
-
-
-def introspect_engiopt_algorithm(algo_dir: Path) -> AlgorithmContract:
-    """Derive an :class:`AlgorithmContract` from an engiopt algorithm directory.
-
-    Reads ``<algo_dir>/<algo>.py`` (the training script) and
-    ``<algo_dir>/evaluate_<algo>.py`` (the eval companion). Algorithms whose
-    contract can't be fully derived from those two files need a matching
-    :data:`OVERRIDES` entry. Legacy: EngiOpt PR #75 deleted the eval
-    companions and dropped ``wandb.Artifact`` from the training scripts, so
-    on a current engiopt directory this raises; nothing calls it --
-    :func:`contract_from_generator` builds the manifest instead.
-
-    Raises:
-        ValueError: if no ``wandb.Artifact`` calls are found (the algorithm
-            doesn't follow the engiopt convention), if the family can't be
-            inferred AND there's no override, or if class_names can't be
-            resolved for every model_type.
-    """
-    algo = algo_dir.name
-    training_source = _read_text(algo_dir / f"{algo}.py")
-    eval_source = _read_text(algo_dir / f"evaluate_{algo}.py")
-
-    override = OVERRIDES.get(algo)
-
-    # 1. model_types
-    model_types = (
-        override.model_types
-        if override is not None and override.model_types is not None
-        else _discover_model_types(training_source)
-    )
-    if not model_types:
-        msg = (
-            f"introspect_engiopt_algorithm({algo!r}): no "
-            f'`wandb.Artifact(f"{{args.problem_id}}_{{args.algo}}_<TYPE>")` '
-            f"calls found in {algo_dir / f'{algo}.py'}. The algorithm doesn't "
-            f"follow the engiopt convention; add a complete OVERRIDES entry."
-        )
-        raise ValueError(msg)
-
-    # 2. class_names: union of introspection + override (override wins per key)
-    candidates = _discover_candidate_classes(training_source, eval_source)
-    class_names: dict[str, str] = {}
-    for mt in model_types:
-        matched = _match_class_for_model_type(mt, candidates)
-        if matched is not None:
-            class_names[mt] = matched
-    if override is not None and override.class_names is not None:
-        class_names.update(override.class_names)
-
-    missing = [mt for mt in model_types if mt not in class_names]
-    if missing:
-        msg = (
-            f"introspect_engiopt_algorithm({algo!r}): could not resolve "
-            f"class_names for model_types {missing}. Candidate classes from "
-            f"sources: {candidates}. Add an OVERRIDES entry with class_names."
-        )
-        raise ValueError(msg)
-
-    # 3. family
-    family = (
-        override.family
-        if override is not None and override.family is not None
-        else _infer_family(model_types, algo)
-    )
-    if family is None:
-        msg = (
-            f"introspect_engiopt_algorithm({algo!r}): could not infer family "
-            f"(model_types={model_types}). Add an OVERRIDES entry with family."
-        )
-        raise ValueError(msg)
-
-    # 4. primary_model_type
-    primary_model_type = (
-        override.primary_model_type
-        if override is not None and override.primary_model_type is not None
-        else _pick_primary(model_types)
-    )
-
-    # primary_checkpoint_key has no introspection heuristic -- the dict
-    # key inside the ckpt is not reliably derivable from any single
-    # regex on the training source. Default to None (which makes the
-    # contract's effective_primary_checkpoint_key fall back to
-    # primary_model_type) unless OVERRIDES sets it explicitly. The
-    # well-behaved algorithms (the common case) need no override; the
-    # divergent ones (cgan_cnn_3d) get one.
-    primary_checkpoint_key = (
-        override.primary_checkpoint_key if override is not None else None
-    )
-
-    # Conditioning layout is not introspectable (it depends on how the model
-    # consumes conditions); default to the cGAN/spatial layout unless overridden.
-    conditioning_layout = (
-        override.conditioning_layout
-        if override is not None and override.conditioning_layout is not None
-        else "spatial_4d"
-    )
-
-    return AlgorithmContract(
-        algo=algo,
-        family=family,
-        model_types=model_types,
-        class_names=class_names,
-        primary_model_type=primary_model_type,
-        primary_checkpoint_key=primary_checkpoint_key,
-        conditioning_layout=conditioning_layout,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -911,27 +625,6 @@ def _match_class(model_type: str, names: list[str]) -> str | None:
     return None
 
 
-def _assign_class_names(
-    algo: str, model_types: tuple[str, ...], declared: dict[str, str]
-) -> dict[str, str]:
-    """Pair each model type with the class the training module declares for it.
-
-    One declared class is the unambiguous case. With several (``vqgan`` brings
-    ``VQGAN`` and ``VQGANTransformer``), match case-insensitively on the model
-    type, longest name first so ``transformer`` does not bind to ``VQGAN``.
-    """
-    names = sorted(declared, key=len, reverse=True)
-    if not names:
-        msg = f"{algo!r}: its adapter imports no class from the training module."
-        raise ValueError(msg)
-
-    assigned: dict[str, str] = {}
-    for model_type in model_types:
-        match = next((n for n in names if model_type.lower() in n.lower()), None)
-        assigned[model_type] = match or names[-1]
-    return assigned
-
-
 def _build_manifest() -> dict[str, AlgorithmContract]:
     """Build ``{algo: AlgorithmContract}`` from engiopt's generator registry.
 
@@ -960,5 +653,4 @@ __all__ = [
     "OVERRIDES",
     "AlgorithmContract",
     "ContractOverride",
-    "introspect_engiopt_algorithm",
 ]

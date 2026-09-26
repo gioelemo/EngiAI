@@ -1,24 +1,22 @@
 """Tests for benchmarks/shared/algorithm_contracts.py.
 
-Three layers:
+Layers:
 
-1. **Pure dataclass tests** (no engiopt required) -- validation rules in
-   :class:`AlgorithmContract.__post_init__`, ``artifact_name`` /
-   ``checkpoint_filename`` correctness, and the heuristics
-   (``_match_class_for_model_type``, ``_infer_family``).
+1. **Agent-declared contracts and the shared resolver** (T6 v2) -- the bridge
+   from an agent's in-band ``CONTRACT`` to an :class:`AlgorithmContract`, and
+   :func:`resolve_algorithm_contract`'s preference order.
 
-2. **Synthetic-introspection tests** (no engiopt required) -- write a
-   tiny fake ``<algo>/<algo>.py`` + ``<algo>/evaluate_<algo>.py`` pair
-   into a tmp_path and confirm :func:`introspect_engiopt_algorithm`
-   produces the expected contract. This exercises the discovery
-   machinery without depending on engiopt's actual source.
+2. **Dataclass invariants** (no engiopt required) -- validation rules in
+   :class:`AlgorithmContract.__post_init__` and ``artifact_name`` /
+   ``checkpoint_filename`` correctness.
 
-3. **Live-manifest tests** (engiopt required, ``pytest.importorskip``ed)
-   -- the four deeply-audited algorithms (cgan_cnn_2d, gan_2d,
-   diffusion_2d_cond, vqgan) must produce the expected contract values
-   when introspected against the real installed engiopt package, and
-   :data:`ALGORITHM_MANIFEST` must contain every expected viable
-   algorithm.
+3. **Contracts from engiopt's declared facts** -- :func:`contract_from_generator`
+   must carry each adapter's declaration across faithfully, with
+   :data:`OVERRIDES` applied only where it says.
+
+4. **Manifest tests** (engiopt required, ``pytest.importorskip``ed) --
+   :data:`ALGORITHM_MANIFEST` must contain every expected viable algorithm, each
+   contract self-consistent.
 """
 
 from __future__ import annotations
@@ -140,11 +138,11 @@ def test_agent_contract_bridge_propagates_conditioning_layout():
 
 @pytest.mark.unit
 def test_contract_override_carries_conditioning_layout():
-    """The OVERRIDES layout flows through introspection onto the manifest contract.
+    """The OVERRIDES layout flows through contract_from_generator onto the manifest.
 
     Diffusion's UNet cross-attention needs ``seq_3d`` = ``(B, 1, n_conds)``; the
-    override expresses it, and introspection defaults everything else to the cGAN
-    ``spatial_4d`` layout (so no other algorithm is disturbed).
+    override expresses it, and every other algorithm keeps the cGAN
+    ``spatial_4d`` default (so no other algorithm is disturbed).
     """
     assert OVERRIDES["diffusion_2d_cond"].conditioning_layout == "seq_3d"
     assert ALGORITHM_MANIFEST["diffusion_2d_cond"].conditioning_layout == "seq_3d"
@@ -594,8 +592,7 @@ class TestContractOverrideDefaults:
 
     def test_blank_override_is_a_noop(self) -> None:
         ov = ContractOverride()
-        assert ov.family is None
-        assert ov.model_types is None
         assert ov.class_names is None
         assert ov.primary_model_type is None
-        assert ov.reason == ""
+        assert ov.primary_checkpoint_key is None
+        assert ov.conditioning_layout is None

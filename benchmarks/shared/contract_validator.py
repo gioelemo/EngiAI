@@ -157,8 +157,8 @@ except KeyError as _missing_contract_exc:  # pragma: no cover - misconfig guard
         "The training-code benchmark requires engiopt installed (it's "
         "a hard dependency in pyproject.toml). If engiopt IS installed "
         f"and {_DEFAULT_ALGORITHM_ID} was still skipped, "
-        "introspect_engiopt_algorithm logged the reason at import time "
-        "-- check stderr or fix the OVERRIDE."
+        "algorithm_contracts._build_manifest logged why at import time "
+        "-- check stderr, or its _FAMILY / OVERRIDES entry."
     )
     raise RuntimeError(msg) from _missing_contract_exc
 
