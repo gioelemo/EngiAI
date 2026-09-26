@@ -100,12 +100,14 @@ def _training_command(  # noqa: PLR0913
     ``--algo <algorithm>`` pins the run's ``args.algo`` to the *canonical*
     algorithm rather than letting it default to ``basename(__file__)`` (the
     timestamped candidate stem). The training file logs its wandb artifact as
-    ``{problem_id}_{args.algo}_<type>``, and the eval companion downloads the
-    canonical ``{problem_id}_{algorithm}_<type>:seed_{seed}`` -- without this
-    override the two names diverge and ``evaluate_model`` scores a stale baseline
-    artifact instead of the model this run trained.
+    ``{problem_id}_{args.algo}_<type>``, and the evaluation downloads the
+    canonical ``{problem_id}_{algorithm}_<type>:seed_{seed}`` (``evaluate_model``
+    stages it for ``python -m engiopt.evaluate``; ``functional_eval`` fetches it
+    directly) -- without this override the two names diverge and
+    ``evaluate_model`` scores a stale baseline artifact instead of the model this
+    run trained.
 
-    ``--track`` + ``--save-model`` are mandatory: the eval companion resolves the
+    ``--track`` + ``--save-model`` are mandatory: the evaluation resolves the
     trained model from that wandb artifact, which only exists if training both
     tracked the run and saved the model. WANDB_ENTITY/WANDB_API_KEY are exported by
     the SLURM preamble (``_build_slurm_script``).

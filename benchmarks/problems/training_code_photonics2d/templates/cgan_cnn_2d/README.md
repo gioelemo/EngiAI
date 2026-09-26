@@ -11,14 +11,18 @@ blanked file".
 
 | File | What it is |
 |------|------------|
-| `cgan_cnn_2d.py` | the rename map (below) applied to `engiopt/cgan_cnn_2d/cgan_cnn_2d.py`, then tagged with `# REGION <id>` / `# END <id>` markers |
+| `cgan_cnn_2d.py` | the rename map (below) applied to engiopt's pre-PR #75 `engiopt/cgan_cnn_2d/cgan_cnn_2d.py` (now `engiopt/generators/cgan_cnn_2d/cgan_cnn_2d.py`, which publishes to HuggingFace instead of logging a W&B artifact), then tagged with `# REGION <id>` / `# END <id>` markers |
 
 That's the only file here. Per-tier blanked files are **not** committed: the AST
 blanker (`benchmarks/shared/blanker.py`) derives each tier's blanked template on the fly from
 the tagged source (so `# REGION <id>` blocks become `# BLANK <id>` markers), and
-`generate_prompts.py` embeds the result inline in the prompt. The eval companion
-is the installed `engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d` (no local copy);
-`model_quality` is GRADED in [0, 1] against the per-seed reference MMD:
+`generate_prompts.py` embeds the result inline in the prompt. Canonical
+evaluation is the installed `python -m engiopt.evaluate` (no local copy), which
+`evaluate_model` points at the W&B checkpoint staged as a local package (MMD-only
+runs use the in-repo twin `src/tools/evaluate_cgan_mmd_only.py` instead); before
+EngiOpt PR #75 it was the per-algorithm "eval companion"
+`engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d`, since deleted. `model_quality` is
+GRADED in [0, 1] against the per-seed reference MMD:
 `training_code_scorer.py::_baseline_mmd` reads the `mmd` column of
 `../../data/baseline/{algorithm}_seed{seed}_metrics.csv` and scores
 `clip(baseline_mmd / agent_mmd, 0, 1)`. A missing baseline row makes the trial
@@ -28,11 +32,10 @@ UNSCORABLE (`model_quality_score=None`, `training_code_score=None`, reason
 ## Rename map
 
 The source is renamed before tagging so a model can't recall and reproduce the
-verbatim upstream source instead of solving the tier. For T2-T4 the rename is
-paired across both the training and eval files (both import the renamed symbols).
-For T5, where the eval harness must stay untouched, the training file additionally
-keeps a trailing `Generator = NetG` alias so the eval companion's
-`from <module> import Generator` still resolves.
+verbatim upstream source instead of solving the tier. The rename stays inside
+the training file: no evaluation path imports the renamed symbols. The one class
+name the harness looks up on the candidate is `Generator`, which the trailing
+`Generator = NetG` alias keeps resolving in every template-derived tier.
 
 | Original | Renamed |
 |----------|---------|
@@ -43,11 +46,17 @@ keeps a trailing `Generator = NetG` alias so the eval companion's
 | `dataloader` | `loader` |
 | `sample_designs` | `draw_batch` |
 
-A `Generator = NetG` alias is kept at module bottom so the eval companion's
-`from <module> import Generator` keeps resolving (one of the four cross-file
-contracts `contract_validator.py` enforces; the others are the constructor
-signature, the `ckpt["generator"]` checkpoint key, and the
-`{problem_id}_cgan_cnn_2d_generator` wandb artifact name). The renamed pairs
+A `Generator = NetG` alias is kept at module bottom because `Generator` is the
+class name the algorithm contract pins (engiopt's own name for it, read from its
+`cgan_cnn_2d` adapter), and two paths look it up on the candidate by that name:
+`contract_validator.py`'s SYMBOL check (part of `validate_training_script`, so of
+`code_quality`) and the functional track (`functional_eval._build_and_load`, the
+`*-func` tiers). The canonical track does not import it --
+`python -m engiopt.evaluate` rebuilds engiopt's own `Generator` and loads the
+checkpoint into that, so there only the state_dict has to match. SYMBOL is one
+of the four cross-file contracts `contract_validator.py` enforces; the others are
+the constructor signature, the `ckpt["generator"]` checkpoint key, and the
+`{problem_id}_cgan_cnn_2d_generator` wandb artifact name. The renamed pairs
 follow the internal rename convention below.
 
 ## Structural regions

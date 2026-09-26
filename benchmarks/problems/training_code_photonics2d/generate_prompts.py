@@ -17,7 +17,8 @@ difficulty tier blanks progressively more of the selected algorithm's canonical
 training file, mapped to structural regions B1-B8. Every algorithm exposes the
 same four tiers -- testing the same capability at each rung -- though the exact
 regions/symbols differ. The region IDs below are the default cGAN instance
-(``engiopt/cgan_cnn_2d/cgan_cnn_2d.py``):
+(``templates/cgan_cnn_2d/cgan_cnn_2d.py``, derived from engiopt's pre-PR #75
+``engiopt/cgan_cnn_2d/cgan_cnn_2d.py``):
 
     tier  blanked regions (cGAN)                capability under test
     ----  ------------------------------------  ---------------------------------

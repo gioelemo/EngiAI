@@ -3,33 +3,40 @@
 A single source of truth for the cross-file API conventions every engiopt
 training algorithm shares (audited against the installed engiopt package):
 
-  * Directory layout: ``engiopt/<algo>/<algo>.py`` + ``engiopt/<algo>/evaluate_<algo>.py``.
+  * Directory layout: ``engiopt/generators/<algo>/<algo>.py`` (training
+    script) + ``engiopt/generators/<algo>/adapter.py`` (its ``Generator``
+    subclass, registered in ``BUILTIN_GENERATORS``). Before EngiOpt PR #75 it
+    was ``engiopt/<algo>/<algo>.py`` + ``engiopt/<algo>/evaluate_<algo>.py``.
   * ``Args`` dataclass with universal fields ``problem_id``, ``algo``,
     ``track``, ``wandb_project``, ``wandb_entity``, ``seed``, ``save_model``,
     ``n_epochs``, ``batch_size``.
-  * CLI: ``python engiopt/<algo>/<algo>.py --problem-id <P> --track
+  * CLI: ``python engiopt/generators/<algo>/<algo>.py --problem-id <P> --track
     --save-model --n-epochs <N> --seed <S>``.
+  * Checkpoint: ``th.save(<dict>, "<model_type>.pth")``; the adapter declares
+    the file names (``checkpoint_files``) and the state_dict key
+    (``primary_state_key``).
   * Wandb artifact: ``f"{args.problem_id}_{args.algo}_<model_type>"``,
-    logged with alias ``f"seed_{args.seed}"``.
-  * Checkpoint: ``th.save(<dict>, "<model_type>.pth")`` then
-    ``wandb.Artifact(...).add_file("<model_type>.pth")``.
-  * Eval companion: ``from engiopt.<algo>.<algo> import <ModelClass>`` +
-    ``wandb.Api().artifact(...)``.
+    logged with alias ``f"seed_{args.seed}"``. Since PR #75 engiopt's own
+    scripts publish to HuggingFace and log no artifact; EngiAI's templates
+    (``benchmarks/problems/*/templates/``) still do, and the harness resolves
+    it -- ``functional_eval`` directly, ``evaluate_model`` by staging it as a
+    local package for ``python -m engiopt.evaluate``.
 
 This module captures that contract per-algorithm in :class:`AlgorithmContract`.
-Most of each contract is derivable from the engiopt source files via
-:func:`introspect_engiopt_algorithm`; a small :data:`OVERRIDES` table fills the
-fields the heuristics can't determine unambiguously (e.g. ``diffusion_2d_cond``
-saves under model_type ``"model"`` but the class is ``DiffusionSampler`` --
-no string overlap).
+Each contract is built by :func:`contract_from_generator` from what engiopt's
+adapter declares; ``_FAMILY`` supplies the validator family, and a small
+:data:`OVERRIDES` table pins what the declaration can't (e.g.
+``diffusion_2d_cond``'s adapter imports ``DiffusionSampler``, but the class it
+checkpoints is diffusers' ``UNet2DConditionModel``).
 
 Extensibility
 =============
-When EngiOpt publishes a new algorithm that follows the established
-conventions, it shows up automatically in :data:`ALGORITHM_MANIFEST` after
-``pip install -U engiopt`` -- no benchmark code change required. The only
-manual step is the *pedagogical* one (choosing which structural regions of
-the new algorithm's source to blank for each tier), which lives elsewhere.
+A generator EngiOpt adds to ``BUILTIN_GENERATORS`` is picked up once the
+engiopt pin is bumped, but it only enters :data:`ALGORITHM_MANIFEST` with a
+``_FAMILY`` row (and a ``family_handlers`` branch for that family); until then
+it is logged and skipped, as ``cgan_bezier`` is. The other manual step is the
+*pedagogical* one (choosing which structural regions of the new algorithm's
+source to blank for each tier), which lives elsewhere.
 """
 
 from __future__ import annotations
@@ -90,15 +97,16 @@ class AlgorithmContract:
             script).
         family: Architecture family (one of :data:`FAMILIES`). Drives the
             family-specific forward-pass check.
-        model_types: Tuple of ``model_type`` strings the algorithm saves. For
-            cGAN/GAN this is ``("generator", "discriminator")``; for diffusion
-            ``("model",)``; for VQGAN ``("cvqgan", "vqgan", "discriminator",
-            "transformer")``. Order matters: it is preserved when iterating.
+        model_types: Tuple of ``model_type`` strings the algorithm saves --
+            for registry contracts, the stems of engiopt's declared
+            ``checkpoint_files``: ``("generator",)`` for cGAN/GAN,
+            ``("model",)`` for diffusion, ``("vqgan", "transformer")`` for
+            VQGAN. Order matters: it is preserved when iterating.
         class_names: Mapping from each ``model_type`` to the Python class name
             in the algorithm's training file. For most algorithms this is the
             ``model_type`` with its first letter capitalised (``generator`` ->
             ``Generator``), but some (e.g. diffusion's ``model`` ->
-            ``DiffusionSampler``) need an explicit mapping via
+            ``UNet2DConditionModel``) need an explicit mapping via
             :data:`OVERRIDES`.
         primary_model_type: The ``model_type`` whose wandb artifact is fetched
             by ``evaluate_model`` to compute ``model_quality``. For GAN-family
@@ -109,12 +117,11 @@ class AlgorithmContract:
             (``th.save({<key>: model.state_dict(), ...}, "<file>.pth")``).
             Defaults to ``None`` -- in which case the validator's
             contract-3 check uses ``primary_model_type`` (the common
-            case, where the wandb-artifact suffix and the state_dict
-            key are the same string). Set explicitly only when the
-            algorithm's training script diverges: ``cgan_cnn_3d``
-            saves under ``"generator"`` but logs the artifact with
-            the ``_generator_3d`` suffix, so its OVERRIDES sets
-            ``primary_checkpoint_key="generator"``.
+            case, where the checkpoint's file stem and the state_dict
+            key are the same string). Registry contracts always set it,
+            from engiopt's declared ``primary_state_key`` -- which is how
+            ``cgan_cnn_3d`` gets ``"generator"`` although its checkpoint
+            file is ``generator_3d.pth``.
 
     Use :meth:`artifact_name`, :meth:`checkpoint_filename`, and
     :meth:`effective_primary_checkpoint_key` to derive the canonical
@@ -186,9 +193,9 @@ class AlgorithmContract:
 
         Returns :attr:`primary_checkpoint_key` when set, otherwise
         falls back to :attr:`primary_model_type`. Use this everywhere
-        the validator inspects ``ckpt[<key>]`` so the well-behaved
-        algorithms (where the wandb suffix and dict key coincide)
-        require no per-algorithm OVERRIDE.
+        the validator inspects ``ckpt[<key>]`` so a contract built without
+        an explicit key (where the file stem and dict key coincide) still
+        resolves.
         """
         if self.primary_checkpoint_key is not None:
             return self.primary_checkpoint_key
@@ -197,8 +204,9 @@ class AlgorithmContract:
     def artifact_name(self, problem_id: str, model_type: str) -> str:
         """Return the wandb artifact name for ``(problem_id, model_type)``.
 
-        Format: ``{problem_id}_{algo}_{model_type}`` -- the convention every
-        engiopt training script uses in ``wandb.Artifact(f"...")``.
+        Format: ``{problem_id}_{algo}_{model_type}`` -- the convention EngiAI's
+        training templates use in ``wandb.Artifact(f"...")``, as every engiopt
+        training script did before EngiOpt PR #75.
         """
         if model_type not in self.model_types:
             msg = (
@@ -274,8 +282,11 @@ def resolve_algorithm_contract(
 
 
 # ---------------------------------------------------------------------------
-# Introspection
+# Legacy introspection
 # ---------------------------------------------------------------------------
+# The pre-EngiOpt-PR-#75 source-scraping heuristics. Nothing calls them any more
+# -- ALGORITHM_MANIFEST is built by contract_from_generator below -- and the
+# evaluate_<algo>.py files they read no longer exist upstream.
 
 # Captures ``wandb.Artifact(f"{args.problem_id}_{args.algo}_<model_type>", ...)``.
 # ``\w+`` covers ``generator``, ``discriminator``, ``model``, ``models``,
@@ -303,11 +314,14 @@ _TOPLEVEL_MODULE_CLASS_RE = re.compile(
 
 @dataclass(frozen=True)
 class ContractOverride:
-    """Per-algorithm overrides for fields auto-introspection can't determine.
+    """Per-algorithm overrides for fields engiopt's declaration doesn't settle.
 
-    Only the supplied fields override; ``None`` means "keep the introspected
-    value." Keep entries minimal -- if this grows large, the heuristics in
-    :func:`introspect_engiopt_algorithm` need tightening.
+    ``None`` means "keep the value built from engiopt's declaration." Of the
+    supplied fields, :func:`contract_from_generator` applies ``class_names``,
+    ``primary_model_type`` (together with ``primary_checkpoint_key``) and
+    ``conditioning_layout``; ``family`` comes from ``_FAMILY`` and
+    ``model_types`` from ``checkpoint_files``, so those two are not read. Keep
+    entries minimal.
     """
 
     family: str | None = None
@@ -318,8 +332,8 @@ class ContractOverride:
     # How the eval routes the raw ``(B, n_conds)`` conditions before the agent's
     # ``sample()``/forward -- one of :data:`CONDITIONING_LAYOUTS`. Needed for
     # algorithms whose model wants a non-cGAN layout (e.g. the diffusion UNet's
-    # cross-attention takes ``seq_3d`` = ``(B, 1, n_conds)``); introspection
-    # can't infer it. ``None`` keeps the AlgorithmContract default (spatial_4d).
+    # cross-attention takes ``seq_3d`` = ``(B, 1, n_conds)``); engiopt doesn't
+    # declare it. ``None`` keeps the AlgorithmContract default (spatial_4d).
     conditioning_layout: str | None = None
     # Reason this override is needed -- shown in errors and in the manifest
     # report. Helps future maintainers know whether the override is still
@@ -327,15 +341,15 @@ class ContractOverride:
     reason: str = ""
 
 
-# Manual overrides for the (small) set of engiopt algorithms where pure
-# introspection produces incomplete or wrong contracts. Keep this dict short.
+# Manual overrides for the (small) set of engiopt algorithms where engiopt's
+# declared facts alone produce incomplete or wrong contracts. Keep this dict short.
 OVERRIDES: dict[str, ContractOverride] = {
-    # Class is `DiffusionSampler` (no string overlap with model_type `model`).
-    # The trained model is ``UNet2DConditionModel`` imported from the
-    # ``diffusers`` library, not engiopt's own ``DiffusionSampler``
-    # (which is a noise-schedule utility, not an ``nn.Module``).
-    # Introspection finds ``DiffusionSampler`` as a top-level class but
-    # that's the wrong target -- the wandb artifact + state_dict
+    # The adapter imports `DiffusionSampler` from the training module (no string
+    # overlap with model_type `model`). The trained model is
+    # ``UNet2DConditionModel`` imported from the ``diffusers`` library, not
+    # engiopt's own ``DiffusionSampler`` (which is a noise-schedule utility,
+    # not an ``nn.Module``). Deriving the class from the adapter lands on
+    # ``DiffusionSampler``, the wrong target -- the checkpoint + state_dict
     # belong to UNet2DConditionModel. Override accordingly.
     "diffusion_2d_cond": ContractOverride(
         family="diffusion",
@@ -357,12 +371,12 @@ OVERRIDES: dict[str, ContractOverride] = {
         class_names={"model": "Unet1D"},
         reason="model class 'Unet1D' is imported from denoising_diffusion_pytorch.",
     ),
-    # Single bundled artifact `models` carrying all 3 networks (encoder,
-    # generator_3d, discriminator_3d). VAE family handler will need to
-    # acknowledge the bundle.
+    # Single bundled checkpoint (``multiview_3d_vaegan.pth``) carrying all 3
+    # networks (encoder, generator, discriminator). VAE family handler will
+    # need to acknowledge the bundle.
     "cgan_vae": ContractOverride(
         family="vae",
-        class_names={"models": "Generator3D"},  # primary model exposed via eval import
+        class_names={"models": "Generator3D"},  # primary model the adapter imports
         primary_checkpoint_key="generator",
         reason=(
             "all 3 nets are bundled into one checkpoint, and inside it the "
@@ -390,12 +404,14 @@ OVERRIDES: dict[str, ContractOverride] = {
             "discriminator_3d": "Discriminator3D",
         },
         primary_model_type="generator_3d",
-        # cgan_cnn_3d's training file (``cgan_cnn_3d.py`` line 660) saves
+        # cgan_cnn_3d's training file (``cgan_cnn_3d.py`` ~line 673) saves
         # under ``ckpt_gen["generator"]`` -- without the ``_3d`` suffix --
-        # but logs the wandb artifact as ``..._generator_3d``. So the
-        # state_dict key inside the ckpt dict diverges from the wandb
-        # artifact suffix that drives ``primary_model_type``. Pin it
-        # explicitly so contract 3 looks for the right key.
+        # into ``generator_3d.pth`` (and, before EngiOpt PR #75, logged the
+        # wandb artifact as ``..._generator_3d``). So the state_dict key
+        # inside the ckpt dict diverges from the file stem that drives
+        # ``primary_model_type``. Pin it explicitly so contract 3 looks for
+        # the right key: an override that sets ``primary_model_type`` also
+        # supplies the key (see :func:`contract_from_generator`).
         primary_checkpoint_key="generator",
         reason=(
             "``_3d`` suffix breaks the capitalize-match to ``Generator3D``; "
@@ -405,9 +421,12 @@ OVERRIDES: dict[str, ContractOverride] = {
     ),
     # ``cvqgan`` and ``vqgan`` both instantiate the ``VQGAN`` class (the
     # conditional version with a different config). ``discriminator`` is
-    # imported from ``engiopt.vqgan.utils`` (not a top-level class in
-    # ``vqgan.py``), so introspection can't find it. ``vqgan`` substring also
-    # multi-matches (``VQGAN`` and ``VQGANTransformer``) -- must be explicit.
+    # imported from ``engiopt.generators.vqgan.utils`` (not a top-level class
+    # in ``vqgan.py``), so introspection couldn't find it. ``vqgan`` substring
+    # also multi-matches (``VQGAN`` and ``VQGANTransformer``) -- must be
+    # explicit. engiopt's adapter declares only ``vqgan.pth`` and
+    # ``transformer.pth``, so the ``cvqgan`` / ``discriminator`` entries
+    # currently reach no contract.
     "vqgan": ContractOverride(
         # engiopt declares primary_state_key="transformer": the transformer is
         # what its evaluator loads to generate. Ours means something different --
@@ -461,10 +480,10 @@ def _discover_candidate_classes(training_source: str, eval_source: str) -> list[
     """Candidate model class names from BOTH the eval imports and the training
     file's top-level ``class X(nn.Module):`` definitions.
 
-    The eval companion's ``from engiopt... import`` line is the highest-signal
-    source (it names exactly the classes the eval companion needs), but some
-    algos (cgan_bezier, diffusion_1d) don't import their model classes there.
-    The top-level class scan is the fallback.
+    The (pre-EngiOpt-PR-#75) eval companion's ``from engiopt... import`` line
+    was the highest-signal source (it named exactly the classes the eval
+    companion needed), but some algos (cgan_bezier, diffusion_1d) didn't
+    import their model classes there. The top-level class scan is the fallback.
     """
     candidates: list[str] = []
     for match in _EVAL_IMPORT_RE.finditer(eval_source):
@@ -551,7 +570,10 @@ def introspect_engiopt_algorithm(algo_dir: Path) -> AlgorithmContract:
     Reads ``<algo_dir>/<algo>.py`` (the training script) and
     ``<algo_dir>/evaluate_<algo>.py`` (the eval companion). Algorithms whose
     contract can't be fully derived from those two files need a matching
-    :data:`OVERRIDES` entry.
+    :data:`OVERRIDES` entry. Legacy: EngiOpt PR #75 deleted the eval
+    companions and dropped ``wandb.Artifact`` from the training scripts, so
+    on a current engiopt directory this raises; nothing calls it --
+    :func:`contract_from_generator` builds the manifest instead.
 
     Raises:
         ValueError: if no ``wandb.Artifact`` calls are found (the algorithm
@@ -927,8 +949,8 @@ def _build_manifest() -> dict[str, AlgorithmContract]:
 
 
 # Public manifest. Eagerly built at module import (matches the established
-# pattern in problem_registry.PROBLEMS), so any introspection failure surfaces
-# at import time rather than buried inside a downstream call.
+# pattern in problem_registry.PROBLEMS), so any contract-building failure
+# surfaces at import time rather than buried inside a downstream call.
 ALGORITHM_MANIFEST: dict[str, AlgorithmContract] = _build_manifest()
 
 

@@ -58,12 +58,13 @@ Handler inventory -- every engiopt algorithm in
   with ``x`` shaped ``(B, 1, prod(design_shape))``.
 
 ``cgan_bezier`` is the one engiopt algorithm with no handler: it is
-intentionally excluded from :data:`ALGORITHM_MANIFEST` because engiopt
-ships its training file (``cgan_bezier.py``) without the required
-``evaluate_cgan_bezier.py`` companion, so it never passes the
-algorithm-discovery filter. It would reuse the cgan branch with a
-bezier detour analogous to :class:`GanBezierHandler` if that companion
-were added upstream.
+intentionally excluded from :data:`ALGORITHM_MANIFEST`. Before EngiOpt
+PR #75 it shipped without an ``evaluate_cgan_bezier.py`` companion, so the
+old discovery filter never saw it; it is now in engiopt's
+``BUILTIN_GENERATORS``, but ``algorithm_contracts._FAMILY`` leaves it out
+on purpose, so its contract is skipped. It would reuse the cgan branch
+with a bezier detour analogous to :class:`GanBezierHandler` if a handler
+and a ``_FAMILY`` row were added together.
 """
 
 from __future__ import annotations
@@ -105,7 +106,7 @@ def family_uses_n_conds(family: str) -> bool:
 
 
 # Engiopt's canonical upsampled input size for the VQGAN Stage-1
-# autoencoder (see ``engiopt/vqgan/vqgan.py`` Args ``image_size``
+# autoencoder (see ``engiopt/generators/vqgan/vqgan.py`` Args ``image_size``
 # default). Shared by :func:`construct_model`'s vqgan branch (which
 # uses it for ``encoder_start_resolution`` and to derive
 # ``decoder_start_resolution``) and :class:`VqganHandler.forward`
@@ -120,7 +121,8 @@ _VQGAN_IMAGE_SIZE = 128
 # Canonical engiopt defaults for the bezier family. Shared by
 # :func:`construct_model`'s bezier branch and :class:`GanBezierHandler`'s
 # forward (which needs ``noise_dim`` to shape z). Values match the
-# ``Args`` dataclass defaults in ``engiopt/gan_bezier/gan_bezier.py``
+# ``Args`` dataclass defaults in
+# ``engiopt/generators/gan_bezier/gan_bezier.py``
 # (``noise_dim=10``, ``bezier_control_pts=32``). ``n_data_points`` is
 # not a training arg in engiopt -- it's derived from
 # ``problem.design_space["coords"].shape[1]``; 192 is the UIUC airfoil
@@ -133,7 +135,7 @@ _BEZIER_N_DATA_POINTS = 192
 
 # Canonical engiopt defaults for the pixelcnn family. Match the
 # ``Args`` dataclass defaults in
-# ``engiopt/pixel_cnn_pp_2d/pixel_cnn_pp_2d.py``. Shared by
+# ``engiopt/generators/pixel_cnn_pp_2d/pixel_cnn_pp_2d.py``. Shared by
 # :func:`construct_model`'s pixelcnn branch.
 _PIXELCNN_NR_RESNET = 5
 _PIXELCNN_NR_FILTERS = 160
@@ -144,7 +146,7 @@ _PIXELCNN_DROPOUT_P = 0.5
 
 # Canonical engiopt defaults for the ``denoising_diffusion_pytorch``
 # Unet1D variant. Match the ``Args`` dataclass defaults in
-# ``engiopt/diffusion_1d/diffusion_1d.py``. Shared by
+# ``engiopt/generators/diffusion_1d/diffusion_1d.py``. Shared by
 # :func:`construct_model`'s diffusion branch (Unet1D arm) and
 # :class:`Diffusion1dHandler.forward`.
 _UNET1D_DIM = 32
@@ -362,7 +364,7 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
             kwargs["design_normalizer"] = _make_dummy_normalizer(problem.design_shape)
         return model_cls(**kwargs)
     if family == "vqgan":
-        # The VQGAN class from ``engiopt/vqgan/vqgan.py``. The
+        # The VQGAN class from ``engiopt/generators/vqgan/vqgan.py``. The
         # primary model_type for this algorithm is ``"vqgan"`` (the
         # unconditional Stage-1 VQGAN), built with
         # ``is_c=False`` -- the conditional ``CVQGAN`` would be a
@@ -377,9 +379,10 @@ def construct_model(  # noqa: PLR0911 -- one return per family by design
         #
         # Engiopt-canonical kwargs from ``vqgan.py`` (Args
         # defaults). image_size=128 is engiopt's canonical upsampled
-        # input size; the eval companion resizes the VQGAN's
+        # input size; engiopt's evaluator resizes the VQGAN's
         # ``(B, 1, 128, 128)`` output back to ``problem.design_shape``
-        # (see ``evaluate_vqgan.py``). latent_size mirrors
+        # (``VQGANGenerator._sample`` in
+        # ``engiopt/generators/vqgan/adapter.py``). latent_size mirrors
         # engiopt's own formula at ``vqgan.py``:
         # ``image_size // 2 ** (len(encoder_channels) - 2)``. The
         # ``len - 2`` is structural -- the encoder loops over
@@ -493,11 +496,11 @@ def _center_crop_to_design_shape(
     Handles the case where a generator's architecture outputs a
     spatial volume LARGER than the problem's native shape -- e.g.
     ``cgan_cnn_3d``'s Generator3D always emits a ``64 x 64 x 64``
-    volume, and the eval companion at
-    ``evaluate_cgan_cnn_3d.py`` center-crops to the actual
-    problem shape ``(51, 51, 51)`` with hard-coded indices
-    ``crop_start = (64 - 51) // 2``. We mirror that crop here so the
-    validator's numel-based output-shape check passes.
+    volume, and engiopt's evaluator (``center_crop_3d`` in
+    ``engiopt/generators/cgan_cnn_3d/adapter.py``) center-crops it to
+    the actual problem shape ``(51, 51, 51)``, starting each axis at
+    ``(64 - 51) // 2``. We mirror that crop here so the validator's
+    numel-based output-shape check passes.
 
     No-op when ``out``'s trailing dims already equal ``design_shape``
     (the common case for cgan_cnn_2d, whose architecture is
@@ -647,10 +650,10 @@ class CGanCnnHandler(FamilyHandler):
         with th.no_grad():
             out = model(z, c)
         # Some cgan_cnn architectures emit a spatial volume larger than
-        # the problem's native shape and rely on the eval companion to
-        # crop. cgan_cnn_3d's Generator3D is the canonical case --
-        # ``evaluate_cgan_cnn_3d.py`` center-crops 64^3 to
-        # heatconduction3d's (51, 51, 51) with hard-coded indices. We
+        # the problem's native shape and rely on engiopt's evaluator to
+        # crop. cgan_cnn_3d's Generator3D is the canonical case -- its
+        # adapter's ``center_crop_3d`` center-crops 64^3 to
+        # heatconduction3d's (51, 51, 51). We
         # mirror that crop here when (and only when) it's safe to:
         # the output must be a Tensor AND every spatial dim must
         # already be >= the target. Both gates exist so the existing
@@ -697,9 +700,10 @@ class CGanMlpHandler(FamilyHandler):
     :func:`construct_model` with ``family="cgan"``.
 
     Latent ``z`` is flat: ``(B, L)``; conditions ``c`` are flat:
-    ``(B, N)``. The eval companion uses ``th.randn((B, latent_dim))``
-    + the per-condition tensor (see ``evaluate_cgan_2d.py``);
-    cgan_2d's ``Generator.forward`` (lines 88-101) concatenates them
+    ``(B, N)``. engiopt's adapter samples with
+    ``th.randn((B, latent_dim))`` + the per-condition tensor (see
+    ``CGAN2D._sample`` in ``engiopt/generators/cgan_2d/adapter.py``);
+    cgan_2d's ``Generator.forward`` (``cgan_2d.py``) concatenates them
     along ``dim=-1`` and runs an MLP, then ``view`` s the output back
     into ``(B, *design_shape)``.
 
@@ -765,10 +769,10 @@ class GanCnnHandler(FamilyHandler):
     with ``family="gan"``.
 
     Latent ``z`` is spatial: ``(B, L, 1, ...)`` with trailing ones
-    matching ``problem.design_shape``'s rank (the eval companion uses
+    matching ``problem.design_shape``'s rank (engiopt's adapter uses
     ``th.randn((B, latent_dim, 1, 1))`` for 2D problems; see
-    ``evaluate_gan_cnn_2d.py``). Forward is single-arg:
-    ``model(z)`` -- no conditioning.
+    ``GANCNN2D._sample`` in ``engiopt/generators/gan_cnn_2d/adapter.py``).
+    Forward is single-arg: ``model(z)`` -- no conditioning.
 
     Family invariant: at least one ``Conv2d`` / ``ConvTranspose2d`` /
     ``Conv3d`` / ``ConvTranspose3d`` layer -- same definition as
@@ -831,9 +835,9 @@ class GanMlpHandler(FamilyHandler):
 
     Constructor: ``Generator(latent_dim, design_shape)`` -- no
     ``n_conds`` (the model is unconditional).
-    Latent ``z`` is flat: ``(B, L)`` (the eval companions use
-    ``th.randn((B, latent_dim))``, e.g. gan_2d's
-    ``evaluate_gan_2d.py``).
+    Latent ``z`` is flat: ``(B, L)`` (engiopt's adapters use
+    ``th.randn((B, latent_dim))``, e.g. ``GAN2D._sample`` in
+    ``engiopt/generators/gan_2d/adapter.py``).
     Forward call: ``model(z)`` -- one tensor, no conditioning.
     Family invariant: at least one ``nn.Linear`` layer (a pure-Conv
     generator would expect a spatial ``z`` and crash on ``(B, L)``
@@ -908,8 +912,9 @@ class DiffusionHandler(FamilyHandler):
         full reverse process).
       * ``encoder_hidden_states``: ``(B, 1, n_conds)`` conditioning
         embedding -- matches engiopt's training file at
-        ``diffusion_2d_cond.py`` line ~268
-        (``encoder_hid_dim = len(problem.conditions_keys)``).
+        ``diffusion_2d_cond.py`` line ~330
+        (``encoder_hid_dim = len(cond_keys)``, the scalar dataset
+        conditions from ``engiopt.transforms.condition_keys``).
 
     Family invariant: at least one attention / transformer module
     (diffusers UNet has cross-attention blocks; a pure-Conv generator
@@ -1015,7 +1020,8 @@ class VqganHandler(FamilyHandler):
     ``(decoded, indices, q_loss)``; we unwrap ``decoded`` so the
     downstream validator check sees a plain Tensor. The decoded
     image is then bilinear-resized to ``problem.design_shape`` --
-    mirrors what ``evaluate_vqgan.py`` does at line 181-182 -- so the
+    mirrors the resize engiopt's evaluator does (``VQGANGenerator._sample``
+    via ``engiopt.transforms.resize_to``) -- so the
     validator's ``out.numel() == B * prod(design_shape)`` assertion
     passes for any problem the VQGAN is paired with.
 
@@ -1068,10 +1074,12 @@ class VqganHandler(FamilyHandler):
         with th.no_grad():
             decoded, _indices, _q_loss = model(designs)
         # Resize back to the problem's native shape so the validator's
-        # numel-based output-shape check matches. Mirrors what the eval
-        # companion does at ``evaluate_vqgan.py``. Bilinear is
+        # numel-based output-shape check matches. Mirrors what engiopt's
+        # evaluator does (``VQGANGenerator._sample`` in
+        # ``engiopt/generators/vqgan/adapter.py``). Bilinear is
         # safe enough for a forward-pass smoke test (the actual
-        # ``resize_to`` engiopt uses is a thin wrapper around it).
+        # ``resize_to`` engiopt uses is a thin wrapper around it,
+        # bicubic by default).
         return th.nn.functional.interpolate(
             decoded,
             size=problem.design_shape,
@@ -1083,7 +1091,7 @@ class VqganHandler(FamilyHandler):
         # Substring match on ``"Codebook"`` -- same convention
         # :class:`DiffusionHandler` uses for its
         # ``_ATTENTION_NAME_HINTS``. Name-couples to engiopt's internal
-        # class (``engiopt.vqgan.vqgan.Codebook``). An import-guarded
+        # class (``engiopt.generators.vqgan.utils.Codebook``). An import-guarded
         # ``isinstance`` check would be stronger against an
         # upstream rename, but the live integration test
         # ``test_engiopt_vqgan_passes_all_four`` instantiates the real

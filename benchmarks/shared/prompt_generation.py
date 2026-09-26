@@ -4,7 +4,9 @@ This module provides common functionality used across all problem-specific
 prompt generation scripts, reducing code duplication and ensuring consistency.
 
 NOTE: Sampling uses NumPy's default_rng with replacement to match the sampling
-method used in EngiOpt's evaluate_cgan_cnn_2d.py (via dataset_sample_conditions.py).
+method EngiOpt's evaluation uses (dataset_sample_conditions.py -- called by
+EvalSpec.resolve with the spec's condition_seed since EngiOpt PR #75, and by
+evaluate_cgan_cnn_2d.py before it).
 This ensures that given the same seed, both evaluations use identical dataset samples.
 """
 

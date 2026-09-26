@@ -155,8 +155,9 @@ _WEIGHTS: dict[str, float] = {
     "slurm_accepted": 0.05,
 }
 
-# Metric keys produced by engiopt's eval companions; same set the hpc_workflow
-# scorer extracts so the two surfaces report comparable numbers.
+# Metric keys ``evaluate_model`` reports (``_parse_eval_csv`` reads them from the
+# eval CSV); same set the hpc_workflow scorer extracts so the two surfaces report
+# comparable numbers.
 _EVAL_METRIC_KEYS: tuple[str, ...] = ("IOG", "COG", "FOG", "MMD", "DPP", "viol")
 
 # The validate_training_script sub-checks that define ``code_quality``: the 4

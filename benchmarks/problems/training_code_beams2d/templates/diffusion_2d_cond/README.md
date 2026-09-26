@@ -10,11 +10,15 @@ specific to the diffusion instance.
 
 | File | What it is |
 |------|------------|
-| `diffusion_2d_cond.py` | the rename map (below) applied to `engiopt/diffusion_2d_cond/diffusion_2d_cond.py`, then tagged with `# REGION <id>` / `# END <id>` markers |
+| `diffusion_2d_cond.py` | the rename map (below) applied to engiopt's pre-PR #75 `engiopt/diffusion_2d_cond/diffusion_2d_cond.py` (now `engiopt/generators/diffusion_2d_cond/diffusion_2d_cond.py`, which publishes to HuggingFace instead of logging a W&B artifact), then tagged with `# REGION <id>` / `# END <id>` markers |
 
 As with cGAN, per-tier blanked files are **not** committed — the blanker
-(`benchmarks/shared/blanker.py`) derives them on the fly. The eval companion is the installed
-`engiopt.diffusion_2d_cond.evaluate_diffusion_2d_cond`.
+(`benchmarks/shared/blanker.py`) derives them on the fly. Canonical evaluation is
+the installed `python -m engiopt.evaluate`, whose `Diffusion2DCond` adapter
+(`engiopt/generators/diffusion_2d_cond/adapter.py`) rebuilds the UNet and loads
+the W&B checkpoint `evaluate_model` stages for it; before EngiOpt PR #75 it was
+the per-algorithm "eval companion"
+`engiopt.diffusion_2d_cond.evaluate_diffusion_2d_cond`, since deleted.
 
 ## What's different from cGAN
 
@@ -56,7 +60,8 @@ the `Args` dataclass name are preserved as contract anchors).
 
 These are captured in `benchmarks/shared/algorithm_contracts.py`'s `OVERRIDES`
 entry (the model-type is `model` but the class is `UNet2DConditionModel`, which
-introspection can't infer, so it's set explicitly).
+engiopt's adapter doesn't name — it imports `DiffusionSampler` from the training
+module — so it's set explicitly).
 
 ## Structural regions
 

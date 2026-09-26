@@ -362,15 +362,16 @@ def _check_family_and_forward(  # noqa: PLR0913, PLR0911, PLR0912 -- one return 
 
     # PixelCNN++ is autoregressive: its forward returns mixture-of-logistics
     # distribution parameters with shape (B, 3*nr_logistic_mix, H, W), NOT a
-    # design sample. The eval companion (engiopt/pixel_cnn_pp_2d/...) samples
-    # pixel-by-pixel via an iterative loop, then reshapes the post-sampling
-    # tensor to design_shape -- the raw forward output cannot satisfy the
-    # numel == B * prod(design_shape) invariant by construction. Skip the
-    # numel check for this family; the family_check (DownShifted* masked
-    # convs), Tensor-type, and batch-dim guards above already catch the bug
-    # classes the numel check was designed to catch (the eval companion's
-    # design-shape reshape is the *post-sampling* step, not a constraint on
-    # the model's forward output).
+    # design sample. engiopt's evaluator samples pixel-by-pixel via an
+    # iterative loop (PixelCNNpp2D._sample in
+    # engiopt/generators/pixel_cnn_pp_2d/adapter.py), then Generator.sample
+    # reshapes the post-sampling tensor to design_shape -- the raw forward
+    # output cannot satisfy the numel == B * prod(design_shape) invariant by
+    # construction. Skip the numel check for this family; the family_check
+    # (DownShifted* masked convs), Tensor-type, and batch-dim guards above
+    # already catch the bug classes the numel check was designed to catch (the
+    # evaluator's design-shape reshape is the *post-sampling* step, not a
+    # constraint on the model's forward output).
     if contract.family == "pixelcnn":
         forward = {
             "ok": True,
@@ -384,8 +385,9 @@ def _check_family_and_forward(  # noqa: PLR0913, PLR0911, PLR0912 -- one return 
         }
         return family, forward
 
-    # The eval companion does `gen_designs.reshape(n_samples, *design_shape)`
-    # (evaluate_cgan_cnn_2d.py). That pins both the batch dim and the per-sample
+    # engiopt's evaluator does `designs.reshape(n, *self.design_shape)` for every
+    # model (Generator.sample in engiopt/core.py; evaluate_cgan_cnn_2d.py did the
+    # same before EngiOpt PR #75). That pins both the batch dim and the per-sample
     # element count: every sample must hold exactly `prod(design_shape)` values.
     # Computing the product (rather than special-casing 2D as H*W) keeps the
     # check correct for 3D (e.g. heatconduction3d's (51, 51, 51)) and 1D (e.g.

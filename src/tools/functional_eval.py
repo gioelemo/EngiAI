@@ -91,7 +91,7 @@ class FunctionalEvalError(RuntimeError):
 
 
 def _select_device():  # type: ignore[no-untyped-def]
-    """Pick mps > cuda > cpu, mirroring the canonical evaluate scripts."""
+    """Pick mps > cuda > cpu, mirroring engiopt's ``engiopt.core.pick_device``."""
     import torch as th
 
     if th.backends.mps.is_available():
@@ -112,8 +112,8 @@ def _build_problem(problem_id: str, seed: int):  # type: ignore[no-untyped-def]
     th.manual_seed(seed)
     # Seed numpy's legacy global RNG too, so any ``np.random.*`` used by the
     # agent's sampler or the metrics oracle is reproducible. ``default_rng(seed)``
-    # would only seed a discarded local Generator -- a no-op (the canonical
-    # scripts have the same latent bug).
+    # would only seed a discarded local Generator -- a no-op (the pre-EngiOpt-
+    # PR-#75 evaluate_<algo>.py scripts had the same latent bug).
     np.random.seed(seed)  # noqa: NPY002
     return problem
 

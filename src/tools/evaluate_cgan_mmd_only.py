@@ -1,20 +1,27 @@
 """MMD-only single-seed evaluation for the ``cgan_cnn_2d`` reference model.
 
-A drop-in twin of ``engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d`` (which is a fixed,
-non-editable installed package) that loads the same wandb generator artifact and
-generates the same designs, but scores them with :func:`mmd_only_metrics` instead
-of ``engiopt.generators.metrics.metrics`` -- skipping the per-design ``optimize()``/
-``simulate()`` loop that makes photonics eval cost ~80 min/seed. The produced CSV
+A drop-in twin of ``engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d`` (the per-algorithm
+eval script EngiOpt PR #75 deleted) that loads the same wandb generator artifact
+and generates the same designs, but scores them with :func:`mmd_only_metrics`
+instead of that script's ``engiopt.metrics.metrics`` aggregate (also removed by
+PR #75) -- skipping the per-design ``optimize()``/``simulate()`` loop that makes
+photonics eval cost ~80 min/seed. The produced CSV
 has the identical schema (``iog,cog,fog,mmd,dpp,viol,seed,problem_id,model_id,
 n_samples,sigma``) with a real ``mmd``/``dpp`` and ``NaN`` for the simulation-
 derived columns, so the training-code scorer grades ``model_quality`` (which uses
 only ``mmd``) identically.
 
+Like that script, it draws conditions per seed (``sample_conditions(seed=seed)``).
+``python -m engiopt.evaluate`` draws them once, from the spec's
+``condition_seed`` (1 for beams2d and photonics2d), so the two score the same
+conditions only when ``seed`` equals it.
+
 Two entry points, both used only when the harness enables MMD-only eval:
   * :func:`run_mmd_only_eval` -- in-process, called by ``evaluate_model``'s
     canonical branch (avoids the subprocess + its 30-min timeout).
   * the ``python -m src.tools.evaluate_cgan_mmd_only`` CLI -- called by the
-    photonics ``generate_baselines.sh`` (same flags as the engiopt eval script).
+    photonics ``generate_baselines.sh`` (same flags as the pre-#75 engiopt eval
+    script).
 """
 
 from __future__ import annotations
@@ -45,10 +52,11 @@ def run_mmd_only_eval(  # noqa: PLR0913
 ) -> str:
     """Load the retrained cGAN generator, sample designs, score MMD-only, append CSV.
 
-    Mirrors ``engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d``'s model-loading + sampling
-    verbatim (reusing its ``Generator`` + ``sample_conditions``) so the ``mmd`` it
-    produces is identical to the full-oracle path; only the metric computation is
-    swapped. Returns the written CSV path.
+    Mirrors the pre-EngiOpt-PR-#75 ``evaluate_cgan_cnn_2d``'s model-loading +
+    sampling verbatim (reusing engiopt's ``Generator``, now in
+    ``engiopt.generators.cgan_cnn_2d.cgan_cnn_2d``, + ``sample_conditions``) so the
+    ``mmd`` it produces is identical to that script's full-oracle path; only the
+    metric computation is swapped. Returns the written CSV path.
     """
     from engibench.utils.all_problems import BUILTIN_PROBLEMS
     import wandb
@@ -71,7 +79,8 @@ def run_mmd_only_eval(  # noqa: PLR0913
         device = th.device("cpu")
 
     # Harness-owned conditions + held-out reference designs (identical call to the
-    # engiopt eval script, so the sampled designs the MMD is computed against match).
+    # pre-#75 engiopt eval script, so the sampled designs the MMD is computed
+    # against match).
     # sampled_conditions is unused here (mmd needs only the designs); the full
     # oracle passes it to problem.optimize(), which we skip.
     conditions_tensor, _, sampled_designs_np, _ = sample_conditions(
@@ -79,7 +88,8 @@ def run_mmd_only_eval(  # noqa: PLR0913
     )
     conditions_tensor = conditions_tensor.unsqueeze(-1).unsqueeze(-1)
 
-    # Restore the pytorch generator from wandb (same artifact the engiopt eval reads).
+    # Restore the pytorch generator from wandb (same artifact evaluate_model stages
+    # for `python -m engiopt.evaluate`).
     if wandb_entity is not None:
         artifact_path = f"{wandb_entity}/{wandb_project}/{problem_id}_cgan_cnn_2d_generator:seed_{seed}"
     else:
