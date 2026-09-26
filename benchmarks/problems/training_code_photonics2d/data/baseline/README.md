@@ -1,13 +1,13 @@
 # Training-code baselines — photonics2d
 
-> **No committed baseline right now.** The previous CSVs were produced against
-> Photonics2D **v0** (3 conditions, the `..._v0` dataset). The repo now pins
-> engibench `217394232` and uses **v1** (6 conditions, the `..._v1` dataset), so
-> those references are not comparable to a v1-trained model and have been moved
-> to [`engibench-v0/`](engibench-v0/), out of the scorer's lookup path. Until
-> the two steps below are re-run, a Photonics2D training-code run is refused at
-> preflight rather than graded against a stale reference. `training_code_beams2d`
-> is unaffected -- Beams2D was already on v1.
+> **Committed baselines are Photonics2D v1, seeds 1-5** (generated 2026-09-26;
+> see [Current CSVs](#current-csvs-seeds-1-5-2026-09-26)). The earlier CSVs were
+> produced against Photonics2D **v0** (3 conditions, the `..._v0` dataset) and are
+> not comparable to a v1-trained model (6 declared conditions, the `..._v1`
+> dataset), so they stay retired in [`engibench-v0/`](engibench-v0/), out of the
+> scorer's lookup path. Seeds 6-10 have no v1 baseline, so a run on them is still
+> refused at preflight. `training_code_beams2d` is unaffected -- Beams2D was
+> already on v1.
 
 
 Per-seed reference metric CSVs (`{algorithm}_seed{seed}_metrics.csv`) used to
@@ -46,6 +46,32 @@ Euler GPU infra** as the agent grid, so the per-seed `baseline_mmd / agent_mmd`
 grade is not confounded by hardware (a Mac-trained baseline vs Euler-trained agent
 trials would bias the ratio).
 
+The retrain runs the **in-repo reference template**
+(`templates/cgan_cnn_2d/cgan_cnn_2d.py`), not engiopt's own training script.
+Since EngiOpt PR #75 that script publishes checkpoints to HuggingFace and logs no
+W&B artifact, so nothing it produces is resolvable by the
+`photonics2d_cgan_cnn_2d_generator:seed_{SEED}` name the evaluation reads. The
+template is also the code agents are shown and graded against, so the baseline is
+exactly "what the reference implementation scores".
+
+### Current CSVs (seeds 1-5, 2026-09-26)
+
+| | |
+|---|---|
+| Trained | Euler SLURM array `15262938`, `rtx_4090`, 100 epochs, template at EngiAI `fbfea35` |
+| Cluster env | engibench `dbd753b4` (photonics2d **v1**, `IDEALLab/photonics_2d_120_120_v1`), engiopt `7a98ba52` |
+| Artifacts | `photonics2d_cgan_cnn_2d_generator` `v10`-`v14` in `gioelemo-ethz/engiopt-clean-100` (seed 1 `v14`, 2 `v12`, 3 `v11`, 4 `v10`, 5 `v13`) |
+| Evaluated | locally on **MPS** by `generate_baselines.sh` (MMD-only twin, see below), same engibench/engiopt pins |
+
+`iog`, `cog`, `fog` and `viol` are blank by design: `generate_baselines.sh` uses
+`src/tools/evaluate_cgan_mmd_only.py`, which skips the ~80 min/seed photonics
+solve because the scorer grades on `mmd` alone. Re-score on MPS: as with beams2d,
+CPU sampling draws `z` from a different RNG stream and lands slightly off.
+
+The v0-era models are still in the same W&B collections as `v0`-`v9`; only the
+`seed_1`-`seed_5` aliases moved. `seed_6`-`seed_10` still point at v0 models, which
+is why those seeds have no baseline here.
+
 ## Regenerating the baseline (two steps)
 
 Both steps require a GPU host + `wandb login`. The training default is 200
@@ -61,11 +87,12 @@ directory:
 sbatch retrain_cgan_baseline.slurm     # SLURM array 1-5, 100 epochs, rtx_4090
 ```
 
-(Or, on any GPU host, run the plain loop that the array job wraps:)
+(Or, on any GPU host, run the plain loop that the array job wraps, from the repo
+root:)
 
 ```bash
 for SEED in 1 2 3 4 5; do
-  python -m engiopt.cgan_cnn_2d.cgan_cnn_2d \
+  python benchmarks/problems/training_code_photonics2d/templates/cgan_cnn_2d/cgan_cnn_2d.py \
     --problem-id photonics2d --seed "$SEED" --n-epochs 100 \
     --track --save-model \
     --wandb-project engiopt-clean-100 --wandb-entity gioelemo-ethz
