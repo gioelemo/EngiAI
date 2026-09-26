@@ -35,7 +35,7 @@ dependencies = [
     # directly (`from mcp import ClientSession`), not through an adapter layer.
     "mcp>=2,<3",
     "langchain-ollama==1.1.0",
-    "langchain-openai==1.6.3",
+    "langchain-openai==1.6.5",
     "langchain-tavily==0.2.18",
     "langgraph==1.2.12",
     "langgraph-checkpoint-postgres==3.1.2",
