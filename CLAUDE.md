@@ -274,6 +274,11 @@ local package and runs `python -m engiopt.evaluate`; photonics grades through th
 in-process MMD-only twin (`src/tools/evaluate_cgan_mmd_only.py`), since its solve
 costs ~80 min/seed.
 
+- **The canonical test set is drawn per seed.** `engiopt.evaluate` would draw it
+  from the spec's `condition_seed` (1) for every model, but the baselines draw it
+  per seed, so `evaluate_model` passes a copy of the spec with
+  `condition_seed = seed` (`_per_seed_spec_file`). Without it seeds 2+ land ~16%
+  off their baseline while seed 1 still matches.
 - **Re-score on MPS.** The committed baselines were computed on MPS and reproduce
   bit-exactly there (`tests/test_benchmarks/test_baseline_reproduction.py`). On
   CPU they land ~0.07% off because `z` then shares the CPU RNG stream — device
