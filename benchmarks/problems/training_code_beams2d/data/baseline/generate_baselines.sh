@@ -161,7 +161,10 @@ for SEED in "${SEEDS[@]}"; do
     LAUNCHED=$((LAUNCHED + 1))
     echo "[${LAUNCHED}/${TOTAL}] Launching ${JOB_NAME} (log: ${LOG_FILE})"
 
-    python -m "engiopt.${ALGO}.evaluate_${ALGO}" \
+    # evaluate_model's own path (W&B staging + engiopt.evaluate): the
+    # per-algorithm engiopt.<algo>.evaluate_<algo> modules were deleted in
+    # EngiOpt PR #75, and this is the code that later grades an agent's model.
+    python -m src.tools.evaluate_checkpoint --algorithm "${ALGO}" \
         --problem-id "${PROBLEM_ID}" \
         --seed "${SEED}" \
         --n-samples "${N_SAMPLES}" \

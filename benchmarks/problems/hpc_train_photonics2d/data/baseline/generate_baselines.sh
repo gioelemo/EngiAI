@@ -5,6 +5,11 @@
 # downloaded from WandB. They serve as the reference for agent vs baseline
 # comparison plots.
 #
+# NOTE (2026-09-26): these official models are no longer on W&B. Every
+# engibench/engiopt model collection is empty since upstream moved checkpoints to
+# HuggingFace (EngiOpt PR #75), so this script cannot currently produce any, and
+# none were ever committed for photonics2d. Evaluation goes through evaluate_model.
+#
 # Algorithms:
 #   - cgan_cnn_2d:       official 100-epoch cGAN model (baselines for seeds 1-10)
 #   - diffusion_2d_cond: official 100-epoch diffusion model (baselines for seeds 1-10)
@@ -137,8 +142,13 @@ for ALGO in "${ALGORITHMS[@]}"; do
         echo "[${LAUNCHED}/${TOTAL}] Launching ${JOB_NAME} (log: ${LOG_FILE})"
 
         # Launch in background
-        python -m "engiopt.${ALGO}.evaluate_${ALGO}" \
+        # evaluate_model's own path (W&B staging + engiopt.evaluate): the
+        # per-algorithm engiopt.<algo>.evaluate_<algo> modules were deleted in
+        # EngiOpt PR #75, and this is the code that later grades an agent's model.
+        # --mmd-only: the full photonics eval is ~80 min per seed.
+        python -m src.tools.evaluate_checkpoint --algorithm "${ALGO}" \
             --problem-id "${PROBLEM_ID}" \
+            --mmd-only \
             --seed "${SEED}" \
             --n-samples "${N_SAMPLES}" \
             --sigma "${SIGMA}" \
