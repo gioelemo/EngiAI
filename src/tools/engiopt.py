@@ -2245,10 +2245,28 @@ def _stage_local_model_package(
         raise RuntimeError(msg)
 
     package_dir = Path(tempfile.mkdtemp(prefix=f"engiai_eval_{algorithm}_seed{seed}_"))
-    artifact.download(root=str(package_dir))
-    (package_dir / "run_config.json").write_text(json.dumps(dict(run.config)))
+    try:
+        artifact.download(root=str(package_dir))
+        (package_dir / "run_config.json").write_text(json.dumps(dict(run.config)))
+    except Exception:
+        _discard_staged(package_dir, None)
+        raise
     logger.info("Staged %s for evaluation at %s", ref, package_dir)
     return package_dir
+
+
+def _discard_staged(package_dir: Path | None, spec_file: Path | None) -> None:
+    """Remove a staged checkpoint package and its spec file, whichever exist.
+
+    Each package is a full checkpoint, and the grid and the baseline scripts
+    stage one per trial, so leaving them in the temp dir fills a long-lived host.
+    """
+    import shutil
+
+    if package_dir is not None:
+        shutil.rmtree(package_dir, ignore_errors=True)
+    if spec_file is not None:
+        spec_file.unlink(missing_ok=True)
 
 
 @tool
@@ -2410,7 +2428,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             functional_result["integrity"] = fe["integrity"]
         return functional_result
 
-    # All EngiOpt evaluation scripts follow: engiopt.{algorithm}.evaluate_{algorithm}
+    # Canonical track: engiopt's shared evaluator, or the in-process MMD-only twin.
     if algorithm not in SUPPORTED_ALGORITHMS:
         return {
             "success": False,
@@ -2496,9 +2514,15 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             spec_sigma,
             sigma,
         )
+    # What the run actually uses, for the result the agent and scorer read.
+    used_n_samples = spec_n_samples if spec_n_samples is not None else n_samples
+    used_sigma = spec_sigma if spec_sigma is not None else sigma
 
     # Upstream reads checkpoints from HuggingFace now, but ours live in W&B, so
-    # stage the artifact as a local package and point the evaluator at it.
+    # stage the artifact as a local package and point the evaluator at it. Both
+    # are removed on every path out of this function (see _discard_staged).
+    package_dir: Path | None = None
+    spec_file: Path | None = None
     try:
         package_dir = _stage_local_model_package(
             problem_id=problem_id,
@@ -2512,6 +2536,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             problem_id, seed, package_dir.with_name(f"{package_dir.name}_spec.json")
         )
     except Exception as exc:
+        _discard_staged(package_dir, spec_file)
         return {
             "success": False,
             "error": f"Could not stage the checkpoint for evaluation: {exc}",
@@ -2538,9 +2563,11 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
         "--no-show-disagreement",
     ]
     # Metric cost is declared upstream, so asking for the cheap set is a
-    # guarantee no simulator runs -- not a convention we have to maintain.
+    # guarantee no simulator runs -- not a convention we have to maintain. viol
+    # is declared cheap (a constraint check, no solver) and the functional track
+    # reports it in this mode too; only the in-process twin leaves it NaN.
     if mmd_only_enabled():
-        cmd.extend(["--metrics", "mmd", "dpp"])
+        cmd.extend(["--metrics", "mmd", "dpp", "viol"])
     else:
         cmd.append("--include-expensive")
 
@@ -2581,8 +2608,8 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             algorithm,
             problem_id,
             seed,
-            n_samples,
-            sigma,
+            used_n_samples,
+            used_sigma,
             result.stdout,
         )
 
@@ -2596,6 +2623,8 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             "success": False,
             "error": f"Failed to run evaluation: {e!s}",
         }
+    finally:
+        _discard_staged(package_dir, spec_file)
 
 
 def _eval_success_result(  # noqa: PLR0913

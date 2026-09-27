@@ -14,9 +14,11 @@ The in-process twin ``evaluate_cgan_mmd_only`` -- the photonics baseline eval, a
 :func:`mmd_only_enabled` is true -- scores through :func:`mmd_only_metrics`. The
 other grid eval paths honour the same flag through engiopt's metric registry
 instead (``functional_eval._score_context`` computes only the cheap metrics; other
-algorithms pass ``--metrics mmd dpp`` to ``python -m engiopt.evaluate``), so the
-choice is made once by the harness and applied uniformly. Default (flag unset) is
-the full oracle, iog/cog/fog included -- beams2d is unchanged.
+algorithms pass ``--metrics mmd dpp viol`` to ``python -m engiopt.evaluate``), so
+the choice is made once by the harness. The graded metric, ``mmd``, is the same on
+every path. ``viol`` is not: upstream declares it cheap, so the registry paths
+report it, while this twin leaves it ``NaN``. Default (flag unset) is the full
+oracle, iog/cog/fog included -- beams2d is unchanged.
 """
 
 from __future__ import annotations

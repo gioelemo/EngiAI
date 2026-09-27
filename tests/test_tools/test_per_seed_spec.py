@@ -59,10 +59,12 @@ def test_evaluate_model_passes_the_per_seed_spec(tmp_path, monkeypatch):
     out = tmp_path / "metrics.csv"
     pkg = tmp_path / "pkg"
     pkg.mkdir()
-    seen: dict[str, list[str]] = {}
+    seen: dict = {}
 
     def fake_run(cmd, *_a, **_k):
-        seen["cmd"] = list(cmd)
+        # Read the spec while the evaluator "runs": it is removed afterwards.
+        seen["spec_path"] = Path(cmd[cmd.index("--spec") + 1])
+        seen["spec"] = json.loads(seen["spec_path"].read_text())
         out.write_text(
             "iog,cog,fog,mmd,dpp,viol,seed,problem_id,model_id,n_samples,sigma\n"
             ",,,0.5,0.1,,4,beams2d,cgan_cnn_2d,50,10.0\n"
@@ -82,7 +84,5 @@ def test_evaluate_model_passes_the_per_seed_spec(tmp_path, monkeypatch):
     )
 
     assert res["success"], res
-    cmd = seen["cmd"]
-    spec_path = Path(cmd[cmd.index("--spec") + 1])
-    assert json.loads(spec_path.read_text())["condition_seed"] == 4
-    assert pkg not in spec_path.parents
+    assert seen["spec"]["condition_seed"] == 4
+    assert pkg not in seen["spec_path"].parents

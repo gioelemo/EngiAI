@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import csv
 import json
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -62,8 +61,8 @@ def _committed_mmd(seed: int) -> float:
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("seed", [1, 2, 3])
-def test_committed_baseline_is_reproducible(seed: int) -> None:
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
+def test_committed_baseline_is_reproducible(seed: int, tmp_path: Path) -> None:
     """Re-evaluate a reference checkpoint and match the committed MMD exactly."""
     th = pytest.importorskip("torch")
     wandb = pytest.importorskip("wandb")
@@ -95,7 +94,7 @@ def test_committed_baseline_is_reproducible(seed: int) -> None:
     try:
         artifact = wandb.Api().artifact(_WANDB_REF.format(seed=seed), type="model")
         run = artifact.logged_by()
-        package = Path(tempfile.mkdtemp(prefix=f"baseline_seed{seed}_"))
+        package = tmp_path / f"baseline_seed{seed}"
         artifact.download(root=str(package))
         (package / "run_config.json").write_text(json.dumps(dict(run.config)))
     except Exception as exc:
@@ -156,7 +155,11 @@ def test_canonical_evaluator_reproduces_committed_baseline(
     import subprocess
     import sys
 
-    from src.tools.engiopt import _per_seed_spec_file, _stage_local_model_package
+    from src.tools.engiopt import (
+        _discard_staged,
+        _per_seed_spec_file,
+        _stage_local_model_package,
+    )
 
     want = _committed_mmd(seed)
     try:
@@ -171,34 +174,37 @@ def test_canonical_evaluator_reproduces_committed_baseline(
         pytest.skip(f"reference checkpoint unavailable: {type(exc).__name__}: {exc}")
 
     out = tmp_path / "metrics.csv"
-    spec = _per_seed_spec_file("beams2d", seed, tmp_path / "spec.json")
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "engiopt.evaluate",
-            "--problem-id",
-            "beams2d",
-            "--spec",
-            str(spec),
-            "--generators",
-            "cgan_cnn_2d",
-            "--seeds",
-            str(seed),
-            "--model-source",
-            "local",
-            "--local-model-dir",
-            str(package),
-            "--output-csv",
-            str(out),
-            "--no-show-disagreement",
-            "--metrics",
-            "mmd",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        spec = _per_seed_spec_file("beams2d", seed, tmp_path / "spec.json")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "engiopt.evaluate",
+                "--problem-id",
+                "beams2d",
+                "--spec",
+                str(spec),
+                "--generators",
+                "cgan_cnn_2d",
+                "--seeds",
+                str(seed),
+                "--model-source",
+                "local",
+                "--local-model-dir",
+                str(package),
+                "--output-csv",
+                str(out),
+                "--no-show-disagreement",
+                "--metrics",
+                "mmd",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    finally:
+        _discard_staged(package, None)  # the checkpoint download
     assert result.returncode == 0, result.stderr[-2000:]
     got = float(list(csv.DictReader(out.open()))[-1]["mmd"])
 
