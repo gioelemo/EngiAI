@@ -2270,7 +2270,7 @@ def _discard_staged(package_dir: Path | None, spec_file: Path | None) -> None:
 
 
 @tool
-def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
+def evaluate_model(  # noqa: PLR0913, PLR0911
     problem_id: ProblemId = "beams2d",
     algorithm: str = "cgan_cnn_2d",
     seed: int = 1,
@@ -2349,8 +2349,6 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
         ...     seed=1,
         ... )
     """
-    import subprocess
-    import sys
 
     # Harness lever: the eval binds the run to the registered benchmark's problem
     # (TRAINING_CODE_PROBLEM_ID) so a problem-agnostic prompt still evaluates on the
@@ -2484,6 +2482,38 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             sigma,
             "MMD-only eval (in-process; simulation metrics skipped)",
         )
+
+    return _run_canonical_eval(
+        problem_id=str(problem_id),
+        algorithm=algorithm,
+        seed=seed,
+        n_samples=n_samples,
+        sigma=sigma,
+        wandb_entity=wandb_entity,
+        wandb_project=wandb_project,
+        output_csv=output_csv,
+    )
+
+
+def _run_canonical_eval(  # noqa: PLR0913
+    *,
+    problem_id: str,
+    algorithm: str,
+    seed: int,
+    n_samples: int,
+    sigma: float,
+    wandb_entity: str | None,
+    wandb_project: str,
+    output_csv: str,
+) -> dict[str, Any]:
+    """Stage the W&B checkpoint and score it with ``python -m engiopt.evaluate``.
+
+    The staged package and its per-seed spec are removed on every path out.
+    """
+    import subprocess
+    import sys
+
+    from src.tools.mmd_eval import mmd_only_enabled
 
     # `python -m engiopt.evaluate` replaces the 13 deleted evaluate_<algo>.py
     # scripts. Its flags are NOT a rename of theirs:
