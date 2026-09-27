@@ -339,25 +339,6 @@ OVERRIDES: dict[str, ContractOverride] = {
     # PixelCNN++ class doesn't share a substring with "model" by enough to
     # disambiguate. Set explicitly.
     "pixel_cnn_pp_2d": ContractOverride(class_names={"model": "PixelCNNpp"}),
-    # Model types suffixed with ``_3d``; ``"generator_3d".capitalize()`` is
-    # ``"Generator_3d"`` (not ``"Generator3D"``), so the capitalize heuristic
-    # misses. Make the mapping explicit.
-    "cgan_cnn_3d": ContractOverride(
-        class_names={
-            "generator_3d": "Generator3D",
-            "discriminator_3d": "Discriminator3D",
-        },
-        primary_model_type="generator_3d",
-        # cgan_cnn_3d's training file (``cgan_cnn_3d.py`` ~line 673) saves
-        # under ``ckpt_gen["generator"]`` -- without the ``_3d`` suffix --
-        # into ``generator_3d.pth`` (and, before EngiOpt PR #75, logged the
-        # wandb artifact as ``..._generator_3d``). So the state_dict key
-        # inside the ckpt dict diverges from the file stem that drives
-        # ``primary_model_type``. Pin it explicitly so contract 3 looks for
-        # the right key: an override that sets ``primary_model_type`` also
-        # supplies the key (see :func:`contract_from_generator`).
-        primary_checkpoint_key="generator",
-    ),
     # ``cvqgan`` and ``vqgan`` both instantiate the ``VQGAN`` class (the
     # conditional version with a different config). ``discriminator`` is
     # imported from ``engiopt.generators.vqgan.utils`` (not a top-level class
@@ -487,8 +468,9 @@ def contract_from_generator(adapter: Any) -> AlgorithmContract:
     tracked -- it was never fetched by an evaluation, and upstream does not
     declare it. And where our inference disagreed with upstream, upstream wins:
     ``cgan_vae`` saves ``multiview_3d_vaegan.pth`` rather than the guessed
-    ``models.pth``, and ``vqgan``'s primary state key is ``transformer``, not
-    ``vqgan``.
+    ``models.pth``. The one deliberate exception is ``vqgan``: engiopt's primary
+    is ``transformer``, what it loads to generate, but :data:`OVERRIDES` keeps
+    ours as ``vqgan``, the class the validator constructs (see that entry).
     """
     files: tuple[str, ...] = tuple(adapter.checkpoint_files)
     if not files:

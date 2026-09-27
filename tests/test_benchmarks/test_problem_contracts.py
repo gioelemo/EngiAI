@@ -471,3 +471,38 @@ def test_photonics2d_n_conds_matches_engiopt() -> None:
         f"{PROBLEM_MANIFEST['photonics2d'].n_conds} but engiopt would feed "
         f"{len(scalar_keys)} conditions {scalar_keys}. Update the OVERRIDES entry."
     )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("problem_id", ["beams2d", "photonics2d"])
+def test_template_condition_order_matches_engiopt(problem_id: str) -> None:
+    """The templates and engiopt must put the conditions in the same order.
+
+    The templates train on ``problem.conditions_keys`` filtered to the dataset
+    columns, in declared order. The evaluators rebuild the condition tensor with
+    ``get_scalar_condition_keys`` -- the staged package has no metadata.json to
+    say otherwise. The count test above cannot see a reordering, and nothing
+    else would fail: a generator fed its conditions in the wrong slots just
+    scores a worse MMD.
+    """
+    engiopt_transforms = pytest.importorskip("engiopt.transforms")
+    all_problems = pytest.importorskip("engibench.utils.all_problems")
+
+    problem = all_problems.BUILTIN_PROBLEMS[problem_id]()
+    problem.reset(seed=1)
+    template_order = [
+        key
+        for key in problem.conditions_keys
+        if key in problem.dataset["train"].column_names
+    ]
+
+    for split in ("train", "test"):
+        engiopt_order = list(
+            engiopt_transforms.get_scalar_condition_keys(
+                problem, problem.dataset[split]
+            )
+        )
+        assert engiopt_order == template_order, (
+            f"{problem_id} {split}: engiopt orders the conditions {engiopt_order} "
+            f"but the templates train on {template_order}."
+        )

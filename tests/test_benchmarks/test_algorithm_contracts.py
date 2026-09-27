@@ -481,9 +481,11 @@ def test_cgan_cnn_3d_divergence_is_now_declared_not_overridden() -> None:
 
     Its checkpoint is ``generator_3d.pth`` while the state dict inside keys on
     ``generator``. That split used to need an OVERRIDE; upstream now declares
-    both, and the contract reproduces the old values exactly.
+    both, and the contract reproduces the old values exactly with none at all.
     """
+    assert "cgan_cnn_3d" not in OVERRIDES
     contract = ALGORITHM_MANIFEST["cgan_cnn_3d"]
+    assert dict(contract.class_names) == {"generator_3d": "Generator3D"}
     assert contract.model_types == ("generator_3d",)
     assert contract.primary_model_type == "generator_3d"
     assert contract.effective_primary_checkpoint_key == "generator"
