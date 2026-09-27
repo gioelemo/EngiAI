@@ -285,8 +285,9 @@ costs ~80 min/seed.
   drift, not a stale baseline.
 - **Baselines retrain from the in-repo reference template**, not engiopt's
   training script, which now publishes to HuggingFace and logs no W&B artifact.
-  Submit `retrain_*.slurm` from its own directory: sbatch runs a spooled copy, so
-  the job finds the repo through `$SLURM_SUBMIT_DIR`.
+  Submit `retrain_*.slurm` from inside the checkout (its own directory or the repo
+  root): sbatch runs a spooled copy, so the job walks up from `$SLURM_SUBMIT_DIR`
+  to find the repo.
 - **hpc_train trains from the same templates.** `generate_training_command`
   embeds `training_code_<problem>/templates/<algo>/<algo>.py` in the SLURM file
   (a quoted heredoc) and runs it with `--algo` pinned, from a per-job scratch

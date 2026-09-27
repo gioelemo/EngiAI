@@ -10,7 +10,7 @@
 # baseline must share that infra or the per-seed baseline_mmd/agent_mmd grade is
 # confounded by hardware.
 #
-# Submit:   sbatch retrain_cgan_baseline.slurm
+# Submit:   sbatch retrain_cgan_baseline.slurm   # here or from the repo root
 # Watch:    squeue -u $USER   ;   tail -f cgan_baseline_seed*_*.out
 #
 #SBATCH --job-name=cgan_photonics_baseline
@@ -43,17 +43,21 @@ export HF_DATASETS_CACHE="${SCRATCH:-$HOME}/datasets"
 mkdir -p "$HF_HOME" "$HF_DATASETS_CACHE"
 
 # --- isolated per-seed run dir (keeps model.pth / images from colliding) ------
-# The reference template lives in this repo. Resolve the checkout from the
+# The reference template lives in this repo. Find the checkout from the
 # submit directory, not from this script's path: sbatch runs a spooled COPY of
 # the file, so BASH_SOURCE points into slurmd's spool dir, not the checkout.
-# That is why the job must be submitted from this directory (see Submit above).
-SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
-REPO_ROOT="$(cd -- "$SCRIPT_DIR/../../../../.." && pwd)"
+# Walking up from the submit directory accepts both this directory and the
+# repo root (see Submit above).
 PROBLEM_DIR="training_code_photonics2d"
-TEMPLATE="$REPO_ROOT/benchmarks/problems/${PROBLEM_DIR}/templates/cgan_cnn_2d/cgan_cnn_2d.py"
+TEMPLATE_REL="benchmarks/problems/${PROBLEM_DIR}/templates/cgan_cnn_2d/cgan_cnn_2d.py"
+REPO_ROOT="${SLURM_SUBMIT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
+while [[ "$REPO_ROOT" != / && ! -f "$REPO_ROOT/$TEMPLATE_REL" ]]; do
+    REPO_ROOT="$(dirname -- "$REPO_ROOT")"
+done
+TEMPLATE="$REPO_ROOT/$TEMPLATE_REL"
 if [[ ! -f "$TEMPLATE" ]]; then
-    echo "ERROR: reference template not found at $TEMPLATE" >&2
-    echo "       (submit from this script's own directory: cd there, then sbatch)" >&2
+    echo "ERROR: $TEMPLATE_REL not found above ${SLURM_SUBMIT_DIR:-$PWD}" >&2
+    echo "       (submit from inside the EngiAI checkout: this directory or the repo root)" >&2
     exit 1
 fi
 
