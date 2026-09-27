@@ -145,7 +145,10 @@ for ALGO in "${ALGORITHMS[@]}"; do
         # evaluate_model's own path (W&B staging + engiopt.evaluate): the
         # per-algorithm engiopt.<algo>.evaluate_<algo> modules were deleted in
         # EngiOpt PR #75, and this is the code that later grades an agent's model.
-        # --mmd-only: the full photonics eval is ~80 min per seed.
+        # --mmd-only: the full photonics eval is ~80 min per seed. It does not
+        # save diffusion_2d_cond: that still samples 50 designs through 1000
+        # denoising steps in a subprocess, which on a Mac outlasts
+        # evaluate_model's 30-min timeout. Run the diffusion seeds on a GPU host.
         python -m src.tools.evaluate_checkpoint --algorithm "${ALGO}" \
             --problem-id "${PROBLEM_ID}" \
             --mmd-only \

@@ -72,6 +72,13 @@ The v0-era models are still in the same W&B collections as `v0`-`v9`; only the
 `seed_1`-`seed_5` aliases moved. `seed_6`-`seed_10` still point at v0 models, which
 is why those seeds have no baseline here.
 
+**The prompts changed with the v1 fix, too.** The template now conditions only on
+the conditions that are dataset columns (the `cond_keys` filter). Those lines sit
+outside every blanked region, and B2, which uses them, is shown in every fill tier;
+the t6/t6v2 skeleton and description say the same. So every photonics2d prompt,
+t2 through t6v2, differs from the ones the 2026-07-29 grid ran on. Do not compare
+runs across that change.
+
 ## Regenerating the baseline (two steps)
 
 Both steps require a GPU host + `wandb login`. The training default is 200

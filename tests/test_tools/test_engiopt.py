@@ -1292,6 +1292,27 @@ def test_generated_training_job_is_valid_bash(
 
 
 @pytest.mark.unit
+def test_template_containing_the_heredoc_delimiter_raises(monkeypatch, tmp_path):
+    """A template that would end the heredoc early is a repo bug, not bad input.
+
+    Every other failure returns ``success: False`` for the agent to act on; this
+    one raises, because no argument the agent could change would fix it -- and a
+    job built from it would run the rest of the template as bash.
+    """
+    monkeypatch.setenv("USE_WANDB", "True")
+    monkeypatch.chdir(tmp_path)
+    bad = tmp_path / "cgan_cnn_2d.py"
+    bad.write_text("print('a')\nENGIAI_REFERENCE_TEMPLATE\nrm -rf ~\n")
+    monkeypatch.setattr(
+        "src.tools.engiopt._reference_template", lambda _problem, _algo: bad
+    )
+
+    with pytest.raises(RuntimeError, match="heredoc delimiter"):
+        generate_training_command.invoke({"cfg": TrainingConfig()})
+    assert not (tmp_path / "outputs").exists()
+
+
+@pytest.mark.unit
 def test_generate_training_command_rejects_unsafe_wandb_entity(monkeypatch, tmp_path):
     """wandb_entity lands in a shell command on the cluster."""
     monkeypatch.chdir(tmp_path)
