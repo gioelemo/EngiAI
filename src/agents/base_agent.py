@@ -10,7 +10,6 @@ Provides common functionality for all agents including:
 
 import json
 import logging
-import re
 from abc import ABC, abstractmethod
 from typing import Any, Literal
 
@@ -22,6 +21,7 @@ from config import config
 from src.checkpoint import get_checkpointer
 from src.models.state import MessagesState
 from src.utils.prompts import _is_eval_mode, strip_suggested_prompts
+from src.utils.response_recovery import recover_local_response
 
 logger = logging.getLogger(__name__)
 
@@ -30,24 +30,6 @@ logger = logging.getLogger(__name__)
 # during this delegation" by looking for ToolMessages -- and this one means the
 # exact opposite, so it has to be distinguishable from a real tool result.
 FORCED_STOP_MARKER = "engiai_forced_stop"
-
-
-def _has_visible_answer(response: AIMessage) -> bool:
-    """Suggestions are hidden by the UI and cannot stand in for an answer."""
-    content = response.content
-    if isinstance(content, list):
-        content = "\n".join(
-            item if isinstance(item, str) else str(item.get("text", ""))
-            for item in content
-        )
-    return bool(
-        re.sub(
-            r"```suggested_prompts\b.*?(?:```|$)",
-            "",
-            content,
-            flags=re.DOTALL | re.IGNORECASE,
-        ).strip()
-    )
 
 
 class BaseAgent(ABC):
@@ -168,73 +150,21 @@ class BaseAgent(ABC):
                     self.__class__.__name__,
                 )
 
-        # Guard: Gemini (and potentially other models) hallucinate tool calls
-        # even when bind_tools([]) was used.  Strip them so they never enter
-        # the message history or get counted by scorers.
-        if not self.tools and isinstance(response, AIMessage) and response.tool_calls:
-            logger.warning(
-                "%s: LLM hallucinated tool call(s) %s with no tools bound — stripping",
-                self.__class__.__name__,
-                [tc.get("name") for tc in response.tool_calls],
-            )
-            response.tool_calls = []
-            response.additional_kwargs.pop("function_call", None)
-            response.additional_kwargs.pop("tool_calls", None)
-
         return {
             "messages": [response],
             "llm_calls": state.get("llm_calls", 0) + 1,
         }
 
     def _invoke_llm_with_tools(self, messages: list[AnyMessage]) -> AIMessage:
-        """Recover empty or suggestions-only Ollama responses with one retry.
-
-        Some thinking-capable Ollama models occasionally spend their entire output
-        budget in the hidden ``thinking`` field after a tool result. LangChain then
-        receives an empty final message. A single retry with reasoning disabled asks
-        the same model to emit the user-facing answer directly. Suggestions-only
-        output also needs recovery because the UI removes that block from the reply.
-        """
+        """Recover an invisible local answer without replaying tool calls."""
         response = self.llm_with_tools.invoke(messages)
-        if (
-            self.model_name.startswith("ollama:")
-            and isinstance(response, AIMessage)
-            and not _has_visible_answer(response)
-            and not response.tool_calls
-        ):
-            logger.warning(
-                "%s: retrying empty Ollama response with reasoning disabled",
-                self.__class__.__name__,
-            )
-            retry_messages = messages
-            if response.content:
-                retry_messages = [
-                    message.model_copy(
-                        update={"content": strip_suggested_prompts(message.content)}
-                    )
-                    if isinstance(message, SystemMessage)
-                    and isinstance(message.content, str)
-                    else message
-                    for message in messages
-                ]
-                retry_messages = [
-                    *retry_messages,
-                    SystemMessage(
-                        content="Answer the user's actual request using the available "
-                        "tool results. Do not output suggested_prompts or follow-up "
-                        "suggestions. Provide the answer itself."
-                    ),
-                ]
-            response = self.llm_with_tools.invoke(retry_messages, reasoning=False)
-            if not response.tool_calls and not _has_visible_answer(response):
-                response = response.model_copy(
-                    update={
-                        "content": "The local model did not produce a readable answer "
-                        "after one retry. Please retry your question or select a "
-                        "larger model. Any tools already executed are not undone.",
-                    }
-                )
-        return response
+        return recover_local_response(
+            response,
+            messages,
+            model_name=self.model_name,
+            answer_model=self.llm,
+            allow_tools=bool(self.tools),
+        )
 
     def _tool_node(self, state: MessagesState) -> dict:
         """Execute tool calls from the LLM.

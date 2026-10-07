@@ -110,17 +110,17 @@ def test_ollama_empty_response_retries_without_reasoning():
     """Thinking-only Ollama responses get one direct-answer retry."""
     agent = make_cli_agent()
     agent.model_name = "ollama:qwen-test"
-    agent.llm_with_tools.invoke.side_effect = [
-        AIMessage(content=""),
-        AIMessage(content="Connection succeeded."),
-    ]
+    agent.llm_with_tools = Mock()
+    agent.llm_with_tools.invoke.return_value = AIMessage(content="")
+    agent.llm.invoke.return_value = AIMessage(content="Connection succeeded.")
     messages = [HumanMessage(content="Test the connection")]
 
     response = agent._invoke_llm_with_tools(messages)
 
     assert response.content == "Connection succeeded."
-    assert agent.llm_with_tools.invoke.call_count == 2
-    agent.llm_with_tools.invoke.assert_any_call(messages, reasoning=False)
+    assert agent.llm_with_tools.invoke.call_count == 1
+    assert agent.llm.invoke.call_count == 1
+    assert agent.llm.invoke.call_args.kwargs == {"reasoning": False}
 
 
 @pytest.mark.unit
@@ -128,12 +128,13 @@ def test_ollama_empty_response_retries_without_reasoning():
 def test_ollama_suggestions_only_response_retries_for_actual_answer(structured):
     agent = make_cli_agent()
     agent.model_name = "ollama:qwen-test"
+    agent.llm_with_tools = Mock()
     suggestions = "```suggested_prompts\nSearch again\n---\nRead more\n```"
     content = [{"type": "text", "text": suggestions}] if structured else suggestions
-    agent.llm_with_tools.invoke.side_effect = [
-        AIMessage(content=content),
-        AIMessage(content="Here are the two documentation links."),
-    ]
+    agent.llm_with_tools.invoke.return_value = AIMessage(content=content)
+    agent.llm.invoke.return_value = AIMessage(
+        content="Here are the two documentation links."
+    )
     messages = [
         SystemMessage(
             content="Search carefully.\n## Suggested Next Prompts\nAlways suggest."
@@ -142,23 +143,27 @@ def test_ollama_suggestions_only_response_retries_for_actual_answer(structured):
     ]
     response = agent._invoke_llm_with_tools(messages)
     assert response.content == "Here are the two documentation links."
-    retry = agent.llm_with_tools.invoke.call_args.args[0]
+    retry = agent.llm.invoke.call_args.args[0]
     assert retry[0].content == "Search carefully."
     assert "actual request" in retry[-1].content
     assert "Suggested Next Prompts" in messages[0].content
-    assert agent.llm_with_tools.invoke.call_count == 2
+    assert agent.llm_with_tools.invoke.call_count == 1
+    assert agent.llm.invoke.call_count == 1
 
 
 @pytest.mark.unit
 def test_ollama_repeated_empty_answer_stops_with_visible_failure():
     agent = make_cli_agent()
     agent.model_name = "ollama:qwen-test"
+    agent.llm_with_tools = Mock()
     agent.llm_with_tools.invoke.return_value = AIMessage(
         content="```suggested_prompts\nTry again\n```"
     )
+    agent.llm.invoke.return_value = agent.llm_with_tools.invoke.return_value
     response = agent._invoke_llm_with_tools([HumanMessage(content="Find a paper")])
-    assert "did not produce a readable answer" in response.content
-    assert agent.llm_with_tools.invoke.call_count == 2
+    assert "No readable answer" in response.content
+    assert agent.llm_with_tools.invoke.call_count == 1
+    assert agent.llm.invoke.call_count == 1
 
 
 @pytest.mark.unit
