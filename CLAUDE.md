@@ -93,11 +93,16 @@ src/
 
 ### Local Models (Ollama)
 
-An `ollama:` prefix on `LLM_MODEL` switches the whole stack to a locally served
-model; no API key is required. `LLM_MODEL_OPTIONS` (comma-separated) populates the
-UI's model picker, `LLM_MODEL_LABELS` (a JSON map) names the entries, and
-`LLM_ROUTER_MODEL` lets the supervisor's structured router run on a smaller model
-than the agents. All four are read in `config.py`.
+An `ollama:` prefix selects a locally served model, and no API key is needed so
+long as *every* model in play is local. `LLM_MODEL` is only the **default**:
+`chat_management.get_selected_model` returns the browser session's pick and falls
+back to `LLM_MODEL` only when that pick is absent from `LLM_MODEL_OPTIONS`
+(comma-separated, and what populates the UI picker), so a session can be running a
+different provider than the environment names. `LLM_MODEL_LABELS` (a JSON map)
+names the picker entries. `LLM_ROUTER_MODEL` sets the supervisor's structured
+router *independently* — `router_model_name = config.llm_router_model or
+self.model_name`, so the router can be local while the agents are not, or the
+reverse. All four are read in `config.py`.
 
 Four behaviours key off the prefix rather than off a capability probe, so they are
 easy to miss when adding a provider:
@@ -121,9 +126,12 @@ easy to miss when adding a provider:
   the answer itself.
 
 `scripts/smoke_model_profiles.py` qualifies a local model against the real tool
-surface (search, RAG, Prusa Connect, Euler) without ever exposing a
-printer-control, SLURM, file-transfer or shell tool. Run it **inside the chatbot
-container** so service URLs and the broker token match the deployment.
+surface (search, RAG, Prusa Connect, Euler). It builds ordinary agents, so the
+mutating schemas **are** offered to the model — `HPCAgent` alone binds
+`submit_slurm_job`, `cancel_slurm_job` and `download_job_outputs`. The safety
+property is that a returned call outside `SAFE_TO_EXECUTE` is never *executed*,
+not that it is never exposed. Run it **inside the chatbot container** so service
+URLs and the broker token match the deployment.
 
 ### macOS Launcher (`macos-app/`)
 
@@ -142,10 +150,11 @@ xcodebuild -project EngineerAssistant.xcodeproj -scheme EngineerAssistant \
 Three things that surprise people:
 
 - **Nothing is copied into the bundle** — the app execs `docker` against the
-  checkout in place, and `DockerManager.defaultProjectDirectory` resolves which
-  checkout through a four-step fallback (saved `UserDefaults` path → the checkout
-  `#filePath` was built from → the bundle's enclosing checkout →
-  `~/Desktop/engineer-assistant`).
+  checkout in place. `DockerManager` resolves which one across two places, which is
+  easy to misread as one: `init()` takes a **Choose Project Folder…** path from
+  `UserDefaults` when set, and only otherwise consults
+  `defaultProjectDirectory`, whose own three steps are the checkout `#filePath` was
+  built from → the bundle's enclosing checkout → `~/Desktop/engineer-assistant`.
 - **It runs outside the App Sandbox** (`ENABLE_APP_SANDBOX = NO`), which it must to
   exec `docker`. Consequence: notification authorization fails for an unsigned app
   run from DerivedData, so banners are silently dropped and the menu's status line
