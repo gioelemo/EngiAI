@@ -23,6 +23,8 @@ from src.ui.media_display import (
     find_stl_files_in_text,
 )
 from src.ui.streaming import stream_text
+from src.utils.response_recovery import is_answer_failure
+from src.utils.response_text import extract_suggested_prompts, response_text
 
 # Constants
 MIN_AI_RESPONSE_LENGTH = 100  # Minimum AI response length before showing CLI output
@@ -60,131 +62,6 @@ def fix_latex_delimiters(text: str) -> str:
     )
 
     return text
-
-
-def extract_suggested_prompts(response: str) -> tuple[str, list[str]]:
-    """Extract suggested prompts from the response.
-
-    Args:
-        response: The full response text
-
-    Returns:
-        Tuple of (cleaned_response, list of suggested prompts)
-    """
-    # Pattern to match suggested prompts block with proper backticks
-    pattern = r"```suggested_prompts\s*(.*?)\s*```"
-    match = re.search(pattern, response, re.DOTALL | re.IGNORECASE)
-
-    # Fallback: Check for malformed suggested_prompts without backticks
-    # This handles cases where LLM outputs "suggested_prompts" without code fences
-    if not match:
-        # Pattern 1: Multi-line format (each suggestion on new line)
-        fallback_pattern_multiline = r"suggested_prompts\s*\n((?:.*?\n)+?)(?=\n\n|\Z)"
-        fallback_match = re.search(
-            fallback_pattern_multiline, response, re.DOTALL | re.IGNORECASE
-        )
-
-        if fallback_match:
-            # Extract suggestions from malformed block
-            suggestions_text = fallback_match.group(1)
-            # Try to parse line-by-line format (newline separated)
-            lines = [
-                line.strip() for line in suggestions_text.split("\n") if line.strip()
-            ]
-
-            # Filter out lines that look like markdown formatting or are too short
-            min_length = 3
-            suggestions = [
-                line
-                for line in lines
-                if len(line) > min_length
-                and not line.startswith("#")
-                and not line.startswith("*")
-            ]
-
-            if suggestions:
-                # Remove the malformed block from response
-                cleaned_response = response.replace(fallback_match.group(0), "").strip()
-                cleaned_response = re.sub(r"\n{3,}", "\n\n", cleaned_response)
-                return cleaned_response, suggestions
-
-        # Pattern 2: Single-line format (all on same line after "suggested_prompts")
-        fallback_pattern_inline = r"suggested_prompts\s+(.*?)(?=\n\n|\Z)"
-        fallback_match_inline = re.search(
-            fallback_pattern_inline, response, re.DOTALL | re.IGNORECASE
-        )
-
-        if fallback_match_inline:
-            suggestions_text = fallback_match_inline.group(1)
-            # Split by newlines to get individual suggestions
-            lines = [
-                line.strip() for line in suggestions_text.split("\n") if line.strip()
-            ]
-
-            min_length = 3
-            suggestions = [
-                line
-                for line in lines
-                if len(line) > min_length
-                and not line.startswith("#")
-                and not line.startswith("*")
-            ]
-
-            if suggestions:
-                # Remove the malformed block from response
-                cleaned_response = response.replace(
-                    fallback_match_inline.group(0), ""
-                ).strip()
-                cleaned_response = re.sub(r"\n{3,}", "\n\n", cleaned_response)
-                return cleaned_response, suggestions
-
-        # No suggestions found at all
-        return response, []
-
-    # Extract the suggestions
-    suggestions_text = match.group(1)
-    suggestions = [s.strip() for s in suggestions_text.split("---") if s.strip()]
-
-    # Remove the suggestions block from the response
-    cleaned_response = re.sub(pattern, "", response, flags=re.DOTALL | re.IGNORECASE)
-
-    # Strategy: Look for any paragraph that contains bullet points matching our suggestions
-    # This is more aggressive but effective
-    for suggestion in suggestions:
-        # Escape special regex characters in the suggestion
-        escaped_suggestion = re.escape(suggestion)
-        # Remove any lines that contain this exact suggestion
-        # This catches bullet points like "- Visualize the beam" or "* Visualize the beam"
-        cleaned_response = re.sub(
-            rf"^\s*[-•*]\s*{escaped_suggestion}\s*$",
-            "",
-            cleaned_response,
-            flags=re.MULTILINE | re.IGNORECASE,
-        )
-
-    # Also remove common header patterns that introduce suggestions
-    patterns_to_remove = [
-        # "Would you like to:" followed by newlines/bullets
-        r"(?:Would you like to|Let me know (?:if you (?:want|would like) to|your next step)|Alternatively|You (?:can|could|may))[:\s]*\n+(?:\s*[-•*]\s*[^\n]*\n+)*",
-        # "Next steps:" or similar followed by newlines/bullets
-        r"(?:Next steps?|Suggested (?:actions?|steps?|next steps?)|What'?s next\??)[:\s]*\n+(?:\s*[-•*]\s*[^\n]*\n+)*",
-        # Standalone paragraph with only bullets (after we removed the matching ones)
-        r"\n{2,}\s*(?:[-•*]\s*\n+)*\s*\n{2,}",
-    ]
-
-    for pattern_to_remove in patterns_to_remove:
-        cleaned_response = re.sub(
-            pattern_to_remove,
-            "\n\n",
-            cleaned_response,
-            flags=re.MULTILINE | re.IGNORECASE,
-        )
-
-    # Clean up excessive newlines
-    cleaned_response = re.sub(r"\n{3,}", "\n\n", cleaned_response)
-    cleaned_response = cleaned_response.strip()
-
-    return cleaned_response, suggestions
 
 
 def _extract_messages_from_list(
@@ -273,23 +150,7 @@ def _process_ai_response(
     Returns:
         Tuple of (response parts, suggested prompts)
     """
-    # Handle different content formats (string vs structured dict from Google models)
-    content = final_message.content
-    if isinstance(content, dict):
-        # Google models return {'type': 'text', 'text': '...', 'extras': {...}}
-        full_response = content.get("text", str(content))
-    elif isinstance(content, list):
-        # Handle list of content blocks (multimodal responses)
-        text_parts = []
-        for item in content:
-            if isinstance(item, dict) and item.get("type") == "text":
-                text_parts.append(item.get("text", ""))
-            elif isinstance(item, str):
-                text_parts.append(item)
-        full_response = "\n".join(text_parts) if text_parts else str(content)
-    else:
-        # Plain string content (OpenAI, etc.)
-        full_response = str(content)
+    full_response = response_text(final_message.content)
 
     cleaned_response, suggested_prompts = extract_suggested_prompts(full_response)
     cleaned_response = extract_and_display_validation_warnings(cleaned_response)
@@ -297,7 +158,10 @@ def _process_ai_response(
     response_parts = [cleaned_response]
 
     # Add CLI outputs if AI response is too short
-    if cli_outputs and len(cleaned_response.strip()) < MIN_AI_RESPONSE_LENGTH:
+    if cli_outputs and (
+        is_answer_failure(final_message)
+        or len(cleaned_response.strip()) < MIN_AI_RESPONSE_LENGTH
+    ):
         response_parts.extend(_format_cli_outputs(cli_outputs))
 
     return response_parts, suggested_prompts

@@ -21,6 +21,7 @@ from config import config
 from src.checkpoint import get_checkpointer
 from src.models.state import MessagesState
 from src.utils.prompts import _is_eval_mode, strip_suggested_prompts
+from src.utils.response_recovery import recover_local_response
 
 logger = logging.getLogger(__name__)
 
@@ -149,50 +150,21 @@ class BaseAgent(ABC):
                     self.__class__.__name__,
                 )
 
-        # Guard: Gemini (and potentially other models) hallucinate tool calls
-        # even when bind_tools([]) was used.  Strip them so they never enter
-        # the message history or get counted by scorers.
-        if not self.tools and isinstance(response, AIMessage) and response.tool_calls:
-            logger.warning(
-                "%s: LLM hallucinated tool call(s) %s with no tools bound — stripping",
-                self.__class__.__name__,
-                [tc.get("name") for tc in response.tool_calls],
-            )
-            response.tool_calls = []
-            response.additional_kwargs.pop("function_call", None)
-            response.additional_kwargs.pop("tool_calls", None)
-
         return {
             "messages": [response],
             "llm_calls": state.get("llm_calls", 0) + 1,
         }
 
     def _invoke_llm_with_tools(self, messages: list[AnyMessage]) -> AIMessage:
-        """Invoke the bound model, recovering empty Ollama final responses.
-
-        Some thinking-capable Ollama models occasionally spend their entire output
-        budget in the hidden ``thinking`` field after a tool result. LangChain then
-        receives an empty final message. A single retry with reasoning disabled asks
-        the same model to emit the user-facing answer directly.
-        """
+        """Recover an invisible local answer without replaying tool calls."""
         response = self.llm_with_tools.invoke(messages)
-        has_content = (
-            bool(response.content.strip())
-            if isinstance(response.content, str)
-            else bool(response.content)
+        return recover_local_response(
+            response,
+            messages,
+            model_name=self.model_name,
+            answer_model=self.llm,
+            allow_tools=bool(self.tools),
         )
-        if (
-            self.model_name.startswith("ollama:")
-            and isinstance(response, AIMessage)
-            and not has_content
-            and not response.tool_calls
-        ):
-            logger.warning(
-                "%s: retrying empty Ollama response with reasoning disabled",
-                self.__class__.__name__,
-            )
-            response = self.llm_with_tools.invoke(messages, reasoning=False)
-        return response
 
     def _tool_node(self, state: MessagesState) -> dict:
         """Execute tool calls from the LLM.

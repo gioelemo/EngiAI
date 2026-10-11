@@ -39,6 +39,8 @@ from src.agents.hpc_agent import HPCAgent  # noqa: E402
 from src.agents.prusa_agent import PrusaAgent  # noqa: E402
 from src.agents.rag_agent import RAGAgent  # noqa: E402
 from src.agents.search_agent import SearchAgent  # noqa: E402
+from src.utils.response_recovery import is_answer_failure  # noqa: E402
+from src.utils.response_text import visible_response_text  # noqa: E402
 
 SAFE_TO_EXECUTE = frozenset(
     {
@@ -148,12 +150,12 @@ def _result_has_error(value: Any) -> bool:
 
 
 def _text_or_calls(message: AIMessage, valid_tools: set[str]) -> bool:
-    content = message.content
-    has_text = bool(content.strip()) if isinstance(content, str) else bool(content)
+    if is_answer_failure(message) or message.invalid_tool_calls:
+        return False
     calls = message.tool_calls or []
-    return has_text or (
-        bool(calls) and all(str(call.get("name")) in valid_tools for call in calls)
-    )
+    if calls:
+        return all(str(call.get("name")) in valid_tools for call in calls)
+    return bool(visible_response_text(message.content))
 
 
 def _run_case(model: str, case: Case) -> Result:
