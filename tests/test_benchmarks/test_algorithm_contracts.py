@@ -1,30 +1,27 @@
 """Tests for benchmarks/shared/algorithm_contracts.py.
 
-Three layers:
+Layers:
 
-1. **Pure dataclass tests** (no engiopt required) -- validation rules in
-   :class:`AlgorithmContract.__post_init__`, ``artifact_name`` /
-   ``checkpoint_filename`` correctness, and the heuristics
-   (``_match_class_for_model_type``, ``_infer_family``).
+1. **Agent-declared contracts and the shared resolver** (T6 v2) -- the bridge
+   from an agent's in-band ``CONTRACT`` to an :class:`AlgorithmContract`, and
+   :func:`resolve_algorithm_contract`'s preference order.
 
-2. **Synthetic-introspection tests** (no engiopt required) -- write a
-   tiny fake ``<algo>/<algo>.py`` + ``<algo>/evaluate_<algo>.py`` pair
-   into a tmp_path and confirm :func:`introspect_engiopt_algorithm`
-   produces the expected contract. This exercises the discovery
-   machinery without depending on engiopt's actual source.
+2. **Dataclass invariants** (no engiopt required) -- validation rules in
+   :class:`AlgorithmContract.__post_init__` and ``artifact_name`` /
+   ``checkpoint_filename`` correctness.
 
-3. **Live-manifest tests** (engiopt required, ``pytest.importorskip``ed)
-   -- the four deeply-audited algorithms (cgan_cnn_2d, gan_2d,
-   diffusion_2d_cond, vqgan) must produce the expected contract values
-   when introspected against the real installed engiopt package, and
-   :data:`ALGORITHM_MANIFEST` must contain every expected viable
-   algorithm.
+3. **Contracts from engiopt's declared facts** -- :func:`contract_from_generator`
+   must carry each adapter's declaration across faithfully, with
+   :data:`OVERRIDES` applied only where it says.
+
+4. **Manifest tests** (engiopt required, ``pytest.importorskip``ed) --
+   :data:`ALGORITHM_MANIFEST` must contain every expected viable algorithm, each
+   contract self-consistent.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from types import MappingProxyType
 
 import pytest
@@ -36,12 +33,8 @@ from benchmarks.shared.algorithm_contracts import (
     OVERRIDES,
     AlgorithmContract,
     ContractOverride,
-    _discover_model_types,
-    _infer_family,
-    _match_class_for_model_type,
-    _pick_primary,
     agent_algorithm_contract,
-    introspect_engiopt_algorithm,
+    contract_from_generator,
     resolve_algorithm_contract,
 )
 
@@ -145,11 +138,11 @@ def test_agent_contract_bridge_propagates_conditioning_layout():
 
 @pytest.mark.unit
 def test_contract_override_carries_conditioning_layout():
-    """The OVERRIDES layout flows through introspection onto the manifest contract.
+    """The OVERRIDES layout flows through contract_from_generator onto the manifest.
 
     Diffusion's UNet cross-attention needs ``seq_3d`` = ``(B, 1, n_conds)``; the
-    override expresses it, and introspection defaults everything else to the cGAN
-    ``spatial_4d`` layout (so no other algorithm is disturbed).
+    override expresses it, and every other algorithm keeps the cGAN
+    ``spatial_4d`` default (so no other algorithm is disturbed).
     """
     assert OVERRIDES["diffusion_2d_cond"].conditioning_layout == "seq_3d"
     assert ALGORITHM_MANIFEST["diffusion_2d_cond"].conditioning_layout == "seq_3d"
@@ -389,331 +382,151 @@ class TestEffectivePrimaryCheckpointKey:
 
 
 # ---------------------------------------------------------------------------
-# Heuristic tests (no engiopt required)
+# Contracts from engiopt's declared facts
 # ---------------------------------------------------------------------------
+# These replace the tests for the old source-scraping heuristics
+# (_discover_model_types, _match_class_for_model_type, _infer_family,
+# _pick_primary, introspect_engiopt_algorithm), all removed when EngiOpt PR #75
+# made every model declare its own facts. There is nothing left to infer, so
+# what is worth testing changed: not "does the guess land on the right answer"
+# but "is the declaration carried across faithfully".
 
 
-@pytest.mark.unit
-class TestMatchClassHeuristic:
-    """``_match_class_for_model_type`` picks the right class or returns None."""
+class _FakeGenerator:
+    """Minimal stand-in for an engiopt ``Generator`` subclass.
 
-    def test_exact_capitalize_match(self) -> None:
-        # `str.capitalize` -> first letter upper, rest lower. Matches when
-        # the candidate has the same shape (``generator`` -> ``Generator``).
-        assert (
-            _match_class_for_model_type("generator", ["Generator", "Other"])
-            == "Generator"
-        )
-
-    def test_unique_substring_match(self) -> None:
-        # ``vqgan`` (lowercase) is a substring of ``VQGAN`` (case-insensitive)
-        # and not of ``Encoder`` -> unique match.
-        assert _match_class_for_model_type("vqgan", ["VQGAN", "Encoder"]) == "VQGAN"
-
-    def test_multi_substring_match_returns_none(self) -> None:
-        # ``vqgan`` matches both ``VQGAN`` and ``VQGANTransformer`` -> ambiguous.
-        assert (
-            _match_class_for_model_type("vqgan", ["VQGAN", "VQGANTransformer"]) is None
-        )
-
-    def test_no_match_returns_none(self) -> None:
-        assert _match_class_for_model_type("model", ["Encoder", "Decoder"]) is None
-
-
-@pytest.mark.unit
-class TestInferFamilyHeuristic:
-    """``_infer_family`` maps model_types + algo to a family or None."""
-
-    def test_cgan_family_from_generator_discriminator_and_prefix(self) -> None:
-        assert _infer_family(("generator", "discriminator"), "cgan_cnn_2d") == "cgan"
-
-    def test_gan_family_from_generator_discriminator_no_cgan_prefix(self) -> None:
-        assert _infer_family(("generator", "discriminator"), "gan_2d") == "gan"
-
-    def test_cgan_3d_suffix_form(self) -> None:
-        assert (
-            _infer_family(("generator_3d", "discriminator_3d"), "cgan_cnn_3d") == "cgan"
-        )
-
-    def test_vqgan_family_from_model_types(self) -> None:
-        assert (
-            _infer_family(("cvqgan", "vqgan", "discriminator", "transformer"), "vqgan")
-            == "vqgan"
-        )
-
-    def test_diffusion_family(self) -> None:
-        assert _infer_family(("model",), "diffusion_2d_cond") == "diffusion"
-
-    def test_pixelcnn_family(self) -> None:
-        assert _infer_family(("model",), "pixel_cnn_pp_2d") == "pixelcnn"
-
-    def test_unrecognised_returns_none(self) -> None:
-        assert _infer_family(("model",), "novel_algo") is None
-
-
-@pytest.mark.unit
-class TestPickPrimary:
-    """``_pick_primary`` chooses which model_type's wandb artifact is the
-    one ``evaluate_model`` downloads. Several branches here are pure
-    defensive code -- no engiopt algorithm currently flows through them at
-    introspection time (the OVERRIDES set ``primary_model_type`` explicitly
-    for the edge cases), so direct unit tests are the only verification.
+    Only the six declared facts are read, so a plain class is enough and the
+    tests below need neither engiopt nor a checkpoint.
     """
 
-    def test_prefers_generator_when_present(self) -> None:
-        # GAN / cGAN: ``generator`` wins the preferred list.
-        assert _pick_primary(("generator", "discriminator")) == "generator"
-
-    def test_prefers_model_when_no_generator(self) -> None:
-        # Diffusion / PixelCNN: ``model`` is the only entry.
-        assert _pick_primary(("model",)) == "model"
-
-    def test_prefers_vqgan_when_no_generator_or_model(self) -> None:
-        # VQGAN-style: neither ``generator`` nor ``model`` present, ``vqgan``
-        # wins. (NOT exercised at runtime today -- vqgan OVERRIDE sets
-        # primary_model_type explicitly -- but kept as defensive logic.)
-        assert (
-            _pick_primary(("cvqgan", "vqgan", "discriminator", "transformer"))
-            == "vqgan"
-        )
-
-    def test_generator_prefix_fallback(self) -> None:
-        # cgan_cnn_3d-style ``_3d`` suffix: no exact ``generator`` but a
-        # ``generator_*`` entry exists. The prefix-startswith loop picks the
-        # first such match. (Also defensive: cgan_cnn_3d's OVERRIDE sets
-        # primary_model_type explicitly -- only future suffixed algos
-        # without overrides would hit this path.)
-        assert _pick_primary(("generator_3d", "discriminator_3d")) == "generator_3d"
-
-    def test_final_fallback_returns_first_listed(self) -> None:
-        # Nothing matches any preference -- falls through to model_types[0].
-        assert _pick_primary(("foo", "bar")) == "foo"
+    algo_id = "fake_gan"
+    conditional = True
+    design_kinds = ("2d",)
+    checkpoint_files: tuple[str, ...] = ("generator.pth",)
+    primary_state_key = "generator"
+    output_clip = (1e-3, 1.0)
+    __module__ = "engiopt.generators.fake_gan.adapter"
 
 
 @pytest.mark.unit
-class TestDiscoverModelTypes:
-    """``_discover_model_types`` parses ``wandb.Artifact(...)`` calls."""
+def test_contract_from_generator_needs_a_family_entry() -> None:
+    """An unknown algorithm is refused, not silently given a default family.
 
-    def test_single_artifact(self) -> None:
-        src = 'wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")'
-        assert _discover_model_types(src) == ("generator",)
-
-    def test_preserves_first_seen_order(self) -> None:
-        # Deterministic order matters: it ends up in AlgorithmContract.model_types,
-        # which downstream code iterates for things like checkpoint paths.
-        src = (
-            'wandb.Artifact(f"{args.problem_id}_{args.algo}_a", type="model")\n'
-            'wandb.Artifact(f"{args.problem_id}_{args.algo}_b", type="model")\n'
-            'wandb.Artifact(f"{args.problem_id}_{args.algo}_c", type="model")\n'
-        )
-        assert _discover_model_types(src) == ("a", "b", "c")
-
-    def test_dedupes_repeat_calls(self) -> None:
-        # Some training files emit the same artifact more than once (periodic
-        # save inside the loop). Dedup keeps the first occurrence.
-        src = (
-            'wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")\n'
-            'wandb.Artifact(f"{args.problem_id}_{args.algo}_discriminator", type="model")\n'
-            'wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")\n'
-        )
-        assert _discover_model_types(src) == ("generator", "discriminator")
-
-    def test_no_artifact_calls_returns_empty(self) -> None:
-        assert _discover_model_types("# no wandb.Artifact calls in here\n") == ()
-
-
-# ---------------------------------------------------------------------------
-# Layer 2: synthetic-source introspection (no engiopt required)
-# ---------------------------------------------------------------------------
-
-
-def _write_fake_algo(base: Path, algo: str, training_src: str, eval_src: str) -> Path:
-    """Lay out a fake engiopt-style algorithm directory at ``base/algo``."""
-    algo_dir = base / algo
-    algo_dir.mkdir()
-    (algo_dir / f"{algo}.py").write_text(training_src, encoding="utf-8")
-    (algo_dir / f"evaluate_{algo}.py").write_text(eval_src, encoding="utf-8")
-    return algo_dir
-
-
-_GAN_TRAINING_SRC = """\
-import wandb
-import torch.nn as nn
-
-class Generator(nn.Module):
-    def forward(self, z):
-        return z
-
-class Discriminator(nn.Module):
-    def forward(self, x):
-        return x
-
-if __name__ == "__main__":
-    artifact_gen = wandb.Artifact(f"{args.problem_id}_{args.algo}_generator", type="model")
-    artifact_disc = wandb.Artifact(f"{args.problem_id}_{args.algo}_discriminator", type="model")
-"""
-
-_GAN_EVAL_SRC = """\
-from engiopt.fake_gan.fake_gan import Generator
-from engiopt import metrics
-"""
+    This is what keeps a new upstream generator visible: it surfaces as a named
+    skip rather than joining the manifest with a guessed handler.
+    """
+    with pytest.raises(ValueError, match="no _FAMILY entry"):
+        contract_from_generator(_FakeGenerator)
 
 
 @pytest.mark.unit
-class TestIntrospectionOnSyntheticAlgo:
-    """End-to-end introspection on a fake source tree."""
+def test_contract_from_generator_rejects_empty_checkpoint_files() -> None:
+    class _NoFiles(_FakeGenerator):
+        algo_id = "cgan_cnn_2d"  # a real family entry, so we reach the files check
+        checkpoint_files = ()
 
-    def test_synthetic_gan_introspects_cleanly(self, tmp_path: Path) -> None:
-        algo_dir = _write_fake_algo(
-            tmp_path, "fake_gan", _GAN_TRAINING_SRC, _GAN_EVAL_SRC
-        )
-        contract = introspect_engiopt_algorithm(algo_dir)
-        assert contract.algo == "fake_gan"
-        assert contract.family == "gan"
-        assert contract.model_types == ("generator", "discriminator")
-        assert dict(contract.class_names) == {
-            "generator": "Generator",
-            "discriminator": "Discriminator",
-        }
-        assert contract.primary_model_type == "generator"
-
-    def test_missing_wandb_artifact_raises(self, tmp_path: Path) -> None:
-        algo_dir = _write_fake_algo(
-            tmp_path,
-            "no_artifact",
-            "# no wandb.Artifact calls here\n",
-            "from engiopt.no_artifact.no_artifact import Generator\n",
-        )
-        with pytest.raises(ValueError, match=r"no `wandb\.Artifact"):
-            introspect_engiopt_algorithm(algo_dir)
-
-    def test_unresolvable_class_names_raises(self, tmp_path: Path) -> None:
-        # Training file has the artifact line but no matching class
-        # definition or eval import.
-        training = (
-            "import wandb\n"
-            'if __name__ == "__main__":\n'
-            '    wandb.Artifact(f"{args.problem_id}_{args.algo}_model", type="model")\n'
-        )
-        eval_src = "# no engiopt imports\n"
-        algo_dir = _write_fake_algo(tmp_path, "novel_algo", training, eval_src)
-        with pytest.raises(ValueError, match="could not resolve class_names"):
-            introspect_engiopt_algorithm(algo_dir)
-
-    def test_override_supplies_missing_pieces(self, tmp_path: Path) -> None:
-        """``OVERRIDES`` can fill in fields introspection can't determine."""
-        training = (
-            "import wandb\n"
-            'if __name__ == "__main__":\n'
-            '    wandb.Artifact(f"{args.problem_id}_{args.algo}_model", type="model")\n'
-        )
-        eval_src = "# nothing imported\n"
-        algo_dir = _write_fake_algo(tmp_path, "diffusion_2d_cond", training, eval_src)
-        # diffusion_2d_cond is in OVERRIDES -- the override supplies the
-        # ``UNet2DConditionModel`` class name and forces the
-        # ``diffusion`` family. The class is imported from the external
-        # ``diffusers`` library, so introspection alone can't find it.
-        contract = introspect_engiopt_algorithm(algo_dir)
-        assert contract.family == "diffusion"
-        assert contract.class_names["model"] == "UNet2DConditionModel"
-        assert contract.model_types == ("model",)
-        assert contract.primary_model_type == "model"
-
-    def test_override_takes_precedence_over_introspection(self, tmp_path: Path) -> None:
-        """Override values beat what introspection would pick up.
-
-        Use ``diffusion_2d_cond`` where the training file *does* define a
-        plain ``class Model(nn.Module):`` -- introspection alone would
-        resolve ``model -> Model``, but the override forces
-        ``UNet2DConditionModel`` (the actual trained model, imported
-        from the ``diffusers`` library).
-        """
-        training = (
-            "import wandb\n"
-            "import torch.nn as nn\n"
-            "class Model(nn.Module):\n"
-            "    pass\n"
-            'if __name__ == "__main__":\n'
-            '    wandb.Artifact(f"{args.problem_id}_{args.algo}_model", type="model")\n'
-        )
-        eval_src = "from engiopt.diffusion_2d_cond.diffusion_2d_cond import Model\n"
-        algo_dir = _write_fake_algo(tmp_path, "diffusion_2d_cond", training, eval_src)
-        contract = introspect_engiopt_algorithm(algo_dir)
-        assert contract.class_names["model"] == "UNet2DConditionModel"
-
-
-# ---------------------------------------------------------------------------
-# Layer 3: live introspection against installed engiopt
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def engiopt_root() -> Path:
-    engiopt = pytest.importorskip("engiopt")
-    if engiopt.__file__ is None:  # pragma: no cover - namespace package edge
-        pytest.skip("engiopt has no __file__")
-    return Path(engiopt.__file__).parent
+    with pytest.raises(ValueError, match="declares no checkpoint_files"):
+        contract_from_generator(_NoFiles)
 
 
 @pytest.mark.unit
-def test_introspect_cgan_cnn_2d(engiopt_root: Path) -> None:
-    """The canonical cGAN: capitalize match + eval imports + family inference."""
-    contract = introspect_engiopt_algorithm(engiopt_root / "cgan_cnn_2d")
+def test_cgan_cnn_2d_contract_matches_its_declaration() -> None:
+    """The canonical cGAN, and the one the grid actually runs.
+
+    ``model_types`` is ``("generator",)`` rather than the old
+    ``("generator", "discriminator")``: ``checkpoint_files`` lists what is needed
+    to LOAD the model, and no evaluation ever fetched the discriminator.
+    """
+    contract = ALGORITHM_MANIFEST["cgan_cnn_2d"]
     assert contract.algo == "cgan_cnn_2d"
     assert contract.family == "cgan"
-    assert contract.model_types == ("generator", "discriminator")
-    assert dict(contract.class_names) == {
-        "generator": "Generator",
-        "discriminator": "Discriminator",
-    }
+    assert contract.model_types == ("generator",)
+    assert contract.class_names["generator"] == "Generator"
     assert contract.primary_model_type == "generator"
+    assert contract.effective_primary_checkpoint_key == "generator"
+    assert contract.checkpoint_filename("generator") == "generator.pth"
     assert (
         contract.artifact_name("beams2d", "generator")
         == "beams2d_cgan_cnn_2d_generator"
     )
-    assert contract.checkpoint_filename("generator") == "generator.pth"
 
 
 @pytest.mark.unit
-def test_introspect_gan_2d(engiopt_root: Path) -> None:
-    """Unconditional GAN -- proves the family inference distinguishes cgan vs gan."""
-    contract = introspect_engiopt_algorithm(engiopt_root / "gan_2d")
-    assert contract.algo == "gan_2d"
+def test_gan_2d_is_the_unconditional_family() -> None:
+    """``family`` is ours, not engiopt's: it only picks a family_handlers branch."""
+    contract = ALGORITHM_MANIFEST["gan_2d"]
     assert contract.family == "gan"
-    assert contract.model_types == ("generator", "discriminator")
-    assert dict(contract.class_names) == {
-        "generator": "Generator",
-        "discriminator": "Discriminator",
-    }
+    assert contract.class_names[contract.primary_model_type] == "Generator"
 
 
 @pytest.mark.unit
-def test_introspect_diffusion_2d_cond(engiopt_root: Path) -> None:
-    """Diffusion needs OVERRIDES: the trained model is ``UNet2DConditionModel``
-    imported from the ``diffusers`` library, not engiopt's own
-    ``DiffusionSampler`` (which is a noise-schedule utility, not an
-    ``nn.Module``). Introspection would land on DiffusionSampler --
-    the wrong target, since the wandb artifact + state_dict belong to
-    the UNet -- so the OVERRIDE pins ``"UNet2DConditionModel"``.
+def test_diffusion_class_name_is_not_taken_from_the_adapter() -> None:
+    """The checkpointed model is a diffusers UNet, not engiopt's sampler.
+
+    The adapter imports ``DiffusionSampler`` -- a noise-schedule utility, not an
+    ``nn.Module`` and not the thing saved -- so deriving the class name from it
+    would change what every diffusion prompt asks the agent to define. The
+    override stays authoritative.
     """
-    contract = introspect_engiopt_algorithm(engiopt_root / "diffusion_2d_cond")
+    contract = ALGORITHM_MANIFEST["diffusion_2d_cond"]
     assert contract.family == "diffusion"
     assert contract.model_types == ("model",)
     assert contract.class_names["model"] == "UNet2DConditionModel"
-    assert contract.primary_model_type == "model"
+    assert contract.conditioning_layout == "seq_3d"
 
 
 @pytest.mark.unit
-def test_introspect_vqgan(engiopt_root: Path) -> None:
-    """VQGAN: 4 model_types, multi-class override (cvqgan/vqgan share VQGAN)."""
-    contract = introspect_engiopt_algorithm(engiopt_root / "vqgan")
-    assert contract.family == "vqgan"
-    assert contract.model_types == ("cvqgan", "vqgan", "discriminator", "transformer")
-    assert contract.class_names["cvqgan"] == "VQGAN"
-    assert contract.class_names["vqgan"] == "VQGAN"
-    assert contract.class_names["discriminator"] == "Discriminator"
-    assert contract.class_names["transformer"] == "VQGANTransformer"
-    assert contract.primary_model_type == "vqgan"
+def test_cgan_cnn_3d_divergence_is_now_declared_not_overridden() -> None:
+    """The clearest win: a hand-written override became a stated fact.
+
+    Its checkpoint is ``generator_3d.pth`` while the state dict inside keys on
+    ``generator``. That split used to need an OVERRIDE; upstream now declares
+    both, and the contract reproduces the old values exactly with none at all.
+    """
+    assert "cgan_cnn_3d" not in OVERRIDES
+    contract = ALGORITHM_MANIFEST["cgan_cnn_3d"]
+    assert dict(contract.class_names) == {"generator_3d": "Generator3D"}
+    assert contract.model_types == ("generator_3d",)
+    assert contract.primary_model_type == "generator_3d"
+    assert contract.effective_primary_checkpoint_key == "generator"
+    assert contract.checkpoint_filename("generator_3d") == "generator_3d.pth"
+
+
+@pytest.mark.unit
+def test_upstream_wins_where_it_disagrees_with_the_old_guesses() -> None:
+    """Two contracts change, because the old inference was simply wrong.
+
+    ``cgan_vae`` saves ``multiview_3d_vaegan.pth``, not the guessed
+    ``models.pth``; ``vqgan``'s primary state key is ``transformer``, not the
+    guessed ``vqgan``. The class name each candidate must expose is unchanged.
+    """
+    vae = ALGORITHM_MANIFEST["cgan_vae"]
+    assert vae.model_types == ("multiview_3d_vaegan",)
+    assert vae.effective_primary_checkpoint_key == "generator"
+    assert vae.class_names[vae.primary_model_type] == "Generator3D"
+
+    # vqgan is the counter-case: upstream declares primary_state_key="transformer"
+    # and an override deliberately keeps ours at "vqgan". The two mean different
+    # things by "primary" -- theirs is which weights to LOAD, ours is which class
+    # a candidate exposes and the validator constructs, and VQGANTransformer
+    # takes no `device`. Following the declaration there was a TypeError.
+    vqgan = ALGORITHM_MANIFEST["vqgan"]
+    assert vqgan.primary_model_type == "vqgan"
+    assert vqgan.class_names["vqgan"] == "VQGAN"
+    assert vqgan.class_names["transformer"] == "VQGANTransformer"
+
+
+@pytest.mark.unit
+def test_cgan_bezier_is_a_named_gap_not_a_silent_one() -> None:
+    """engiopt registers 14 generators; we support 13.
+
+    ``cgan_bezier`` gained an adapter in PR #75 (it had no evaluate_*.py before,
+    so the old discovery never saw it), but ``family_handlers`` still has no
+    branch for it. It must stay out of the manifest AND stay visible.
+    """
+    all_generators = pytest.importorskip("engiopt.utils.all_generators")
+    declared = set(all_generators.BUILTIN_GENERATORS)
+    assert declared - set(ALGORITHM_MANIFEST) == {"cgan_bezier"}
 
 
 # ---------------------------------------------------------------------------
@@ -781,8 +594,7 @@ class TestContractOverrideDefaults:
 
     def test_blank_override_is_a_noop(self) -> None:
         ov = ContractOverride()
-        assert ov.family is None
-        assert ov.model_types is None
         assert ov.class_names is None
         assert ov.primary_model_type is None
-        assert ov.reason == ""
+        assert ov.primary_checkpoint_key is None
+        assert ov.conditioning_layout is None

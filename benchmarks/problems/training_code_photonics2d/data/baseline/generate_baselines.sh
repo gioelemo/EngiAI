@@ -162,8 +162,8 @@ for SEED in "${SEEDS[@]}"; do
     LAUNCHED=$((LAUNCHED + 1))
     echo "[${LAUNCHED}/${TOTAL}] Launching ${JOB_NAME} (log: ${LOG_FILE})"
 
-    # MMD-only twin (src/tools/evaluate_cgan_mmd_only.py) instead of engiopt's
-    # evaluate_cgan_cnn_2d: photonics simulate() costs ~80 min/seed and the scorer
+    # MMD-only twin (src/tools/evaluate_cgan_mmd_only.py) instead of the full
+    # evaluation: photonics simulate() costs ~80 min/seed and the scorer
     # grades on mmd alone, so we compute mmd (+dpp) directly and skip the solve.
     python -m src.tools.evaluate_cgan_mmd_only \
         --problem-id "${PROBLEM_ID}" \

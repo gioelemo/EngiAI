@@ -47,6 +47,25 @@ def _copy_with_substitution(src: Path, dst: Path, old: str, new: str) -> Path:
     return dst
 
 
+def _assert_upstream_honours_its_contracts(report: object) -> None:
+    """Assert the three contracts engiopt's own source still satisfies.
+
+    ``artifact_name`` is deliberately not among them. Since EngiOpt PR #75 the
+    training scripts save through ``save_checkpoint_package(checkpoint_backend=
+    "hf")`` and never call ``wandb.Artifact(...)``, so asserting it against
+    upstream source now tests a convention upstream has left behind.
+
+    The CHECK itself stays, and stays load-bearing -- EngiAI's own templates log
+    wandb artifacts and ``functional_eval._download_checkpoint`` resolves them by
+    that exact suffix. It simply became a harness contract rather than an engiopt
+    one, and is covered against our templates and agent candidates instead. See
+    ``test_engiai_template_still_honours_artifact_name``.
+    """
+    assert report.symbol.ok, report.symbol.detail  # type: ignore[attr-defined]
+    assert report.signature.ok, report.signature.detail  # type: ignore[attr-defined]
+    assert report.checkpoint.ok, report.checkpoint.detail  # type: ignore[attr-defined]
+
+
 @pytest.mark.unit
 def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
     """Positive: the canonical engiopt file honours all four contracts."""
@@ -54,8 +73,7 @@ def test_engiopt_cgan_cnn_2d_passes_all_four(cgan_cnn_2d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -91,8 +109,7 @@ def test_engiopt_cgan_cnn_3d_passes_all_four(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -110,8 +127,7 @@ def test_engiopt_cgan_2d_passes_all_four(cgan_2d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -128,8 +144,7 @@ def test_engiopt_gan_cnn_2d_passes_all_four(gan_cnn_2d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -149,8 +164,7 @@ def test_engiopt_gan_1d_passes_all_four(gan_1d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -168,8 +182,7 @@ def test_engiopt_cgan_1d_passes_all_four(cgan_1d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -190,8 +203,7 @@ def test_engiopt_pixel_cnn_pp_2d_passes_all_four(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -213,8 +225,7 @@ def test_engiopt_diffusion_1d_passes_all_four(diffusion_1d_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -243,8 +254,7 @@ def test_engiopt_gan_bezier_passes_all_four(gan_bezier_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -269,8 +279,7 @@ def test_engiopt_cgan_vae_passes_all_four(cgan_vae_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -291,8 +300,7 @@ def test_engiopt_vqgan_passes_all_four(vqgan_path: Path) -> None:
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -317,8 +325,7 @@ def test_engiopt_diffusion_2d_cond_passes_all_four(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
@@ -343,18 +350,19 @@ def test_engiopt_gan_2d_passes_all_four_via_family_aware_construct(
     assert report.symbol.ok, report.symbol.detail
     assert report.signature.ok, report.signature.detail
     assert report.checkpoint.ok, report.checkpoint.detail
-    assert report.artifact_name.ok, report.artifact_name.detail
-    assert report.ok
+    _assert_upstream_honours_its_contracts(report)
 
 
 @pytest.mark.unit
-def test_validate_with_module_returns_imported_module(cgan_cnn_2d_path: Path) -> None:
+def test_validate_with_module_returns_imported_module(
+    engiai_cgan_template_path: Path,
+) -> None:
     """The public helper returns the same passing report AND the module.
 
     Lets a caller run extra checks (e.g. a forward pass) on the module
     without re-importing -- and re-executing -- the candidate file.
     """
-    report, mod = validate_with_module(cgan_cnn_2d_path)
+    report, mod = validate_with_module(engiai_cgan_template_path)
     assert report.ok
     assert mod is not None
     # The module is the real imported candidate: its `Generator` alias resolves.
@@ -509,11 +517,11 @@ def test_docstring_mentioning_generator_key_does_not_satisfy_checkpoint(
 
 @pytest.mark.unit
 def test_missing_artifact_name_fails_artifact_name(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Negative: renaming the wandb artifact's `_generator` suffix breaks contract 4."""
     dst = tmp_path / "wrong_artifact.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Strip every occurrence of the canonical `_generator` artifact name
     # (the cgan_cnn_2d source has it as part of f"{args.problem_id}_{args.algo}_generator").
     # We replace the literal `_generator` -> `_net_g` only inside the
@@ -577,7 +585,7 @@ def test_unsaved_dict_with_generator_key_does_not_satisfy_checkpoint(
 
 @pytest.mark.unit
 def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Positive: inline ``torch.save({"generator": ...}, ...)`` should satisfy contract 3.
 
@@ -587,7 +595,7 @@ def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
     end up persisting a dict with the ``"generator"`` key.
     """
     dst = tmp_path / "inline_save.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Rewrite the B8 block to use an inline save instead of a variable.
     text = text.replace(
         "ckpt_gen = {\n"
@@ -613,7 +621,7 @@ def test_inline_torch_save_with_generator_dict_satisfies_checkpoint(
 
 @pytest.mark.unit
 def test_seed_alias_on_wrong_artifact_does_not_satisfy_artifact_name(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Negative: a seed alias on a non-generator artifact isn't enough.
 
@@ -633,7 +641,7 @@ def test_seed_alias_on_wrong_artifact_does_not_satisfy_artifact_name(
     specific variable (or inlines a generator Artifact directly).
     """
     dst = tmp_path / "alias_on_wrong_artifact.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Strip the seed alias from the generator log_artifact call; leave
     # the discriminator's log_artifact call (still has its seed alias)
     # exactly as-is. The generator artifact is now logged WITHOUT an
@@ -656,7 +664,7 @@ def test_seed_alias_on_wrong_artifact_does_not_satisfy_artifact_name(
 
 @pytest.mark.unit
 def test_inline_log_artifact_with_inline_generator_satisfies_artifact_name(
-    cgan_cnn_2d_path: Path, tmp_path: Path
+    engiai_cgan_template_path: Path, tmp_path: Path
 ) -> None:
     """Positive: ``wandb.log_artifact(wandb.Artifact(..._generator...), aliases=[seed_...])`` works.
 
@@ -666,7 +674,7 @@ def test_inline_log_artifact_with_inline_generator_satisfies_artifact_name(
     constructed directly inside the log_artifact call.
     """
     dst = tmp_path / "inline_log_artifact.py"
-    text = cgan_cnn_2d_path.read_text()
+    text = engiai_cgan_template_path.read_text()
     # Replace the four-line `artifact_gen = ...` + `add_file` + `log_artifact`
     # block with a single inline `log_artifact(wandb.Artifact(...), aliases=...)`
     # call. Drop the add_file call to keep the rewrite mechanical (the test

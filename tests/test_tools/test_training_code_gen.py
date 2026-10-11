@@ -946,7 +946,12 @@ def test_check_family_and_forward_skips_numel_check_for_pixelcnn() -> None:
     # The real engiopt source -- a candidate that ANY agent producing a
     # correct pixel_cnn_pp_2d training script should match.
     engiopt = pytest.importorskip("engiopt")
-    src_path = Path(engiopt.__file__).parent / "pixel_cnn_pp_2d" / "pixel_cnn_pp_2d.py"
+    src_path = (
+        Path(engiopt.__file__).parent
+        / "generators"
+        / "pixel_cnn_pp_2d"
+        / "pixel_cnn_pp_2d.py"
+    )
     if not src_path.exists():
         pytest.skip(f"engiopt pixel_cnn_pp_2d source not found at {src_path}")
 

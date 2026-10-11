@@ -15,7 +15,11 @@ import pytest
 
 
 def _engiopt_algorithm_source(algo: str, file_name: str) -> Path:
-    """Resolve ``engiopt/<algo>/<file_name>`` from the installed package.
+    """Resolve ``engiopt/generators/<algo>/<file_name>`` from the installed package.
+
+    The ``generators/`` level arrived with EngiOpt PR #75, which mirrored
+    ``engibench/problems/<name>/``. The training files kept their names, so every
+    fixture below resolves unchanged once the parent directory is right.
 
     Also force-loads ``engibench.utils.all_problems`` so its top-level
     ``BUILTIN_PROBLEMS = list_problems()`` initializer runs once in the
@@ -31,9 +35,9 @@ def _engiopt_algorithm_source(algo: str, file_name: str) -> Path:
         import engibench.utils.all_problems  # noqa: F401
     except Exception as e:  # pragma: no cover - environment-specific guard
         pytest.skip(f"engibench.utils.all_problems is not importable: {e}")
-    candidate = Path(engiopt.__file__).parent / algo / file_name
+    candidate = Path(engiopt.__file__).parent / "generators" / algo / file_name
     if not candidate.exists():
-        pytest.skip(f"engiopt {algo}/{file_name} not found at {candidate}")
+        pytest.skip(f"engiopt generators/{algo}/{file_name} not found at {candidate}")
     return candidate
 
 
@@ -113,3 +117,29 @@ def pixel_cnn_pp_2d_path() -> Path:
 def diffusion_1d_path() -> Path:
     """Resolve the installed engiopt/diffusion_1d/diffusion_1d.py file."""
     return _engiopt_algorithm_source("diffusion_1d", "diffusion_1d.py")
+
+
+@pytest.fixture(scope="session")
+def engiai_cgan_template_path() -> Path:
+    """EngiAI's own cGAN template — the reference the ARTIFACT-NAME contract governs.
+
+    Since EngiOpt PR #75 the upstream training scripts save through
+    ``save_checkpoint_package(checkpoint_backend="hf")`` and never call
+    ``wandb.Artifact``, so they can no longer demonstrate that convention. It is
+    still load-bearing here: this template logs the artifacts, and
+    ``functional_eval._download_checkpoint`` resolves them by that exact suffix.
+    So the check moved from an engiopt contract to a harness one, and is exercised
+    against the file that actually has to honour it.
+    """
+    candidate = (
+        Path(__file__).parent.parent.parent
+        / "benchmarks"
+        / "problems"
+        / "training_code_beams2d"
+        / "templates"
+        / "cgan_cnn_2d"
+        / "cgan_cnn_2d.py"
+    )
+    if not candidate.exists():  # pragma: no cover - layout guard
+        pytest.skip(f"EngiAI cGAN template not found at {candidate}")
+    return candidate

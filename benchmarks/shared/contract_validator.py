@@ -1,12 +1,16 @@
 """Cross-file contract validator for the training-code-generation benchmark.
 
-Four cross-file invariants tie an agent-produced training file to its
-`evaluate_*.py` companion. A trained model that violates any of them is
-unscoreable -- the eval companion crashes before `metrics.metrics(...)`
-runs, even though the training itself completed. This validator makes
-those violations visible at template-authoring time and provides the
-structured judgment used by the `eval_contract_violated` scorer
-dimension.
+Four cross-file invariants tie an agent-produced training file to the
+evaluation that scores it: ``python -m engiopt.evaluate`` on the canonical
+track (fed the W&B checkpoint ``evaluate_model`` stages; relies on 3 and 4)
+and ``functional_eval`` on the functional track (which also rebuilds the
+candidate's own class; relies on all four). Before EngiOpt PR #75 the
+counterpart was the per-algorithm `evaluate_*.py` eval companion. A trained
+model that violates one is unscoreable on the track that relies on it -- the
+evaluation fails to find, rebuild, or load the model before any metric runs,
+even though the training itself completed. This validator makes those
+violations visible at template-authoring time and provides the structured
+judgment used by the `eval_contract_violated` scorer dimension.
 
 The four contracts (instantiated below for the canonical
 ``(beams2d, cgan_cnn_2d)`` pair via :data:`DEFAULT_PROBLEM` /
@@ -27,8 +31,8 @@ The four contracts (instantiated below for the canonical
                           ``contract.effective_primary_checkpoint_key``
                           (defaults to ``primary_model_type``; can
                           diverge -- e.g. ``cgan_cnn_3d`` saves under
-                          ``"generator"`` while its wandb artifact ends
-                          in ``_generator_3d``).
+                          ``"generator"`` while its checkpoint file is
+                          ``generator_3d.pth``).
   4. ARTIFACT NAME   -- the source file logs a wandb artifact whose name
                           ends in ``_<primary_model_type>`` and aliases
                           the run with a ``seed_{seed}`` tag.
@@ -110,13 +114,15 @@ except KeyError as _missing_problem_exc:  # pragma: no cover - misconfig guard
 
 # Probe value the validator passes to the candidate's constructor to
 # check it builds. NOT a problem fact and NOT algorithm-specific
-# either: every cgan/gan-family eval companion reads
-# ``run.config["latent_dim"]`` from wandb at sample time, so the
-# trained model carries its own value. We match engiopt's
-# ``cgan_cnn_2d/cgan_cnn_2d.py`` ``Args.latent_dim`` default
+# either: every cgan/gan-family adapter's ``build`` reads
+# ``latent_dim`` from the checkpoint's run config (for us, the wandb
+# run config -- staged as ``run_config.json`` on the canonical track,
+# read directly by ``functional_eval``), so the trained model carries
+# its own value. We match engiopt's
+# ``generators/cgan_cnn_2d/cgan_cnn_2d.py`` ``Args.latent_dim`` default
 # (critically 32, not the DCGAN-paper 100) so the validator doesn't
 # falsely reject a candidate that specialised its generator for the
-# eval companion's 32-dim latent space. This could later move to an
+# reference's 32-dim latent space. This could later move to an
 # ``AlgorithmContract.default_latent_dim`` field so each engiopt
 # algorithm carries its own canonical probe value; 32 is the right
 # default for every algorithm currently validated.
@@ -137,11 +143,11 @@ PROBE_LATENT_DIM = 32
 # misconfigured environment, but a bare ``KeyError`` would leave the
 # cause invisible. Raise a clear ``RuntimeError`` instead that names the
 # fix (install engiopt) and the diagnostic surface (the import-time
-# warning logged by ``introspect_engiopt_algorithm``). We deliberately do
-# *not* fall back to a hard-coded contract literal: that would create a
-# second source of truth that silently drifts when engiopt renames
-# classes or model_types upstream, defeating the point of the
-# auto-introspection.
+# warning logged by ``algorithm_contracts._build_manifest``). We
+# deliberately do *not* fall back to a hard-coded contract literal: that
+# would create a second source of truth that silently drifts when engiopt
+# renames classes or model_types upstream, defeating the point of
+# building contracts from engiopt's own declarations.
 _DEFAULT_ALGORITHM_ID = "cgan_cnn_2d"
 try:
     DEFAULT_CONTRACT: AlgorithmContract = ALGORITHM_MANIFEST[_DEFAULT_ALGORITHM_ID]
@@ -151,15 +157,15 @@ except KeyError as _missing_contract_exc:  # pragma: no cover - misconfig guard
         "The training-code benchmark requires engiopt installed (it's "
         "a hard dependency in pyproject.toml). If engiopt IS installed "
         f"and {_DEFAULT_ALGORITHM_ID} was still skipped, "
-        "introspect_engiopt_algorithm logged the reason at import time "
-        "-- check stderr or fix the OVERRIDE."
+        "algorithm_contracts._build_manifest logged why at import time "
+        "-- check stderr, or its _FAMILY / OVERRIDES entry."
     )
     raise RuntimeError(msg) from _missing_contract_exc
 
 # Source-level pattern: matches the ``seed_<int>`` or ``seed_{...}``
-# alias engiopt's training scripts attach to the wandb artifact. Not
-# contract-derived -- the seed-alias convention is the same for every
-# algorithm.
+# alias the training templates attach to the wandb artifact (as engiopt's
+# own scripts did before EngiOpt PR #75). Not contract-derived -- the
+# seed-alias convention is the same for every algorithm.
 _SEED_ALIAS_RE = re.compile(r"seed_(?:\d+|\{)")
 
 
@@ -172,8 +178,8 @@ def _build_artifact_name_re(model_type: str) -> re.Pattern[str]:
     ``"optimizer_<model_type>":``. The negative lookbehind requires the
     ``_<model_type>`` to start at a non-identifier boundary, so the only
     matches are f-string interpolations like
-    ``f"{...}_<model_type>"`` -- the exact shape engiopt's training
-    scripts use.
+    ``f"{...}_<model_type>"`` -- the exact shape the training templates
+    use (and engiopt's training scripts used before EngiOpt PR #75).
     """
     return re.compile(rf"""(?<![A-Za-z0-9_])_{re.escape(model_type)}["':]""")
 
@@ -186,10 +192,12 @@ def _dict_has_string_key(node: ast.Dict, key: str) -> bool:
 def _file_saves_dict_with_key(src: str, model_type: str) -> bool:
     """Return True iff some ``torch.save`` / ``th.save`` call saves a dict with key ``model_type``.
 
-    ``model_type`` is the per-algorithm dict key the eval companion
-    looks up (``"generator"`` for cGAN/GAN, ``"model"`` for diffusion,
-    ``"vqgan"`` / ``"transformer"`` / etc. for VQ-GAN). Comes from
-    ``AlgorithmContract.primary_model_type``.
+    ``model_type`` is the per-algorithm dict key the evaluation loads
+    (engiopt's adapter ``build`` on the canonical track,
+    ``functional_eval._build_and_load`` on the functional one):
+    ``"generator"`` for cGAN/GAN, ``"model"`` for diffusion, ``"vqgan"`` /
+    ``"transformer"`` / etc. for VQ-GAN. Comes from
+    ``AlgorithmContract.effective_primary_checkpoint_key``.
 
     Two accepted shapes (the only ones engiopt's B8 convention actually uses):
 
@@ -307,7 +315,7 @@ def _is_model_artifact_call(
 
 
 def _file_logs_model_artifact(src: str, model_type: str) -> tuple[bool, bool]:
-    """Detect canonical engiopt artifact-logging for the given ``model_type``.
+    """Detect the templates' canonical artifact-logging for the given ``model_type``.
 
     Returns ``(has_artifact_call, has_seed_alias)``. Both must be True
     for contract 4 to pass. Anchoring the check to AST structure means
@@ -542,9 +550,11 @@ def check_symbol(mod, contract: AlgorithmContract = DEFAULT_CONTRACT) -> Contrac
     """Contract 1: the contract's primary model class is importable by name and resolves to a class.
 
     ``contract.class_names[contract.primary_model_type]`` is the class
-    the candidate's ``evaluate_*.py`` companion imports (``"Generator"``
-    for cgan_cnn_2d / cgan/GAN, ``"DiffusionSampler"`` for
-    diffusion_2d_cond, etc.).
+    the functional track looks up on the candidate module
+    (``functional_eval._build_and_load``): ``"Generator"`` for
+    cgan_cnn_2d / cgan/GAN, ``"UNet2DConditionModel"`` for
+    diffusion_2d_cond, etc. The canonical track does not import it --
+    ``python -m engiopt.evaluate`` rebuilds engiopt's own class.
     """
     class_name = contract.class_names[contract.primary_model_type]
     if not hasattr(mod, class_name):
@@ -644,13 +654,12 @@ def check_checkpoint(
           smaller models silently omit the checkpoint save.
 
     The key used is
-    :attr:`AlgorithmContract.effective_primary_checkpoint_key`, which
-    falls back to ``primary_model_type`` for the common case where the
-    wandb-artifact suffix and the state_dict key are the same string.
-    Algorithms whose engiopt source diverges (``cgan_cnn_3d`` saves
-    under ``"generator"`` but logs the artifact as
-    ``..._generator_3d``) carry an explicit
-    ``primary_checkpoint_key`` override in :data:`OVERRIDES`.
+    :attr:`AlgorithmContract.effective_primary_checkpoint_key`: for
+    registry contracts, the state_dict key engiopt declares
+    (``primary_state_key``) unless :data:`OVERRIDES` pins it, falling back
+    to ``primary_model_type`` only for a contract that sets no key. The
+    two can diverge -- ``cgan_cnn_3d`` saves under ``"generator"`` although
+    its checkpoint file (and ``primary_model_type``) is ``generator_3d``.
     """
     class_name = contract.class_names[contract.primary_model_type]
     model_type = contract.effective_primary_checkpoint_key
@@ -716,7 +725,11 @@ def check_artifact_name(
 ) -> ContractResult:
     """Contract 4: source logs a ``_<primary_model_type>`` artifact with a ``seed_{seed}`` alias.
 
-    The exact pattern in ``evaluate_cgan_cnn_2d.py`` is
+    The exact reference the harness resolves
+    (``functional_eval._artifact_path`` and
+    ``src.tools.engiopt._stage_local_model_package``, both via
+    ``AlgorithmContract.artifact_name``; ``evaluate_cgan_cnn_2d.py`` before
+    EngiOpt PR #75) is
     ``{problem_id}_{algo}_<primary_model_type>:seed_{seed}``. We don't
     call wandb; we walk the AST for ``wandb.Artifact(...)`` and
     ``wandb.log_artifact(..., aliases=[...])`` call sites and match the

@@ -8,6 +8,7 @@ library and are available on the engibench WandB project.
 
 import logging
 import os
+import re
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -775,7 +776,7 @@ def _import_generator_class(
     # ruff: noqa: I001, PLC0415
     try:
         if algorithm == "cgan_cnn_2d":
-            from engiopt.cgan_cnn_2d.cgan_cnn_2d import Generator  # type: ignore[import-untyped]
+            from engiopt.generators.cgan_cnn_2d.cgan_cnn_2d import Generator  # type: ignore[import-untyped]
 
             return Generator, None
         else:
@@ -807,6 +808,33 @@ _N_CONDS_TENSOR_AXES = {
     "c_path.0.weight": 0,
     "encoder_hid_proj.weight": 1,
 }
+
+
+def _model_n_conds(problem: Any) -> int:
+    """Width of the condition tensor a generator takes for ``problem``.
+
+    Not ``len(problem.conditions)``: a problem's declared conditions can include
+    values no model can be conditioned on. photonics2d v1 declares six but only
+    three are dataset columns -- the rest are solver settings that do not vary
+    per design. Building a six-wide model against a three-wide checkpoint is a
+    shape error at load time, which is what `_checkpoint_n_conds` exists to
+    report; this makes it not happen in the first place.
+    """
+    from benchmarks.shared.problem_contracts import (
+        PROBLEM_MANIFEST,
+    )
+
+    contract = PROBLEM_MANIFEST.get(getattr(problem, "problem_id", "") or "")
+    if contract is not None:
+        return contract.n_conds
+    keys = getattr(problem, "conditions_keys", None)
+    if keys is not None:
+        try:
+            columns = set(problem.dataset["train"].column_names)
+        except Exception:
+            return len(fields(problem.conditions))
+        return sum(1 for k in keys if k in columns)
+    return len(fields(problem.conditions))
 
 
 def _checkpoint_n_conds(state_dict: Any) -> int | None:
@@ -867,7 +895,7 @@ def _load_diffusion_model(
     try:
         import torch as th
         from diffusers import UNet2DConditionModel  # type: ignore[import-untyped]
-        from engiopt.diffusion_2d_cond.diffusion_2d_cond import (  # type: ignore[import-untyped]
+        from engiopt.generators.diffusion_2d_cond.diffusion_2d_cond import (  # type: ignore[import-untyped]
             beta_schedule,
             DiffusionSampler,
         )
@@ -905,7 +933,7 @@ def _load_diffusion_model(
 
         # Refuse a checkpoint whose conditioning width no longer matches the
         # problem's, rather than letting load_state_dict raise a bare shape error.
-        problem_n_conds = len(fields(problem.conditions))
+        problem_n_conds = _model_n_conds(problem)
         ckpt_n_conds = _checkpoint_n_conds(ckpt.get("model"))
         if ckpt_n_conds is not None and ckpt_n_conds != problem_n_conds:
             return (
@@ -938,7 +966,7 @@ def _load_diffusion_model(
             ),
             layers_per_block=layers_per_block,
             transformer_layers_per_block=1,
-            encoder_hid_dim=len(fields(problem.conditions)),
+            encoder_hid_dim=_model_n_conds(problem),
             only_cross_attention=True,
         ).to(device)  # type: ignore[attr-defined]
 
@@ -1694,13 +1722,13 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
                 logger.info("GAN Model Parameters (using defaults):")
                 logger.info("=" * 60)
                 logger.info(f"  latent_dim: {latent_dim}")
-                logger.info(f"  n_conds: {len(fields(problem.conditions))}")
+                logger.info(f"  n_conds: {_model_n_conds(problem)}")
                 logger.info(f"  design_shape: {problem.design_space.shape}")
                 logger.info("=" * 60)
 
             # Initialize the model
             is_conditional = SUPPORTED_ALGORITHMS[algorithm]["conditional"]
-            n_conds = len(fields(problem.conditions)) if is_conditional else 0
+            n_conds = _model_n_conds(problem) if is_conditional else 0
 
             ckpt_n_conds = _checkpoint_n_conds(ckpt.get("generator"))
             if is_conditional and ckpt_n_conds is not None and ckpt_n_conds != n_conds:
@@ -1937,6 +1965,59 @@ def _api_status_message(wandb_key: str, hf_token: str) -> str:
 
 
 # ============================================================
+# Helper: the reference training script a job runs
+# ============================================================
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Closes the quoted heredoc that writes the training script into the job's run
+# directory. Quoted, so bash expands nothing inside the embedded source.
+_TEMPLATE_HEREDOC = "ENGIAI_REFERENCE_TEMPLATE"
+
+# Interpolated into the command bash runs on the cluster.
+_SAFE_WANDB_ENTITY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _reference_template(problem_id: str, algorithm: str) -> Path:
+    """The in-repo reference training script for ``(problem_id, algorithm)``.
+
+    Since EngiOpt PR #75 its own training scripts publish checkpoints to
+    HuggingFace (``IDEALLab/engiopt-*``, public) and log no W&B artifact, so a run
+    through them could never be read back by ``evaluate_model``. The reference
+    templates still log ``{problem_id}_{algo}_<type>`` to W&B, and they are the
+    code the training-code benchmark grades agents against.
+    """
+    return (
+        _REPO_ROOT
+        / "benchmarks"
+        / "problems"
+        / f"training_code_{problem_id}"
+        / "templates"
+        / algorithm
+        / f"{algorithm}.py"
+    )
+
+
+def _embedded_training_block(
+    run_dir: str, script_name: str, source: str, command: str
+) -> str:
+    """Write ``source`` into ``run_dir`` as ``script_name``, then run ``command``.
+
+    The script travels inside the SLURM file rather than being uploaded, so
+    generating a job needs no cluster connection, the job file records exactly
+    the code that ran, and concurrent jobs cannot overwrite a shared copy.
+    ``run_dir`` also keeps each job's relative checkpoint/image writes apart.
+    """
+    return (
+        f'mkdir -p "{run_dir}" && cd "{run_dir}" || exit 1\n'
+        f"cat > {script_name} <<'{_TEMPLATE_HEREDOC}'\n"
+        f"{source.rstrip(chr(10))}\n"
+        f"{_TEMPLATE_HEREDOC}\n"
+        f"{command}"
+    )
+
+
+# ============================================================
 # Main function (now short, compliant, and clean)
 # ============================================================
 
@@ -1952,6 +2033,32 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
             "error": f"Unsupported algorithm '{cfg.algorithm}'. "
             f"Supported: {', '.join(SUPPORTED_ALGORITHMS.keys())}",
         }
+    if cfg.problem_id not in SUPPORTED_PROBLEMS:
+        return {
+            "success": False,
+            "error": f"Unsupported problem '{cfg.problem_id}'. "
+            f"Supported: {', '.join(SUPPORTED_PROBLEMS)}",
+        }
+    if cfg.wandb_entity is not None and not _SAFE_WANDB_ENTITY_RE.match(
+        cfg.wandb_entity
+    ):
+        return {
+            "success": False,
+            "error": f"Invalid wandb_entity '{cfg.wandb_entity}': it is passed to a "
+            "shell command on the cluster, so it must match [A-Za-z0-9_.-]+.",
+        }
+
+    template = _reference_template(cfg.problem_id, cfg.algorithm)
+    if not template.is_file():
+        return {
+            "success": False,
+            "error": f"No reference training script for {cfg.algorithm} on "
+            f"{cfg.problem_id} (expected {template.relative_to(_REPO_ROOT)}).",
+        }
+    source = template.read_text(encoding="utf-8")
+    if _TEMPLATE_HEREDOC in source.splitlines():
+        msg = f"{template} contains the heredoc delimiter {_TEMPLATE_HEREDOC!r}."
+        raise RuntimeError(msg)
 
     # Resolve SLURM configuration
     slurm = _resolve_slurm_config(cfg)
@@ -1972,10 +2079,12 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
     use_wandb = os.getenv("USE_WANDB") == "True"
     track_flag = "--track" if use_wandb else "--no-track"
 
-    # Build base command
+    # Build base command. --algo pins the W&B artifact to
+    # {problem_id}_{algorithm}_<type>, the name evaluate_model resolves.
+    script_name = f"{cfg.algorithm}.py"
     command = (
-        f"python engiopt/{cfg.algorithm}/{cfg.algorithm}.py "
-        f'--problem-id "{cfg.problem_id}" {track_flag} '
+        f'python {script_name} --problem-id "{cfg.problem_id}" '
+        f"--algo {cfg.algorithm} {track_flag} "
     )
 
     # Add wandb entity only if explicitly specified (otherwise use WANDB_ENTITY env var)
@@ -1985,8 +2094,28 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
     # Add remaining flags
     command += f"--save-model --n-epochs {cfg.epochs} --seed {cfg.seed}"
 
-    # Build SLURM script and save
-    slurm_script = _build_slurm_script(cfg, slurm, command)
+    # Build SLURM script and save. The job id keeps concurrent runs of the same
+    # (problem, algorithm, seed) in separate directories.
+    run_dir = (
+        f"${{SCRATCH:-$HOME}}/engiai_training/"
+        f"reference_{cfg.problem_id}_{cfg.algorithm}_seed{cfg.seed}_${{SLURM_JOB_ID}}"
+    )
+    slurm_script = _build_slurm_script(
+        cfg, slurm, _embedded_training_block(run_dir, script_name, source, command)
+    )
+    # What the caller sees: the same script with the embedded source elided, so
+    # several hundred lines of training code do not land in the agent's context.
+    template_rel = str(template.relative_to(_REPO_ROOT))
+    slurm_preview = _build_slurm_script(
+        cfg,
+        slurm,
+        _embedded_training_block(
+            run_dir,
+            script_name,
+            f"# ... {len(source.splitlines())} lines of {template_rel} ...",
+            command,
+        ),
+    )
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
     slurm_file = (
@@ -2003,17 +2132,145 @@ def generate_training_command(cfg: TrainingConfig) -> dict[str, Any]:
     return {
         "success": True,
         "command": command,
-        "slurm_script": slurm_script,
+        "slurm_script": slurm_preview,
         "slurm_file": str(slurm_file),
+        "training_script": template_rel,
         "validation": validation,
         "api_keys_status": api_status,
         "message": f"✅ Generated SLURM script for {cfg.algorithm} ({cfg.problem_id}).\n"
-        f"Saved to {slurm_file}\n\nAPI Keys:\n{api_status}",
+        f"Saved to {slurm_file} (training script {template_rel} embedded)."
+        f"\n\nAPI Keys:\n{api_status}",
     }
 
 
+def _spec_sampling(problem_id: str) -> tuple[int | None, float | None]:
+    """``(n_samples, sigma)`` from the problem's frozen spec, or ``(None, None)``.
+
+    These used to be CLI flags on the per-algorithm eval scripts. They now live
+    in the spec so that two people evaluating the same checkpoint cannot quietly
+    use different settings -- which is the point of freezing it.
+    """
+    try:
+        from engiopt.evaluation.spec import EvalSpec
+
+        spec = EvalSpec.load(f"{problem_id}/v1")
+    except Exception as exc:
+        logger.debug("No evaluation spec for %r: %s", problem_id, exc)
+        return None, None
+    n = getattr(spec, "n_samples", None)
+    sigma = getattr(spec, "sigma", None)
+    return (
+        int(n) if n is not None else None,
+        float(sigma) if sigma is not None else None,
+    )
+
+
+def _per_seed_spec_file(problem_id: str, seed: int, path: Path) -> Path:
+    """Write the problem's frozen spec, drawing its test set with the model's seed.
+
+    ``engiopt.evaluate`` draws the conditions and reference designs once, from the
+    spec's ``condition_seed`` (1), whatever seed the model was trained with. The
+    committed baselines -- and the MMD-only twin and ``functional_eval`` -- draw
+    them per seed, and ``model_quality`` divides one MMD by the other. Unless the
+    canonical track draws per seed too, every seed but 1 is graded against a
+    baseline measured on a different reference set.
+
+    ``condition_digest`` fingerprints the canonical draw only, so it is dropped for
+    other seeds; the pinned dataset revision and the problem-definition check still
+    hold the data fixed. The version names the seed, so the CSV's ``spec_version``
+    says which draw produced the row, and upstream's verifier cannot mistake it for
+    canonical v1.
+    """
+    import json
+    from dataclasses import asdict, replace
+
+    from engiopt.evaluation.spec import EvalSpec
+
+    spec = EvalSpec.load(f"{problem_id}/v1")
+    if spec.condition_seed != seed:
+        spec = replace(
+            spec,
+            condition_seed=seed,
+            condition_digest=None,
+            version=f"{spec.version}-seed{seed}",
+        )
+    path.write_text(json.dumps(asdict(spec)))
+    return path
+
+
+def _stage_local_model_package(
+    *,
+    problem_id: str,
+    algorithm: str,
+    seed: int,
+    wandb_entity: str | None,
+    wandb_project: str,
+) -> Path:
+    """Download a W&B checkpoint into the layout ``engiopt.evaluate`` expects.
+
+    Upstream dropped W&B as a checkpoint source entirely -- it reads HuggingFace,
+    or a local directory. Ours are in W&B, so this bridges the two: the artifact's
+    files plus a ``run_config.json`` carrying the run config the adapter's
+    ``build`` needs (``latent_dim``, ``generator_output_activation``, ...).
+
+    ``run_config.json`` is required, not optional: without it the package cannot
+    be loaded at all. Omitting ``metadata.json`` is fine -- the condition keys
+    then fall back to the problem's scalar conditions, which is what the training
+    run used.
+    """
+    import json
+    import tempfile
+
+    import wandb
+
+    from benchmarks.shared.algorithm_contracts import ALGORITHM_MANIFEST
+
+    contract = ALGORITHM_MANIFEST.get(algorithm)
+    if contract is None:
+        msg = f"No algorithm contract for {algorithm!r}; cannot resolve its artifact."
+        raise RuntimeError(msg)
+
+    name = contract.artifact_name(problem_id, contract.primary_model_type)
+    ref = f"{name}:seed_{seed}"
+    path = (
+        f"{wandb_entity}/{wandb_project}/{ref}"
+        if wandb_entity
+        else f"{wandb_project}/{ref}"
+    )
+
+    artifact = wandb.Api().artifact(path, type="model")
+    run = artifact.logged_by()
+    if run is None or not hasattr(run, "config"):
+        msg = f"Artifact {path} has no originating run, so its config is unavailable."
+        raise RuntimeError(msg)
+
+    package_dir = Path(tempfile.mkdtemp(prefix=f"engiai_eval_{algorithm}_seed{seed}_"))
+    try:
+        artifact.download(root=str(package_dir))
+        (package_dir / "run_config.json").write_text(json.dumps(dict(run.config)))
+    except Exception:
+        _discard_staged(package_dir, None)
+        raise
+    logger.info("Staged %s for evaluation at %s", ref, package_dir)
+    return package_dir
+
+
+def _discard_staged(package_dir: Path | None, spec_file: Path | None) -> None:
+    """Remove a staged checkpoint package and its spec file, whichever exist.
+
+    Each package is a full checkpoint, and the grid and the baseline scripts
+    stage one per trial, so leaving them in the temp dir fills a long-lived host.
+    """
+    import shutil
+
+    if package_dir is not None:
+        shutil.rmtree(package_dir, ignore_errors=True)
+    if spec_file is not None:
+        spec_file.unlink(missing_ok=True)
+
+
 @tool
-def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
+def evaluate_model(  # noqa: PLR0913, PLR0911
     problem_id: ProblemId = "beams2d",
     algorithm: str = "cgan_cnn_2d",
     seed: int = 1,
@@ -2092,8 +2349,6 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
         ...     seed=1,
         ... )
     """
-    import subprocess
-    import sys
 
     # Harness lever: the eval binds the run to the registered benchmark's problem
     # (TRAINING_CODE_PROBLEM_ID) so a problem-agnostic prompt still evaluates on the
@@ -2171,7 +2426,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             functional_result["integrity"] = fe["integrity"]
         return functional_result
 
-    # All EngiOpt evaluation scripts follow: engiopt.{algorithm}.evaluate_{algorithm}
+    # Canonical track: engiopt's shared evaluator, or the in-process MMD-only twin.
     if algorithm not in SUPPORTED_ALGORITHMS:
         return {
             "success": False,
@@ -2228,34 +2483,123 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             "MMD-only eval (in-process; simulation metrics skipped)",
         )
 
-    eval_module = f"engiopt.{algorithm}.evaluate_{algorithm}"
+    return _run_canonical_eval(
+        problem_id=str(problem_id),
+        algorithm=algorithm,
+        seed=seed,
+        n_samples=n_samples,
+        sigma=sigma,
+        wandb_entity=wandb_entity,
+        wandb_project=wandb_project,
+        output_csv=output_csv,
+    )
 
-    # Build command
+
+def _run_canonical_eval(  # noqa: PLR0913
+    *,
+    problem_id: str,
+    algorithm: str,
+    seed: int,
+    n_samples: int,
+    sigma: float,
+    wandb_entity: str | None,
+    wandb_project: str,
+    output_csv: str,
+) -> dict[str, Any]:
+    """Stage the W&B checkpoint and score it with ``python -m engiopt.evaluate``.
+
+    The staged package and its per-seed spec are removed on every path out.
+    """
+    import subprocess
+    import sys
+
+    from src.tools.mmd_eval import mmd_only_enabled
+
+    # `python -m engiopt.evaluate` replaces the 13 deleted evaluate_<algo>.py
+    # scripts. Its flags are NOT a rename of theirs:
+    #
+    #   --seed        -> --seeds (variadic)
+    #   --n-samples   -> gone; the problem's frozen spec owns it
+    #   --sigma       -> gone; likewise
+    #   --wandb-*     -> gone; W&B is no longer a checkpoint source upstream
+    #
+    # For beams2d and photonics2d the spec's values are 50 / 10.0 -- exactly what
+    # this tool passed explicitly -- so nothing changes numerically. They are
+    # still accepted as arguments here because callers and the CSV schema use
+    # them, and a mismatch against the spec is worth reporting rather than
+    # silently ignoring.
+    spec_n_samples, spec_sigma = _spec_sampling(problem_id)
+    if spec_n_samples is not None and spec_n_samples != n_samples:
+        logger.warning(
+            "%s spec fixes n_samples=%s; the requested %s is ignored by "
+            "engiopt.evaluate.",
+            problem_id,
+            spec_n_samples,
+            n_samples,
+        )
+    if spec_sigma is not None and spec_sigma != sigma:
+        logger.warning(
+            "%s spec fixes sigma=%s; the requested %s is ignored by engiopt.evaluate.",
+            problem_id,
+            spec_sigma,
+            sigma,
+        )
+    # What the run actually uses, for the result the agent and scorer read.
+    used_n_samples = spec_n_samples if spec_n_samples is not None else n_samples
+    used_sigma = spec_sigma if spec_sigma is not None else sigma
+
+    # Upstream reads checkpoints from HuggingFace now, but ours live in W&B, so
+    # stage the artifact as a local package and point the evaluator at it. Both
+    # are removed on every path out of this function (see _discard_staged).
+    package_dir: Path | None = None
+    spec_file: Path | None = None
+    try:
+        package_dir = _stage_local_model_package(
+            problem_id=problem_id,
+            algorithm=algorithm,
+            seed=seed,
+            wandb_entity=wandb_entity,
+            wandb_project=wandb_project,
+        )
+        # Beside the package, not in it: the loader reads that directory.
+        spec_file = _per_seed_spec_file(
+            problem_id, seed, package_dir.with_name(f"{package_dir.name}_spec.json")
+        )
+    except Exception as exc:
+        _discard_staged(package_dir, spec_file)
+        return {
+            "success": False,
+            "error": f"Could not stage the checkpoint for evaluation: {exc}",
+        }
+
     cmd = [
         sys.executable,
         "-m",
-        eval_module,
+        "engiopt.evaluate",
         "--problem-id",
         str(problem_id),
-        "--seed",
+        "--spec",
+        str(spec_file),
+        "--generators",
+        algorithm,
+        "--seeds",
         str(seed),
-        "--n-samples",
-        str(n_samples),
-        "--sigma",
-        str(sigma),
-        "--wandb-project",
-        wandb_project,
+        "--model-source",
+        "local",
+        "--local-model-dir",
+        str(package_dir),
         "--output-csv",
         output_csv,
+        "--no-show-disagreement",
     ]
-    if wandb_entity:
-        cmd.extend(["--wandb-entity", wandb_entity])
-
-    # EngiOpt's evaluation script writes intermediate results into
-    # outputs/eval_{algorithm}_{problem_id}_seed{seed}/ — create it upfront
-    # so the subprocess doesn't fail with "non-existent directory".
-    eval_output_dir = Path(f"outputs/eval_{algorithm}_{problem_id}_seed{seed}")
-    eval_output_dir.mkdir(parents=True, exist_ok=True)
+    # Metric cost is declared upstream, so asking for the cheap set is a
+    # guarantee no simulator runs -- not a convention we have to maintain. viol
+    # is declared cheap (a constraint check, no solver) and the functional track
+    # reports it in this mode too; only the in-process twin leaves it NaN.
+    if mmd_only_enabled():
+        cmd.extend(["--metrics", "mmd", "dpp", "viol"])
+    else:
+        cmd.append("--include-expensive")
 
     try:
         result = subprocess.run(
@@ -2294,8 +2638,8 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             algorithm,
             problem_id,
             seed,
-            n_samples,
-            sigma,
+            used_n_samples,
+            used_sigma,
             result.stdout,
         )
 
@@ -2309,6 +2653,8 @@ def evaluate_model(  # noqa: PLR0913, PLR0911, PLR0912
             "success": False,
             "error": f"Failed to run evaluation: {e!s}",
         }
+    finally:
+        _discard_staged(package_dir, spec_file)
 
 
 def _eval_success_result(  # noqa: PLR0913

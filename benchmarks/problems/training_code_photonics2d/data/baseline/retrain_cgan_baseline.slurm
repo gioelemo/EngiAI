@@ -10,7 +10,7 @@
 # baseline must share that infra or the per-seed baseline_mmd/agent_mmd grade is
 # confounded by hardware.
 #
-# Submit:   sbatch retrain_cgan_baseline.slurm
+# Submit:   sbatch retrain_cgan_baseline.slurm   # here or from the repo root
 # Watch:    squeue -u $USER   ;   tail -f cgan_baseline_seed*_*.out
 #
 #SBATCH --job-name=cgan_photonics_baseline
@@ -43,6 +43,24 @@ export HF_DATASETS_CACHE="${SCRATCH:-$HOME}/datasets"
 mkdir -p "$HF_HOME" "$HF_DATASETS_CACHE"
 
 # --- isolated per-seed run dir (keeps model.pth / images from colliding) ------
+# The reference template lives in this repo. Find the checkout from the
+# submit directory, not from this script's path: sbatch runs a spooled COPY of
+# the file, so BASH_SOURCE points into slurmd's spool dir, not the checkout.
+# Walking up from the submit directory accepts both this directory and the
+# repo root (see Submit above).
+PROBLEM_DIR="training_code_photonics2d"
+TEMPLATE_REL="benchmarks/problems/${PROBLEM_DIR}/templates/cgan_cnn_2d/cgan_cnn_2d.py"
+REPO_ROOT="${SLURM_SUBMIT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
+while [[ "$REPO_ROOT" != / && ! -f "$REPO_ROOT/$TEMPLATE_REL" ]]; do
+    REPO_ROOT="$(dirname -- "$REPO_ROOT")"
+done
+TEMPLATE="$REPO_ROOT/$TEMPLATE_REL"
+if [[ ! -f "$TEMPLATE" ]]; then
+    echo "ERROR: $TEMPLATE_REL not found above ${SLURM_SUBMIT_DIR:-$PWD}" >&2
+    echo "       (submit from inside the EngiAI checkout: this directory or the repo root)" >&2
+    exit 1
+fi
+
 RUN_DIR="${SCRATCH:-$HOME}/engiopt_clean_baseline/photonics2d_cgan_cnn_2d_seed${SEED}"
 mkdir -p "$RUN_DIR"
 cd "$RUN_DIR"
@@ -52,7 +70,17 @@ cd "$RUN_DIR"
 # grid trains at 100 (TRAINING_CODE_EPOCHS / n_epochs default), so the baseline
 # MUST match at 100 or the per-seed model-quality grade is confounded.
 echo "[seed ${SEED}] retraining cgan_cnn_2d on photonics2d @ 100 epochs -> engiopt-clean-100"
-python -m engiopt.cgan_cnn_2d.cgan_cnn_2d \
+# engiopt's training script no longer logs a W&B artifact: since PR #75 it
+# calls save_checkpoint_package(checkpoint_backend="hf") and publishes to
+# HuggingFace instead. Our evaluation resolves checkpoints by the W&B name
+# {problem}_{algo}_generator:seed_{n}, so a retrain through it would produce
+# nothing our scorer can read.
+#
+# Train the REFERENCE TEMPLATE instead. It still logs that artifact, and it is
+# also the code agents are shown and graded against -- which makes the baseline
+# literally "what the reference implementation scores", the thing
+# model_quality = baseline_mmd / agent_mmd is supposed to mean.
+python "$TEMPLATE" \
     --problem-id photonics2d --seed "$SEED" --n-epochs 100 \
     --track --save-model \
     --wandb-project engiopt-clean-100 --wandb-entity gioelemo-ethz

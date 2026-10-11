@@ -8,9 +8,11 @@
 #   3. creates a Python venv at $VENV_DIR (default $HOME/venvs/engiai)
 #   4. installs the pinned engibench + the cloned engiopt into that venv
 #
-# The HPC agent runs jobs with `cd $ENGIOPT_DIR && python engiopt/<algo>/<algo>.py`,
-# so both the clone (for the script files) and the venv (for the importable package)
-# are required. Defaults match the Settings UI (slurm_project_path, slurm_venv_path).
+# Training jobs run a script shipped from EngiAI -- the in-repo reference template
+# embedded in the SLURM file, or an agent-authored file uploaded to
+# ~/training_scripts -- so the venv (engibench + engiopt) is what they need; the
+# clone is where engiopt is installed from (editable). Defaults match the Settings
+# UI (slurm_project_path, slurm_venv_path).
 #
 # Idempotent by default: an existing clone is fetched and checked out to the pin,
 # an existing venv is reused, and engibench is reinstalled only when the commit

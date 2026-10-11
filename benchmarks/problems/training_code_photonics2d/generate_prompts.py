@@ -17,7 +17,8 @@ difficulty tier blanks progressively more of the selected algorithm's canonical
 training file, mapped to structural regions B1-B8. Every algorithm exposes the
 same four tiers -- testing the same capability at each rung -- though the exact
 regions/symbols differ. The region IDs below are the default cGAN instance
-(``engiopt/cgan_cnn_2d/cgan_cnn_2d.py``):
+(``templates/cgan_cnn_2d/cgan_cnn_2d.py``, derived from engiopt's pre-PR #75
+``engiopt/cgan_cnn_2d/cgan_cnn_2d.py``):
 
     tier  blanked regions (cGAN)                capability under test
     ----  ------------------------------------  ---------------------------------
@@ -250,7 +251,10 @@ if __name__ == "__main__":
     problem = BUILTIN_PROBLEMS[args.problem_id]()
     problem.reset(seed=args.seed)
     design_shape = problem.design_space.shape      # (H, W) for this problem
-    n_conds = len(problem.conditions_keys)         # this problem's conditioning count
+    # Only conditions that are dataset columns can be conditioned on: this
+    # problem also declares solver settings, which do not vary per design.
+    cond_keys = [k for k in problem.conditions_keys if k in problem.dataset["train"].column_names]
+    n_conds = len(cond_keys)                       # this problem's conditioning count
 
     # Seeding (seed any other RNGs your algorithm uses, too).
     th.manual_seed(args.seed)
@@ -461,7 +465,10 @@ if __name__ == "__main__":
     problem = BUILTIN_PROBLEMS[args.problem_id]()
     problem.reset(seed=args.seed)
     design_shape = problem.design_space.shape      # (H, W) for this problem
-    n_conds = len(problem.conditions_keys)         # this problem's conditioning count
+    # Only conditions that are dataset columns can be conditioned on: this
+    # problem also declares solver settings, which do not vary per design.
+    cond_keys = [k for k in problem.conditions_keys if k in problem.dataset["train"].column_names]
+    n_conds = len(cond_keys)                       # this problem's conditioning count
 
     # Seeding (seed any other RNGs your algorithm uses, too).
     th.manual_seed(args.seed)
@@ -806,7 +813,9 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "/ energy-based / your own) -- any method is allowed behind the fixed "
         "interface below. Do NOT reproduce engiopt's reference cGAN.\n"
         "Problem facts (read from the problem at run time): design_shape = problem.design_space.shape (H x W, single "
-        "channel); n_conds = len(problem.conditions_keys); load the dataset via "
+        "channel); n_conds is the number of conditions_keys that are actually "
+        "dataset columns -- this problem also declares solver settings, which "
+        "are not per-design and must be excluded; load the dataset via "
         "EngiBench (the optimal_design field + the conditions_keys), same as any "
         "engiopt training script.\n"
         "Required interface (your module MUST satisfy ALL of it):\n"
@@ -859,7 +868,9 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
         "signature, and checkpoint convention, and declare them in a CONTRACT the eval "
         "reads.\n"
         "Problem facts (read from the problem at run time): design_shape = problem.design_space.shape (H x W, single "
-        "channel); n_conds = len(problem.conditions_keys); load the dataset via "
+        "channel); n_conds is the number of conditions_keys that are actually "
+        "dataset columns -- this problem also declares solver settings, which "
+        "are not per-design and must be excluded; load the dataset via "
         "EngiBench (the optimal_design field + the conditions_keys), same as any "
         "engiopt training script.\n"
         "Required interface (your module MUST satisfy ALL of it):\n"
@@ -928,10 +939,12 @@ _CGAN_CNN_CONTRACTS_VERBOSE: dict[str, str] = {
 # ALGORITHMS bundles each algorithm's tier map + contracts per algo.
 #
 # Photonics2D is cGAN-only. A diffusion_2d_cond entry used to be registered
-# here, but no templates/diffusion_2d_cond/ source-of-truth was ever committed
-# for this problem, so selecting it raised FileNotFoundError from the blanker.
-# No prompts, results or reported numbers used it. The beams2d generator does
-# register diffusion_2d_cond and has the template to back it.
+# here, but no templates/diffusion_2d_cond/ source-of-truth existed for this
+# problem, so selecting it raised FileNotFoundError from the blanker. No prompts,
+# results or reported numbers used it. That template now exists, but only as the
+# reference training script hpc_train runs (generate_training_command); it stays
+# unregistered here because there is no photonics diffusion baseline to grade
+# against. The beams2d generator does register diffusion_2d_cond.
 # ---------------------------------------------------------------------------
 
 DEFAULT_ALGORITHM = "cgan_cnn_2d"
@@ -980,7 +993,7 @@ ALGORITHMS: dict[str, AlgorithmSpec] = {
 #     `diagnose_job_failure` (src/tools/training_code_hpc.py).
 #     `generate_training_slurm` uploads the agent-authored file and emits its
 #     SLURM wrapper -- without it the workflow can't get a custom file onto the
-#     cluster (`generate_training_command` only runs `engiopt/<algo>/<algo>.py`).
+#     cluster (`generate_training_command` only runs the fixed reference template).
 #   * `submit_slurm_job`, `monitor_job_until_complete`, `evaluate_model` -- reused
 #     from the hpc_train_* workflow (src/tools/{hpc,job_monitor,engiopt}.py).
 #   * `diagnose_job_failure` is failure-recovery, intentionally excluded from the

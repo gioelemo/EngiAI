@@ -12,6 +12,9 @@ EngiAI is an AI-powered multi-agent system for mechanical engineering design, fe
 # Install dependencies
 make install              # pip install -e ".[dev,test]"
 pip install -e ".[all]"   # dev + test + docs (all = engiai[dev,test,docs])
+# engibench/engiopt are git-commit pins whose version never changes, so after a
+# pin change `make install` silently keeps the OLD code. Force the new commit:
+pip install --force-reinstall --no-deps "engiopt @ git+https://github.com/IDEALLab/EngiOpt.git@<sha>"
 
 # Run tests
 pytest                              # All tests
@@ -262,6 +265,41 @@ python benchmarks/evaluations/evaluate_agent.py \
 
 `--algorithm` selects the source template: `cgan_cnn_2d` (default) or
 `diffusion_2d_cond`. Photonics2D is cGAN-only.
+
+**Evaluation layer** (EngiOpt PR #75, pin `7a98ba52`). Models live under
+`engiopt/generators/<algo>/` and the per-algorithm `evaluate_<algo>.py` scripts
+are gone. Algorithm contracts are read from engiopt's `BUILTIN_GENERATORS`, not
+scraped from its source. Canonical `evaluate_model` stages the W&B artifact as a
+local package and runs `python -m engiopt.evaluate`; photonics grades through the
+in-process MMD-only twin (`src/tools/evaluate_cgan_mmd_only.py`), since its solve
+costs ~80 min/seed.
+
+- **The canonical test set is drawn per seed.** `engiopt.evaluate` would draw it
+  from the spec's `condition_seed` (1) for every model, but the baselines draw it
+  per seed, so `evaluate_model` passes a copy of the spec with
+  `condition_seed = seed` (`_per_seed_spec_file`). Without it seeds 2+ land ~16%
+  off their baseline while seed 1 still matches.
+- **Re-score on MPS.** The committed baselines were computed on MPS and reproduce
+  bit-exactly there (`tests/test_benchmarks/test_baseline_reproduction.py`). On
+  CPU they land ~0.07% off because `z` then shares the CPU RNG stream — device
+  drift, not a stale baseline.
+- **Baselines retrain from the in-repo reference template**, not engiopt's
+  training script, which now publishes to HuggingFace and logs no W&B artifact.
+  Submit `retrain_*.slurm` from inside the checkout (its own directory or the repo
+  root): sbatch runs a spooled copy, so the job walks up from `$SLURM_SUBMIT_DIR`
+  to find the repo.
+- **hpc_train trains from the same templates.** `generate_training_command`
+  embeds `training_code_<problem>/templates/<algo>/<algo>.py` in the SLURM file
+  (a quoted heredoc) and runs it with `--algo` pinned, from a per-job scratch
+  dir. `training_code_photonics2d/templates/diffusion_2d_cond/` exists only for
+  this — batch 16, since 32 overflows a 24 GB rtx_4090 at 120x120 — and is
+  deliberately not a registered training-code tier. hpc_train_photonics2d runs
+  MMD-only like training_code_photonics2d, but its diffusion eval still exceeds
+  `evaluate_model`'s 30-min subprocess timeout on a Mac.
+- **Baseline scripts evaluate through `python -m src.tools.evaluate_checkpoint`**,
+  i.e. `evaluate_model`. The official `engibench/engiopt` W&B models behind the
+  hpc_train baselines are gone upstream, so those CSVs cannot be regenerated —
+  keep them.
 
 ### Prompt Styles
 

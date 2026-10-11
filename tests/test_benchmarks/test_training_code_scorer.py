@@ -46,15 +46,34 @@ def test_baseline_mmd_reads_committed_beams2d_baseline():
 def test_baseline_mmd_missing_baseline_is_none():
     """A (problem, algorithm, seed) with no committed CSV -> None (trial UNSCORABLE).
 
-    photonics2d has no committed baseline at all since the engibench v1 pin: the
-    v0 CSVs it used to ship grade a 3-condition model against the v0 dataset, so
-    they were moved to ``data/baseline/engibench-v0/`` -- out of the lookup path
-    -- rather than left to silently green-light a v1 run. Seed 1 is asserted here
-    precisely so putting them back is a test failure, not a quiet regression.
+    photonics2d has v1 baselines for seeds 1-5 only. Seed 6 exists solely as a
+    retired v0 CSV under ``data/baseline/engibench-v0/`` -- out of the lookup path
+    -- so it must stay unscorable rather than grade a v1 run against v0.
     """
-    assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 1) is None
+    assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 6) is None
     assert _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", 99) is None
     assert _baseline_mmd("training_code_photonics2d", "diffusion_2d_cond", 1) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
+def test_photonics_baseline_is_the_v1_retrain_not_v0(seed):
+    """The committed photonics2d baselines are the v1 retrain, never v0 put back.
+
+    The v0 CSVs grade a 3-condition model against the v0 dataset. Copying them
+    back into the lookup path would silently green-light a v1 run against the
+    wrong reference, so this fails if a committed value equals its v0 twin.
+    """
+    v1 = _baseline_mmd("training_code_photonics2d", "cgan_cnn_2d", seed)
+    assert v1 is not None and v1 > 0
+
+    v0_csv = (
+        _baseline_dir("training_code_photonics2d")
+        / "engibench-v0"
+        / f"cgan_cnn_2d_seed{seed}_metrics.csv"
+    )
+    v0 = float(v0_csv.read_text().strip().splitlines()[-1].split(",")[3])
+    assert v1 != v0
 
 
 @pytest.mark.unit

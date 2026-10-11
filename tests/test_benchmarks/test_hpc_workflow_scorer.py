@@ -161,6 +161,30 @@ class TestCheckEvaluateModel:
         assert _check_evaluate_model(tc_info, []) is True
 
     @pytest.mark.unit
+    def test_cli_fallback_shared_evaluator(self):
+        """CLI command using python -m engiopt.evaluate (EngiOpt PR #75 onward)."""
+        tc_info = [
+            {
+                "name": "execute_cli_command",
+                "args": {
+                    "command": "python -m engiopt.evaluate --problem-id beams2d "
+                    "--generators cgan_cnn_2d --seeds 1"
+                },
+            }
+        ]
+        assert _check_evaluate_model(tc_info, []) is True
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "command",
+        ["python -m engiopt.evaluation.verify", "python -m engiopt.evaluated"],
+    )
+    def test_cli_shared_evaluator_near_miss_rejected(self, command):
+        """Other engiopt.evaluat* modules are not the evaluator."""
+        tc_info = [{"name": "execute_cli_command", "args": {"command": command}}]
+        assert _check_evaluate_model(tc_info, []) is False
+
+    @pytest.mark.unit
     def test_cli_loose_match_rejected(self):
         """Loose match that doesn't follow engiopt.*.evaluate_* pattern."""
         tc_info = [

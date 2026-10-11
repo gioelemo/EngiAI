@@ -9,11 +9,16 @@ cheap ``dpp`` diversity) directly from the design tensors, skipping the simulati
 loop, so a run whose problem sets ``TRAINING_CODE_MMD_ONLY`` reproduces the
 identical ``model_quality`` at ~ms cost instead of timing out.
 
-Both the baseline eval (``evaluate_cgan_mmd_only``) and the grid eval paths
-(``functional_eval._compute_metrics``, ``engiopt.evaluate_model`` canonical) route
-through :func:`mmd_only_metrics` when :func:`mmd_only_enabled` is true, so the
-choice is made once by the harness and applied uniformly. Default (flag unset) is
-the full ``engiopt.metrics.metrics`` oracle -- beams2d is unchanged.
+The in-process twin ``evaluate_cgan_mmd_only`` -- the photonics baseline eval, and
+``engiopt.evaluate_model``'s canonical ``cgan_cnn_2d`` branch when
+:func:`mmd_only_enabled` is true -- scores through :func:`mmd_only_metrics`. The
+other grid eval paths honour the same flag through engiopt's metric registry
+instead (``functional_eval._score_context`` computes only the cheap metrics; other
+algorithms pass ``--metrics mmd dpp viol`` to ``python -m engiopt.evaluate``), so
+the choice is made once by the harness. The graded metric, ``mmd``, is the same on
+every path. ``viol`` is not: upstream declares it cheap, so the registry paths
+report it, while this twin leaves it ``NaN``. Default (flag unset) is the full
+oracle, iog/cog/fog included -- beams2d is unchanged.
 """
 
 from __future__ import annotations
@@ -44,19 +49,22 @@ def mmd_only_metrics(
 ) -> dict[str, float]:
     """Compute ``mmd`` (+ ``dpp``) WITHOUT the per-design optimize/simulate loop.
 
-    Reproduces ``engiopt.metrics.metrics``'s ``mmd``/``dpp`` exactly -- same
-    Gaussian kernel, same "flatten dataset designs only for Dict spaces" handling
+    Reproduces the ``mmd``/``dpp`` of engiopt's registered metrics
+    (``engiopt.evaluation.metrics.builtin``, and of the ``engiopt.metrics.metrics``
+    aggregate EngiOpt PR #75 removed) exactly -- same ``engiopt.metrics``
+    primitives, same "flatten dataset designs only for Dict spaces" handling
     (photonics2d is a ``Box``, so that is a passthrough) -- and returns the full
-    six-key lowercase schema so every downstream consumer (CSV write/parse for the
-    canonical path, the functional return dict) keys it identically to the full
-    oracle. The simulation-derived ``iog/cog/fog/viol`` are ``NaN``.
+    six-key lowercase schema so every downstream consumer (the twin's CSV, parsed
+    by ``_parse_eval_csv``) keys it identically to the full oracle.
+    ``iog/cog/fog/viol`` are ``NaN``.
     """
     import numpy as np
     from engiopt.metrics import dpp_diversity, mmd
     from gymnasium import spaces
 
-    # Match engiopt.metrics.metrics: dataset designs are flattened only for Dict
-    # design spaces. gen_designs are already the correct (n, ...) array.
+    # Match EvaluationContext.ref_flat (and the pre-#75 engiopt.metrics.metrics):
+    # dataset designs are flattened only for Dict design spaces. gen_designs are
+    # already the correct (n, ...) array.
     if isinstance(problem.design_space, spaces.Dict):
         flattened_ds = np.array(
             [np.array(spaces.flatten(problem.design_space, d)) for d in dataset_designs]

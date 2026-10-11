@@ -760,7 +760,7 @@ class TestConstructModel:
         # matches; a future engiopt-side rename would surface here
         # before the live integration test catches it.
         engiopt_vqgan = pytest.importorskip(
-            "engiopt.vqgan.vqgan", reason="engiopt required"
+            "engiopt.generators.vqgan.vqgan", reason="engiopt required"
         )
         cls = engiopt_vqgan.VQGAN
 
@@ -836,7 +836,8 @@ class TestConstructModel:
         it.
         """
         engiopt_pixelcnn = pytest.importorskip(
-            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d", reason="engiopt required"
+            "engiopt.generators.pixel_cnn_pp_2d.pixel_cnn_pp_2d",
+            reason="engiopt required",
         )
         cls = engiopt_pixelcnn.PixelCNNpp
 
@@ -1118,7 +1119,7 @@ class TestVqganHandler:
     """
 
     def test_construct_returns_engiopt_vqgan(self) -> None:
-        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        engiopt_vqgan = pytest.importorskip("engiopt.generators.vqgan.vqgan")
         model = VqganHandler().construct(
             engiopt_vqgan.VQGAN, latent_dim=32, problem=_BEAMS2D
         )
@@ -1131,7 +1132,7 @@ class TestVqganHandler:
         that so the validator's numel-based output-shape check passes
         regardless of which (vqgan, problem) pair is being validated.
         """
-        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        engiopt_vqgan = pytest.importorskip("engiopt.generators.vqgan.vqgan")
         handler = VqganHandler()
         model = handler.construct(engiopt_vqgan.VQGAN, latent_dim=32, problem=_BEAMS2D)
         out = handler.forward(model, batch_size=2, latent_dim=32, problem=_BEAMS2D)
@@ -1145,7 +1146,7 @@ class TestVqganHandler:
         with -- different design_shape, same VQGAN output. Verifies the
         handler isn't accidentally hard-coded to beams2d.
         """
-        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        engiopt_vqgan = pytest.importorskip("engiopt.generators.vqgan.vqgan")
         photonics = ProblemContract(
             problem_id="photonics2d", design_shape=(120, 120), n_conds=3
         )
@@ -1173,7 +1174,7 @@ class TestVqganHandler:
         the guard pins the contract so an off-grid call is loud and
         diagnostic.
         """
-        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        engiopt_vqgan = pytest.importorskip("engiopt.generators.vqgan.vqgan")
         bad_problem = ProblemContract(
             problem_id=problem_id, design_shape=design_shape, n_conds=n_conds
         )
@@ -1187,7 +1188,7 @@ class TestVqganHandler:
             handler.forward(model, batch_size=2, latent_dim=32, problem=bad_problem)
 
     def test_family_check_passes_on_engiopt_vqgan_with_codebook(self) -> None:
-        engiopt_vqgan = pytest.importorskip("engiopt.vqgan.vqgan")
+        engiopt_vqgan = pytest.importorskip("engiopt.generators.vqgan.vqgan")
         handler = VqganHandler()
         model = handler.construct(engiopt_vqgan.VQGAN, latent_dim=32, problem=_BEAMS2D)
         ok, detail, extras = handler.family_check(model)
@@ -1529,7 +1530,7 @@ class TestPixelCnnHandler:
 
     def test_construct_returns_engiopt_pixelcnnpp(self) -> None:
         engiopt_pixelcnn = pytest.importorskip(
-            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+            "engiopt.generators.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
         )
         model = PixelCnnHandler().construct(
             engiopt_pixelcnn.PixelCNNpp, latent_dim=32, problem=_BEAMS2D
@@ -1543,7 +1544,7 @@ class TestPixelCnnHandler:
         the engiopt loop (out of scope for the contract validator).
         """
         engiopt_pixelcnn = pytest.importorskip(
-            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+            "engiopt.generators.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
         )
         # A tiny shape so the test doesn't burn RAM. PixelCNN++ scales
         # quadratically in design shape; 16x16 keeps the smoke fast.
@@ -1573,7 +1574,7 @@ class TestPixelCnnHandler:
         error. Mirrors :class:`VqganHandler`'s 2D-only guard.
         """
         engiopt_pixelcnn = pytest.importorskip(
-            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+            "engiopt.generators.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
         )
         bad = ProblemContract(
             problem_id=problem_id, design_shape=design_shape, n_conds=n_conds
@@ -1589,7 +1590,7 @@ class TestPixelCnnHandler:
 
     def test_family_check_passes_on_engiopt_pixelcnnpp(self) -> None:
         engiopt_pixelcnn = pytest.importorskip(
-            "engiopt.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
+            "engiopt.generators.pixel_cnn_pp_2d.pixel_cnn_pp_2d"
         )
         handler = PixelCnnHandler()
         model = handler.construct(
@@ -1853,7 +1854,7 @@ def test_cgan_cnn_3d_real_source_passes_handler_under_center_crop() -> None:
     -- it exercises ``CGanCnnHandler.forward`` directly without
     going through the full validator pipeline.
     """
-    engiopt_cgan_3d = pytest.importorskip("engiopt.cgan_cnn_3d.cgan_cnn_3d")
+    engiopt_cgan_3d = pytest.importorskip("engiopt.generators.cgan_cnn_3d.cgan_cnn_3d")
     heatconduction3d = ProblemContract(
         problem_id="heatconduction3d", design_shape=(51, 51, 51), n_conds=2
     )

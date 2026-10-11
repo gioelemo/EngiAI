@@ -7,9 +7,9 @@ submittable SLURM job.
 
 Why a new tool (the gap ``generate_training_command`` can't fill)
 ----------------------------------------------------------------
-``engiopt.generate_training_command`` hard-codes
-``python engiopt/<algo>/<algo>.py`` -- it can only run a script that already
-ships inside the EngiOpt clone on the cluster. The training-code benchmark asks
+``engiopt.generate_training_command`` only runs the fixed in-repo reference
+template for ``(problem, algorithm)``, embedded in its SLURM file -- it cannot
+run anything else. The training-code benchmark asks
 the agent to author a *new* file, so it must be transferred to the cluster and
 run as ``python <remote_path>.py``. :func:`generate_training_slurm` does exactly
 that: it uploads the candidate and emits a SLURM wrapper that runs it, reusing
@@ -100,12 +100,14 @@ def _training_command(  # noqa: PLR0913
     ``--algo <algorithm>`` pins the run's ``args.algo`` to the *canonical*
     algorithm rather than letting it default to ``basename(__file__)`` (the
     timestamped candidate stem). The training file logs its wandb artifact as
-    ``{problem_id}_{args.algo}_<type>``, and the eval companion downloads the
-    canonical ``{problem_id}_{algorithm}_<type>:seed_{seed}`` -- without this
-    override the two names diverge and ``evaluate_model`` scores a stale baseline
-    artifact instead of the model this run trained.
+    ``{problem_id}_{args.algo}_<type>``, and the evaluation downloads the
+    canonical ``{problem_id}_{algorithm}_<type>:seed_{seed}`` (``evaluate_model``
+    stages it for ``python -m engiopt.evaluate``; ``functional_eval`` fetches it
+    directly) -- without this override the two names diverge and
+    ``evaluate_model`` scores a stale baseline artifact instead of the model this
+    run trained.
 
-    ``--track`` + ``--save-model`` are mandatory: the eval companion resolves the
+    ``--track`` + ``--save-model`` are mandatory: the evaluation resolves the
     trained model from that wandb artifact, which only exists if training both
     tracked the run and saved the model. WANDB_ENTITY/WANDB_API_KEY are exported by
     the SLURM preamble (``_build_slurm_script``).

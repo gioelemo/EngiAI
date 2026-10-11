@@ -172,7 +172,16 @@ def test_evaluate_model_default_uses_subprocess(tmp_path, monkeypatch):
     def boom_mmd(**_k):
         raise AssertionError("run_mmd_only_eval must NOT run when the flag is unset")
 
+    def fake_stage(**_k):
+        # Upstream reads checkpoints from HuggingFace or a local directory, so the
+        # canonical path now stages the W&B artifact as a local package first.
+        # That is a network call; stub it the same way the subprocess is stubbed.
+        pkg = tmp_path / "pkg"
+        pkg.mkdir(exist_ok=True)
+        return pkg
+
     monkeypatch.setattr("subprocess.run", fake_subprocess_run)
+    monkeypatch.setattr(eng, "_stage_local_model_package", fake_stage)
     monkeypatch.setattr(mmd_mod, "run_mmd_only_eval", boom_mmd)
 
     res = eng.evaluate_model.invoke(

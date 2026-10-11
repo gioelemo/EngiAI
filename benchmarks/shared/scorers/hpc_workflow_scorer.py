@@ -94,10 +94,14 @@ def _check_evaluate_model(
         if name == "evaluate_model":
             return True
         # Fallback: CLI execution of the evaluation script
-        # Matches: python -m engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d ...
+        # Matches: python -m engiopt.evaluate ... (EngiOpt PR #75 onward), and the
+        # per-algorithm python -m engiopt.cgan_cnn_2d.evaluate_cgan_cnn_2d ... it
+        # replaced, so runs recorded before the migration score the same.
         if name == "execute_cli_command":
             command = tc.get("args", {}).get("command", "")
-            if "engiopt." in command and ".evaluate_" in command:
+            if re.search(r"-m\s+engiopt\.evaluate\b", command) or (
+                "engiopt." in command and ".evaluate_" in command
+            ):
                 return True
 
     return False
