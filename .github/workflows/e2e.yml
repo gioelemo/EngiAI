@@ -1,7 +1,23 @@
 name: e2e
 
+# Gates pull requests. Before 2026-10 this was workflow_dispatch-only, and the
+# cost of that showed: #425 renamed the streaming widget and flipped two Settings
+# defaults in June, three assertions went stale, and nothing surfaced it until
+# October (#454). The suite was also genuinely unstable until #455 replaced its
+# `networkidle` waits with a script-state wait, so leaving it ungated was
+# defensible then and is not now. ~2 min local, ~5 min here.
+#
+# Deliberately not path-filtered: these tests drive the whole Streamlit app, so a
+# change anywhere under src/ can break them, which is the point of running them.
 on:
-  workflow_dispatch:  # manual trigger only — run before releases
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:  # still available for a pre-release run
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   e2e:
