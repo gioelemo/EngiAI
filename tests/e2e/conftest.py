@@ -11,16 +11,26 @@ The server is session-scoped because a Streamlit cold start costs seconds and
 database, and the app persists settings and conversations to it. Tests that
 assert a default value therefore used to depend on execution order: a test that
 toggled streaming, changed the 3D material or sent a message left that state
-behind for whatever ran next. The failing set shifted with pytest-randomly's
-seed, which is why it stayed hidden: tests/conftest.py auto-marks the suite
-`slow`, so the per-PR job deselects it, and .github/workflows/e2e.yml is
-manual-dispatch only.
+behind for whatever ran next. It stayed hidden because tests/conftest.py
+auto-marks the suite `slow`, so the per-PR job deselects it, and
+.github/workflows/e2e.yml is manual-dispatch only.
 
 `_clean_app_state` closes that: it truncates the app's mutable tables before
 each test, so every test meets stored defaults regardless of what ran before it.
 Resetting the data is enough -- the browser context is function-scoped, so each
 test also gets a fresh Streamlit session, and `settings._load_settings_from_db`
 seeds `st.session_state` from the database once per session.
+
+Stored state was not the whole story, though. The remaining instability was a
+race inside a single test, not leakage between two, so no amount of truncation
+addressed it: tests resumed mid-rerun because they waited on `networkidle`,
+which says nothing about a websocket-driven app. `wait_for_app_idle` is the
+correct primitive and the suite uses it throughout; see its docstring.
+
+An earlier version of this note blamed the shifting failures on
+`pytest-randomly`'s seed. That plugin is not installed -- collection order here
+is deterministic -- so identical code producing different failures was always
+the timing race, never a reshuffle. Do not re-add that explanation.
 """
 
 from __future__ import annotations
@@ -67,6 +77,32 @@ def _wait_for_streamlit(url: str, timeout: int) -> None:
             pass
         time.sleep(0.5)
     raise TimeoutError(f"Streamlit did not become healthy at {url} within {timeout}s")
+
+
+def wait_for_app_idle(page: Page, *, timeout: int = 30_000) -> None:
+    """Block until Streamlit has finished the script run it is in the middle of.
+
+    ``wait_for_load_state("networkidle")`` is the wrong primitive here. Streamlit
+    drives reruns over an already-open websocket, so the network goes idle while
+    the script is still executing, and a test that only waits on it resumes
+    mid-rerun. Measured directly: immediately after the first
+    ``stChatMessage`` becomes visible, ``data-test-script-state`` is still
+    ``running``.
+
+    That is what made the export assertions flaky rather than merely wrong. A
+    chat turn that is still in flight writes its messages back into
+    ``st.session_state`` *after* the test has clicked "Clear", so
+    ``_render_export_buttons`` re-enables from a non-empty history and
+    ``to_be_disabled`` never settles -- a longer timeout cannot help, because the
+    end state really is enabled. Waiting on the script state instead removes the
+    race at its source.
+
+    Streamlit sets ``data-test-script-state`` to ``running`` or ``notRunning``;
+    this waits for the latter, after letting the network settle first so a real
+    page navigation is not mistaken for an idle app.
+    """
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector("[data-test-script-state='notRunning']", timeout=timeout)
 
 
 def _truncate(db_path: Path, *, attempts: int = 5) -> None:

@@ -24,6 +24,8 @@ import pytest
 with contextlib.suppress(ImportError):
     from playwright.sync_api import Page, expect
 
+from tests.e2e.conftest import wait_for_app_idle
+
 
 @pytest.mark.e2e
 class TestStreamlitUI:
@@ -54,7 +56,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_placeholder(re.compile("ask me anything", re.IGNORECASE))
@@ -65,7 +67,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         chat_input = live_page.get_by_placeholder(
             re.compile("ask me anything", re.IGNORECASE)
@@ -78,7 +80,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         chat_input = live_page.get_by_placeholder(
             re.compile("ask me anything", re.IGNORECASE)
@@ -99,7 +101,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(live_page.get_by_role("heading").first).to_be_visible()
 
@@ -110,7 +112,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -122,7 +124,7 @@ class TestStreamlitUI:
         """A freshly created chat must show the 'Start a conversation' welcome heading."""
         # Create a new chat so we start with an empty message list
         live_page.locator("[data-testid='stSidebar']").get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -135,7 +137,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -150,7 +152,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Target the Excalidraw iframe specifically (the chat page also contains a
         # streamlit_adjustable_columns iframe, so "iframe" would be ambiguous).
@@ -166,7 +168,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         msg_input = live_page.get_by_placeholder(
             re.compile("Describe your drawing", re.IGNORECASE)
@@ -189,12 +191,12 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         live_page.get_by_role(
             "button", name=re.compile("Send to Chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_text(re.compile("canvas is empty", re.IGNORECASE))
@@ -211,7 +213,7 @@ class TestStreamlitUI:
         """After clicking '+ New Chat', the sidebar must show a chat entry."""
         sidebar = live_page.locator("[data-testid='stSidebar']")
         sidebar.get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # The active newly-created chat always appears in the sidebar history
         expect(
@@ -227,7 +229,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("W&B", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(live_page.get_by_role("heading").first).to_be_visible()
 
@@ -236,7 +238,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_text(re.compile("Voice Interaction", re.IGNORECASE))
@@ -258,7 +260,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -271,7 +273,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         checkbox = live_page.get_by_role(
             "checkbox", name=re.compile("typewriter animation", re.IGNORECASE)
@@ -282,7 +284,7 @@ class TestStreamlitUI:
         # still blocks when the element is clipped by an overflow container.
         # dispatch_event bypasses all viewport/scroll logic entirely.
         checkbox.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
         expect(checkbox).to_be_checked()
 
     def test_settings_3d_material_selectbox_changes(self, live_page: Page) -> None:
@@ -290,7 +292,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         material_sel = live_page.locator(
             "[data-testid='stSelectbox']", has_text="Material"
@@ -309,14 +311,14 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Same hidden-input pattern as checkboxes — dispatch_event bypasses the
         # overflow-container viewport clip that force=True cannot work around.
         live_page.get_by_role(
             "radio", name=re.compile("Password Authentication", re.IGNORECASE)
         ).dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_placeholder(
@@ -329,7 +331,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         interval_input = live_page.locator(
             "[data-testid='stNumberInput']", has_text="Job Monitor Refresh"
@@ -343,7 +345,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -365,7 +367,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -386,7 +388,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         about_expander = live_page.locator("[data-testid='stExpander']").filter(
             has_text="About"
@@ -404,12 +406,12 @@ class TestStreamlitUI:
         """Export buttons must be disabled when the active chat has no messages."""
         # Create a fresh empty chat so we are guaranteed 0 messages
         live_page.locator("[data-testid='stSidebar']").get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -421,12 +423,12 @@ class TestStreamlitUI:
         """Clicking 'Export JSON' after having messages must trigger a file download."""
         # Create a new chat and send one message to enable the export buttons
         live_page.locator("[data-testid='stSidebar']").get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         chat_input = live_page.get_by_placeholder(
             re.compile("ask me anything", re.IGNORECASE)
@@ -436,11 +438,14 @@ class TestStreamlitUI:
         expect(live_page.locator("[data-testid='stChatMessage']").first).to_be_visible(
             timeout=10_000
         )
+        # The bubble appears while the turn is still running; let it finish, or it
+        # writes messages back after this test has acted on them.
+        wait_for_app_idle(live_page)
 
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         with live_page.expect_download() as dl_info:
             live_page.get_by_role(
@@ -459,7 +464,7 @@ class TestStreamlitUI:
 
         # Create a new chat and send a message so there is something to clear
         sidebar.get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # "+New Chat" auto-navigates to chat page; wait for the input
         chat_input = live_page.get_by_placeholder(
@@ -471,10 +476,13 @@ class TestStreamlitUI:
         expect(live_page.locator("[data-testid='stChatMessage']").first).to_be_visible(
             timeout=10_000
         )
+        # The bubble appears while the turn is still running; let it finish, or the
+        # in-flight turn repopulates messages after the Clear click below.
+        wait_for_app_idle(live_page)
 
         # Navigate to settings
         sidebar.get_by_role("link", name=re.compile("settings", re.IGNORECASE)).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Verify Export JSON is currently enabled (chat has messages)
         export_btn = live_page.get_by_role(
@@ -484,7 +492,7 @@ class TestStreamlitUI:
 
         # Click the conversation Clear button (name ends with "Clear")
         live_page.get_by_role("button", name=re.compile(r"Clear$")).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # After clear + st.rerun(), messages are empty → export buttons disabled
         export_btn_after = live_page.get_by_role(
@@ -500,7 +508,7 @@ class TestStreamlitUI:
 
         # Navigate to settings so we are NOT on the chat page
         sidebar.get_by_role("link", name=re.compile("settings", re.IGNORECASE)).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Chat title buttons have key=f"chat_{chat_id}" which Streamlit exposes
         # as a CSS class st-key-chat_{chat_id}. Match any of them.
@@ -508,7 +516,7 @@ class TestStreamlitUI:
         expect(chat_entry).to_be_visible(timeout=10_000)
         chat_entry.scroll_into_view_if_needed()
         chat_entry.click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Clicking the active chat entry triggers navigation to the chat page
         expect(
@@ -526,7 +534,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(live_page.locator("[data-testid='stColorPicker']")).to_be_visible(
             timeout=10_000
@@ -537,7 +545,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         slider_container = live_page.locator(
             "[data-testid='stSlider']", has_text="Opacity"
@@ -553,7 +561,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -570,7 +578,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -584,7 +592,7 @@ class TestStreamlitUI:
     ) -> None:
         """Export MD button must be disabled when the active chat has no messages."""
         live_page.locator("[data-testid='stSidebar']").get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Wait for the new (empty) chat to fully load before navigating away
         expect(
@@ -594,7 +602,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role("button", name=re.compile("Export MD", re.IGNORECASE))
@@ -605,7 +613,7 @@ class TestStreamlitUI:
     ) -> None:
         """Export PDF button must be disabled when the active chat has no messages."""
         live_page.locator("[data-testid='stSidebar']").get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Wait for the new (empty) chat to fully load before navigating away
         expect(
@@ -615,7 +623,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -630,7 +638,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -644,7 +652,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_text(
@@ -661,13 +669,13 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         voice_cb = live_page.get_by_role(
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # The radio group label text is visible even though native inputs are hidden
         expect(
@@ -679,7 +687,7 @@ class TestStreamlitUI:
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
     def test_settings_voice_offers_google_and_a_model_picker(
         self, live_page: Page
@@ -693,13 +701,13 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         voice_cb = live_page.get_by_role(
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         radio = live_page.locator("[data-testid='stRadio']", has_text="voice provider")
         expect(radio).to_contain_text(
@@ -710,7 +718,7 @@ class TestStreamlitUI:
         # the model picker only shows once a provider that offers a choice is
         # selected. Pick Google, which always has three.
         radio.get_by_text(re.compile("Google", re.IGNORECASE)).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_text(re.compile("TTS Model", re.IGNORECASE))
@@ -721,7 +729,7 @@ class TestStreamlitUI:
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
     # ══════════════════════════════════════════════════════════════════════════════
     # Home page: deep content coverage (home.py)
@@ -796,7 +804,7 @@ class TestStreamlitUI:
     def test_chat_page_welcome_caption_visible(self, live_page: Page) -> None:
         """Empty chat must show the welcome caption beneath the start heading."""
         live_page.locator("[data-testid='stSidebar']").get_by_text("+ New Chat").click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_text(
@@ -809,7 +817,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("chat", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # With voice disabled the placeholder is the base text without " 🎤"
         chat_input = live_page.get_by_placeholder(
@@ -826,13 +834,13 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         voice_cb = live_page.get_by_role(
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Streamlit checkboxes have opacity:0, so to_be_visible() fails.
         # to_be_checked() confirms both existence and default state.
@@ -846,7 +854,7 @@ class TestStreamlitUI:
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
     def test_settings_voice_toggle_reveals_voice_responses_checkbox(
         self, live_page: Page
@@ -855,13 +863,13 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         voice_cb = live_page.get_by_role(
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         resp_cb = live_page.get_by_role(
             "checkbox", name=re.compile("Enable voice responses", re.IGNORECASE)
@@ -873,7 +881,7 @@ class TestStreamlitUI:
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
     def test_settings_voice_toggle_reveals_auto_play_checkbox(
         self, live_page: Page
@@ -882,13 +890,13 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         voice_cb = live_page.get_by_role(
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         auto_cb = live_page.get_by_role(
             "checkbox", name=re.compile("Auto-play responses", re.IGNORECASE)
@@ -900,7 +908,7 @@ class TestStreamlitUI:
             "checkbox", name=re.compile("Enable voice features", re.IGNORECASE)
         )
         voice_cb.dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
     # ── Media Saving ──────────────────────────────────────────────────────────────
 
@@ -909,7 +917,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         save_dir = live_page.locator(
             "[data-testid='stTextInput']", has_text="Save directory"
@@ -922,7 +930,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         expect(
             live_page.get_by_role(
@@ -938,7 +946,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         btn = live_page.get_by_role(
             "button", name=re.compile("Clear Output Folder", re.IGNORECASE)
@@ -953,7 +961,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         btn = live_page.get_by_role(
             "button", name=re.compile("Clear Artifact Folder", re.IGNORECASE)
@@ -968,7 +976,7 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         btn = live_page.get_by_role(
             "button",
@@ -984,13 +992,13 @@ class TestStreamlitUI:
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Switch to Password Authentication
         live_page.get_by_role(
             "radio", name=re.compile("Password Authentication", re.IGNORECASE)
         ).dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
         # Hostname with default
         hostname = live_page.locator(
@@ -1032,6 +1040,6 @@ class TestStreamlitUI:
         live_page.get_by_role(
             "radio", name=re.compile("SSH Config", re.IGNORECASE)
         ).dispatch_event("click")
-        live_page.wait_for_load_state("networkidle")
+        wait_for_app_idle(live_page)
 
     # ── Sidebar widgets ───────────────────────────────────────────────────────────
