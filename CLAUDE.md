@@ -91,6 +91,71 @@ src/
   Disable with `SKIP_CANVAS=true`; `SKIP_MCP=true` disables it as well.
 - **PostgreSQL**: Conversation persistence (fallback: SQLite)
 
+### Local Models (Ollama)
+
+An `ollama:` prefix on `LLM_MODEL` switches the whole stack to a locally served
+model; no API key is required. `LLM_MODEL_OPTIONS` (comma-separated) populates the
+UI's model picker, `LLM_MODEL_LABELS` (a JSON map) names the entries, and
+`LLM_ROUTER_MODEL` lets the supervisor's structured router run on a smaller model
+than the agents. All four are read in `config.py`.
+
+Four behaviours key off the prefix rather than off a capability probe, so they are
+easy to miss when adding a provider:
+
+- **Context window.** `BaseAgent.__init__` and the supervisor both add
+  `num_ctx=config.ollama_num_ctx` (`OLLAMA_NUM_CTX`, default 32768) to the model
+  kwargs. Other providers get no such kwarg.
+- **Answer recovery.** `src/utils/response_recovery.recover_local_response` retries
+  once, through the **unbound** model with reasoning disabled, when a local reply
+  has no user-visible answer — either empty content or nothing but a
+  `suggested_prompts` block, which the UI strips. The retry's tool calls are always
+  discarded, so recovery can never replay an action that already ran; if it still
+  yields nothing the message carries a `LOCAL_RESPONSE_FAILURE` marker, which makes
+  `_process_ai_response` keep the CLI output it would otherwise suppress by length.
+- **"Visible answer" has one definition.** `src/utils/response_text.py` holds the
+  parser both the guard and the UI use. Judging visibility anywhere else re-opens
+  the bug: the UI's stripper also catches fence-less and malformed
+  `suggested_prompts` blocks, so a narrower check passes content the UI then blanks.
+- **Chat titles skip the LLM.** `chat_management` takes the first six words of the
+  user's message instead, because a title round-trip on a thinking model can outlast
+  the answer itself.
+
+`scripts/smoke_model_profiles.py` qualifies a local model against the real tool
+surface (search, RAG, Prusa Connect, Euler) without ever exposing a
+printer-control, SLURM, file-transfer or shell tool. Run it **inside the chatbot
+container** so service URLs and the broker token match the deployment.
+
+### macOS Launcher (`macos-app/`)
+
+A menu bar app (AppKit, no window — `LSUIElement`) that drives this repo's Docker
+Compose stack: start/stop services, per-service health, open the dashboard, tail
+logs, run the HPC broker setup. Swift, built with Xcode; `macos-app/README.md` is
+the real reference.
+
+```bash
+cd macos-app
+xcodebuild -project EngineerAssistant.xcodeproj -scheme EngineerAssistant build
+xcodebuild -project EngineerAssistant.xcodeproj -scheme EngineerAssistant \
+  -destination 'platform=macOS' test
+```
+
+Three things that surprise people:
+
+- **Nothing is copied into the bundle** — the app execs `docker` against the
+  checkout in place, and `DockerManager.defaultProjectDirectory` resolves which
+  checkout through a four-step fallback (saved `UserDefaults` path → the checkout
+  `#filePath` was built from → the bundle's enclosing checkout →
+  `~/Desktop/engineer-assistant`).
+- **It runs outside the App Sandbox** (`ENABLE_APP_SANDBOX = NO`), which it must to
+  exec `docker`. Consequence: notification authorization fails for an unsigned app
+  run from DerivedData, so banners are silently dropped and the menu's status line
+  is the only feedback.
+- **CI is `macos-app/`-only and post-merge.** `.github/workflows/macos-app.yml`
+  triggers on pushes to `main` under `macos-app/**` (plus the workflow file itself),
+  not on pull requests — so a launcher change is not gated before it lands. The
+  runner image is pinned, not `macos-latest`: the 15.6 deployment target is newer
+  than the SDK `macos-15` ships.
+
 ## Testing
 
 Uses `GenericFakeChatModel` from LangChain for mocking LLM calls:
@@ -134,6 +199,17 @@ keys are unknown options and only `addopts` enforces; on pytest 9 it is the exac
 reverse. That is why the `test` extra pins `pytest>=9.0` — on 8.x this config
 silently loses marker validation. `tests/test_scripts/test_pytest_config.py`
 guards both settings.
+
+**`e2e` is not in any PR gate.** The `linux-test` job runs `pytest -m "not slow"`,
+and the 57 Playwright tests in `tests/e2e/` are `@pytest.mark.slow` *and* live in
+`.github/workflows/e2e.yml`, which is `workflow_dispatch` only. So nothing runs
+them automatically and a browser-visible regression lands green — run them by hand
+before a release, and after any Streamlit bump:
+
+```bash
+python -m playwright install chromium
+SKIP_MCP=true SKIP_MMORE=true TESTING=true pytest tests/e2e/ -m e2e
+```
 
 ## Configuration
 
@@ -233,7 +309,7 @@ score functionally — the model is evaluated through the agent's own sampler, s
 a working-but-structurally-divergent implementation still counts. `t6v2` is the
 canonical open-synthesis tier; `t6` is retained as a fixed-interface ablation.
 
-**Scoring** (`training_code_scorer.py`), six weighted terms:
+**Scoring** (`benchmarks/shared/scorers/training_code_scorer.py`), six weighted terms:
 
 | Term | Weight |
 |---|---|
@@ -268,8 +344,10 @@ python benchmarks/evaluations/evaluate_agent.py \
 
 **Evaluation layer** (EngiOpt PR #75, pin `7a98ba52`). Models live under
 `engiopt/generators/<algo>/` and the per-algorithm `evaluate_<algo>.py` scripts
-are gone. Algorithm contracts are read from engiopt's `BUILTIN_GENERATORS`, not
-scraped from its source. Canonical `evaluate_model` stages the W&B artifact as a
+are gone. Algorithm contracts are read from engiopt's `BUILTIN_GENERATORS` (in
+`engiopt.utils.all_generators` — it is *not* re-exported at the `engiopt` or
+`engiopt.generators` top level, so a literal `from engiopt import
+BUILTIN_GENERATORS` raises), not scraped from its source. Canonical `evaluate_model` stages the W&B artifact as a
 local package and runs `python -m engiopt.evaluate`; photonics grades through the
 in-process MMD-only twin (`src/tools/evaluate_cgan_mmd_only.py`), since its solve
 costs ~80 min/seed.
