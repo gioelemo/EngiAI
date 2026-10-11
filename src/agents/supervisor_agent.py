@@ -11,7 +11,7 @@ import uuid
 from typing import Annotated, Any, Literal, cast
 
 from langchain.chat_models import init_chat_model
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
@@ -38,6 +38,7 @@ from src.utils.prompts import (
     _is_eval_mode,
     strip_suggested_prompts,
 )
+from src.utils.response_recovery import recover_local_response
 
 logger = logging.getLogger(__name__)
 
@@ -460,7 +461,22 @@ class SupervisorAgent:
         if next_agent == "FINISH":
             final_response = (route_decision.final_response or "").strip()
             if final_response:
-                new_messages.append(AIMessage(content=final_response))
+                new_messages.append(
+                    recover_local_response(
+                        AIMessage(content=final_response),
+                        [
+                            SystemMessage(
+                                content=self._strip_disabled_capabilities(
+                                    SUPERVISOR_CAPABILITIES_PROMPT
+                                )
+                            ),
+                            *state["messages"],
+                        ],
+                        model_name=self.model_name,
+                        answer_model=self.llm,
+                        allow_tools=False,
+                    )
+                )
             else:
                 # Safety net: if the routing LLM omitted final_response and
                 # no sub-agent has replied this turn (last message is the
@@ -485,7 +501,7 @@ class SupervisorAgent:
         if _is_eval_mode():
             cap_prompt = strip_suggested_prompts(cap_prompt)
         messages = [
-            {"role": "system", "content": cap_prompt},
+            SystemMessage(content=cap_prompt),
             *state["messages"],
         ]
         response = self.llm.invoke(messages)
@@ -495,6 +511,13 @@ class SupervisorAgent:
             else AIMessage(content=response.content)
         )
 
+        message = recover_local_response(
+            message,
+            messages,
+            model_name=self.model_name,
+            answer_model=self.llm,
+            allow_tools=False,
+        )
         return {"messages": [message], "next": "FINISH"}
 
     def _invoke_routing_llm(self, messages: list) -> RouteDecision:

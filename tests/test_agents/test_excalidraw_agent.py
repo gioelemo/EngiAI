@@ -243,6 +243,7 @@ class _SupervisorStub:
 
     def __init__(self, canvas_agent):
         self.excalidraw_agent = canvas_agent
+        self.model_name = "openai:test"
         self.llm = MagicMock()
         self.llm.invoke.return_value = AIMessage(content="here is what I can do")
 
@@ -265,7 +266,7 @@ def _prompts_for(canvas_agent):
     # the node never used it -- which is precisely the bug this covers.
     stub._supervisor_response_node({"messages": []})
     sent = stub.llm.invoke.call_args[0][0]
-    return stub._build_routing_prompt(), sent[0]["content"]
+    return stub._build_routing_prompt(), sent[0].content
 
 
 @pytest.mark.unit

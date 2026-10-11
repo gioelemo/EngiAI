@@ -31,7 +31,8 @@ def strip_suggested_prompts(prompt: str) -> str:
 _SUGGESTED_PROMPTS_BOILERPLATE = """\
 ## Suggested Next Prompts
 
-**CRITICAL:** You MUST provide 2-4 follow-up suggestions at the end of EVERY response.
+First answer the user's actual request. Only after a substantive answer, you may
+append 2-4 useful follow-up suggestions. Never output suggestions instead of an answer.
 
 Use this EXACT format:
 
@@ -44,7 +45,7 @@ Suggestion 3 text here
 ```
 
 **Requirements:**
-- ALWAYS include the suggestions block
+- Omit the suggestions block if you have no substantive answer
 - Use the ```suggested_prompts code block format
 - Separate suggestions with --- on its own line
 - Keep suggestions concise (5-8 words)

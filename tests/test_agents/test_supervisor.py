@@ -17,6 +17,8 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from config import config
 from src.agents.supervisor_agent import RouteDecision, SupervisorAgent, SupervisorState
+from src.ui.message_processing import format_and_display_messages
+from src.utils.response_recovery import is_answer_failure
 
 # NOTE: this module used to stub engibench into ``sys.modules`` here ("mock heavy
 # dependencies"). It never did anything -- the import above has already pulled in
@@ -899,6 +901,55 @@ def test_supervisor_response_node(_mock_agents):
 # ============================================================================
 # INVOKE & GRAPH TESTS
 # ============================================================================
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("router_failed", [False, True])
+@pytest.mark.parametrize("recovery_fails", [False, True])
+def test_local_supervisor_reply_is_visible_after_suggestions_only(
+    _mock_agents, router_failed, recovery_fails
+):
+    agent = SupervisorAgent(model_name="ollama:test")
+    state = SupervisorState(
+        messages=[HumanMessage(content="What can you do?")], next=""
+    )
+    if router_failed:
+        agent.routing_llm.invoke.side_effect = RuntimeError("router failed")
+        route = agent._supervisor_node(state)
+        assert route["next"] == "supervisor_response"
+    hidden = AIMessage(content="suggested_prompts\nSearch again\nRead more\n")
+    agent.llm.invoke.side_effect = [
+        hidden,
+        hidden if recovery_fails else AIMessage(content="I can search documentation."),
+    ]
+    result = agent._supervisor_response_node(state)
+    reply = result["messages"][0]
+    assert is_answer_failure(reply) == recovery_fails
+    assert not reply.tool_calls
+    assert agent.llm.invoke.call_count == 2
+    assert result["next"] == "FINISH"
+    with (
+        patch("src.ui.message_processing.st"),
+        patch("src.ui.message_processing.display_response_media"),
+    ):
+        rendered, _ = format_and_display_messages([reply])
+    assert rendered.strip()
+
+
+@pytest.mark.unit
+def test_local_supervisor_finish_suggestions_only_is_recovered(_mock_agents):
+    agent = SupervisorAgent(model_name="ollama:test")
+    agent.routing_llm.invoke.return_value = RouteDecision(
+        agent="FINISH",
+        reasoning="Done",
+        final_response="```suggested_prompts\nRead more\n```",
+    )
+    agent.llm.invoke.return_value = AIMessage(content="Here is the result.")
+    result = agent._supervisor_node(
+        SupervisorState(messages=[HumanMessage(content="Summarize")], next="")
+    )
+    assert result["messages"][-1].content == "Here is the result."
+    agent.llm.invoke.assert_called_once()
 
 
 @pytest.mark.unit
