@@ -244,10 +244,17 @@ class TestStreamlitUI:
 
     # ── settings: toggles and inputs ──────────────────────────────────────────────
 
-    def test_settings_streaming_checkbox_is_checked_by_default(
+    def test_settings_streaming_checkbox_is_unchecked_by_default(
         self, live_page: Page
     ) -> None:
-        """The 'Enable streaming text display' checkbox must be checked by default."""
+        """The 'Enable typewriter animation' checkbox must be unchecked by default.
+
+        Two things moved in #425 and this test tracked neither: the label was
+        "Enable streaming text display" and the default was on. The setting backs a
+        post-generation typewriter replay, not model streaming, so
+        ``DEFAULT_SETTINGS["enable_streaming"]`` is now ``False`` and it is opt-in.
+        Match on the label, since "streaming" no longer appears in the UI at all.
+        """
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
@@ -255,28 +262,28 @@ class TestStreamlitUI:
 
         expect(
             live_page.get_by_role(
-                "checkbox", name=re.compile("Enable streaming", re.IGNORECASE)
+                "checkbox", name=re.compile("typewriter animation", re.IGNORECASE)
             )
-        ).to_be_checked()
+        ).not_to_be_checked()
 
     def test_settings_toggle_streaming_checkbox(self, live_page: Page) -> None:
-        """Unchecking 'Enable streaming text display' must update the checkbox state."""
+        """Checking 'Enable typewriter animation' must update the checkbox state."""
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
         live_page.wait_for_load_state("networkidle")
 
         checkbox = live_page.get_by_role(
-            "checkbox", name=re.compile("Enable streaming", re.IGNORECASE)
+            "checkbox", name=re.compile("typewriter animation", re.IGNORECASE)
         )
-        expect(checkbox).to_be_checked()
+        expect(checkbox).not_to_be_checked()
         # Streamlit hides the native <input> behind a styled overlay (opacity:0,
         # position:absolute). force=True skips actionability checks but Playwright
         # still blocks when the element is clipped by an overflow container.
         # dispatch_event bypasses all viewport/scroll logic entirely.
         checkbox.dispatch_event("click")
         live_page.wait_for_load_state("networkidle")
-        expect(checkbox).not_to_be_checked()
+        expect(checkbox).to_be_checked()
 
     def test_settings_3d_material_selectbox_changes(self, live_page: Page) -> None:
         """Changing the 3D Viewer Material selectbox to 'flat' must update the value."""
@@ -345,7 +352,16 @@ class TestStreamlitUI:
         ).to_be_visible()
 
     def test_settings_api_usage_section_visible(self, live_page: Page) -> None:
-        """Settings page must show the API Usage Monitor section and refresh button."""
+        """Settings must show API Usage Monitor and the active provider's panel.
+
+        The panel is provider-dependent, and the suite runs on the default
+        ``SEARCH_PROVIDER=duckduckgo``: ``_render_search_usage`` then reports the
+        keyless provider and returns before ``_render_tavily_usage``, so the
+        "Refresh Usage Stats" button exists only under ``SEARCH_PROVIDER=tavily``.
+        Asserting it here is what made this test fail from #425 until it was
+        noticed -- that PR flipped the default and, because this suite is
+        ``workflow_dispatch``-only, nothing ran to catch it.
+        """
         live_page.locator("[data-testid='stSidebar']").get_by_role(
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
@@ -358,8 +374,11 @@ class TestStreamlitUI:
         ).to_be_visible()
         expect(
             live_page.get_by_role(
-                "button", name=re.compile("Refresh Usage Stats", re.IGNORECASE)
+                "heading", name=re.compile("Web Search", re.IGNORECASE)
             )
+        ).to_be_visible()
+        expect(
+            live_page.get_by_text(re.compile("DuckDuckGo is enabled", re.IGNORECASE))
         ).to_be_visible()
 
     def test_settings_about_expander_shows_version(self, live_page: Page) -> None:
