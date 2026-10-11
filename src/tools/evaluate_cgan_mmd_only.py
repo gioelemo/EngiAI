@@ -7,9 +7,15 @@ instead of that script's ``engiopt.metrics.metrics`` aggregate (also removed by
 PR #75) -- skipping the per-design ``optimize()``/``simulate()`` loop that makes
 photonics eval cost ~80 min/seed. The produced CSV
 has the identical schema (``iog,cog,fog,mmd,dpp,viol,seed,problem_id,model_id,
-n_samples,sigma``) with a real ``mmd``/``dpp`` and ``NaN`` for the simulation-
-derived columns, so the training-code scorer grades ``model_quality`` (which uses
-only ``mmd``) identically.
+n_samples,sigma``) with a real ``mmd``/``dpp``, ``NaN`` for the simulation-derived
+``iog``/``cog``/``fog``, and ``NaN`` for ``viol`` -- which upstream declares
+*cheap*, so unlike the other three it is withheld for a different reason: scoring
+through :func:`mmd_only_metrics` bypasses ``EvaluationContext`` entirely, and
+``builtin.viol`` needs one. Reporting it here would mean reimplementing upstream's
+constraint count, which is what adopting the registry removed. The registry-backed
+paths therefore carry a real ``viol`` and this twin does not; see
+``mmd_eval``'s module docstring. The training-code scorer grades ``model_quality``
+(which uses only ``mmd``) identically either way.
 
 Like that script, it draws conditions per seed (``sample_conditions(seed=seed)``).
 ``python -m engiopt.evaluate`` draws them once, from the spec's
