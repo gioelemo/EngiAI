@@ -3,8 +3,16 @@
 
 The suite exercises real model tool calling and real read-only service paths for
 web search, RAG, Prusa Connect, and Euler. The design case runs one local
-beams2d optimization. It never exposes or executes printer-control, SLURM
-submission, cancellation, file-transfer, or shell-command tools.
+beams2d optimization.
+
+Agents are built normally, so the model *is* offered every schema its agent
+binds -- ``HPCAgent`` alone carries ``submit_slurm_job``, ``cancel_slurm_job``
+and ``download_job_outputs``. That is deliberate: a profile is only meaningful
+if the model chooses from the same tool surface it will see in production. The
+safety property is narrower than "not exposed": a call the model returns is
+executed only when its name is in :data:`SAFE_TO_EXECUTE`, and anything else
+raises instead. So printer-control, SLURM submission, cancellation,
+file-transfer and shell-command tools are never *executed* here.
 
 Run inside the chatbot container so its service URLs and broker token match the
 production deployment::

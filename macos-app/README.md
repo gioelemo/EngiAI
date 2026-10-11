@@ -56,10 +56,12 @@ suppressed there and the menu's status line is the only feedback channel.
 
 ## How the project folder is resolved
 
-`DockerManager.defaultProjectDirectory` looks for the checkout in this order, and the
-first hit wins:
+`DockerManager` looks for the checkout in this order, and the first hit wins. Note the
+split: only step 1 lives in `init()`, and steps 2–4 are `defaultProjectDirectory`, which
+`init()` consults only when no path is stored.
 
-1. The path stored by **Choose Project Folder…** in `UserDefaults`, if set
+1. The path stored by **Choose Project Folder…** in `UserDefaults`, if set — read in
+   `DockerManager.init()`, which short-circuits the rest
 2. The nearest enclosing checkout of `#filePath` — i.e. the checkout this binary was
    built from, since these sources live inside it
 3. The nearest enclosing checkout of the app bundle — covers copying `EngiAI.app` into
