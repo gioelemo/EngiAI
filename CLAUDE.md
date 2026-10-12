@@ -218,10 +218,13 @@ tree. No browser, no server: 32 cases in ~15s, `unit`-marked, so they run in the
 behaviour and page copy belong. `AppTest.from_file` resolves relative paths
 against the *calling* file, so pass an absolute path.
 
-**Playwright** (`tests/e2e/`, 18 tests, ~45s) covers only what AppTest cannot
-reach: the whiteboard's custom component in its iframe, a real download, the tab
-title from `st.set_page_config`, routing and sidebar chrome, and the chat page.
-Before adding a browser test, check it is not really an AppTest.
+**Playwright** (`tests/e2e/`, 17 tests, ~40s) covers only what AppTest cannot
+reach: the whiteboard's custom component in its iframe, the tab title from
+`st.set_page_config`, routing and sidebar chrome, and the chat page. Before adding
+a browser test, check it is not really an AppTest — the download test was the last
+one to go, because what it uniquely asserted (a `.json` suffix reaching the
+browser) is checkable from the `st.download_button` proto's media URL, and chasing
+a real download made it the suite's last flake.
 
 Two traps:
 

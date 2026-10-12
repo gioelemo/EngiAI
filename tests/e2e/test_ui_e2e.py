@@ -1,15 +1,14 @@
 """Playwright e2e tests for the parts of the UI that need a real browser.
 
-**Scope is now deliberately narrow.** This file held 57 tests; 39 of them
-asserted widget defaults and static copy, which a browser adds nothing to and
-charges a page load for. Those moved to Streamlit's own AppTest harness in
+**Scope is now deliberately narrow.** This file held 57 tests; 40 of them
+asserted widget defaults, static copy or a file suffix, none of which a browser
+adds anything to, and each of which charged a page load for the privilege. Those moved to Streamlit's own AppTest harness in
 `tests/test_ui/test_settings_apptest.py` and `tests/test_ui/test_home_apptest.py`,
 where they run in-process in seconds and, unlike this suite, gate a PR.
 
 What is left is what AppTest genuinely cannot reach:
 
 * the whiteboard, which is a custom component inside an iframe
-* a real browser download
 * the browser tab title, set by `st.set_page_config` with no element-tree analogue
 * routing and the sidebar chrome, which live in `streamlit_app` rather than in a
   page function
@@ -246,43 +245,6 @@ class TestStreamlitUI:
         wait_for_app_idle(live_page)
 
         expect(live_page.get_by_role("heading").first).to_be_visible()
-
-    def test_settings_export_json_triggers_download(self, live_page: Page) -> None:
-        """Clicking 'Export JSON' after having messages must trigger a file download."""
-        # Create a new chat and send one message to enable the export buttons
-        live_page.locator("[data-testid='stSidebar']").get_by_text("+ New Chat").click()
-        wait_for_app_idle(live_page)
-
-        live_page.locator("[data-testid='stSidebar']").get_by_role(
-            "link", name=re.compile("chat", re.IGNORECASE)
-        ).click()
-        wait_for_app_idle(live_page)
-
-        chat_input = live_page.get_by_placeholder(
-            re.compile("ask me anything", re.IGNORECASE)
-        )
-        chat_input.fill("export test message")
-        chat_input.press("Enter")
-        expect(live_page.locator("[data-testid='stChatMessage']").first).to_be_visible(
-            timeout=10_000
-        )
-        # The bubble appears while the turn is still running; let it finish, or it
-        # writes messages back after this test has acted on them.
-        wait_for_app_idle(live_page)
-
-        live_page.locator("[data-testid='stSidebar']").get_by_role(
-            "link", name=re.compile("settings", re.IGNORECASE)
-        ).click()
-        wait_for_app_idle(live_page)
-
-        with live_page.expect_download() as dl_info:
-            live_page.get_by_role(
-                "button", name=re.compile("Export JSON", re.IGNORECASE)
-            ).click()
-
-        assert dl_info.value.suggested_filename == "chat_export.json"
-
-    # ── conversation management ────────────────────────────────────────────────────
 
     def test_sidebar_chat_click_navigates_to_chat(self, live_page: Page) -> None:
         """Clicking a chat entry in the sidebar navigates to the chat page."""
