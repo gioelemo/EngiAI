@@ -15,6 +15,24 @@ import config as config_module
 from config import Config, get_setting_from_db
 
 
+@pytest.fixture(autouse=True)
+def _restore_config_singleton():
+    """Rebuild `config.config` from the real environment after every test here.
+
+    `importlib.reload(config_module)` below runs inside a `patch.dict` on the
+    environment, but reload rebinds the module-level `config` singleton for the
+    whole session while the patch only restores `os.environ`. The mocked values
+    therefore outlived the test that set them: anything later in the session
+    reading `config.search_provider` saw `"tavily"` rather than the real
+    default, which is how a settings test asserting the keyless provider failed
+    in the full suite while passing on its own.
+
+    Reloading once more after the patch has exited puts the singleton back.
+    """
+    yield
+    importlib.reload(config_module)
+
+
 @pytest.mark.unit
 def test_config_loads_from_env():
     """Test that config loads from environment variables."""
