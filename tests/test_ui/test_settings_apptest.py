@@ -207,3 +207,192 @@ def test_export_buttons_become_downloads_with_messages(
     assert any("Export MD" in label for label in labels), labels
     assert any("Export PDF" in label for label in labels), labels
     assert not any("Export JSON" in label for label in _labels(app.button))
+
+
+@pytest.mark.unit
+def test_clearing_the_conversation_disables_the_exports(
+    settings_app: AppTestType,
+) -> None:
+    """The Clear button must empty the history and disable the exports with it.
+
+    One of the two assertions the browser suite could not hold: there, the chat
+    turn was still in flight when the test clicked Clear, so the finishing turn
+    wrote messages back afterwards and the exports re-enabled from a non-empty
+    history. In-process there is no turn to outrun -- `click().run()` returns
+    after the rerun Clear triggers.
+    """
+    settings_app.session_state["messages"] = [{"role": "user", "content": "hi"}]
+    app = settings_app.run()
+    assert app.download_button, "exports should start enabled with a conversation"
+
+    clear = [b for b in app.button if b.label.endswith("Clear")]
+    assert len(clear) == 1, f"expected one Clear button, got {_labels(clear)}"
+    clear[0].click().run()
+
+    assert not app.download_button
+    assert all(b.disabled for b in app.button if "Export" in b.label)
+
+
+@pytest.mark.unit
+def test_export_md_and_pdf_are_disabled_without_messages(
+    settings_app: AppTestType,
+) -> None:
+    """Not just JSON -- all three exports must be disabled on an empty chat."""
+    app = settings_app.run()
+
+    disabled = {b.label: b.disabled for b in app.button if "Export" in b.label}
+    assert len(disabled) == 3, disabled
+    assert all(disabled.values()), disabled
+
+
+# ── 3D viewer ─────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_3d_viewer_defaults(settings_app: AppTestType) -> None:
+    """The viewer's four controls must come up on their documented defaults.
+
+    Bundled deliberately: these are one `DEFAULT_SETTINGS` block, and a single
+    run can check all of them, where the browser suite spent four page loads.
+    """
+    app = settings_app.run()
+
+    assert next(s for s in app.selectbox if s.label == "Material").value == "material"
+    assert next(c for c in app.color_picker if c.label == "Color").value == "#0069B4"
+    assert next(s for s in app.slider if s.label == "Opacity").value == 1.0
+    assert next(c for c in app.checkbox if c.label == "Auto-rotate").value is True
+
+
+@pytest.mark.unit
+def test_3d_material_can_be_changed_to_flat(settings_app: AppTestType) -> None:
+    """The material selectbox must offer and accept the other render modes."""
+    app = settings_app.run()
+
+    material = next(s for s in app.selectbox if s.label == "Material")
+    assert set(material.options) == {"material", "flat", "wireframe"}
+
+    material.set_value("flat").run()
+
+    assert next(s for s in app.selectbox if s.label == "Material").value == "flat"
+
+
+# ── jobs and media ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_auto_monitor_jobs_is_off_by_default(settings_app: AppTestType) -> None:
+    """Submitting a job must not silently start monitoring it."""
+    app = settings_app.run()
+
+    assert _checkbox(app, "Automatically monitor submitted jobs").value is False
+
+
+@pytest.mark.unit
+def test_media_defaults(settings_app: AppTestType) -> None:
+    """Media must default to the repo's outputs directory, and not auto-save."""
+    app = settings_app.run()
+
+    save_dir = next(t for t in app.text_input if t.label == "Save directory")
+    assert save_dir.value.endswith("outputs"), save_dir.value
+    assert _checkbox(app, "Auto-save displayed media").value is False
+
+
+@pytest.mark.unit
+def test_folder_maintenance_buttons_are_offered(settings_app: AppTestType) -> None:
+    """Both destructive folder actions must be present to be found at all."""
+    app = settings_app.run()
+
+    labels = _labels(app.button)
+    assert any("Clear Output Folder" in label for label in labels), labels
+    assert any("Clear Artifact Folder" in label for label in labels), labels
+
+
+# ── voice ─────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_voice_is_off_by_default_and_says_so(settings_app: AppTestType) -> None:
+    """Voice must be opt-in, and the page must explain what enabling it unlocks."""
+    app = settings_app.run()
+
+    assert any("Voice Interaction" in m.value for m in app.markdown)
+    assert _checkbox(app, "Enable voice features").value is False
+    assert any("Enable voice features" in i.value for i in app.info)
+
+
+@pytest.mark.unit
+def test_enabling_voice_reveals_its_controls(settings_app: AppTestType) -> None:
+    """Enabling voice must reveal the provider radio and all three sub-toggles.
+
+    This replaces five browser tests that each paid a page load and a
+    `dispatch_event` click to assert one revealed widget. The reveal is one
+    conditional branch in `_render_voice_settings`, so one run covers it.
+    """
+    app = settings_app.run()
+
+    _checkbox(app, "Enable voice features").set_value(True).run()
+
+    provider = [r for r in app.radio if "provider" in r.label.lower()]
+    assert provider, f"radios: {_labels(app.radio)}"
+    assert "Google Gemini" in provider[0].options, provider[0].options
+    assert any(s.label == "TTS Model" for s in app.selectbox)
+    for label in (
+        "Enable microphone input",
+        "Enable voice responses",
+        "Auto-play responses",
+    ):
+        assert _checkbox(app, label).value is True, label
+
+
+# ── HPC connection ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_hpc_defaults_to_ssh_config_mode(settings_app: AppTestType) -> None:
+    """The connection must default to the key-based SSH config path."""
+    app = settings_app.run()
+
+    auth = next(r for r in app.radio if r.label == "Authentication Mode")
+    assert auth.value == "SSH Config (default)"
+    assert any("Test SSH Config Connection" in label for label in _labels(app.button))
+
+
+@pytest.mark.unit
+def test_password_auth_reveals_the_credential_inputs(
+    settings_app: AppTestType,
+) -> None:
+    """Switching to password auth must reveal hostname, username and password."""
+    app = settings_app.run()
+
+    auth = next(r for r in app.radio if r.label == "Authentication Mode")
+    auth.set_value("Password Authentication").run()
+
+    labels = _labels(app.text_input)
+    for field in ("Hostname", "Username", "Password"):
+        assert field in labels, f"{field} missing from {labels}"
+
+
+# ── sections ──────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+def test_slurm_section_is_present(settings_app: AppTestType) -> None:
+    """The SLURM configuration section must render its heading."""
+    app = settings_app.run()
+
+    headings = [m.value for m in app.markdown if m.value.startswith("## ")]
+    assert any("SLURM Cluster Configuration" in h for h in headings), headings
+
+
+@pytest.mark.unit
+def test_about_section_reports_the_version(settings_app: AppTestType) -> None:
+    """The About expander must carry the app version.
+
+    AppTest reads an expander's children whatever its open state, so unlike the
+    browser test this needs no click on the summary.
+    """
+    app = settings_app.run()
+
+    about = [e for e in app.expander if e.label == "About"]
+    assert about, f"expanders: {[e.label for e in app.expander]}"
+    assert any("Version" in m.value for m in about[0].markdown)
