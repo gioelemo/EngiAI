@@ -210,6 +210,41 @@ def test_export_buttons_become_downloads_with_messages(
 
 
 @pytest.mark.unit
+def test_each_export_serves_the_right_file_type(settings_app: AppTestType) -> None:
+    """Each export must hand Streamlit a file of its own type.
+
+    Replaces the one browser test that waited on a real download. That test
+    asserted a single thing the rest of the suite did not --
+    ``suggested_filename == "chat_export.json"`` -- and paid for it with a chat
+    turn, three navigations and a 30s timeout; it was the last remaining flake in
+    `tests/e2e/`, timing out on CI while the same commit passed on a rerun.
+
+    The extension is the part a browser acts on, and Streamlit derives the media
+    URL's suffix from the filename it was handed, so asserting the suffix checks
+    the same plumbing without a browser. The `chat_export` stem is cosmetic and
+    not worth a flaky test. The payloads themselves are covered directly in
+    `test_pure_logic.py`, which exercises `_get_json_export_data` and
+    `_get_markdown_export_data` with and without messages.
+    """
+    settings_app.session_state["messages"] = [
+        {"role": "user", "content": "optimise a beam"}
+    ]
+    app = settings_app.run()
+
+    served = {b.label: b.proto.url.rsplit(".", 1)[-1] for b in app.download_button}
+    assert len(served) == 3, served
+    for label, suffix in served.items():
+        if "JSON" in label:
+            assert suffix == "json", served
+        elif "MD" in label:
+            assert suffix == "md", served
+        elif "PDF" in label:
+            assert suffix == "pdf", served
+        else:  # pragma: no cover - a new export would need its own assertion
+            raise AssertionError(f"unrecognised export button {label!r}")
+
+
+@pytest.mark.unit
 def test_clearing_the_conversation_disables_the_exports(
     settings_app: AppTestType,
 ) -> None:
