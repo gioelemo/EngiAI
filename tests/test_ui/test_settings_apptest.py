@@ -293,7 +293,9 @@ def test_media_defaults(settings_app: AppTestType) -> None:
     app = settings_app.run()
 
     save_dir = next(t for t in app.text_input if t.label == "Save directory")
-    assert save_dir.value.endswith("outputs"), save_dir.value
+    # `value` is Optional on the element wrapper, so coalesce rather than
+    # chaining off it -- an unset field should fail the assertion, not raise.
+    assert (save_dir.value or "").endswith("outputs"), save_dir.value
     assert _checkbox(app, "Auto-save displayed media").value is False
 
 

@@ -209,16 +209,44 @@ reverse. That is why the `test` extra pins `pytest>=9.0` — on 8.x this config
 silently loses marker validation. `tests/test_scripts/test_pytest_config.py`
 guards both settings.
 
-**`e2e` is not in any PR gate.** The `linux-test` job runs `pytest -m "not slow"`,
-and the 57 Playwright tests in `tests/e2e/` are `@pytest.mark.slow` *and* live in
-`.github/workflows/e2e.yml`, which is `workflow_dispatch` only. So nothing runs
-them automatically and a browser-visible regression lands green — run them by hand
-before a release, and after any Streamlit bump:
+### UI tests come in two layers
+
+**Streamlit's own `AppTest`** (`tests/test_ui/test_settings_apptest.py`,
+`test_home_apptest.py`) runs a page function in-process and inspects the element
+tree. No browser, no server: 32 cases in ~15s, `unit`-marked, so they run in the
+`linux-test` PR job. This is where widget defaults, reveal-on-toggle
+behaviour and page copy belong. `AppTest.from_file` resolves relative paths
+against the *calling* file, so pass an absolute path.
+
+**Playwright** (`tests/e2e/`, 18 tests, ~45s) covers only what AppTest cannot
+reach: the whiteboard's custom component in its iframe, a real download, the tab
+title from `st.set_page_config`, routing and sidebar chrome, and the chat page.
+Before adding a browser test, check it is not really an AppTest.
+
+Two traps:
+
+- **The chat page cannot be loaded by AppTest today.** `from_file` trips a
+  circular import (`chat` imports `streamlit_app`, which imports `chat` back) and
+  `from_function` fails on globals the function's module does not own. Fixing it
+  means moving code in `src/ui/`.
+- **`config` is a session-wide singleton** built at import. `tests/test_config`
+  rebuilds it with `importlib.reload`, which rebinds it for the rest of the
+  session, so a test that reads `config.<attr>` must pin the attribute rather
+  than trust the ambient default. An autouse fixture there reloads it back.
+
+`e2e.yml` gates pull requests as of #456, and `pytest -m "not slow"` deselects the
+suite, so the workflow is the only thing that runs it. Run it by hand before a
+release and after any Streamlit bump:
 
 ```bash
 python -m playwright install chromium
 SKIP_MCP=true SKIP_MMORE=true TESTING=true pytest tests/e2e/ -m e2e
 ```
+
+Use `wait_for_app_idle` from `tests/e2e/conftest.py`, never
+`wait_for_load_state("networkidle")`: Streamlit reruns over an already-open
+websocket, so the network goes quiet while the script is still executing and a
+test that waits on it resumes mid-rerun.
 
 ## Configuration
 
