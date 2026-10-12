@@ -422,6 +422,12 @@ module = [
   "streamlit_excalidraw",
   "streamlit_excalidraw.*",
   "streamlit",
+  # Submodules need the wildcard as well as the bare name: the CI mypy job
+  # installs only mypy/numpy/pytest/types-requests/langchain-core, so
+  # `streamlit.testing.v1` (tests/test_ui/test_settings_apptest.py) is a missing
+  # import there even though streamlit ships py.typed locally. Same reason as
+  # google.genai above, and the bare "streamlit" entry does not cover it.
+  "streamlit.*",
   "streamlit_adjustable_columns",
   "streamlit_stl",
   "st_copy",
