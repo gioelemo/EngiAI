@@ -241,8 +241,19 @@ def _clean_app_state(
 
 @pytest.fixture
 def live_page(page: Page, streamlit_server: str, _clean_app_state: None) -> Page:
-    """Navigate to the running Streamlit app and wait for initial render."""
+    """Navigate to the running Streamlit app and wait for the first run to finish.
+
+    `wait_for_app_idle` rather than `networkidle` for the same reason the tests
+    use it: the websocket is open and quiet while the opening script run is still
+    executing, so a fixture that stops at `networkidle` hands back a page whose
+    app is mid-render. Every test then starts in a race it usually wins on a fast
+    machine and can lose on a slower runner.
+
+    `test_page_title` is the one that actually lost it: `st.set_page_config` runs
+    inside the script, so the tab is still Playwright's default "Streamlit" until
+    that run completes. It passed locally and failed on CI, which is exactly the
+    asymmetry this closes.
+    """
     page.goto(streamlit_server)
-    # Wait until the main Streamlit React tree has settled
-    page.wait_for_load_state("networkidle")
+    wait_for_app_idle(page)
     return page
