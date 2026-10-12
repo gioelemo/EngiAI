@@ -329,6 +329,9 @@ def test_enabling_voice_reveals_its_controls(settings_app: AppTestType) -> None:
     This replaces five browser tests that each paid a page load and a
     `dispatch_event` click to assert one revealed widget. The reveal is one
     conditional branch in `_render_voice_settings`, so one run covers it.
+
+    The TTS picker is asserted separately, because it is provider-dependent --
+    see `test_tts_model_picker_depends_on_the_provider`.
     """
     app = settings_app.run()
 
@@ -336,14 +339,49 @@ def test_enabling_voice_reveals_its_controls(settings_app: AppTestType) -> None:
 
     provider = [r for r in app.radio if "provider" in r.label.lower()]
     assert provider, f"radios: {_labels(app.radio)}"
-    assert "Google Gemini" in provider[0].options, provider[0].options
-    assert any(s.label == "TTS Model" for s in app.selectbox)
+    assert set(provider[0].options) == {"ElevenLabs", "OpenAI", "Google Gemini"}
     for label in (
         "Enable microphone input",
         "Enable voice responses",
         "Auto-play responses",
     ):
         assert _checkbox(app, label).value is True, label
+
+
+@pytest.mark.parametrize(
+    ("provider", "offers_models"),
+    [("ElevenLabs", False), ("OpenAI", True), ("Google Gemini", True)],
+)
+@pytest.mark.unit
+def test_tts_model_picker_depends_on_the_provider(
+    settings_app: AppTestType, provider: str, offers_models: bool
+) -> None:
+    """Only providers offering more than one TTS model render the picker.
+
+    `_render_voice_settings` gates the selectbox on ``len(spec.tts_models) > 1``,
+    and ElevenLabs takes its model from the environment instead, so it renders
+    none.
+
+    The provider is selected explicitly rather than left at its default. The
+    default is environment-dependent -- it resolved to OpenAI on a developer
+    machine with a real .env and to ElevenLabs on CI's placeholder keys -- which
+    is exactly how the first version of this assertion passed locally and failed
+    in CI. The browser test this replaces clicked Google first for the same
+    reason; dropping that step was the bug.
+    """
+    app = settings_app.run()
+    _checkbox(app, "Enable voice features").set_value(True).run()
+
+    radio = next(r for r in app.radio if "provider" in r.label.lower())
+    radio.set_value(provider).run()
+
+    has_picker = any(s.label == "TTS Model" for s in app.selectbox)
+    assert has_picker is offers_models, (
+        f"{provider}: expected picker={offers_models}, "
+        f"selectboxes={_labels(app.selectbox)}"
+    )
+    # Every provider offers a voice, whether or not it offers a model.
+    assert any(s.label == "Assistant Voice" for s in app.selectbox)
 
 
 # ── HPC connection ────────────────────────────────────────────────────────────
