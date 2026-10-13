@@ -19,11 +19,6 @@ from src.ui.canvas_bridge import (  # noqa: E402
 from src.ui.chat_management import sync_active_chat_to_session  # noqa: E402
 from src.ui.confirmation_handler import render_print_confirmations  # noqa: E402
 from src.ui.message_processing import display_message  # noqa: E402
-from src.ui.streamlit_app import (  # noqa: E402
-    add_job_to_monitor,
-    process_user_input,
-    render_job_monitor_compact,
-)
 from src.ui.voices import (  # noqa: E402
     PROVIDERS,
     configured_providers,
@@ -58,6 +53,14 @@ def _render_job_monitoring_prompt() -> None:
                     type="primary",
                     use_container_width=True,
                 ):
+                    # Imported here, not at module scope: streamlit_app imports
+                    # this module back, and a top-level import makes that cycle
+                    # resolve in the wrong order whenever chat.py is the entry
+                    # script -- which is how Streamlit's AppTest loads a page.
+                    from src.ui.streamlit_app import (  # noqa: PLC0415
+                        add_job_to_monitor,
+                    )
+
                     add_job_to_monitor(job_id, "SUBMITTED")
                     st.session_state.pending_job_monitor.remove(job_id)
                     st.success(f"✅ Now monitoring job {job_id}")
@@ -338,6 +341,13 @@ def render() -> None:
 
         # Determine what to process: canvas export > pending suggestion > chat input
         input_to_process = pending_canvas_input or pending_suggestion or message
+
+        # Deferred for the same reason as in _render_job_monitoring_prompt: see
+        # the comment there.
+        from src.ui.streamlit_app import (  # noqa: PLC0415
+            process_user_input,
+            render_job_monitor_compact,
+        )
 
         # Process the input if we have any
         if input_to_process:
