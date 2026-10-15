@@ -1,0 +1,99 @@
+---
+name: slow tests
+
+# The `slow`-marked tests ran in no workflow at all: `test.yml` runs
+# `pytest -m "not slow"` and `e2e.yml` runs `-m e2e`, so the ones that are
+# neither were never executed by CI -- including the EngiBench problem
+# contracts, the sampling-alignment check and the optimize/render smokes, which
+# guard benchmark behaviour the journal results depend on.
+#
+# Split into two jobs, because the marker hides a 25x spread. Measured locally,
+# all 24 take 587s, and two tests are 565s of that:
+#
+#   test_validate_local_dryrun_passes_source_of_truth   456s  (trains an epoch)
+#   test_optimize_design_smoke[photonics2d]             109s  (photonics solve)
+#   the other 22 together                                21s
+#
+# So the 22 run per-PR, where 21s buys immediate feedback, and the expensive
+# pair runs on a schedule, where a day's latency costs nothing but a ten-minute
+# job would have made every PR three times slower than its next-slowest check.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1"  # Mondays, 05:00 UTC -- the expensive pair
+  workflow_dispatch:
+
+concurrency:
+  group: slow-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Only SKIP_MCP, matching test.yml. Do NOT add SKIP_MMORE: RAGAgent binds no
+  # RAG tools when it is set (see rag_agent.py), so the nine test_rag_agent
+  # cases that assert tool presence fail with KeyError: 'list_documents'.
+  # Copying the e2e job's env here is an easy and confusing mistake -- e2e wants
+  # the service stubbed out, these tests want the tools registered against a
+  # mocked client.
+  OPENAI_API_KEY: test-key-123
+  TAVILY_API_KEY: test-key-456
+  GOOGLE_API_KEY: test-key-789
+  SKIP_MCP: "true"
+
+jobs:
+  # 22 tests, ~21s. Runs alongside the existing checks, so it adds no
+  # wall-clock time to a pull request.
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Install dependencies
+        run: |
+          pipx install uv
+          uv pip install --system --prerelease=allow -e .[all]
+
+      # tests/e2e is excluded because e2e.yml owns it and it needs a browser.
+      #
+      # test_baseline_reproduction.py is deselected rather than left to skip.
+      # It reproduces the committed MMD baselines bit-exactly, but only on
+      # **MPS** -- on CPU the values land ~0.07% off, because `z` then shares the
+      # CPU RNG stream -- and it also needs a live W&B session. A Linux runner
+      # has neither, so including it would report "10 skipped" on every run,
+      # which reads like coverage and is not. Deselecting keeps the gap visible.
+      # To gate it, add a `WANDB_API_KEY` secret and a job on an Apple-silicon
+      # runner (`macos-26`, as macos-app.yml uses).
+      - name: Slow tests (quick)
+        run: |
+          pytest -v -m slow --durations=10 \
+            --ignore=tests/e2e \
+            --deselect tests/test_benchmarks/test_baseline_reproduction.py \
+            --deselect "tests/test_tools/test_training_code_gen.py::test_validate_local_dryrun_passes_source_of_truth" \
+            --deselect "tests/test_tools/test_engibench.py::test_optimize_design_smoke[photonics2d]"
+
+  # The two that actually earn the marker, ~10min. Scheduled and on demand only.
+  expensive:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Install dependencies
+        run: |
+          pipx install uv
+          uv pip install --system --prerelease=allow -e .[all]
+      - name: Slow tests (expensive)
+        run: |
+          pytest -v -m slow --durations=5 \
+            "tests/test_tools/test_training_code_gen.py::test_validate_local_dryrun_passes_source_of_truth" \
+            "tests/test_tools/test_engibench.py::test_optimize_design_smoke[photonics2d]"

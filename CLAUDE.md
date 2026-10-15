@@ -246,6 +246,51 @@ python -m playwright install chromium
 SKIP_MCP=true SKIP_MMORE=true TESTING=true pytest tests/e2e/ -m e2e
 ```
 
+**`slow-tests.yml` runs the rest, in two jobs.** Between `-m "not slow"` and
+`-m e2e` the `slow`-marked tests that are neither ran in no workflow at all.
+
+The marker hides a 25x spread, which is why there are two jobs. Measured: all 24
+take 587s, and two tests are 565s of it --
+`test_validate_local_dryrun_passes_source_of_truth` (456s; it trains an epoch in
+a subprocess) and `test_optimize_design_smoke[photonics2d]` (109s). The other 22
+take 21s.
+
+- **`quick`** runs those 22 on every PR. At 21s in a parallel job it adds no
+  wall-clock time.
+- **`expensive`** runs the two on a Monday schedule and on dispatch. Per-PR it
+  would have made every PR three times slower than its next-slowest check.
+
+Two exclusions beyond that: `tests/e2e`, which `e2e.yml` owns, and
+`test_baseline_reproduction.py`.
+
+`tests/test_scripts/test_workflow_job_split.py` guards the split, because the
+duplication between `--deselect` flags and explicit node ids is exactly what
+drifts: deselect a third test from `quick` without adding it to `expensive` and
+it runs nowhere again, silently. It also pins that **`SKIP_MMORE` must stay
+unset** here -- `RAGAgent` registers no RAG tools when it is set, so nine
+`test_rag_agent` cases fail with `KeyError: 'list_documents'`. The e2e workflow
+*does* set it, for the opposite reason, which makes it easy to copy across.
+
+**Never put "slow", "long_running" or "performance" in a test or file name**
+unless you mean it: `tests/conftest.py` auto-marks on `item.nodeid`, which
+includes the path, so one such word in a filename silently marks every test in
+it `slow` and drops the file out of the PR gate. The guard above was called
+`test_slow_tests_workflow.py` at first and excluded itself.
+
+That last one is **deselected rather than left to skip**, and the distinction
+matters. It reproduces the committed MMD baselines bit-exactly, but only on
+**MPS**, and it needs a live W&B session; a Linux runner has neither, so
+including it would report "10 skipped" every week, which reads like coverage and
+is not. It therefore remains a **manual pre-release check**, on an
+Apple-silicon machine with `wandb login` done:
+
+```bash
+pytest tests/test_benchmarks/test_baseline_reproduction.py -m slow -v
+```
+
+Gating it in CI would take a `WANDB_API_KEY` secret (the repo has none today)
+plus a job on `macos-26`, the Apple-silicon label `macos-app.yml` already uses.
+
 Use `wait_for_app_idle` from `tests/e2e/conftest.py`, never
 `wait_for_load_state("networkidle")`: Streamlit reruns over an already-open
 websocket, so the network goes quiet while the script is still executing and a
