@@ -102,7 +102,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "mypy",
-  "ruff>=0.16.0,<0.17",
+  "ruff>=0.16.0,<0.18",
   "pre-commit",
   "types-requests",
 ]
