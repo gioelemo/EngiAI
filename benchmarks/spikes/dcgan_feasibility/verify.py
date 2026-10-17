@@ -29,6 +29,8 @@ import time
 import traceback
 from pathlib import Path
 
+from provenance import rel, scrub
+
 SPIKE_DIR = Path(__file__).resolve().parent
 DESIGN_SHAPE = (50, 100)
 LATENT_DIM = 100
@@ -66,7 +68,7 @@ def check_import(path: Path) -> tuple[dict, object | None]:
         return {
             "ok": False,
             "error": f"{type(e).__name__}: {e}",
-            "traceback": traceback.format_exc(limit=4),
+            "traceback": scrub(traceback.format_exc(limit=4)),
         }, None
 
     has_NetG = hasattr(mod, "NetG")
@@ -144,7 +146,7 @@ def check_forward(mod) -> dict:
             "ok": False,
             "stage": "forward",
             "error": f"{type(e).__name__}: {e}",
-            "traceback": traceback.format_exc(limit=4),
+            "traceback": scrub(traceback.format_exc(limit=4)),
         }
 
 
@@ -215,7 +217,7 @@ def check_match(
             "ok": False,
             "stage": "module-load",
             "error": f"{type(e).__name__}: {e}",
-            "traceback": traceback.format_exc(limit=4),
+            "traceback": scrub(traceback.format_exc(limit=4)),
         }
 
     try:
@@ -226,7 +228,7 @@ def check_match(
             "ok": False,
             "stage": "G-init",
             "error": f"{type(e).__name__}: {e}",
-            "traceback": traceback.format_exc(limit=4),
+            "traceback": scrub(traceback.format_exc(limit=4)),
         }
 
     try:
@@ -237,7 +239,7 @@ def check_match(
             "ok": False,
             "stage": "D-init",
             "error": f"{type(e).__name__}: {e}",
-            "traceback": traceback.format_exc(limit=4),
+            "traceback": scrub(traceback.format_exc(limit=4)),
         }
 
     agent_g.eval()
@@ -293,7 +295,7 @@ def check_match(
 
     return {
         "ok": g_pass and d_pass,
-        "gt_path": str(gt_path),
+        "gt_path": rel(gt_path),
         "G": {
             "pass": g_pass,
             "agent_params": ag_g_p,
@@ -369,7 +371,7 @@ def check_train(path: Path, timeout: int = TRAIN_TIMEOUT_S) -> dict:
             "train_started": train_started,
             "elapsed_s": elapsed,
             "stdout_tail": p.stdout[-3000:],
-            "stderr_tail": p.stderr[-3000:],
+            "stderr_tail": scrub(p.stderr[-3000:]),
         }
     except subprocess.TimeoutExpired as e:
         elapsed = round(time.time() - t0, 1)
@@ -387,7 +389,7 @@ def check_train(path: Path, timeout: int = TRAIN_TIMEOUT_S) -> dict:
             "elapsed_s": elapsed,
             "timeout": True,
             "stdout_tail": stdout[-3000:],
-            "stderr_tail": stderr[-3000:],
+            "stderr_tail": scrub(stderr[-3000:]),
         }
 
 
@@ -399,7 +401,7 @@ def verify_one(
     match_n_conds: int = 4,
     match_design_shape: tuple[int, int] = (50, 100),
 ) -> dict:
-    out: dict = {"path": str(path), "name": path.name}
+    out: dict = {"path": rel(path), "name": path.name}
     out["syntax"] = check_syntax(path)
     if not out["syntax"]["ok"]:
         out["import"] = {"ok": False, "skipped": True}

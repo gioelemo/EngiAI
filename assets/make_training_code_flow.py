@@ -10,6 +10,7 @@ equal column gaps.
 from __future__ import annotations
 
 import itertools
+from pathlib import Path
 
 import matplotlib
 
@@ -444,7 +445,9 @@ ax.text(
     zorder=3,
 )
 
-OUT = "/Users/gioelemolinari/Desktop/engineer-assistant/assets/training_code_benchmark_flow"
+# Resolve from this file so the script runs from any checkout, not just the one
+# it was written in.
+OUT = str(Path(__file__).resolve().parent / "training_code_benchmark_flow")
 fig.savefig(OUT + ".png", dpi=300, bbox_inches="tight", facecolor="white")
 fig.savefig(OUT + ".pdf", bbox_inches="tight", facecolor="white")
 print("saved", OUT, "| cols:", {k: round(v, 2) for k, v in XC.items()})
