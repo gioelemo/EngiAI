@@ -8,10 +8,13 @@ repos:
     hooks:
       - id: check-symlinks
       - id: destroyed-symlinks
-      # Both of these rewrite files in place, which corrupts the archived
-      # artifacts in services/mmore/frozen-v1/. Everything under that directory
-      # is a verbatim record of a stack that produced published results and
-      # must stay byte-identical -- see its MANIFEST.txt.
+      # Both of these rewrite files in place, which corrupts archived
+      # artifacts. Two directories hold them: services/mmore/frozen-v1/, a
+      # verbatim record of a stack that produced published results (see its
+      # MANIFEST.txt), and paper_data/, the paper's reproducibility bundle --
+      # whose agent_scripts/ are verbatim model output, the object of study.
+      # Normalizing whitespace there would edit a result: 270 of its files
+      # change under these two hooks.
       #
       # The patches are the sharp edge: a unified diff encodes context lines
       # with a leading space, so an "empty" context line is a single space and
@@ -19,9 +22,9 @@ repos:
       # git's "-- " signature separator and the trailing newline. Together they
       # leave patches that no longer apply, silently.
       - id: trailing-whitespace
-        exclude: ^services/mmore/frozen-v1/
+        exclude: ^(services/mmore/frozen-v1|paper_data)/
       - id: end-of-file-fixer
-        exclude: ^services/mmore/frozen-v1/
+        exclude: ^(services/mmore/frozen-v1|paper_data)/
       - id: check-yaml
       - id: check-toml
       - id: check-ast
@@ -31,7 +34,10 @@ repos:
       - id: check-added-large-files
       - id: check-merge-conflict
       - id: check-executables-have-shebangs
+      # The bundle's .slurm files carry a shebang because sbatch needs one, but
+      # they are records of submitted jobs, not scripts to run from a checkout.
       - id: check-shebang-scripts-are-executable
+        exclude: ^paper_data/
       - id: detect-private-key
       - id: debug-statements
         exclude: ^benchmarks/spikes/

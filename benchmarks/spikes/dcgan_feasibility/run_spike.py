@@ -31,6 +31,7 @@ except ImportError:
 
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, SystemMessage
+from provenance import rel, scrub
 
 SPIKE_DIR = Path(__file__).resolve().parent
 
@@ -155,8 +156,8 @@ def main():
             entry = {
                 "seed": s,
                 "model": args.model,
-                "code_path": str(code_path),
-                "raw_path": str(raw_path),
+                "code_path": rel(code_path),
+                "raw_path": rel(raw_path),
                 "raw_chars": len(raw),
                 "code_chars": len(code),
                 "ok": True,
@@ -168,7 +169,7 @@ def main():
                 "model": args.model,
                 "ok": False,
                 "error": f"{type(e).__name__}: {e}",
-                "traceback": traceback.format_exc(),
+                "traceback": scrub(traceback.format_exc()),
             }
             print(f"[run_spike] seed={s}  FAILED  {entry['error']}", file=sys.stderr)
         manifest.append(entry)

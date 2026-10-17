@@ -1,0 +1,7 @@
+model,prompt_style,n,s_tc_mean,s_tc_mean_ci_lo,s_tc_mean_ci_hi,s_tc_median,s_tc_median_ci_lo,s_tc_median_ci_hi,s_tc_iqr
+gemini-3-flash,hpc-train-cgan,10,1.0,1.0,1.0,1.0,1.0,1.0,0.0
+gemini-3-flash,hpc-train-natural-cgan,10,1.0,1.0,1.0,1.0,1.0,1.0,0.0
+gemini-3-flash,hpc-train-natural-diff,10,0.97875,0.9362499999999999,1.0,1.0,1.0,1.0,0.0
+gpt-5-mini,hpc-train-cgan,10,0.9,0.8087499999999999,0.97875,1.0,0.7875,1.0,0.19687500000000002
+gpt-5-mini,hpc-train-natural-cgan,10,0.7725,0.5512499999999999,0.93625,0.89375,0.575,1.0,0.21250000000000002
+gpt-5-mini,hpc-train-natural-diff,10,0.83375,0.7062499999999999,0.93625,0.8062499999999999,0.7875,1.0,0.21250000000000002

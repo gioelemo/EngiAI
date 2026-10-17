@@ -1,0 +1,7 @@
+model,ladder,score,tiers,n_blocks,note,friedman_stat,friedman_p,page_L,page_p
+gemini-3-flash,difficulty,s_tc,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",10,,2.000000000000077,0.36787944117142823,121.5,0.4561462262802924
+gemini-3-flash,difficulty,config,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",10,degenerate (all equal),,,,
+gemini-3-flash,difficulty,eval_metrics,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",10,,2.000000000000077,0.36787944117142823,121.5,0.4561462262802924
+gpt-5-mini,difficulty,s_tc,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",10,,0.46666666666667805,0.7918895663367771,122.0,0.37071995424350945
+gpt-5-mini,difficulty,config,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",10,,2.000000000000077,0.36787944117142823,120.0,0.543853773719707
+gpt-5-mini,difficulty,eval_metrics,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",10,,0.2500000000000095,0.8824969025845912,121.5,0.4561462262802924

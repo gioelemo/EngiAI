@@ -1,0 +1,2 @@
+iog,cog,fog,mmd,dpp,viol,seed,problem_id,model_id,n_samples,sigma
+427329668.20673037,412572522.8580439,2.403381524739093,0.18221967971162106,7.181727706088508e-22,1.0,5,beams2d,diffusion_2d_cond,50,10.0
