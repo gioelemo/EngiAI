@@ -165,6 +165,10 @@ exclude = [
     # from it. Static content, not project code.
     "benchmarks/problems/training_code_beams2d/templates",
     "benchmarks/problems/training_code_photonics2d/templates",
+    # The programs the agents authored, published with the paper's
+    # reproducibility bundle. Verbatim model output, and the object of study --
+    # linting it would mean editing a result.
+    "paper_data/agent_scripts",
     # Agent skill vendored verbatim from the installed streamlit package,
     # including its example apps. Upstream's code, written to upstream's style,
     # so linting it here would only mean editing files we do not own and
@@ -361,6 +365,8 @@ exclude = [
   # explicit `mypy .` would otherwise analyze them. CI's bare `mypy`
   # already skips them via files=, but `make lint` (mypy .) needs this.
   "outputs",
+  # The same authored scripts, in the copy published with the paper.
+  "paper_data",
   "benchmarks/shared/metrics.py",
   "benchmarks/spikes",
   "benchmarks/problems/training_code_beams2d/templates",
