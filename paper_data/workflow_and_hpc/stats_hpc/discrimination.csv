@@ -1,0 +1,11 @@
+model,score,tiers,grand_mean,pooled_std,friedman_p_across_tiers,saturated
+gemini-3-flash,s_tc,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.9929166666666667,0.03879701448994928,0.36787944117142823,False
+gemini-3-flash,config,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",1.0,0.0,,True
+gemini-3-flash,eval_metrics,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.9666666666666667,0.18257418583505533,0.36787944117142823,False
+gemini-3-flash,tool_efficiency,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.8984656084656084,0.18268335572103891,0.05563799827784227,False
+gemini-3-flash,task_completion,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.9666666666666667,0.18257418583505533,0.36787944117142823,False
+gpt-5-mini,s_tc,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.8354166666666669,0.2378306077621334,0.7918895663367771,False
+gpt-5-mini,config,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.9666666666666667,0.18257418583505536,0.36787944117142823,False
+gpt-5-mini,eval_metrics,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.5333333333333333,0.5074162634049248,0.8824969025845912,False
+gpt-5-mini,tool_efficiency,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.6534920634920635,0.2669163249966987,0.03230825746249732,False
+gpt-5-mini,task_completion,"hpc-train-cgan,hpc-train-natural-cgan,hpc-train-natural-diff",0.5333333333333333,0.5074162634049248,0.41686201967850456,False

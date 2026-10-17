@@ -1,0 +1,8 @@
+family,group,contrast,n_pairs,wilcoxon_W,p,rank_biserial,note,q_bh,significant_q05
+model,gemini-3-flash vs gpt-5-mini,hpc-train-cgan,10,0.0,0.125,1.0,,0.2916666666666667,False
+model,gemini-3-flash vs gpt-5-mini,hpc-train-natural-cgan,10,0.0,0.0625,1.0,,0.21875,False
+model,gemini-3-flash vs gpt-5-mini,hpc-train-natural-diff,10,1.0,0.0625,0.9047619047619048,,0.21875,False
+tier,gemini-3-flash,hpc-train-cgan vs hpc-train-natural-cgan,10,,1.0,0.0,all seeds tied,1.0,False
+tier,gemini-3-flash,hpc-train-natural-cgan vs hpc-train-natural-diff,10,0.0,1.0,1.0,,1.0,False
+tier,gpt-5-mini,hpc-train-cgan vs hpc-train-natural-cgan,10,11.5,0.4375,0.3611111111111111,,0.765625,False
+tier,gpt-5-mini,hpc-train-natural-cgan vs hpc-train-natural-diff,10,7.0,0.5625,-0.3333333333333333,,0.7875,False

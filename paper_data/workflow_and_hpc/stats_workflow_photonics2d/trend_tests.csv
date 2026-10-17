@@ -1,0 +1,13 @@
+model,ladder,score,tiers,n_blocks,note,friedman_stat,friedman_p,page_L,page_p
+gemini-3-flash,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,6.310344827586201,0.04263105017791524,187.5,0.11895214231572213
+gemini-3-flash,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,14.000000000000018,0.0009118819655545079,190.5,0.04120234698151788
+gemini-3-flash,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,,14.000000000000018,0.0009118819655545079,190.5,0.04120234698151788
+gpt-5-mini,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,3.6785714285714324,0.15893090764986575,190.0,0.04120234698151788
+gpt-5-mini,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,17.99999999999999,0.00012340980408668013,193.5,0.01048566382324165
+gpt-5-mini,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,,17.99999999999999,0.00012340980408668013,193.5,0.01048566382324165
+qwen3-4b,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,18.53333333333333,9.452306618201732e-05,203.0,4.055833475243095e-06
+qwen3-4b,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,10.0,0.006737946999085468,187.5,0.11895214231572213
+qwen3-4b,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,,24.00000000000001,6.144212353328171e-06,198.0,0.00045485413404440815
+qwen3.5-4b,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,9.77358490566037,0.007545586525314161,189.5,0.060569840880141224
+qwen3.5-4b,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,16.000000000000014,0.0003354626279025092,192.0,0.01717659552714741
+qwen3.5-4b,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,,16.000000000000014,0.0003354626279025092,192.0,0.01717659552714741
