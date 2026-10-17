@@ -1,0 +1,42 @@
+{
+  "problem": "beams2d",
+  "dataset": "IDEALLab/beams_2d_50_100_v0",
+  "model": "openai:gpt-5-mini",
+  "sigma": 10.0,
+  "per_seed_metrics": [
+    {
+      "seed": 1,
+      "n_designs": 2,
+      "n_failed": 3,
+      "mmd": 0.6780497081012262,
+      "dpp_diversity": 0.8694898678332537,
+      "iog": 4329.926653080787,
+      "cog": 207035.32705628913,
+      "fog": 1465.138712372295,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 2
+      }
+    },
+    {
+      "seed": 2,
+      "n_designs": 2,
+      "n_failed": 3,
+      "mmd": 0.5472463726974064,
+      "dpp_diversity": 0.9988642382015269,
+      "iog": 3910.7474634410264,
+      "cog": 16215.804611820957,
+      "fog": 79.12051876438842,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 2
+      }
+    }
+  ]
+}

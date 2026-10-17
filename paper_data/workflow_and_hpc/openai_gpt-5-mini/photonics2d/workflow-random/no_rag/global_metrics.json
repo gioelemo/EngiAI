@@ -1,0 +1,59 @@
+{
+  "problem": "photonics2d",
+  "dataset": "IDEALLab/photonics_2d_120_120_v0",
+  "model": "openai:gpt-5-mini",
+  "sigma": 10.0,
+  "per_seed_metrics": [
+    {
+      "seed": 1,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.24593503749147538,
+      "dpp_diversity": 0.9740898518267899,
+      "iog": 0.003791822168024547,
+      "cog": 982.3317834693864,
+      "fog": 5.256642310719118,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    },
+    {
+      "seed": 2,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.2147245740678435,
+      "dpp_diversity": 0.9976973905726034,
+      "iog": -0.0501913842420907,
+      "cog": 955.2618299356263,
+      "fog": 4.226774098468249,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    },
+    {
+      "seed": 3,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.2082210221963643,
+      "dpp_diversity": 0.999734924208263,
+      "iog": -0.27934402315818047,
+      "cog": 938.1426006449652,
+      "fog": 3.152688526570063,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    }
+  ]
+}

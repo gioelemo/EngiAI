@@ -1,0 +1,59 @@
+{
+  "problem": "beams2d",
+  "dataset": "IDEALLab/beams_2d_50_100_v0",
+  "model": "ollama:qwen3.5:4b-q8_0",
+  "sigma": 10.0,
+  "per_seed_metrics": [
+    {
+      "seed": 1,
+      "n_designs": 3,
+      "n_failed": 2,
+      "mmd": 0.3312406026308172,
+      "dpp_diversity": 0.9993907369108667,
+      "iog": 945205313.5800511,
+      "cog": 945210358.3359181,
+      "fog": 34.71131761766714,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 3
+      }
+    },
+    {
+      "seed": 2,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.23804160557300108,
+      "dpp_diversity": 0.9909235221371493,
+      "iog": 1319156139.4532886,
+      "cog": 1319158817.829627,
+      "fog": -4.789203465382075,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    },
+    {
+      "seed": 3,
+      "n_designs": 3,
+      "n_failed": 2,
+      "mmd": 0.5648974859604217,
+      "dpp_diversity": 1.999725069957769e-06,
+      "iog": 1834860971.913023,
+      "cog": 1834859814.8385315,
+      "fog": -15.609643864990831,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 3
+      }
+    }
+  ]
+}

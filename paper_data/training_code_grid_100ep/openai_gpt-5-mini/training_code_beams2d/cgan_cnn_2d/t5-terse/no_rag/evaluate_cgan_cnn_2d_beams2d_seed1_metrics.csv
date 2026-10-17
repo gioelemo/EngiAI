@@ -1,0 +1,2 @@
+iog,cog,fog,mmd,dpp,viol,seed,problem_id,model_id,n_samples,sigma,eval_mode,output_std,conditioning_response,degenerate
+279.9995206841829,5727.028672639239,0.6716957949727222,1.0784906430171366,1.5005381161672582e-190,1.0,1,beams2d,cgan_cnn_2d,50,10.0,functional,0.0018011113314221209,0.0006584647965431214,True

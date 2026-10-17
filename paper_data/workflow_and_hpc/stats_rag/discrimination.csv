@@ -1,0 +1,4 @@
+model,score,tiers,grand_mean,pooled_std,friedman_p_across_tiers,saturated
+gemini-3-flash,s_tc,"rag,empty_rag,no_rag",0.39166666666666666,0.4429608173577949,1.4478335303304125e-05,False
+gpt-5-mini,s_tc,"rag,empty_rag,no_rag",0.38484848484848483,0.41466945580276054,2.107460365908355e-05,False
+qwen3-4b,s_tc,"rag,empty_rag,no_rag",0.2416666666666667,0.27915689392986776,1.4478335303304125e-05,False

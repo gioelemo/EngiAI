@@ -1,0 +1,59 @@
+{
+  "problem": "photonics2d",
+  "dataset": "IDEALLab/photonics_2d_120_120_v0",
+  "model": "google_genai:gemini-3-flash-preview",
+  "sigma": 10.0,
+  "per_seed_metrics": [
+    {
+      "seed": 1,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.24593503749147538,
+      "dpp_diversity": 0.9740898518267899,
+      "iog": 0.003791822168024547,
+      "cog": 982.3317834693864,
+      "fog": 5.256642310719118,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    },
+    {
+      "seed": 2,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.21608003861380318,
+      "dpp_diversity": 0.9970627793017542,
+      "iog": -0.0501913842420903,
+      "cog": 975.554109981674,
+      "fog": 4.793093369363787,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    },
+    {
+      "seed": 3,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.20867091620746145,
+      "dpp_diversity": 0.9997124418609259,
+      "iog": -0.2793440231581831,
+      "cog": 952.4221055817474,
+      "fog": 3.0119137413070916,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    }
+  ]
+}

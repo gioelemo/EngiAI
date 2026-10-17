@@ -1,0 +1,59 @@
+{
+  "problem": "photonics2d",
+  "dataset": "IDEALLab/photonics_2d_120_120_v0",
+  "model": "ollama:qwen3:4b-instruct-2507-q8_0",
+  "sigma": 10.0,
+  "per_seed_metrics": [
+    {
+      "seed": 1,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.245914620525919,
+      "dpp_diversity": 0.9740075849770358,
+      "iog": 0.00379182216802357,
+      "cog": 980.7959749469485,
+      "fog": 5.234888728640305,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    },
+    {
+      "seed": 2,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.2161889324924491,
+      "dpp_diversity": 0.997097946403717,
+      "iog": -0.0501913842420907,
+      "cog": 993.7191004796059,
+      "fog": 4.995203100019504,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    },
+    {
+      "seed": 3,
+      "n_designs": 5,
+      "n_failed": 0,
+      "mmd": 0.2074399140423213,
+      "dpp_diversity": 0.9998171644690431,
+      "iog": -0.27934402315818013,
+      "cog": 907.3001721257209,
+      "fog": 2.9950697453637996,
+      "rvc": 0.0,
+      "rvc_details": {
+        "violations": [],
+        "violation_summary": {},
+        "n_violations": 0,
+        "n_total": 5
+      }
+    }
+  ]
+}
