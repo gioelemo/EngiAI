@@ -2,8 +2,8 @@
   {
     "seed": 1,
     "model": "openai:gpt-5-mini",
-    "code_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed1_20260526T093020Z.py",
-    "raw_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed1_20260526T093020Z.raw.txt",
+    "code_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed1_20260526T093020Z.py",
+    "raw_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed1_20260526T093020Z.raw.txt",
     "raw_chars": 16502,
     "code_chars": 16488,
     "ok": true
@@ -11,8 +11,8 @@
   {
     "seed": 2,
     "model": "openai:gpt-5-mini",
-    "code_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed2_20260526T093139Z.py",
-    "raw_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed2_20260526T093139Z.raw.txt",
+    "code_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed2_20260526T093139Z.py",
+    "raw_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed2_20260526T093139Z.raw.txt",
     "raw_chars": 16889,
     "code_chars": 16875,
     "ok": true
@@ -20,8 +20,8 @@
   {
     "seed": 3,
     "model": "openai:gpt-5-mini",
-    "code_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed3_20260526T093252Z.py",
-    "raw_path": "/Users/gioelemolinari/Desktop/engineer-assistant/benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed3_20260526T093252Z.raw.txt",
+    "code_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed3_20260526T093252Z.py",
+    "raw_path": "benchmarks/spikes/dcgan_feasibility/agent_outputs/cgan_match/cgan_attempt_seed3_20260526T093252Z.raw.txt",
     "raw_chars": 15525,
     "code_chars": 15511,
     "ok": true
