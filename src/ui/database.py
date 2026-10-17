@@ -3,6 +3,7 @@
 import logging
 import os
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from sqlalchemy import (
     DateTime,
     Index,
     Integer,
+    Row,
     String,
     Text,
     create_engine,
@@ -492,13 +494,19 @@ class DatabaseManager:
         corrected: dict[str, tuple[int, int]] = {}
 
         with self.get_session() as session:
-            actual_counts: dict[str, int] = {
-                str(conversation_id): int(count)
-                for conversation_id, count in session.query(
-                    Message.conversation_id, func.count(Message.id)
-                )
+            # Bound to a typed local first. `query()` mixing a column with
+            # `func.count()` yields rows typed `Row[Never, int]`, and mypy
+            # cannot solve that `Never` into a name, so unpacking it straight
+            # into a comprehension asks for an annotation there is nowhere to
+            # put. Naming the rows gives the annotation a home.
+            counted_rows: Sequence[Row[Any, int]] = (
+                session.query(Message.conversation_id, func.count(Message.id))
                 .group_by(Message.conversation_id)
                 .all()
+            )
+            actual_counts: dict[str, int] = {
+                str(conversation_id): int(count)
+                for conversation_id, count in counted_rows
             }
 
             for conv in session.query(Conversation).all():
