@@ -243,3 +243,10 @@ papers/2505.02438v1.pdf
 papers/letto/
 
 .env.bak
+
+# macOS/iCloud conflict duplicates ("foo 2.py"). These appeared inside
+# paper_data/ twice while it was being assembled -- byte-identical copies of
+# their base file, 369 then 198 of them, and the first batch reached a commit.
+# Guarded by tests/test_scripts/test_no_sync_conflict_files.py.
+* 2.*
+* 3.*
