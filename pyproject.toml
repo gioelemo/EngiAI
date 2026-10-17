@@ -338,6 +338,10 @@ exclude = [
   "build",
   "docs",
   "benchmarks/shared/metrics.py",
+  # The agent-authored programs published with the paper. Verbatim model
+  # output, and the object of study -- type-checking them would mean editing
+  # a result. (ruff and mypy exclude these too, each in its own list.)
+  "paper_data",
   # Spike harnesses contain template files with `<fill here>` placeholders
   # and LLM-produced training scripts. Out of scope for static checking.
   "benchmarks/spikes",
