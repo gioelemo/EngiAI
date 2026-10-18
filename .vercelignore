@@ -1,0 +1,12 @@
+# Vercel only needs what the docs build imports. `conf.py` puts the repository
+# root and `services/` on sys.path, so `src/`, `config.py`, `benchmarks/` and
+# `services/` must all stay -- autodoc imports them. Everything below is dead
+# weight in the build context.
+paper_data/
+macos-app/
+tests/
+data/
+papers/
+artifacts/
+docs/build/
+.github/

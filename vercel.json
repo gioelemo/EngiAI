@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "pip3 install -r docs/requirements.txt",
+  "buildCommand": "python3 docs/generate_api_docs.py && python3 -m sphinx -b dirhtml -W docs/source docs/build/dirhtml",
+  "outputDirectory": "docs/build/dirhtml",
+  "trailingSlash": true
+}
