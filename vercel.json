@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "python3 -m venv .venv && .venv/bin/python -m pip install --upgrade pip -q && .venv/bin/python -m pip install -r docs/requirements.txt",
-  "buildCommand": ".venv/bin/python docs/generate_api_docs.py && .venv/bin/python -m sphinx -b dirhtml -W docs/source docs/build/dirhtml",
+  "installCommand": "true",
+  "buildCommand": "bash docs/build-vercel.sh",
   "outputDirectory": "docs/build/dirhtml",
   "trailingSlash": true
 }
