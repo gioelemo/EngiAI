@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate the documentation diagrams as Excalidraw scenes.
 
 Each diagram is declared as data below and emitted as a ``.excalidraw`` file,
