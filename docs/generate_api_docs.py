@@ -4,6 +4,18 @@
 from pathlib import Path
 
 
+def _write(path, content: str) -> None:
+    """Write *content* with exactly one trailing newline.
+
+    One of the templates below ends with a blank line, and pre-commit's
+    `end-of-file-fixer` strips it -- so the generator and the committed files
+    disagreed by a newline and `make docs` dirtied three tracked `.rst` files
+    every single run. A docs CI job that checks for a clean tree would fail on
+    it, and the diffs are noise in every docs PR.
+    """
+    path.write_text(content.rstrip("\n") + "\n")
+
+
 def generate_module_doc(module_path: str, title: str, output_file: Path) -> None:
     """Generate RST file for a Python module.
 
@@ -22,7 +34,7 @@ def generate_module_doc(module_path: str, title: str, output_file: Path) -> None
    :inherited-members:
 """
 
-    output_file.write_text(content)
+    _write(output_file, content)
     print(f"Generated: {output_file}")
 
 
@@ -82,7 +94,7 @@ This section contains auto-generated API documentation from the source code.
    utils
 """
 
-    (api_dir / "index.rst").write_text(index_content)
+    _write(api_dir / "index.rst", index_content)
     print(f"Generated: {api_dir / 'index.rst'}")
 
     # Generate individual module documentation
@@ -109,7 +121,7 @@ Auto-generated API documentation for {category.lower()}.
 """
 
         output_file = api_dir / filename
-        output_file.write_text(content)
+        _write(output_file, content)
         print(f"Generated: {output_file}")
 
     print("\n✓ API documentation generated successfully!")

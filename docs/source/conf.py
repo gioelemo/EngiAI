@@ -62,6 +62,66 @@ autodoc_default_options = {
 autodoc_typehints = "description"
 autodoc_typehints_description_target = "documented"
 
+# Every module under api/ is pulled in with `automodule`, so autodoc imports the
+# real package -- and through `src.tools` that reaches torch, engibench and
+# engiopt. Building the docs would then mean installing the whole ML stack.
+#
+# Worse, it fails *quietly*. Sphinx treats an autodoc import error as a warning,
+# so a build without those packages exits 0 and publishes an API reference with
+# the pages present and empty: measured at 11% of its real size for `tools`,
+# with zero Python objects rendered. `-W` in the Makefile is the other half of
+# this fix -- it turns that warning into the build failure it should be.
+#
+# Mocking the third-party imports instead lets autodoc read our own modules
+# without importing anything heavy. The list is the set of non-stdlib,
+# Five packages are deliberately NOT mocked and installed for real instead,
+# because they appear in annotations that are evaluated at import time --
+# `RunnableConfig | None`, `BaseModel | BaseModel` -- and `X | Y` raises
+# TypeError when either side is a mock: langchain-core, pydantic, numpy,
+# typing-extensions, requests. All are small and pure Python (see the `docs`
+# extra in pyproject.toml).
+#
+# Deferring those annotations with `from __future__ import annotations` is NOT
+# an alternative. It silences the import error but makes langgraph's `add_node`
+# see `config`'s annotation as a string and stop recognising the parameter --
+# 74 UserWarnings and a change in runtime behaviour, for a docs-only benefit.
+#
+# non-local top-level imports reached *transitively* from the modules under
+# api/ -- following local modules too, since `config` is what drags in dotenv
+# and `src.ui.database` is what drags in sqlalchemy. A direct-imports-only list
+# misses ten of these. It needs extending when a documented module starts
+# importing something new; `-W` is what makes that omission a build failure
+# rather than a silently empty page.
+autodoc_mock_imports = [
+    "arxiv",
+    "bs4",
+    "cryptography",
+    "datasets",
+    "ddgs",
+    "diffusers",
+    "dotenv",
+    "engibench",
+    "engiopt",
+    "fabric",
+    "gymnasium",
+    "langchain",
+    "langchain_tavily",
+    "langgraph",
+    "matplotlib",
+    "mcp",
+    "nest_asyncio",
+    "pandas",
+    "PIL",
+    "scipy",
+    "sqlalchemy",
+    "torch",
+    "trimesh",
+    "tyro",
+    "wandb",
+    "weave",
+    "xeltofab",
+]
+
 # MyST Parser configuration
 myst_enable_extensions = [
     "dollarmath",

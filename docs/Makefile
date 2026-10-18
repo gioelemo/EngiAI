@@ -2,7 +2,11 @@
 
 # You can set these variables from the command line, and also
 # from the environment for the first two.
-SPHINXOPTS    ?=
+# -W: an autodoc import failure is only a warning, and a docs build that cannot
+# import the package still exits 0 while publishing empty API pages. Promote it
+# to an error so a stale `autodoc_mock_imports` list fails here instead of
+# shipping. The full build is warning-free, so this adds no friction.
+SPHINXOPTS    ?= -W
 SPHINXBUILD   ?= sphinx-build
 SOURCEDIR     = source
 BUILDDIR      = build
