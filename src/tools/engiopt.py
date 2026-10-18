@@ -1474,8 +1474,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
         algorithm: Model architecture type (default: "cgan_cnn_2d")
         conditions: List of condition dictionaries for conditional models. Each dict should have:
             For beams2d: volfrac, rmin, forcedist, overhang_constraint (bool)
-            For photonics2d: lambda1, lambda2, blur_radius, num_elems_x,
-                num_elems_y, num_optimization_steps
+            For photonics2d: lambda1, lambda2, blur_radius, num_elems_x, num_elems_y, num_optimization_steps
             IMPORTANT: Must be a list[dict[str, float | bool]], NOT a Conditions object.
             Do NOT pass problem.conditions directly - convert to list of dicts first.
             If None, will use default conditions. Length should match n_samples.

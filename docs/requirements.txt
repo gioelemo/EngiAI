@@ -1,0 +1,26 @@
+# Lean dependency set for building the documentation.
+#
+# `pip install -e ".[docs]"` also works, but it installs the project, and so its
+# dependencies: 2.3 GB including torch, engibench and streamlit. This file is
+# 174 MB. The difference is possible because `conf.py` puts the repository root
+# on `sys.path`, so autodoc can read the package without it being installed,
+# and because `autodoc_mock_imports` stands in for the heavy third-party stack.
+#
+# Use this for CI and for any hosted docs build:
+#
+#   pip install -r docs/requirements.txt
+#   python docs/generate_api_docs.py
+#   python -m sphinx -b dirhtml -W docs/source docs/build/dirhtml
+#
+# The four packages below the Sphinx block are NOT mockable -- they appear in
+# annotations evaluated at import time, where `X | Y` raises TypeError if
+# either side is a mock. See the note on `autodoc_mock_imports` in conf.py.
+myst-parser>=2.0.0
+sphinx>=7.0.0
+sphinx-book-theme>=1.0.0
+
+langchain-core
+numpy>=2
+pydantic>=2
+requests
+typing-extensions

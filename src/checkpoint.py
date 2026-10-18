@@ -6,6 +6,13 @@ This module provides a singleton checkpointer instance that's shared across all 
 - Uses MemorySaver for SQLite or as fallback (persistent within single session)
 """
 
+# Deferred annotations keep `_checkpointer`'s type from being evaluated at
+# import time. PEP 526 evaluates module-level annotations eagerly, so
+# `MemorySaver | Any | None` builds a real union on import -- which fails with
+# "unsupported operand type(s) for |" when the docs build has langgraph in
+# `autodoc_mock_imports`, taking all ten agent modules down with it.
+from __future__ import annotations
+
 import logging
 from typing import Any
 
