@@ -23,32 +23,7 @@ The import script (`scripts/import_local_papers.py`) provides automatic importin
 
 ## Workflow
 
-```
-┌─────────────────┐
-│ Local PDFs      │
-│ (Your Computer  │
-│  or Network     │
-│  Share)         │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐      ┌──────────────────┐
-│ import_local_   │─────>│ MMORE Service    │
-│ papers.py       │      │ (localhost:8000) │
-│ (Upload Script) │      │                  │
-└─────────────────┘      └────────┬─────────┘
-         │                        │
-         │                        ▼
-         │               ┌─────────────────┐
-         │               │ Document Store  │
-         │               │ (Searchable)    │
-         │               └─────────────────┘
-         ▼
-┌─────────────────┐
-│ JSON state file │
-│ (Track State)   │
-└─────────────────┘
-```
+![Paper import flow](../../assets/diagrams/paper_import.svg)
 
 ## Installation
 

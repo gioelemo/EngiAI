@@ -259,26 +259,7 @@ Status of my MK4 printer
 
 The MCP server acts as a bridge between the EngiAI and Prusa Connect:
 
-```
-┌──────────────────┐
-│  Engineer        │
-│  Assistant       │
-│  (Prusa Agent)   │
-└────────┬─────────┘
-         │ HTTP requests
-         ▼
-┌──────────────────┐
-│  Prusa MCP       │
-│  Server          │
-│  (HTTP/SSE)      │
-└────────┬─────────┘
-         │ REST API
-         ▼
-┌──────────────────┐
-│  Prusa Connect   │
-│  (Cloud/Local)   │
-└──────────────────┘
-```
+![Prusa MCP bridge](../../../assets/diagrams/prusa_bridge.svg)
 
 ### Running MCP Server Standalone
 

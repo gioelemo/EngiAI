@@ -96,15 +96,7 @@ security](prusa-transport-security) for why that name is shared.
 
 ## How it fits together
 
-```
-Excalidraw component  <--elements/scene_version--  Streamlit UI
-                                                        |
-                                              pull / push (MCP over SSE)
-                                                        v
-ExcalidrawAgent  --draw_elements, get_canvas-->  Canvas MCP server
-                                                        |
-                                                   scene per canvas_id
-```
+![How the whiteboard fits together](../../../assets/diagrams/canvas_flow.svg)
 
 `canvas_id` is the conversation's `thread_id`, injected by the supervisor rather
 than chosen by the model — so the assistant cannot draw into another
