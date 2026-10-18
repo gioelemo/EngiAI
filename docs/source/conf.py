@@ -5,6 +5,7 @@
 
 # -- Path setup --------------------------------------------------------------
 
+import os
 import sys
 from pathlib import Path
 
@@ -137,7 +138,18 @@ myst_heading_anchors = 3
 
 html_theme = "sphinx_book_theme"
 html_title = "EngiAI Documentation"
-html_baseurl = ""
+# Canonical URLs need an absolute base, and a hosted build only learns its own
+# domain from the environment. Vercel sets VERCEL_PROJECT_PRODUCTION_URL (a bare
+# hostname) on every build including previews, so a preview advertises the
+# production URL as canonical instead of its own throwaway hostname -- which is
+# what you want, or search engines index the previews. DOCS_BASE_URL overrides
+# it for any other host; empty means no canonical tags, as before.
+_docs_base_url = os.environ.get("DOCS_BASE_URL") or os.environ.get(
+    "VERCEL_PROJECT_PRODUCTION_URL", ""
+)
+if _docs_base_url and not _docs_base_url.startswith(("http://", "https://")):
+    _docs_base_url = f"https://{_docs_base_url}"
+html_baseurl = f"{_docs_base_url.rstrip('/')}/" if _docs_base_url else ""
 html_copy_source = False
 html_logo = "_static/logo.png"
 html_favicon = "_static/logo_notext.png"

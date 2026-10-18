@@ -227,9 +227,14 @@ benchmarks/problems/*/data/raw/
 benchmarks/problems/*/data/generated/
 
 *.zip
-# Generated diagram assets (re-created by scripts/generate_*_diagram.py)
+# Generated diagram assets (re-created by scripts/generate_*_diagram.py).
+# architecture_simplified.png is the exception and IS tracked: the docs embed it
+# (docs/source/architecture.md), so a fresh clone that does not have it builds a
+# page with a broken image -- and under `-W` the docs build fails outright.
+# Regenerating it instead would mean matplotlib *and* pandas in the docs build,
+# because scripts/generate_architecture_diagram.py imports the benchmark
+# plotting utils. 120 KB in git is the cheaper side of that trade.
 assets/architecture_simplified.pdf
-assets/architecture_simplified.png
 assets/deployment_simplified.pdf
 assets/deployment_simplified.png
 assets/deployment_full.pdf
