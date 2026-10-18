@@ -10,7 +10,7 @@
 #
 #   pip install -r docs/requirements.txt
 #   python docs/generate_api_docs.py
-#   python -m sphinx -b dirhtml -W docs/source docs/build/dirhtml
+#   python -m sphinx -b dirhtml -W -d docs/build/doctrees docs/source docs/build/dirhtml
 #
 # On a host whose Python is externally managed (PEP 668), install into a
 # virtualenv first -- Vercel's build image ships a uv-managed Python and refuses

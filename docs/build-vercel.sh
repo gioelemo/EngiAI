@@ -17,6 +17,16 @@
 # failed install reports itself rather than surfacing as a confusing traceback.
 set -euo pipefail
 
+# Sphinx calls `locale.setlocale(locale.LC_ALL, "")` on startup, which resolves
+# LANG/LC_ALL from the environment and raises `locale.Error: unsupported locale
+# setting` if the image does not carry that locale's data. Vercel's build
+# container sets one its uv-managed Python cannot provide. C.UTF-8 is part of
+# glibc and needs no locale generation, so pin it rather than inherit.
+# Output is unaffected: Sphinx reads and writes UTF-8 explicitly, and this was
+# checked by diffing a full build against one built under the host locale.
+export LC_ALL=C.UTF-8
+export LANG=C.UTF-8
+
 VENV=".venv"
 REQS="docs/requirements.txt"
 
@@ -44,4 +54,8 @@ fi
 echo "--> sphinx: $("$PY" -c 'import sphinx; print(sphinx.__version__)')"
 
 "$PY" docs/generate_api_docs.py
-"$PY" -m sphinx -b dirhtml -W docs/source docs/build/dirhtml
+# -d keeps the doctree cache out of the published directory. Without it Sphinx
+# writes it to docs/build/dirhtml/.doctrees, which is 5.4 MB of pickles -- a
+# third of the deploy -- served publicly at /.doctrees/. `make docs` avoids this
+# already because `sphinx-build -M` separates the two by default.
+"$PY" -m sphinx -b dirhtml -W -d docs/build/doctrees docs/source docs/build/dirhtml
