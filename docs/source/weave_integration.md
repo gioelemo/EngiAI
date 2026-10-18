@@ -152,7 +152,7 @@ as a Weave scorer — they are computed offline by
 - **RVC (Ratio of Violated Constraints)**: Fraction of designs violating constraints (lower is better)
 - **Optimality Gap (IOG/COG/FOG)**: Distance from optimal solutions
 
-See [benchmarks/README.md](https://github.com/gioelemo/EngiAI/blob/main/benchmarks/README.md#metrics) for detailed metric definitions.
+See [benchmarks/README.md](https://github.com/gioelemo/EngiAI/blob/main/benchmarks/README.md#evaluation-metrics) for detailed metric definitions.
 
 ## Advanced Usage
 
