@@ -12,6 +12,16 @@
 #   python docs/generate_api_docs.py
 #   python -m sphinx -b dirhtml -W docs/source docs/build/dirhtml
 #
+# On a host whose Python is externally managed (PEP 668), install into a
+# virtualenv first -- Vercel's build image ships a uv-managed Python and refuses
+# a plain `pip install` with "error: externally-managed-environment":
+#
+#   python3 -m venv .venv && .venv/bin/python -m pip install -r docs/requirements.txt
+#
+# That is what `vercel.json` does, which is also why its build command runs
+# `.venv/bin/python` rather than `python3`. `--break-system-packages` would work
+# too, at the cost of writing into the image's own interpreter.
+#
 # The four packages below the Sphinx block are NOT mockable -- they appear in
 # annotations evaluated at import time, where `X | Y` raises TypeError if
 # either side is a mock. See the note on `autodoc_mock_imports` in conf.py.
