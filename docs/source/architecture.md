@@ -243,19 +243,19 @@ Tools are reusable functions that agents use to complete tasks.
 ### Docker Deployment
 ```
 ┌──────────────────────────────────────┐
-│          Docker Host                  │
+│          Docker Host                 │
 │  ┌────────────────────────────────┐  │
 │  │  Chatbot Container             │  │
 │  │  - Streamlit UI                │  │
 │  │  - All Agents                  │  │
 │  │  - Tools                       │  │
 │  └────────────┬───────────────────┘  │
-│               │                       │
+│               │                      │
 │  ┌────────────┴───────────────────┐  │
 │  │  PostgreSQL Container          │  │
 │  │  - Chat history                │  │
 │  └────────────────────────────────┘  │
-│               │                       │
+│               │                      │
 │  ┌────────────┴───────────────────┐  │
 │  │  Prusa MCP Server (optional)   │  │
 │  │  - HTTP/SSE wrapper            │  │
@@ -267,12 +267,12 @@ Tools are reusable functions that agents use to complete tasks.
 ### Docker + Host Service
 ```
 ┌──────────────────────────────────────┐
-│          Docker Host                  │
+│          Docker Host                 │
 │  ┌────────────────────────────────┐  │
 │  │  Chatbot Container             │  │
 │  └────────────┬───────────────────┘  │
-│               │ HTTP requests         │
-│               ▼                       │
+│               │ HTTP requests        │
+│               ▼                      │
 │  ┌────────────────────────────────┐  │
 │  │  Host Service (localhost:9999) │  │
 │  │  - Opens GUI apps              │  │

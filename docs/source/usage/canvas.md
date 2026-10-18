@@ -97,13 +97,24 @@ security](prusa-transport-security) for why that name is shared.
 ## How it fits together
 
 ```
-Excalidraw component  <--elements/scene_version--  Streamlit UI
-                                                        |
-                                              pull / push (MCP over SSE)
-                                                        v
-ExcalidrawAgent  --draw_elements, get_canvas-->  Canvas MCP server
-                                                        |
-                                                   scene per canvas_id
+┌──────────────────────────┐
+│   Excalidraw component   │
+│     (in the browser)     │
+└────────────▲─────────────┘
+             │ elements / scene_version
+┌────────────┴─────────────┐
+│       Streamlit UI       │
+└────────────┬─────────────┘
+             │ pull / push (MCP over SSE)
+             ▼
+┌──────────────────────────┐
+│    Canvas MCP server     │
+│  one scene per canvas_id │
+└────────────▲─────────────┘
+             │ draw_elements, get_canvas
+┌────────────┴─────────────┐
+│     ExcalidrawAgent      │
+└──────────────────────────┘
 ```
 
 `canvas_id` is the conversation's `thread_id`, injected by the supervisor rather
