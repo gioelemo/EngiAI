@@ -59,6 +59,7 @@ Quick Links
    :maxdepth: 2
    :caption: Advanced Topics
 
+   benchmarks
    paper_import_guide
    rag_index
    rag_frozen_v1
