@@ -435,7 +435,7 @@ crontab -e
 
 For issues and support:
 - GitHub Issues: https://github.com/gioelemo/EngiAI/issues
-- Documentation: https://gioelemo.github.io/EngiAI/
+- Documentation: https://engiai.gioelemolinari.ch
 
 ## Version
 

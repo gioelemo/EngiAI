@@ -168,7 +168,7 @@ Project Links
 =============
 
 * **GitHub**: https://github.com/gioelemo/EngiAI
-* **Documentation**: https://gioelemo.github.io/EngiAI/
+* **Documentation**: https://engiai.gioelemolinari.ch
 * **License**: GPL-3.0
 
 Indices and tables

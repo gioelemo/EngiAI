@@ -261,6 +261,18 @@ make test-cov
 pytest -v
 ```
 
+Three workflows gate a pull request, and between them they run everything:
+
+| Workflow | Runs |
+|---|---|
+| `test.yml` | `pytest -m "not slow"` |
+| `slow-tests.yml` | the `slow` tests, minus two that take 565s of their 587s |
+| `e2e.yml` | the Playwright suite |
+
+The two expensive tests and `test_baseline_reproduction.py` are the exceptions:
+the first two move to a weekly schedule, and the third needs MPS and a live
+W&B session, so it stays a manual pre-release check.
+
 ### Markers
 
 Four markers are registered, in `[tool.pytest.ini_options] markers` in
@@ -270,7 +282,7 @@ Four markers are registered, in `[tool.pytest.ini_options] markers` in
 |---|---|
 | `unit` | Fast, isolated. Applied by hand; never auto-applied. |
 | `integration` | Spans multiple components |
-| `slow` | Excluded by `make test-fast` and by CI's PR run |
+| `slow` | Excluded by `make test-fast`; still runs on a PR, in `slow-tests.yml` |
 | `e2e` | Full-browser Playwright tests; needs a running Streamlit server |
 
 `tests/conftest.py` also applies some of these automatically, by **substring
@@ -283,9 +295,11 @@ match on the test's node id** — which is worth knowing before you name a file:
 ```{warning}
 The match is against the whole node id, path included. The second rule is the
 one to watch: a test named `test_performance_of_x` is silently marked `slow`,
-which drops it out of `make test-fast` **and** out of CI's PR run — a much
-quieter failure than being mislabelled `integration`. No test currently trips
-it, so the rule is dormant rather than gone.
+which drops it out of `make test-fast` and out of the `linux-test` job — a much
+quieter failure than being mislabelled `integration`. It would still run on a
+PR, in `slow-tests.yml`'s `quick` job, so the test is not lost; it just stops
+running where you expect it. No test currently trips the rule, so it is dormant
+rather than gone.
 
 Note also that the directory `tests/integration/` contributes none of the
 `integration`-marked tests; those marks come from the substring rule matching

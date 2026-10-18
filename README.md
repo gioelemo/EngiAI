@@ -49,7 +49,7 @@ Details and examples: [docs/source/usage/agents.md](docs/source/usage/agents.md)
 
 ## Documentation
 
-Full documentation lives in [`docs/`](docs/source/). A hosted documentation site is planned (in the style of <https://engibench.ethz.ch>).
+Full documentation is hosted at <https://engiai.gioelemolinari.ch>, and its sources live in [`docs/`](docs/source/).
 
 | Topic | Link |
 | --- | --- |
