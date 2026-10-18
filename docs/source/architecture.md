@@ -230,56 +230,13 @@ Tools are reusable functions that agents use to complete tasks.
 ## Deployment Architectures
 
 ### Local Development
-```
-┌─────────────┐
-│  Developer  │
-│   Machine   │
-│             │
-│  Conda Env  │
-│  Streamlit  │
-└─────────────┘
-```
+![Local development layout](../../assets/diagrams/local_dev.svg)
 
 ### Docker Deployment
-```
-┌──────────────────────────────────────┐
-│          Docker Host                  │
-│  ┌────────────────────────────────┐  │
-│  │  Chatbot Container             │  │
-│  │  - Streamlit UI                │  │
-│  │  - All Agents                  │  │
-│  │  - Tools                       │  │
-│  └────────────┬───────────────────┘  │
-│               │                       │
-│  ┌────────────┴───────────────────┐  │
-│  │  PostgreSQL Container          │  │
-│  │  - Chat history                │  │
-│  └────────────────────────────────┘  │
-│               │                       │
-│  ┌────────────┴───────────────────┐  │
-│  │  Prusa MCP Server (optional)   │  │
-│  │  - HTTP/SSE wrapper            │  │
-│  │  - Prusa Connect integration   │  │
-│  └────────────────────────────────┘  │
-└──────────────────────────────────────┘
-```
+![Docker deployment layout](../../assets/diagrams/docker_deployment.svg)
 
 ### Docker + Host Service
-```
-┌──────────────────────────────────────┐
-│          Docker Host                  │
-│  ┌────────────────────────────────┐  │
-│  │  Chatbot Container             │  │
-│  └────────────┬───────────────────┘  │
-│               │ HTTP requests         │
-│               ▼                       │
-│  ┌────────────────────────────────┐  │
-│  │  Host Service (localhost:9999) │  │
-│  │  - Opens GUI apps              │  │
-│  │  - PrusaSlicer, VS Code, etc.  │  │
-│  └────────────────────────────────┘  │
-└──────────────────────────────────────┘
-```
+![Docker with the host service](../../assets/diagrams/docker_host_service.svg)
 
 ## Configuration
 

@@ -269,6 +269,10 @@ max-args = 5
 "scripts/**/*" = ["T20", "N999", "PLC0415"]
 # Prompt generation uses keyword-only args with sensible defaults, 6 params is reasonable
 "benchmarks/shared/prompt_generation.py" = ["PLR0913"]
+# Drawing primitives: a rectangle genuinely needs id, x, y, w, h, label and
+# fill, and bundling them into an object would only move the argument count
+# into the call sites, which are the part meant to stay readable.
+"scripts/generate_excalidraw_diagrams.py" = ["PLR0913"]
 # Plot scripts use sys.path guard before benchmarks.* imports for standalone execution
 "benchmarks/evaluations/plots/*.py" = ["E402"]
 # Stats scripts use the same sys.path guard before benchmarks.* imports
