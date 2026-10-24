@@ -1747,8 +1747,9 @@ def main() -> None:
     st.markdown(
         """
         <style>
-        /* Set sidebar width for chat management - only when expanded */
-        [data-testid="stSidebar"][aria-expanded="true"] {
+        /* Lock sidebar width for chat management - only when expanded.
+           Streamlit opens it at 300px too, but lets it be dragged 200-600px. */
+        [data-testid="stSidebar"][data-collapsed="false"] {
             min-width: 300px;
             max-width: 300px;
         }

@@ -61,6 +61,21 @@ class TestStreamlitUI:
         sidebar = live_page.locator("[data-testid='stSidebar']")
         expect(sidebar.get_by_text("+ New Chat")).to_be_visible()
 
+    def test_sidebar_width_locked_when_expanded(self, live_page: Page) -> None:
+        """The app's CSS must lock the expanded sidebar at 300px.
+
+        Streamlit's sidebar already opens at 300px but can be dragged anywhere
+        from 200 to 600; the app's rule sets min and max to 300 so it cannot.
+        Asserting the width would therefore pass with the rule gone. The rule
+        keys off a Streamlit DOM attribute, so it breaks silently when Streamlit
+        moves one: 1.66 replaced the sidebar's `aria-expanded` with
+        `data-collapsed`. The attribute check names that cause if it recurs.
+        """
+        sidebar = live_page.locator("[data-testid='stSidebar']")
+        expect(sidebar).to_have_attribute("data-collapsed", "false")
+        expect(sidebar).to_have_css("min-width", "300px")
+        expect(sidebar).to_have_css("max-width", "300px")
+
     # ── chat page ──────────────────────────────────────────────────────────────
 
     def test_navigate_to_chat_shows_input(self, live_page: Page) -> None:
