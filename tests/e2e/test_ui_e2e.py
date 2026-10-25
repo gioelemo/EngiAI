@@ -76,6 +76,29 @@ class TestStreamlitUI:
         expect(sidebar).to_have_css("min-width", "300px")
         expect(sidebar).to_have_css("max-width", "300px")
 
+    # ── home page ──────────────────────────────────────────────────────────────
+
+    def test_home_example_click_sends_it_in_the_chat(self, live_page: Page) -> None:
+        """Clicking an example must land on the chat page with the prompt sent.
+
+        The home page only queues the prompt and raises the page-switch flag
+        (AppTest covers that); the switch and the send happen in the entry script
+        and the chat page, which only a full app run exercises.
+        """
+        prompt = "What are the most common SLURM commands?"
+        live_page.get_by_role("tab", name="HPC").click()
+        live_page.get_by_role("button", name=re.compile(re.escape(prompt))).click()
+        wait_for_app_idle(live_page)
+
+        expect(
+            live_page.get_by_placeholder(re.compile("ask me anything", re.IGNORECASE))
+        ).to_be_visible(timeout=10_000)
+        # The agent's reply may error with placeholder keys; the user's message
+        # appearing is what proves the prompt was sent.
+        expect(
+            live_page.locator("[data-testid='stChatMessage']").filter(has_text=prompt)
+        ).to_be_visible(timeout=10_000)
+
     # ── chat page ──────────────────────────────────────────────────────────────
 
     def test_navigate_to_chat_shows_input(self, live_page: Page) -> None:

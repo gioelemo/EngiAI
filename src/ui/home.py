@@ -10,22 +10,88 @@ project_root = Path(__file__).parent.parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
+from src.ui.chat_management import create_new_chat  # noqa: E402
+
+# (icon, name, blurb) for every agent the supervisor can route to.
+_AGENTS = [
+    (
+        ":material/precision_manufacturing:",
+        "Engineering",
+        "Structural optimization, topology design, STL generation, WandB models",
+    ),
+    (
+        ":material/menu_book:",
+        "RAG",
+        "Document Q&A with MMORE multimodal RAG, HPC documentation",
+    ),
+    (":material/travel_explore:", "Search", "Web research and information gathering"),
+    (":material/article:", "ArXiv", "Scientific paper search, download, and analysis"),
+    (":material/print:", "Prusa", "3D printer management via Prusa Connect"),
+    (":material/dns:", "HPC", "SLURM job submission and cluster monitoring"),
+    (":material/terminal:", "CLI", "Execute commands and open GUI apps (PrusaSlicer)"),
+    (":material/draw:", "Whiteboard", "Sketches diagrams on the chat whiteboard"),
+]
+
+# Tab label -> (prompt, agent it routes to). A click sends the prompt straight
+# away, so every example must make sense in an empty chat and must not start
+# anything irreversible: no job submissions, no references to "this file".
+_EXAMPLES = {
+    "Design": [
+        ("Optimize a 2D beam with 35% volume fraction", "Engineering"),
+        (
+            "Optimize a 2D beam with 35% volume fraction and export it as an STL",
+            "Engineering",
+        ),
+        ("Explain beam optimization techniques", "RAG"),
+    ],
+    "Research": [
+        ("Search ArXiv for topology optimization papers", "ArXiv"),
+        ("Research the latest materials for aerospace structures", "Search"),
+    ],
+    "HPC": [
+        ("Test my connection to the Euler cluster", "HPC"),
+        ("How do I submit a job on the Euler cluster?", "RAG"),
+        ("What are the most common SLURM commands?", "RAG"),
+    ],
+    "3D printing": [
+        ("Check my Prusa printer status", "Prusa"),
+        ("Open PrusaSlicer", "CLI"),
+    ],
+    "Whiteboard": [
+        (
+            "Sketch a cantilever beam with a point load at its free end",
+            "Whiteboard",
+        ),
+    ],
+}
+
+
+def _start_chat_with(prompt: str) -> None:
+    """Open a new chat and send `prompt` as its first message.
+
+    The same steps as the sidebar's "+ New Chat" button. The chat page sends
+    `selected_suggestion` on its next run, exactly as it sends a clicked
+    follow-up suggestion.
+    """
+    create_new_chat()
+    st.session_state.selected_suggestion = prompt
+    st.session_state._switch_to_chat_page = True
+
 
 def _render_header() -> None:
     """Render the header section with logo and title."""
-    st.markdown("")
-    st.markdown("")
+    st.space("medium")
 
     _, center_col, _ = st.columns([1, 2, 1])
     with center_col:
         logo_path = project_root / "assets" / "logo.png"
         if logo_path.exists():
             try:
-                st.image(str(logo_path), width="stretch")
+                st.image(str(logo_path), width="stretch", alt="EngiAI logo")
             except Exception:
-                st.title("💬 EngiAI", text_alignment="center")
+                st.title("EngiAI", icon=":material/forum:", text_alignment="center")
         else:
-            st.title("💬 EngiAI", text_alignment="center")
+            st.title("EngiAI", icon=":material/forum:", text_alignment="center")
 
         st.caption(
             "Your AI-powered engineering design assistant",
@@ -35,101 +101,78 @@ def _render_header() -> None:
 
 def _render_agent_grid() -> None:
     """Render the agent feature grid."""
-    st.markdown("")
-    st.markdown("### 🤖 Intelligent LLM-Based Agent Routing")
+    st.space("small")
+    st.subheader("Intelligent LLM-based agent routing", icon=":material/alt_route:")
     st.markdown(
-        "The supervisor uses **structured LLM output** to intelligently analyze your request "
-        "and route it to the most appropriate specialized agent. No hardcoded keywords!"
+        "The supervisor uses **structured LLM output** to analyze your request and "
+        f"route it to the most appropriate of its {len(_AGENTS)} specialized agents, "
+        "or answers capability questions itself. No hardcoded keywords!"
     )
-    st.markdown("")
 
-    col1, col2, col3, col4 = st.columns(4)
-
-    with col1:
-        st.markdown("#### 🔧 Engineering")
-        st.markdown(
-            "Structural optimization, topology design, STL generation, WandB models"
-        )
-        st.markdown("#### 📚 RAG")
-        st.markdown("Document Q&A with MMORE multimodal RAG, HPC documentation")
-
-    with col2:
-        st.markdown("#### 🔍 Search")
-        st.markdown("Web research and information gathering")
-        st.markdown("#### 📄 ArXiv")
-        st.markdown("Scientific paper search, download, and analysis")
-
-    with col3:
-        st.markdown("#### 🖨️ Prusa")
-        st.markdown("3D printer management via Prusa Connect")
-        st.markdown("#### 🖥️ HPC")
-        st.markdown("SLURM job submission and cluster monitoring")
-
-    with col4:
-        st.markdown("#### ⚙️ CLI")
-        st.markdown("Execute commands and open GUI apps (PrusaSlicer)")
-        st.markdown("#### 🎯 Supervisor")
-        st.markdown("Answers capability questions directly")
+    # Two agents per column, so the grid stays at four columns.
+    for col, pair in zip(
+        st.columns(4), zip(_AGENTS[::2], _AGENTS[1::2], strict=True), strict=True
+    ):
+        with col:
+            for icon, name, blurb in pair:
+                st.markdown(f"#### {icon} {name}")
+                st.markdown(blurb)
 
 
 def _render_getting_started() -> None:
-    """Render the getting started section with example queries."""
-    st.markdown("## 🚀 Getting Started")
+    """Render the getting started section with clickable example queries."""
+    st.header("Getting started", icon=":material/rocket_launch:")
     st.markdown(
-        """
-    Navigate to the **Chat** page to start interacting with the multi-agent system. The intelligent
-    supervisor will automatically analyze your request and route it to the most appropriate agent.
+        "Pick an example to start a new chat with it, or open the **Chat** page and "
+        "ask your own question. The supervisor routes each request to the right agent."
+    )
 
-    **Example queries:**
+    # Not bound to the URL (`bind="query-params"`): st.switch_page clears query
+    # params and refuses to while one is bound, so with the tabs bound, every
+    # switch to the chat page -- these buttons, "+ New Chat", the chat list --
+    # raised StreamlitAPIException whenever a tab other than the first was open.
+    tabs = st.tabs(list(_EXAMPLES))
+    for tab_index, (tab, examples) in enumerate(
+        zip(tabs, _EXAMPLES.values(), strict=True)
+    ):
+        with tab, st.container(horizontal=True):
+            for example_index, (prompt, agent) in enumerate(examples):
+                st.button(
+                    prompt,
+                    key=f"example_{tab_index}_{example_index}",
+                    help=f"Routed to the {agent} agent",
+                    icon=":material/arrow_outward:",
+                    icon_position="right",
+                    on_click=_start_chat_with,
+                    args=(prompt,),
+                )
 
-    **Engineering & Optimization:**
-    - "Optimize a 2D beam with 35% volume fraction" → Engineering Agent
-    - "Convert this topology optimization to STL for 3D printing" → Engineering Agent
-
-    **Documentation & Learning:**
-    - "How do I submit a job on Euler cluster?" → RAG Agent (documentation query)
-    - "What are SLURM commands?" → RAG Agent (HPC documentation)
-    - "Explain beam optimization techniques" → RAG Agent
-
-    **Actions & Execution:**
-    - "Submit job.slurm to Euler cluster" → HPC Agent (action)
-    - "Check status of job 12345" → HPC Agent
-    - "Open PrusaSlicer" → CLI Agent
-
-    **Research & Papers:**
-    - "Search ArXiv for topology optimization papers" → ArXiv Agent
-    - "Research latest materials for aerospace" → Search Agent
-
-    **3D Printing:**
-    - "Check my Prusa printer status" → Prusa Agent
-    - "Slice this STL file" → CLI Agent
-
-    The system intelligently distinguishes between **documentation questions** ("how do I...")
-    and **action requests** ("do this"), routing them to the appropriate agent!
-    """
+    st.caption(
+        'The supervisor tells **documentation questions** ("how do I...") apart '
+        'from **action requests** ("do this") and routes them to different agents.'
     )
 
 
 def _render_system_info() -> None:
     """Render the system information section."""
-    st.markdown("## System Information")
+    st.header("System information", icon=":material/info:")
 
     info_col1, info_col2 = st.columns(2)
 
     with info_col1:
-        st.markdown("**Intelligent Multi-Agent Architecture**")
+        st.markdown("**Intelligent multi-agent architecture**")
         st.markdown(
-            """
+            f"""
         - **LLM-based routing** with structured Pydantic output
         - **Intent understanding**: Distinguishes questions from actions
-        - **7 specialized agents** for different domains
+        - **{len(_AGENTS)} specialized agents** for different domains
         - **No hardcoded keywords**: Pure LLM decision-making
         - Logging with reasoning for routing decisions
         """
         )
 
     with info_col2:
-        st.markdown("**Key Capabilities**")
+        st.markdown("**Key capabilities**")
         st.markdown(
             """
         - **MMORE RAG**: Multimodal document Q&A (text, images, tables)
@@ -137,6 +180,7 @@ def _render_system_info() -> None:
         - **3D Printing**: Prusa Connect + PrusaSlicer integration
         - **Engineering**: EngiBench topology optimization
         - **Research**: ArXiv papers + web search
+        - **Whiteboard**: Diagrams drawn into the chat's canvas
         - **GUI Apps**: Open PrusaSlicer, VS Code, etc.
         """
         )
@@ -146,9 +190,7 @@ def render() -> None:
     """Render the home page."""
     _render_header()
     _render_agent_grid()
-    st.markdown("---")
     _render_getting_started()
-    st.markdown("---")
     _render_system_info()
 
 
