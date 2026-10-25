@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.0.1 (2026-10-25)
+
+### Bug Fixes
+
+- **docs**: Keep the docs version in step with releases
+  ([`c12b6e6`](https://github.com/gioelemo/EngiAI/commit/c12b6e6f8542e9281a9d32cb6c66468fb540199c))
+
+
 ## v2.0.0 (2026-10-25)
 
 ### Bug Fixes
