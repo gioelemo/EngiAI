@@ -4,9 +4,10 @@ Phase 2 of moving assertions off the browser; see
 `test_settings_apptest.py` for why, and `tests/e2e/test_ui_e2e.py` for what
 still genuinely needs Chromium.
 
-The home page is a good fit because every one of these tests asserts *static
-copy* -- a section heading, an agent card, a capability list. A browser adds
-nothing to that and costs a page load each. Nine e2e tests become one run.
+The home page is a good fit because these tests assert its copy -- a section
+heading, an agent card, a capability list -- and what clicking an example puts
+in session state. A browser adds nothing to either and costs a page load each.
+What does need one -- the page switch itself -- is in `tests/e2e/test_ui_e2e.py`.
 
 **The chat page is deliberately absent.** It cannot be driven this way today,
 and the reason is worth recording so nobody re-tries it blind:
@@ -28,9 +29,12 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
+
+from src.agents.supervisor_agent import RouteDecision
+from src.ui.home import _AGENTS, _EXAMPLES
 
 with contextlib.suppress(ImportError):
     from streamlit.testing.v1 import AppTest
@@ -92,9 +96,27 @@ def test_home_page_explains_agent_routing(home_app: AppTestType) -> None:
     """The routing section must be present and name structured output."""
     app = home_app.run()
 
+    assert "Intelligent LLM-based agent routing" in [s.value for s in app.subheader]
     text = _page_text(app)
-    assert "Intelligent LLM-Based Agent Routing" in text
     assert "structured LLM output" in text
+    assert "capability questions" in text
+
+
+@pytest.mark.unit
+def test_home_page_has_a_card_per_routable_agent() -> None:
+    """The cards must cover exactly the agents the supervisor can route to.
+
+    The page lists them by hand, so it drifts when an agent is added: it said
+    "7 specialized agents" and left out the whiteboard for as long as that agent
+    existed. `RouteDecision` is what the supervisor actually routes with.
+    """
+    routable = get_args(RouteDecision.model_fields["agent"].annotation)
+    agents = [a for a in routable if a.endswith("_agent")]
+
+    assert len(_AGENTS) == len(agents), (
+        f"supervisor routes to {len(agents)} agents ({agents}) but the home page "
+        f"has {len(_AGENTS)} cards; add or remove one in src/ui/home.py"
+    )
 
 
 @pytest.mark.parametrize(
@@ -107,7 +129,7 @@ def test_home_page_explains_agent_routing(home_app: AppTestType) -> None:
         ("Prusa", "Prusa Connect"),
         ("HPC", "SLURM job submission"),
         ("CLI", "PrusaSlicer"),
-        ("Supervisor", "capability questions"),
+        ("Whiteboard", "chat whiteboard"),
     ],
 )
 @pytest.mark.unit
@@ -116,31 +138,66 @@ def test_home_page_advertises_each_agent(
 ) -> None:
     """Every routed agent must have a card, with its description intact.
 
-    The browser suite spot-checked three of the eight (Engineering, HPC, ArXiv),
-    one page load apiece. Parametrising covers all eight, and asserts the blurb
-    as well as the name -- so dropping an agent from the routing table, or
-    gutting its description, both fail here. The agent list is the one thing on
-    this page that tracks real behaviour, since it mirrors what the supervisor
-    can route to.
+    Asserts the blurb as well as the name, so dropping an agent's card or
+    gutting its description both fail here.
     """
     app = home_app.run()
 
     text = _page_text(app)
     assert agent in text, f"no card for {agent}"
     assert blurb in text, f"{agent} card lost its description ({blurb!r})"
+    assert f"{len(_AGENTS)} specialized agents" in text
 
 
 @pytest.mark.unit
-def test_home_page_shows_getting_started_with_examples(
-    home_app: AppTestType,
-) -> None:
-    """Getting Started must point at the Chat page and offer example queries."""
+def test_home_page_offers_examples_as_buttons(home_app: AppTestType) -> None:
+    """Each example must render as a button, in its tab, naming its agent."""
     app = home_app.run()
 
-    text = _page_text(app)
-    assert "Getting Started" in text
-    assert "Chat" in text
-    assert "Example queries" in text
+    assert "Getting started" in [h.value for h in app.header]
+    assert [t.label for t in app.tabs] == list(_EXAMPLES)
+
+    expected = [prompt for examples in _EXAMPLES.values() for prompt, _ in examples]
+    buttons = [b for b in app.button if (b.key or "").startswith("example_")]
+    assert [b.label for b in buttons] == expected
+    for button, (_, agent) in zip(
+        buttons,
+        [pair for examples in _EXAMPLES.values() for pair in examples],
+        strict=True,
+    ):
+        assert button.help == f"Routed to the {agent} agent"
+
+
+@pytest.mark.unit
+def test_clicking_an_example_starts_a_new_chat_with_it(
+    home_app: AppTestType,
+) -> None:
+    """A click must open a fresh chat, queue the prompt, and ask for the chat page.
+
+    The other half of the hand-off belongs to the entry script and the chat
+    page -- `streamlit_app` switches page on `_switch_to_chat_page`, and the chat
+    page sends `selected_suggestion` -- so this checks only what the home page
+    owes them. The existing chat is a listed-but-unopened one (`hydrated` is
+    false), which is a real state and keeps the test off the database.
+    """
+    home_app.session_state["chats"] = {
+        "old": {"id": "old", "title": "Earlier chat", "messages": [], "hydrated": False}
+    }
+    home_app.session_state["active_chat_id"] = "old"
+    home_app.session_state["chat_counter"] = 1
+    app = home_app.run()
+
+    button = app.button(key="example_0_0")
+    prompt = button.label
+    button.click().run()
+
+    assert not app.exception
+    assert app.session_state["selected_suggestion"] == prompt
+    assert app.session_state["_switch_to_chat_page"] is True
+    new_chat = app.session_state["active_chat_id"]
+    assert new_chat != "old", "the prompt went into the existing chat"
+    assert "old" in app.session_state["chats"], "the existing chat was dropped"
+    assert app.session_state["chats"][new_chat]["messages"] == []
 
 
 @pytest.mark.unit
@@ -148,7 +205,7 @@ def test_home_page_shows_system_information(home_app: AppTestType) -> None:
     """The architecture summary and capability list must both render."""
     app = home_app.run()
 
+    assert "System information" in [h.value for h in app.header]
     text = _page_text(app)
-    assert "System Information" in text
-    assert "Multi-Agent Architecture" in text
-    assert "Key Capabilities" in text
+    assert "multi-agent architecture" in text
+    assert "Key capabilities" in text
