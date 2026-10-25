@@ -44,8 +44,10 @@ Releases are automatic. On every push to `main` that passes `linux-test`, the
 (configured under `[tool.semantic_release]` in `pyproject.toml`). It reads the
 conventional commits since the last `v*` tag and picks the bump: `feat` →
 minor, `fix`/`perf` → patch, `!` or `BREAKING CHANGE` → major, anything else →
-no release. Then it bumps `pyproject.toml` and `src/__init__.py`, prepends
-`CHANGELOG.md`, tags, and publishes a GitHub Release.
+no release. Then it bumps the version in `pyproject.toml`, `src/__init__.py`
+and `docs/source/conf.py`, prepends `CHANGELOG.md`, tags, and publishes a
+GitHub Release. The release commit is authored as whoever merged, because
+Vercel blocks deployments of commits whose author is not a team member.
 
 So **commit types now decide version numbers**. Every commit in a merged PR
 counts, not just the PR title: one `feat!` anywhere in the branch makes the
