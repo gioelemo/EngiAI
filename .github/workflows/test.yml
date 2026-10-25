@@ -58,3 +58,10 @@ jobs:
       uses: python-semantic-release/python-semantic-release@v10.7.0
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
+        # Author the release commit as whoever merged. Vercel only deploys a
+        # private repo's commits when it can match the author to a team member,
+        # and PSR's default identity ("semantic-release <semantic-release>")
+        # matches no GitHub account, so v2.0.0's commit was blocked. Setting
+        # both inputs sets the author as well as the committer.
+        git_committer_name: ${{ github.actor }}
+        git_committer_email: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
