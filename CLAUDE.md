@@ -37,6 +37,23 @@ make docs                 # Build docs (auto-generates API docs)
 make docs-watch           # Live preview with auto-rebuild
 ```
 
+## Releases
+
+Releases are automatic. On every push to `main` that passes `linux-test`, the
+`release` job in `.github/workflows/test.yml` runs python-semantic-release
+(configured under `[tool.semantic_release]` in `pyproject.toml`). It reads the
+conventional commits since the last `v*` tag and picks the bump: `feat` →
+minor, `fix`/`perf` → patch, `!` or `BREAKING CHANGE` → major, anything else →
+no release. Then it bumps `pyproject.toml` and `src/__init__.py`, prepends
+`CHANGELOG.md`, tags, and publishes a GitHub Release.
+
+So **commit types now decide version numbers**. Every commit in a merged PR
+counts, not just the PR title: one `feat!` anywhere in the branch makes the
+merge a major release. Never edit the two version strings by hand. The
+milestone tags (`IDETC-*`, `JMD-*`) are not `v*` and are ignored. To preview
+the next version, run `semantic-release --noop version --print` on `main` with
+`python-semantic-release==10.7.0` installed; it is not a project dependency.
+
 ## Architecture
 
 ### Multi-Agent System (Supervisor Pattern)

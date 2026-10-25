@@ -463,3 +463,34 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = "benchmarks.shared.metrics"
 ignore_errors = true
+
+# Releases are cut by python-semantic-release on every push to main (the
+# `release` job in .github/workflows/test.yml): it reads the conventional
+# commits since the last v* tag, bumps both version strings below, prepends
+# CHANGELOG.md, tags and publishes a GitHub Release. feat -> minor, fix/perf ->
+# patch, `!` or BREAKING CHANGE -> major. Do not edit the versions by hand.
+[tool.semantic_release]
+commit_parser = "conventional"
+version_toml = ["pyproject.toml:project.version"]
+version_variables = ["src/__init__.py:__version__"]
+# Only v<semver> tags count, so the IDETC-*/JMD-* milestone tags are ignored.
+tag_format = "v{version}"
+# Lowercase, like every other subject; the commit lint expects it.
+commit_message = "chore(release): v{version}"
+# Nothing to build: EngiAI is not published to PyPI.
+build_command = ""
+allow_zero_version = false
+
+[tool.semantic_release.branches.main]
+match = "main"
+
+[tool.semantic_release.changelog]
+mode = "update"
+# User-facing changes only: features, fixes, performance and breaking changes.
+exclude_commit_patterns = [
+    '''^(chore|ci|test|style|docs|refactor|build)(\(.*\))?:''',
+    '''^Merge pull request''',
+]
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "CHANGELOG.md"

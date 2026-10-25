@@ -29,3 +29,32 @@ jobs:
         SKIP_MCP: "true"
       run: |
         pytest -v -m "not slow"
+
+  # Cuts a release after the tests pass on a push to main (never on a PR). See
+  # [tool.semantic_release] in pyproject.toml for how the version is chosen.
+  # Only linux-test gates it: lint, e2e and the slow tests are other workflows,
+  # which gate the pull request rather than the release.
+  release:
+    needs: linux-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write  # release commit, tag and GitHub Release
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ github.ref_name }}
+        # semantic-release reads the history back to the last v* tag; a
+        # shallow clone would miss the commits it counts.
+        fetch-depth: 0
+    # main may have moved on since this run started. Release exactly the
+    # commit that passed linux-test, as the semantic-release docs recommend.
+    - name: Pin to the tested commit
+      run: git reset --hard ${{ github.sha }}
+    - name: Release
+      uses: python-semantic-release/python-semantic-release@v10.7.0
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
