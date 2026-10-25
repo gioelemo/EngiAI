@@ -5,6 +5,17 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # torch is frozen at 2.8 while the JMD paper is under review. An upgrade
+    # can change the MPS random stream -- 2.14.1 does -- and then the committed
+    # MMD baselines stop reproducing bit-exactly (10/10 failures in
+    # test_baseline_reproduction). The hpc_train baselines cannot be
+    # regenerated, because their upstream W&B models are gone. CI cannot see
+    # any of this (linux-test is CPU-only), so a green torch PR proves nothing.
+    # Lift this after review, then retrain the cgan baselines on the new torch.
+    ignore:
+      - dependency-name: "torch"
+      - dependency-name: "torchvision"
+      - dependency-name: "torchaudio"
     groups:
       langchain-ecosystem:
         patterns:
