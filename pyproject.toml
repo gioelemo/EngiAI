@@ -32,7 +32,7 @@ dependencies = [
     # Gemini text-to-speech in the UI (src/ui/voices.py). Already resolved
     # transitively through langchain-google-genai, but pinned here because the
     # voice feature imports google.genai directly.
-    "google-genai==2.31.0",
+    "google-genai==2.32.0",
     "langchain==1.4.7",
     "langchain-core==1.6.13",
     "langchain-google-genai==4.4.2",
