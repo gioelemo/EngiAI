@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.2.0 (2026-10-26)
+
+### Features
+
+- **ui**: Make the sidebar model picker readable
+  ([`c4a24c6`](https://github.com/gioelemo/EngiAI/commit/c4a24c6009035aeb51d11a8b199996c537dcd77f))
+
+
 ## v2.1.0 (2026-10-26)
 
 ### Bug Fixes
