@@ -13,6 +13,7 @@ import streamlit as st
 from src.agents.cli_agent import CLIAgent
 from src.models.state import MessagesState
 from src.tools import print_confirmation
+from src.ui.activity import ActivityTracker
 from src.ui.canvas_sync import pull_canvas_after_turn
 from src.ui.message_processing import format_and_display_messages
 
@@ -259,11 +260,16 @@ def handle_confirmation_response(user_input: str) -> None:
 
     if user_response in ["yes", "y", "si", "sì", "ok", "proceed", "confermo", "certo"]:
         # User confirmed - resume execution
-        with st.chat_message("assistant"), st.spinner("Executing command..."):
+        with st.chat_message("assistant"):
+            # The same live panel as a first run (src/ui/activity.py), for the
+            # command itself and whatever the supervisor routes to after it.
+            activity = ActivityTracker(st.status("Running the command…", expanded=True))
+            run_config = {**st.session_state.config, "callbacks": [activity]}
             try:
-                result = st.session_state.agent.invoke(None, st.session_state.config)  # type: ignore[arg-type]
+                result = st.session_state.agent.invoke(None, run_config)  # type: ignore[arg-type]
                 st.session_state.waiting_for_confirmation = False
                 st.session_state.agent_state = result
+                activity_record = activity.finish()
 
                 # Display only what the resume produced.
                 messages_before = resolve_messages_before()
@@ -289,9 +295,11 @@ def handle_confirmation_response(user_input: str) -> None:
                             "role": "assistant",
                             "content": full_response,
                             "suggested_prompts": suggested_prompts,
+                            "activity": activity_record,
                         }
                     )
             except Exception as e:
+                activity.fail()
                 st.error(f"Error executing command: {e}")
                 st.session_state.waiting_for_confirmation = False
     else:

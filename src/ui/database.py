@@ -23,6 +23,7 @@ from sqlalchemy import (
     Text,
     create_engine,
     func,
+    inspect,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -40,6 +41,12 @@ _MESSAGES_CONVERSATION_INDEX = "ix_messages_conversation_id_created_at"
 # PostgreSQL path and a SQLite fallback: a flag set by one would skip the check
 # for the other, and for test databases.
 _indexes_ensured: set[str] = set()
+
+# Columns added to ``messages`` after databases already existed. create_all()
+# only creates missing tables, so _ensure_columns adds these to an older one.
+# Each must be nullable, since existing rows get NULL.
+_ADDED_MESSAGE_COLUMNS = {"activity": "JSON"}
+_columns_ensured: set[str] = set()
 
 
 def _utc_now() -> datetime:
@@ -170,6 +177,9 @@ class Message(Base):  # type: ignore[valid-type,misc]
     audio = Column(
         JSON, nullable=True
     )  # Audio data (base64 encoded) for voice messages
+    activity = Column(
+        JSON, nullable=True
+    )  # What the run did: summary and steps (src/ui/activity.py)
     created_at = Column(DateTime, default=_utc_now)
 
     # get_messages filters on conversation_id and orders by created_at, so the
@@ -254,6 +264,7 @@ class DatabaseManager:
                     # Re-raise if it's a different error
                     raise
 
+            self._ensure_columns()
             self._ensure_indexes()
         except Exception as e:
             # If PostgreSQL fails (permissions, connection, etc), fall back to SQLite
@@ -283,7 +294,41 @@ class DatabaseManager:
                 else:
                     raise
 
+            self._ensure_columns()
             self._ensure_indexes()
+
+    def _ensure_columns(self) -> None:
+        """Add columns missing from an already-existing ``messages`` table.
+
+        Unlike a missing index, this is not optional: the model maps the column,
+        so every query on an older table fails until it exists. It still never
+        raises, because a raise here sends the constructor to its SQLite
+        fallback, and the user's conversations would seem to vanish. The
+        failure is logged instead, and the queries then fail naming the column.
+        """
+        url = str(self.engine.url)
+        if url in _columns_ensured:
+            return
+
+        try:
+            existing = {
+                column["name"]
+                for column in inspect(self.engine).get_columns("messages")
+            }
+            with self.engine.begin() as connection:
+                for name, sql_type in _ADDED_MESSAGE_COLUMNS.items():
+                    if name not in existing:
+                        connection.execute(
+                            text(f"ALTER TABLE messages ADD COLUMN {name} {sql_type}")
+                        )
+                        logger.info("Added column messages.%s", name)
+            _columns_ensured.add(url)
+        except Exception:
+            logger.exception(
+                "Could not add %s to the messages table; loading messages will "
+                "fail until it exists",
+                ", ".join(_ADDED_MESSAGE_COLUMNS),
+            )
 
     def _ensure_indexes(self) -> None:
         """Create indexes missing from an already-existing schema.
@@ -433,13 +478,14 @@ class DatabaseManager:
                 }
         return None
 
-    def add_message(
+    def add_message(  # noqa: PLR0913
         self,
         conversation_id: str,
         role: str,
         content: str,
         suggested_prompts: list[str] | None = None,
         attachments: dict[str, Any] | None = None,
+        activity: dict[str, Any] | None = None,
     ) -> None:
         """Add a message to a conversation.
 
@@ -450,6 +496,8 @@ class DatabaseManager:
             suggested_prompts: Optional list of suggested follow-up prompts
             attachments: Optional dict with 'images' (list of dicts with 'data' and 'type')
                         and/or 'audio' (dict with 'data' and 'format') keys
+            activity: Optional record of the run behind an assistant message,
+                      as returned by ``ActivityTracker.finish``
         """
         # Extract images and audio from attachments dict
         images = attachments.get("images") if attachments else None
@@ -463,6 +511,7 @@ class DatabaseManager:
                 suggested_prompts=suggested_prompts,
                 images=images,
                 audio=audio,
+                activity=activity,
             )
             session.add(message)
 
@@ -558,6 +607,7 @@ class DatabaseManager:
                     "suggested_prompts": msg.suggested_prompts,
                     "images": msg.images,
                     "audio": msg.audio,
+                    "activity": msg.activity,
                 }
                 for msg in messages
             ]

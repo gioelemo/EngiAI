@@ -11,6 +11,7 @@ import streamlit as st
 from langchain_core.messages import AIMessage, ToolMessage
 from st_copy import copy_button
 
+from src.ui.activity import render_activity
 from src.ui.media_display import (
     display_image,
     display_log_file,
@@ -516,6 +517,10 @@ def display_message(message: dict, message_idx: int = 0) -> None:
         if message["role"] == "assistant":
             cleaned_content, _ = extract_suggested_prompts(content)
             content = cleaned_content
+
+        # What the run that produced this answer did, collapsed above it
+        if message["role"] == "assistant":
+            render_activity(message.get("activity"), message_idx)
 
         # Display text content
         st.markdown(content)

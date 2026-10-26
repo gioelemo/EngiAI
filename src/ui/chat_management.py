@@ -292,6 +292,8 @@ def _to_display_message(msg: dict[str, Any]) -> dict[str, Any]:
         display_msg["suggested_prompts"] = msg["suggested_prompts"]
     if msg.get("audio"):
         display_msg["audio"] = msg["audio"]
+    if msg.get("activity"):
+        display_msg["activity"] = msg["activity"]
     return display_msg
 
 

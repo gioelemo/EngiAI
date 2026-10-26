@@ -139,6 +139,62 @@ def test_add_message_with_suggested_prompts(db_manager, sample_conversation_id):
 
 
 @pytest.mark.unit
+def test_add_message_with_activity(db_manager, sample_conversation_id):
+    """An answer's activity record is saved and loaded with it."""
+    record = {
+        "summary": "Done in 4 s · HPC agent · 1 tool",
+        "steps": [":material/check: `get_slurm_job_status` · 2 s"],
+    }
+    db_manager.add_message(
+        sample_conversation_id, "assistant", "The job is running.", activity=record
+    )
+
+    messages = db_manager.get_messages(sample_conversation_id)
+    assert messages[0]["activity"] == record
+
+
+@pytest.mark.unit
+def test_older_messages_table_gains_the_activity_column(tmp_path):
+    """A database from before the column existed is upgraded in place.
+
+    ``create_all`` leaves an existing table alone, so without ``_ensure_columns``
+    every message query on it would fail on the missing column. That is the
+    case for every deployment older than the activity panel. The URL check
+    matters too: a failure during setup sends the constructor to its SQLite
+    fallback, which would also "pass" by silently using a different database.
+    """
+    url = f"sqlite:///{tmp_path / 'before_activity.db'}"
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE messages ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "conversation_id VARCHAR NOT NULL, role VARCHAR NOT NULL, "
+                "content TEXT NOT NULL, images JSON, suggested_prompts JSON, "
+                "audio JSON, created_at DATETIME)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO messages (conversation_id, role, content) "
+                "VALUES ('c1', 'user', 'from before the upgrade')"
+            )
+        )
+    engine.dispose()
+
+    db = DatabaseManager(database_url=url)
+
+    assert str(db.engine.url) == url, "fell back to another database"
+    [old] = db.get_messages("c1")
+    assert old["content"] == "from before the upgrade"
+    assert old["activity"] is None
+
+    db.add_message("c1", "assistant", "new", activity={"summary": "Done", "steps": []})
+    assert db.get_messages("c1")[1]["activity"] == {"summary": "Done", "steps": []}
+
+
+@pytest.mark.unit
 def test_multiple_messages(db_manager, sample_conversation_id):
     """Test adding multiple messages in order."""
     db_manager.add_message(sample_conversation_id, "user", "First message")

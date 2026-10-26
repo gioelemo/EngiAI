@@ -41,6 +41,7 @@ from src.tools.print_confirmation import (  # noqa: E402
     bind_session as bind_print_session,
 )
 from src.ui import chat, home, settings, wandb_report  # noqa: E402
+from src.ui.activity import ActivityTracker  # noqa: E402
 from src.ui.canvas_sync import (  # noqa: E402
     pull_canvas_after_turn as _pull_canvas_after_turn,
 )
@@ -957,7 +958,15 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                     st.image(img_bytes, width=400)
 
     # Generate response
-    with st.chat_message("assistant"), st.spinner("Thinking..."):
+    with st.chat_message("assistant"):
+        # What the run is doing -- the agent the supervisor picked, the tools it
+        # runs -- in place of a bare spinner; see src/ui/activity.py. It sits in
+        # a slot so the knowledge-upload path, which runs no agent, can clear it.
+        activity_slot = st.empty()
+        activity = ActivityTracker(activity_slot.status("Working…", expanded=True))
+        # A copy: st.session_state.config is saved with the chat, and the
+        # tracker must not be.
+        run_config = {**st.session_state.config, "callbacks": [activity]}
         try:
             # Check if we have PDFs - extract and add to RAG system
             pdf_files = [
@@ -1098,6 +1107,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
 
             # If this was just a simple knowledge upload request, provide a direct response
             if is_knowledge_upload:
+                activity_slot.empty()
                 # Provide a helpful response without invoking the agent
                 uploaded_names = ", ".join(
                     [f"'{f.get('name', 'document.pdf')}'" for f in pdf_files]
@@ -1145,7 +1155,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
             try:
                 # Invoke the agent
                 result = st.session_state.agent.invoke(
-                    st.session_state.agent_state, st.session_state.config
+                    st.session_state.agent_state, run_config
                 )
             finally:
                 # Clear progress callbacks after invocation
@@ -1176,9 +1186,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                 # Check if this is an auto-resume (question, not command)
                 if user_request == "__AUTO_RESUME__":
                     # No tool calls detected - auto-resume without confirmation
-                    result = st.session_state.agent.invoke(
-                        None, st.session_state.config
-                    )  # type: ignore[arg-type]
+                    result = st.session_state.agent.invoke(None, run_config)  # type: ignore[arg-type]
                     st.session_state.agent_state = result
                     # Pull again: the first pull above only saw the run that was
                     # interrupted. Anything the resumed run drew would otherwise
@@ -1188,6 +1196,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                 else:
                     # Store messages_before for use after confirmation
                     st.session_state.messages_before_confirmation = messages_before
+                    activity.finish(waiting=True)
                     # Show confirmation prompt and wait for user response
                     show_confirmation_prompt(user_request)
                     save_active_chat_to_storage()  # Save before waiting
@@ -1195,6 +1204,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
 
             # Update agent state
             st.session_state.agent_state = result
+            activity_record = activity.finish()
 
             # Get and display new messages with streaming (based on user preference)
             new_messages = st.session_state.agent_state["messages"][messages_before:]
@@ -1244,6 +1254,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                     "role": "assistant",
                     "content": full_response,
                     "suggested_prompts": suggested_prompts,
+                    "activity": activity_record,
                 }
                 if assistant_audio:
                     assistant_msg["audio"] = assistant_audio
@@ -1262,6 +1273,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                         content=full_response,
                         suggested_prompts=suggested_prompts,
                         attachments=assistant_attachments or None,
+                        activity=activity_record,
                     )
             else:
                 st.info("Agent is processing... (no response yet)")
@@ -1273,6 +1285,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
             st.rerun()
 
         except Exception as e:
+            activity.fail()
             error_msg = f"❌ **Error:** {e!s}"
             st.error(error_msg)
             # Remove the last user message on error
