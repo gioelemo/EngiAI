@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.3.0 (2026-10-26)
+
+### Features
+
+- **ui**: Group the sidebar chat list by date and make it searchable
+  ([`e9207c4`](https://github.com/gioelemo/EngiAI/commit/e9207c4945a6db739e430214428828fe827d3689))
+
+
 ## v2.2.0 (2026-10-26)
 
 ### Features
