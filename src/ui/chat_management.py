@@ -91,6 +91,69 @@ def _split_provider(model_name: str) -> tuple[str | None, str]:
     return None, model_name
 
 
+def _utc_to_local(moment: datetime.datetime | None) -> datetime.datetime | None:
+    """Convert the database's naive UTC to the naive local time chats use.
+
+    A chat made this session gets ``datetime.datetime.now()``, which is local,
+    while the database stores naive UTC. Mixed, they sort a little off and, near
+    midnight, land in the wrong "Today"/"Yesterday" group of the chat list.
+    """
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=datetime.UTC).astimezone().replace(tzinfo=None)
+
+
+ChatItem = tuple[str, dict[str, Any]]
+
+# How many days back each date group of the chat list reaches. Older chats are
+# grouped by month.
+_RECENT_GROUPS = (
+    ("Today", 0),
+    ("Yesterday", 1),
+    ("Previous 7 days", 7),
+    ("Previous 30 days", 30),
+)
+
+
+def _date_group(created: datetime.datetime, now: datetime.datetime) -> str:
+    days = (now.date() - created.date()).days
+    for label, reach in _RECENT_GROUPS:
+        if days <= reach:
+            return label
+    return f"{created:%B %Y}"
+
+
+def group_chats(
+    chats: list[ChatItem], query: str, now: datetime.datetime
+) -> list[tuple[str, list[ChatItem]]]:
+    """Filter the chat list by ``query`` and group it for the sidebar.
+
+    Pinned chats come first, then the rest by when they were started: Today,
+    Yesterday, Previous 7 days, Previous 30 days, then one group per month.
+    Newest first throughout. A chat matches when every word of the query is in
+    its title, ignoring case. Empty groups are left out.
+    """
+    terms = query.lower().split()
+    matching = [
+        item for item in chats if all(t in item[1]["title"].lower() for t in terms)
+    ]
+    matching.sort(key=lambda item: item[1].get("created_at") or now, reverse=True)
+
+    groups: dict[str, list[ChatItem]] = {}
+    for item in matching:
+        label = (
+            "Pinned"
+            if item[1].get("pinned")
+            else _date_group(item[1].get("created_at") or now, now)
+        )
+        groups.setdefault(label, []).append(item)
+
+    # Pinned first; the date groups already arrive in order, newest first.
+    pinned = groups.pop("Pinned", None)
+    ordered = list(groups.items())
+    return [("Pinned", pinned), *ordered] if pinned else ordered
+
+
 def model_option_label(model_name: str) -> str:
     """Return a deployment-configured label or a readable model identifier."""
     return config.llm_model_labels.get(model_name, _split_provider(model_name)[1])
@@ -709,7 +772,7 @@ def load_chats_from_database() -> None:
         metadata = {
             "id": chat_id,
             "title": conv["name"],
-            "created_at": conv["created_at"],
+            "created_at": _utc_to_local(conv["created_at"]),
             "saved_to_db": True,  # Already in database
             "pinned": conv.get("pinned", False),
             "voice_id": conv.get("voice_id"),  # Restore voice selection

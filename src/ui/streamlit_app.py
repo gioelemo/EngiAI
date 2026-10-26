@@ -57,6 +57,7 @@ from src.ui.chat_management import (  # noqa: E402
     get_db,
     get_selected_model,
     get_supervisor_init_error,
+    group_chats,
     initialize_chat_state,
     load_chats_from_database,
     model_option_label,
@@ -1620,12 +1621,81 @@ def render_model_selector() -> str:
     return selected_model
 
 
+# Sidebar chat titles longer than this are cut, to fit beside the pin and
+# delete buttons.
+_MAX_TITLE_LENGTH = 35
+_TRUNCATED_TITLE_LENGTH = 32
+
+
+def _render_chat_row(
+    chat_id: str, chat_data: dict[str, Any], *, only_chat: bool
+) -> None:
+    """One chat in the sidebar list: pin, title (opens it) and delete."""
+    title = chat_data["title"]
+    is_active = chat_id == st.session_state.active_chat_id
+    is_pinned = chat_data.get("pinned", False)
+
+    # Truncate title if too long
+    display_title = title
+    if len(title) > _MAX_TITLE_LENGTH:
+        display_title = f"{title[:_TRUNCATED_TITLE_LENGTH]}..."
+
+    # Create a container for each chat item with pin, title, and delete buttons
+    col1, col2, col3 = st.columns([1, 7, 1])
+
+    with col1:
+        # Pin button (star icon when pinned, outline when not)
+        pin_icon = "⭐" if is_pinned else "☆"
+        if st.button(
+            pin_icon,
+            key=f"pin_{chat_id}",
+            help="Pin/Unpin conversation",
+            type="secondary",
+        ):
+            toggle_pin_chat(chat_id)
+            st.rerun()
+
+    with col2:
+        # All chats show as buttons for consistent positioning
+        button_clicked = st.button(
+            display_title,
+            key=f"chat_{chat_id}",
+            width="stretch",
+            type="secondary",
+            disabled=False,  # Always clickable to allow navigation from other pages
+        )
+        # Switch chat if clicked and not active, or navigate if active but not on chat page
+        if button_clicked:
+            if not is_active:
+                # Switching to a different chat
+                switch_to_chat(chat_id)
+                st.rerun()
+            else:
+                # Active chat clicked - just navigate to chat page.
+                # Sync first so that clicking it retries a load that failed:
+                # switch_to_chat is never reached for the active chat, so
+                # without this a chat that failed to load would stay broken
+                # for as long as it remained active. Syncing an already
+                # loaded chat costs nothing.
+                sync_active_chat_to_session()
+                st.session_state._switch_to_chat_page = True
+                st.rerun()
+
+    with col3:
+        # Simple x button for delete
+        if st.button(
+            "x",
+            key=f"delete_{chat_id}",
+            help="Delete",
+            disabled=is_active and only_chat,
+            type="secondary",
+        ):
+            delete_chat(chat_id)
+            st.rerun()
+
+
 def render_sidebar() -> None:
     """Render the sidebar with chat management controls."""
-    # Constants for chat display
-    max_title_length = 35
-    truncated_title_length = 32
-
     # New Chat button at the top
     if st.button(
         "+ New Chat",
@@ -1665,85 +1735,31 @@ def render_sidebar() -> None:
         if chat_is_listable(chat_id, chat_data, st.session_state.active_chat_id)
     }
 
-    # Sort chats: pinned first (by created_at desc), then unpinned (by created_at desc)
-    sorted_chats = sorted(
-        chats_with_messages.items(),
-        key=lambda x: (
-            not x[1].get(
-                "pinned", False
-            ),  # Pinned first (False < True, so not reverses it)
-            -(
-                x[1].get("created_at", datetime.datetime.now()).timestamp()
-            ),  # Then by time desc
-        ),
+    # Search and date groups, so chats can be told apart even when titles
+    # repeat (a title is the first words of a chat's first message).
+    query = ""
+    if chats_with_messages:
+        query = st.text_input(
+            "Search chats",
+            # Not "chat_...": the browser tests find chat rows by st-key-chat_.
+            key="sidebar_search",
+            placeholder="Search chats",
+            icon=":material/search:",
+            label_visibility="collapsed",
+        )
+    groups = group_chats(
+        list(chats_with_messages.items()), query, datetime.datetime.now()
     )
-
-    # Display each chat as a clickable item
-    for chat_id, chat_data in sorted_chats:
-        title = chat_data["title"]
-        is_active = chat_id == st.session_state.active_chat_id
-        is_pinned = chat_data.get("pinned", False)
-
-        # Truncate title if too long
-        display_title = title
-        if len(title) > max_title_length:
-            display_title = f"{title[:truncated_title_length]}..."
-
-        # Create a container for each chat item with pin, title, and delete buttons
-        col1, col2, col3 = st.columns([1, 7, 1])
-
-        with col1:
-            # Pin button (star icon when pinned, outline when not)
-            pin_icon = "⭐" if is_pinned else "☆"
-            if st.button(
-                pin_icon,
-                key=f"pin_{chat_id}",
-                help="Pin/Unpin conversation",
-                type="secondary",
-            ):
-                toggle_pin_chat(chat_id)
-                st.rerun()
-
-        with col2:
-            # All chats show as buttons for consistent positioning
-            button_clicked = st.button(
-                display_title,
-                key=f"chat_{chat_id}",
-                width="stretch",
-                type="secondary",
-                disabled=False,  # Always clickable to allow navigation from other pages
-            )
-            # Switch chat if clicked and not active, or navigate if active but not on chat page
-            if button_clicked:
-                if not is_active:
-                    # Switching to a different chat
-                    switch_to_chat(chat_id)
-                    st.rerun()
-                else:
-                    # Active chat clicked - just navigate to chat page.
-                    # Sync first so that clicking it retries a load that failed:
-                    # switch_to_chat is never reached for the active chat, so
-                    # without this a chat that failed to load would stay broken
-                    # for as long as it remained active. Syncing an already
-                    # loaded chat costs nothing.
-                    sync_active_chat_to_session()
-                    st.session_state._switch_to_chat_page = True
-                    st.rerun()
-
-        with col3:
-            # Simple x button for delete
-            if st.button(
-                "x",
-                key=f"delete_{chat_id}",
-                help="Delete",
-                disabled=is_active and len(chats_with_messages) == 1,
-                type="secondary",
-            ):
-                delete_chat(chat_id)
-                st.rerun()
+    only_chat = len(chats_with_messages) == 1
+    for label, items in groups:
+        st.caption(label)
+        for chat_id, chat_data in items:
+            _render_chat_row(chat_id, chat_data, only_chat=only_chat)
+    if query and not groups:
+        st.caption(f"No chats match “{query}”.")
 
     # Show empty state if no chats
-    if not sorted_chats:
+    if not chats_with_messages:
         st.info("No conversations yet. Click '+ New Chat' to start!")
 
 
