@@ -52,6 +52,7 @@ from src.ui.chat_management import (  # noqa: E402
     chat_is_listable,
     create_new_chat,
     delete_chat,
+    describe_model,
     ensure_agent,
     get_db,
     get_selected_model,
@@ -1571,40 +1572,50 @@ def render_job_monitor_compact() -> None:
             st.rerun()
 
 
+_MODEL_SELECTOR_KEY = "llm_model_selector"
+
+
+def _on_model_change() -> None:
+    """Switch to the model just picked, before the rerun draws the sidebar.
+
+    In a callback rather than after the widget, so the expander header -- drawn
+    above the dropdown -- already names the new model on that rerun.
+    """
+    chosen = st.session_state.get(_MODEL_SELECTOR_KEY)
+    if chosen and select_model(chosen):
+        st.toast(f"Model changed to {model_option_label(chosen)}")
+
+
 def render_model_selector() -> str:
     """Render the per-session model selector and return the active model."""
     model_options = config.llm_model_options
     selected_model = get_selected_model()
+    icon, where = describe_model(selected_model)
+    waiting = st.session_state.get("waiting_for_confirmation", False)
 
-    with st.expander("Model mode", expanded=len(model_options) > 1):
+    # The header names the model in use, so it stays readable collapsed. A
+    # dropdown rather than a segmented control: model ids are long, and four of
+    # them wrapped over three uneven rows in the sidebar.
+    # A fixed key keeps it one widget while its label changes; otherwise every
+    # model switch re-creates it, collapsed, hiding the line it just updated.
+    with st.expander(
+        f"Model · {model_option_label(selected_model)}", icon=icon, key="model_picker"
+    ):
         if len(model_options) > 1:
-            selector_key = "llm_model_selector"
-            if st.session_state.get(selector_key) not in model_options:
-                st.session_state[selector_key] = selected_model
-            chosen_model = st.segmented_control(
-                "Choose response mode",
+            if st.session_state.get(_MODEL_SELECTOR_KEY) not in model_options:
+                st.session_state[_MODEL_SELECTOR_KEY] = selected_model
+            st.selectbox(
+                "Model",
                 options=model_options,
                 format_func=model_option_label,
-                key=selector_key,
-                disabled=st.session_state.get("waiting_for_confirmation", False),
-                width="stretch",
+                key=_MODEL_SELECTOR_KEY,
+                on_change=_on_model_change,
+                disabled=waiting,
+                label_visibility="collapsed",
             )
-            if (
-                chosen_model
-                and chosen_model != selected_model
-                and select_model(chosen_model)
-            ):
-                selected_model = chosen_model
-                st.toast(f"Model changed to {model_option_label(chosen_model)}")
-            if st.session_state.get("waiting_for_confirmation", False):
+            if waiting:
                 st.caption("Finish or cancel the pending action before changing model.")
-
-        provider, separator, model = selected_model.partition(":")
-        if separator:
-            st.caption(f"**Provider:** {provider.capitalize()}")
-            st.caption(f"**Model:** {model}")
-        else:
-            st.caption(f"**Model:** {selected_model}")
+        st.caption(f"{icon} {where}")
 
     return selected_model
 

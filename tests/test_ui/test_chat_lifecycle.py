@@ -14,6 +14,7 @@ from config import config
 from src.ui.chat_management import (
     chat_is_listable,
     create_new_chat,
+    describe_model,
     ensure_agent,
     get_supervisor_init_error,
     hydrate_chat,
@@ -563,6 +564,31 @@ def test_model_option_label_uses_configured_profiles_and_safe_fallback():
         assert model_option_label("ollama:qwen3.5:4b-mxfp8") == "Fast 4B"
         assert model_option_label("ollama:qwen3.5:9b-mxfp8") == "Balanced 9B"
         assert model_option_label("openai:gpt-4.1") == "gpt-4.1"
+        # Not a provider, so not a prefix to strip: shown whole, not as "20b".
+        assert model_option_label("gpt-oss:20b") == "gpt-oss:20b"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("model", "icon", "where"),
+    [
+        ("ollama:qwen3:8b-q8_0", ":material/computer:", "Local · Ollama"),
+        ("google_genai:gemini-3-flash-preview", ":material/cloud:", "Cloud · Google"),
+        ("openai:gpt-4.1", ":material/cloud:", "Cloud · OpenAI"),
+        ("mistralai:mistral-large", ":material/cloud:", "Cloud · mistralai"),
+        ("gpt-oss:20b", ":material/warning:", "Unknown provider"),
+    ],
+)
+def test_describe_model_says_where_a_model_runs(model, icon, where):
+    """Local vs cloud, by provider; an unknown prefix is flagged, not guessed.
+
+    ``mistralai`` is a provider LangChain knows but the sidebar has no display
+    name for: it must still read as a working cloud provider.
+    """
+    got_icon, got_where = describe_model(model)
+
+    assert got_icon == icon
+    assert got_where.startswith(where)
 
 
 @pytest.mark.unit
