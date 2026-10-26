@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.4.0 (2026-10-26)
+
+### Features
+
+- **ui**: Validate Settings values in the browser before they are saved
+  ([`9961d74`](https://github.com/gioelemo/EngiAI/commit/9961d745964e81d66df01987beb5460f9ec23e70))
+
+
 ## v2.3.0 (2026-10-26)
 
 ### Features
