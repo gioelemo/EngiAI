@@ -44,7 +44,7 @@ def test_hostnames_refused(value: str) -> None:
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ("value", "ok"),
-    [("gmolinari", True), ("first_last-2", True), ("a b", False), ("x;y", False)],
+    [("jdoe", True), ("first_last-2", True), ("a b", False), ("x;y", False)],
 )
 def test_usernames(value: str, ok: bool) -> None:
     assert _ok(USERNAME_PATTERN, value) is ok
@@ -73,7 +73,7 @@ def test_wandb_names(value: str, ok: bool) -> None:
         ("~/venvs/engiai", True),  # the venv default
         ("$HOME/EngiOpt", True),  # the EngiOpt default
         ("${SCRATCH}/envs/engiai", True),
-        ("/cluster/home/gmolinari/EngiOpt", True),
+        ("/cluster/apps/engiopt", True),
         ("venvs/engiai", False),  # relative: depends on where the job starts
         ("~/my venv", False),  # unquoted, so the space splits the command
         ("~/venv; rm -rf ~", False),
@@ -92,7 +92,7 @@ def test_unquoted_paths(value: str, ok: bool) -> None:
         ("$SCRATCH/models", True),  # the HF cache default
         ("$SCRATCH/datasets", True),  # the HF datasets default
         ("$HOME/logs", True),
-        ("/cluster/scratch/gmolinari/my logs", True),  # quoted: spaces are fine
+        ("/cluster/scratch/my logs", True),  # quoted: spaces are fine
         ("~/logs", False),  # inside quotes ~ is not expanded
         ("logs", False),
         ('$SCRATCH/logs"; rm -rf ~', False),
