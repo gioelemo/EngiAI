@@ -173,22 +173,30 @@ class TestStreamlitUI:
             "link", name=re.compile("settings", re.IGNORECASE)
         ).click()
         wait_for_app_idle(live_page)
-        live_page.get_by_role("radio", name="Password Authentication").check(force=True)
-        wait_for_app_idle(live_page)
 
-        for label, bad, good, message in [
-            ("Logs Directory", "~/logs", "$HOME/logs", QUOTED_PATH_MESSAGE),
-            ("Hostname", "bad host", "euler.ethz.ch", HOSTNAME_MESSAGE),
-            ("WandB Project", "my project", "engiopt", WANDB_NAME_MESSAGE),
-        ]:
+        def check(label: str, bad: str, good: str, message: str) -> None:
             field = live_page.get_by_label(label, exact=True)
+            expect(field).to_be_editable()
             field.fill(bad)
             field.press("Enter")
-            expect(live_page.get_by_text(message)).to_be_visible(timeout=5_000)
+            expect(live_page.get_by_text(message)).to_be_visible(timeout=10_000)
 
             field.fill(good)
             field.press("Enter")
-            expect(live_page.get_by_text(message)).to_be_hidden(timeout=5_000)
+            expect(live_page.get_by_text(message)).to_be_hidden(timeout=10_000)
+
+        # The SLURM fields first: they are on the page from the start.
+        check("Logs Directory", "~/logs", "$HOME/logs", QUOTED_PATH_MESSAGE)
+        check("WandB Project", "my project", "engiopt", WANDB_NAME_MESSAGE)
+
+        # Switching to password auth reruns the page. Typing before that rerun
+        # finishes lost the input on a slow CI runner, so wait for the field the
+        # rerun reveals instead of for the app to look idle.
+        live_page.get_by_role("radio", name="Password Authentication").check(force=True)
+        expect(live_page.get_by_label("Hostname", exact=True)).to_be_visible(
+            timeout=10_000
+        )
+        check("Hostname", "bad host", "euler.ethz.ch", HOSTNAME_MESSAGE)
 
     # ── chat page layout ───────────────────────────────────────────────────────────
 
