@@ -22,6 +22,7 @@ from src.tools.problems import (
     SUPPORTED_PROBLEMS,
     harness_problem_id,
 )
+from src.utils.input_rules import WANDB_NAME_PATTERN
 
 logger = logging.getLogger(__name__)
 
@@ -1974,7 +1975,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _TEMPLATE_HEREDOC = "ENGIAI_REFERENCE_TEMPLATE"
 
 # Interpolated into the command bash runs on the cluster.
-_SAFE_WANDB_ENTITY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_SAFE_WANDB_ENTITY_RE = re.compile(WANDB_NAME_PATTERN)
 
 
 def _reference_template(problem_id: str, algorithm: str) -> Path:
