@@ -20,6 +20,7 @@ from langchain_core.tools import tool
 from config import config
 from src.tools.connection import HPCBrokerConnection, HPCConnection, HPCConnectionLike
 from src.tools.engibench import get_current_session_id
+from src.utils.input_rules import HOSTNAME_PATTERN, USERNAME_PATTERN
 
 logger = logging.getLogger(__name__)
 
@@ -179,8 +180,7 @@ def validate_hostname(hostname: str) -> bool:
         True if valid, False otherwise
     """
     # Allow alphanumeric, dots, and hyphens only
-    pattern = r"^[a-zA-Z0-9]([a-zA-Z0-9\-\.]*[a-zA-Z0-9])?$"
-    if not re.match(pattern, hostname):
+    if not re.match(HOSTNAME_PATTERN, hostname):
         return False
     # Check length
     if len(hostname) > MAX_HOSTNAME_LENGTH:
@@ -201,8 +201,10 @@ def validate_username(username: str) -> bool:
         True if valid, False otherwise
     """
     # Allow alphanumeric, underscores, and hyphens
-    pattern = r"^[a-zA-Z0-9_\-]+$"
-    return bool(re.match(pattern, username)) and len(username) <= MAX_USERNAME_LENGTH
+    return (
+        bool(re.match(USERNAME_PATTERN, username))
+        and len(username) <= MAX_USERNAME_LENGTH
+    )
 
 
 def set_ssh_credentials(

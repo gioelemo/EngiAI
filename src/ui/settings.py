@@ -21,6 +21,8 @@ from scripts.import_local_papers import LocalPaperImporter  # noqa: E402
 from src.tools.connection import HPCConnection  # noqa: E402
 from src.tools.hpc import (  # noqa: E402
     CREDENTIAL_EXPIRATION_SECONDS,
+    MAX_HOSTNAME_LENGTH,
+    MAX_USERNAME_LENGTH,
     clear_ssh_credentials,
     create_hpc_connection,
     get_ssh_credentials,
@@ -34,6 +36,18 @@ from src.utils.api_usage import (  # noqa: E402
     USAGE_THRESHOLD_CRITICAL,
     USAGE_THRESHOLD_WARNING,
     get_tavily_usage,
+)
+from src.utils.input_rules import (  # noqa: E402
+    HOSTNAME_MESSAGE,
+    HOSTNAME_PATTERN,
+    QUOTED_PATH_MESSAGE,
+    QUOTED_PATH_PATTERN,
+    UNQUOTED_PATH_MESSAGE,
+    UNQUOTED_PATH_PATTERN,
+    USERNAME_MESSAGE,
+    USERNAME_PATTERN,
+    WANDB_NAME_MESSAGE,
+    WANDB_NAME_PATTERN,
 )
 
 # Constants
@@ -1043,12 +1057,18 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
         col1, col2 = st.columns(2)
 
         with col1:
+            # These three are only read when Save or Test is clicked, so typing
+            # in them need not rerun the page; the click brings the values.
             ssh_host = st.text_input(
                 "Hostname",
                 value=current_creds["host"] if current_creds else "",
                 placeholder="e.g., cluster.example.com",
                 help="Full hostname of the HPC cluster",
                 key="ssh_host_input",
+                validate=(HOSTNAME_PATTERN, HOSTNAME_MESSAGE),
+                max_chars=MAX_HOSTNAME_LENGTH,
+                required=True,
+                on_change="ignore",
             )
 
             ssh_user = st.text_input(
@@ -1057,6 +1077,10 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                 placeholder="your_username",
                 help="Your HPC cluster username",
                 key="ssh_user_input",
+                validate=(USERNAME_PATTERN, USERNAME_MESSAGE),
+                max_chars=MAX_USERNAME_LENGTH,
+                required=True,
+                on_change="ignore",
             )
 
         with col2:
@@ -1076,6 +1100,8 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                 placeholder="Enter password",
                 help="Your HPC cluster password (stored in memory only)",
                 key="ssh_password_input",
+                required=True,
+                on_change="ignore",
             )
 
         col_save, col_test = st.columns(2)
@@ -1201,6 +1227,10 @@ def _render_slurm_config_section() -> None:
         "These settings are used when generating training jobs."
     )
 
+    # Each field saves as soon as a value is committed, so these browser checks
+    # are what keep a bad value out of the database. The path rules follow how
+    # src/tools/engiopt.py writes each path into the job script; see
+    # src/utils/input_rules.py.
     col1, col2 = st.columns(2)
 
     with col1:
@@ -1211,6 +1241,8 @@ def _render_slurm_config_section() -> None:
             placeholder="~/venvs/engiai",
             help="Path to Python virtual environment on the HPC cluster",
             key="slurm_venv_path_widget",
+            validate=(UNQUOTED_PATH_PATTERN, UNQUOTED_PATH_MESSAGE),
+            required=True,
         )
         if slurm_venv_path != st.session_state.get("slurm_venv_path"):
             _save_setting_to_db("slurm_venv_path", slurm_venv_path)
@@ -1222,6 +1254,8 @@ def _render_slurm_config_section() -> None:
             placeholder="$HOME/EngiOpt",
             help="Path to EngiOpt project directory on the HPC cluster",
             key="slurm_project_path_widget",
+            validate=(UNQUOTED_PATH_PATTERN, UNQUOTED_PATH_MESSAGE),
+            required=True,
         )
         if slurm_project_path != st.session_state.get("slurm_project_path"):
             _save_setting_to_db("slurm_project_path", slurm_project_path)
@@ -1233,6 +1267,7 @@ def _render_slurm_config_section() -> None:
             placeholder="user@example.com",
             help="Email address for SLURM job notifications (start, end, fail)",
             key="slurm_email_user_widget",
+            type="email",
         )
         if slurm_email_user != st.session_state.get("slurm_email_user"):
             _save_setting_to_db("slurm_email_user", slurm_email_user)
@@ -1244,6 +1279,7 @@ def _render_slurm_config_section() -> None:
             placeholder="your-wandb-entity",
             help="WandB entity/username for training job tracking",
             key="slurm_wandb_entity_widget",
+            validate=(WANDB_NAME_PATTERN, WANDB_NAME_MESSAGE),
         )
         if slurm_wandb_entity != st.session_state.get("slurm_wandb_entity"):
             _save_setting_to_db("slurm_wandb_entity", slurm_wandb_entity)
@@ -1255,6 +1291,8 @@ def _render_slurm_config_section() -> None:
             placeholder="engiopt",
             help="WandB project name for training job tracking",
             key="slurm_wandb_project_widget",
+            validate=(WANDB_NAME_PATTERN, WANDB_NAME_MESSAGE),
+            required=True,
         )
         if slurm_wandb_project != st.session_state.get("slurm_wandb_project"):
             _save_setting_to_db("slurm_wandb_project", slurm_wandb_project)
@@ -1267,6 +1305,8 @@ def _render_slurm_config_section() -> None:
             placeholder="$SCRATCH/logs",
             help="Path to directory for SLURM job logs on HPC cluster ($SCRATCH will be expanded)",
             key="slurm_logs_dir_widget",
+            validate=(QUOTED_PATH_PATTERN, QUOTED_PATH_MESSAGE),
+            required=True,
         )
         if slurm_logs_dir != st.session_state.get("slurm_logs_dir"):
             _save_setting_to_db("slurm_logs_dir", slurm_logs_dir)
@@ -1278,6 +1318,8 @@ def _render_slurm_config_section() -> None:
             placeholder="$SCRATCH/models",
             help="Path to HuggingFace model cache on HPC cluster ($SCRATCH will be expanded)",
             key="hf_home_remote_widget",
+            validate=(QUOTED_PATH_PATTERN, QUOTED_PATH_MESSAGE),
+            required=True,
         )
         if hf_home_remote != st.session_state.get("hf_home_remote"):
             _save_setting_to_db("hf_home_remote", hf_home_remote)
@@ -1289,6 +1331,8 @@ def _render_slurm_config_section() -> None:
             placeholder="$SCRATCH/datasets",
             help="Path to HuggingFace datasets cache on HPC cluster ($SCRATCH will be expanded)",
             key="hf_datasets_cache_remote_widget",
+            validate=(QUOTED_PATH_PATTERN, QUOTED_PATH_MESSAGE),
+            required=True,
         )
         if hf_datasets_cache_remote != st.session_state.get("hf_datasets_cache_remote"):
             _save_setting_to_db("hf_datasets_cache_remote", hf_datasets_cache_remote)
@@ -1296,7 +1340,8 @@ def _render_slurm_config_section() -> None:
     st.info(
         "💡 **Note:** These paths are used when generating SLURM batch scripts. "
         "Shell variables like `$HOME`, `$SCRATCH` will be expanded on the cluster. "
-        "Use `~` for home directory references."
+        "`~` works in the environment and EngiOpt paths, but not in the logs and "
+        "cache paths, which are quoted in the script: use `$HOME` there."
     )
 
 

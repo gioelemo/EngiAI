@@ -43,6 +43,11 @@ import pytest
 with contextlib.suppress(ImportError):
     from playwright.sync_api import Page, expect
 
+from src.utils.input_rules import (
+    HOSTNAME_MESSAGE,
+    QUOTED_PATH_MESSAGE,
+    WANDB_NAME_MESSAGE,
+)
 from tests.e2e.conftest import wait_for_app_idle
 
 
@@ -155,6 +160,35 @@ class TestStreamlitUI:
         wait_for_app_idle(live_page)
 
         expect(live_page.get_by_role("heading").first).to_be_visible()
+
+    def test_settings_refuse_bad_values_in_the_browser(self, live_page: Page) -> None:
+        """A bad value shows its message; a good one clears it.
+
+        The rules run in the browser as JavaScript regular expressions, which
+        reject some syntax Python accepts; a pattern that failed to compile
+        would let the bad value through and fail here. AppTest only sees that
+        each field carries its rule, so this is the one check that it holds.
+        """
+        live_page.locator("[data-testid='stSidebar']").get_by_role(
+            "link", name=re.compile("settings", re.IGNORECASE)
+        ).click()
+        wait_for_app_idle(live_page)
+        live_page.get_by_role("radio", name="Password Authentication").check(force=True)
+        wait_for_app_idle(live_page)
+
+        for label, bad, good, message in [
+            ("Logs Directory", "~/logs", "$HOME/logs", QUOTED_PATH_MESSAGE),
+            ("Hostname", "bad host", "euler.ethz.ch", HOSTNAME_MESSAGE),
+            ("WandB Project", "my project", "engiopt", WANDB_NAME_MESSAGE),
+        ]:
+            field = live_page.get_by_label(label, exact=True)
+            field.fill(bad)
+            field.press("Enter")
+            expect(live_page.get_by_text(message)).to_be_visible(timeout=5_000)
+
+            field.fill(good)
+            field.press("Enter")
+            expect(live_page.get_by_text(message)).to_be_hidden(timeout=5_000)
 
     # ── chat page layout ───────────────────────────────────────────────────────────
 

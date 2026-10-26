@@ -32,6 +32,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.utils.input_rules import (
+    HOSTNAME_PATTERN,
+    QUOTED_PATH_PATTERN,
+    UNQUOTED_PATH_PATTERN,
+    USERNAME_PATTERN,
+    WANDB_NAME_PATTERN,
+)
+
 with contextlib.suppress(ImportError):
     from streamlit.testing.v1 import AppTest
 
@@ -471,3 +479,55 @@ def test_about_section_reports_the_version(settings_app: AppTestType) -> None:
     about = [e for e in app.expander if e.label == "About"]
     assert about, f"expanders: {[e.label for e in app.expander]}"
     assert any("Version" in m.value for m in about[0].markdown)
+
+
+# ── validation ────────────────────────────────────────────────────────────────
+
+# Stands for "whatever rule the input type brings" -- type="email" comes with
+# Streamlit's own email pattern, which is not ours to pin.
+_BUILT_IN = "built-in"
+
+# key -> (validate regex, _BUILT_IN or None, required, reruns on change, type).
+# The SLURM fields save the moment a value is committed, so the browser check is
+# all that keeps a bad one out of the database; the SSH fields are only read by
+# the Save and Test buttons, so typing in them need not rerun the page.
+_EXPECTED_FIELDS = {
+    "slurm_venv_path_widget": (UNQUOTED_PATH_PATTERN, True, True, "default"),
+    "slurm_project_path_widget": (UNQUOTED_PATH_PATTERN, True, True, "default"),
+    "slurm_email_user_widget": (_BUILT_IN, False, True, "email"),
+    "slurm_wandb_entity_widget": (WANDB_NAME_PATTERN, False, True, "default"),
+    "slurm_wandb_project_widget": (WANDB_NAME_PATTERN, True, True, "default"),
+    "slurm_logs_dir_widget": (QUOTED_PATH_PATTERN, True, True, "default"),
+    "hf_home_remote_widget": (QUOTED_PATH_PATTERN, True, True, "default"),
+    "hf_datasets_cache_remote_widget": (QUOTED_PATH_PATTERN, True, True, "default"),
+    "ssh_host_input": (HOSTNAME_PATTERN, True, False, "default"),
+    "ssh_user_input": (USERNAME_PATTERN, True, False, "default"),
+    "ssh_password_input": (None, True, False, "password"),
+}
+
+
+@pytest.mark.unit
+def test_settings_fields_carry_their_validation(settings_app: AppTestType) -> None:
+    """Every checked field must reach the browser with its rule attached.
+
+    AppTest cannot run the check itself (it happens in the browser, and the e2e
+    suite covers that); this pins the wiring, which is what a later edit to a
+    field would most easily lose.
+    """
+    app = settings_app.run()
+    next(r for r in app.radio if r.label == "Authentication Mode").set_value(
+        "Password Authentication"
+    ).run()
+
+    fields = {t.key: t.proto for t in app.text_input}
+    for key, (pattern, required, reruns, kind) in _EXPECTED_FIELDS.items():
+        proto = fields[key]
+        if pattern == _BUILT_IN:
+            assert proto.validate_regex, f"{key} lost its type's built-in rule"
+        else:
+            assert (proto.validate_regex or None) == pattern, key
+            assert proto.validate_message or pattern is None, f"{key} has no message"
+        assert proto.required is required, key
+        assert proto.ignore_rerun is (not reruns), key
+        type_enum = proto.DESCRIPTOR.fields_by_name["type"].enum_type
+        assert type_enum.values_by_number[proto.type].name.lower() == kind, key
