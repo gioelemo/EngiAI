@@ -43,6 +43,10 @@ from src.utils.response_recovery import recover_local_response
 
 logger = logging.getLogger(__name__)
 
+# A delegated agent that calls this has asked the user something and stopped
+# (BaseAgent routes the call to clarification_response, then END).
+_CLARIFICATION_TOOL = ask_human_for_clarification.name
+
 # Maximum consecutive re-routings to the same agent before the supervisor
 # forces FINISH.  Smaller models often fail to emit FINISH and keep
 # re-routing to the same agent (sometimes with spurious tool calls).
@@ -51,10 +55,6 @@ logger = logging.getLogger(__name__)
 # the same agent is almost always a mistake (the LLM failed to recognise
 # the step was done).
 _MAX_CONSECUTIVE_SAME_AGENT_REROUTINGS = 1
-
-# A delegated agent that calls this has asked the user something and stopped
-# (BaseAgent routes the call to clarification_response, then END).
-_CLARIFICATION_TOOL = ask_human_for_clarification.name
 
 
 class RouteDecision(BaseModel):
