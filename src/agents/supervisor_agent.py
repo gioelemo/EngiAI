@@ -5,12 +5,14 @@ This agent uses a hierarchical approach - it delegates tasks to specialized
 sub-agents (Engineering, Search, etc.) rather than having all tools directly.
 """
 
+import contextlib
 import logging
 import os
 import uuid
 from typing import Annotated, Any, Literal, cast
 
 from langchain.chat_models import init_chat_model
+from langchain_core.callbacks import dispatch_custom_event
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
@@ -50,6 +52,11 @@ logger = logging.getLogger(__name__)
 # the same agent is almost always a mistake (the LLM failed to recognise
 # the step was done).
 _MAX_CONSECUTIVE_SAME_AGENT_REROUTINGS = 1
+
+# Name of the custom callback event carrying each routing decision, so the chat
+# UI can say which agent is working and why while the run is still going. The
+# payload is {"agent": <RouteDecision.agent>, "reasoning": <str>}.
+ROUTE_EVENT = "engiai_route"
 
 
 class RouteDecision(BaseModel):
@@ -101,6 +108,24 @@ class RouteDecision(BaseModel):
             "a sub-agent that already replied)."
         ),
     )
+
+
+def _announce_route(
+    decision: RouteDecision, redirected_from: str | None = None
+) -> None:
+    """Report the routing decision that will run to the run's callbacks.
+
+    Called once per supervisor pass, after loop detection, so a decision the
+    guard overrides is never announced as if it ran. ``redirected_from`` names
+    the agent the router picked again before being redirected. Outside a run (a
+    unit test calling the node directly) there is no parent run to attach the
+    event to, and ``dispatch_custom_event`` raises; that is not worth surfacing.
+    """
+    payload: dict[str, Any] = {"agent": decision.agent, "reasoning": decision.reasoning}
+    if redirected_from:
+        payload["redirected_from"] = redirected_from
+    with contextlib.suppress(RuntimeError):
+        dispatch_custom_event(ROUTE_EVENT, payload)
 
 
 class SupervisorState(TypedDict):
@@ -357,6 +382,7 @@ class SupervisorAgent:
         # Use structured output to get routing decision from LLM
         route_decision = self._invoke_routing_llm(messages)
         next_agent = route_decision.agent
+        redirected_from: str | None = None
 
         # Store follow-up flag so _route_after_agent knows whether to
         # loop back to the supervisor or end directly after delegation.
@@ -400,6 +426,7 @@ class SupervisorAgent:
                 )
                 retry_messages = [*messages, redirect_hint]
                 retry_decision = self._invoke_routing_llm(retry_messages)
+                redirected_from = next_agent
                 next_agent = retry_decision.agent
                 self._expects_followup = retry_decision.more_steps_after
                 logger.info(
@@ -435,6 +462,8 @@ class SupervisorAgent:
             # Routing to FINISH or supervisor_response — reset tracking
             self._last_routed_agent = None
             self._consecutive_same_agent_count = 0
+
+        _announce_route(route_decision, redirected_from)
 
         # ── Inject scoped task instruction ───────────────────────────
         # HumanMessage so the delegated agent's LLM treats it as a new

@@ -89,6 +89,19 @@ src/
 - **Tool Binding**: LLMs receive tool definitions via `llm.bind_tools(tools)`
 - **Human-in-the-Loop**: SupervisorAgent interrupts before CLI execution
 - **Factory Pattern**: `create_rag_tools()`, `create_search_tool()`, `create_arxiv_tools()`
+- **Activity panel**: the chat shows each turn's routing and tool calls live
+  (`src/ui/activity.py`). `ActivityTracker` is a callback handler in the run's
+  config; it reaches tools inside delegated agents even though each delegation
+  gets a fresh config, and `tests/test_agents/test_supervisor_events.py` pins
+  that. The supervisor reports routing with a `ROUTE_EVENT` custom event, sent
+  once per pass **after** loop detection, so an overridden pick is never shown
+  as if it ran. Passing a config without the tracker, or announcing from
+  `_invoke_routing_llm`, breaks the panel silently.
+- **New message columns**: `create_all()` never adds a column to an existing
+  table, so a new nullable column on `messages` also goes in
+  `_ADDED_MESSAGE_COLUMNS` in `src/ui/database.py`. Otherwise every message
+  query on an existing database fails. `_ensure_columns` never raises: a raise
+  there would send `DatabaseManager` to its SQLite fallback.
 
 ### External Services
 
