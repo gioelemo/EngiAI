@@ -24,7 +24,7 @@ sys.path.insert(0, str(_project_root / "services"))
 project = "EngiAI"
 copyright = "2026, EngiAI Contributors"
 author = "Gioele Molinari"
-release = "2.0.1"  # stamped by semantic-release on each release; see pyproject.toml
+release = "2.1.0"  # stamped by semantic-release on each release; see pyproject.toml
 
 # -- General configuration ---------------------------------------------------
 

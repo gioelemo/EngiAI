@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.1.0 (2026-10-26)
+
+### Bug Fixes
+
+- **agents**: End the turn when a delegated agent asks the user
+  ([`c6309b8`](https://github.com/gioelemo/EngiAI/commit/c6309b810f91ef7e66d1f93db893a10556065568))
+
+### Features
+
+- **ui**: Show what the agent is doing while it runs
+  ([`982f79e`](https://github.com/gioelemo/EngiAI/commit/982f79e2a78a9d824b5d21dbe9e24934faff066f))
+
+
 ## v2.0.1 (2026-10-25)
 
 ### Bug Fixes
