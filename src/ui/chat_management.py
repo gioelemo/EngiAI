@@ -53,9 +53,67 @@ def select_model(model_name: str) -> bool:
     return True
 
 
+# How the sidebar names a provider, and which ones run on this machine rather
+# than as a paid cloud API. A provider missing here still works; it is shown
+# under its LangChain name.
+_PROVIDER_NAMES = {
+    "anthropic": "Anthropic",
+    "google_genai": "Google",
+    "ollama": "Ollama",
+    "openai": "OpenAI",
+    "openrouter": "OpenRouter",
+}
+_LOCAL_PROVIDERS = {"ollama"}
+
+
+def _known_providers() -> set[str]:
+    """The provider prefixes ``init_chat_model`` recognises.
+
+    Read from LangChain because a model string whose prefix is not one of these
+    is not rejected: LangChain guesses a provider from the model name instead.
+    ``gpt-oss:20b``, missing its ``ollama:`` prefix, goes to OpenAI that way.
+    The list is private, so fall back to the names above if it moves.
+    """
+    try:
+        from langchain.chat_models.base import (  # noqa: PLC0415
+            _BUILTIN_PROVIDERS,
+        )
+    except ImportError:
+        return set(_PROVIDER_NAMES)
+    return set(_BUILTIN_PROVIDERS)
+
+
+def _split_provider(model_name: str) -> tuple[str | None, str]:
+    """Split ``provider:model``, but only on a provider LangChain knows."""
+    provider, separator, model = model_name.partition(":")
+    if separator and provider in _known_providers():
+        return provider, model
+    return None, model_name
+
+
 def model_option_label(model_name: str) -> str:
     """Return a deployment-configured label or a readable model identifier."""
-    return config.llm_model_labels.get(model_name, model_name.split(":", 1)[-1])
+    return config.llm_model_labels.get(model_name, _split_provider(model_name)[1])
+
+
+def describe_model(model_name: str) -> tuple[str, str]:
+    """An icon and one line saying where ``model_name`` runs, for the sidebar.
+
+    Whether a model is local or a cloud API is the thing to know before sending
+    a prompt: on the shared lab machine one costs money and leaves the machine,
+    the other does neither.
+    """
+    provider, _ = _split_provider(model_name)
+    if provider is None:
+        return (
+            ":material/warning:",
+            "Unknown provider, so LangChain guesses one. Add a prefix such as "
+            "`ollama:` in `LLM_MODEL_OPTIONS`.",
+        )
+    name = _PROVIDER_NAMES.get(provider, provider)
+    if provider in _LOCAL_PROVIDERS:
+        return ":material/computer:", f"Local · {name} — runs on this machine"
+    return ":material/cloud:", f"Cloud · {name} — API usage applies"
 
 
 def create_supervisor(model_name: str | None = None) -> SupervisorAgent:

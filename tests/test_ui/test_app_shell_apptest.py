@@ -109,10 +109,13 @@ def test_new_chat_opens_an_empty_conversation(app_shell: AppTestType) -> None:
 
 
 @pytest.mark.parametrize(
-    ("llm_model", "provider", "model"),
+    ("llm_model", "model", "where"),
     [
-        ("openai:gpt-4.1", "Openai", "gpt-4.1"),
-        ("ollama:qwen3:4b", "Ollama", "qwen3:4b"),
+        ("openai:gpt-4.1", "gpt-4.1", "Cloud · OpenAI"),
+        ("ollama:qwen3:4b", "qwen3:4b", "Local · Ollama"),
+        # The real misconfiguration that motivated the line: no `ollama:`
+        # prefix, so LangChain sends it to OpenAI. It must not read as local.
+        ("gpt-oss:20b", "gpt-oss:20b", "Unknown provider"),
     ],
 )
 @pytest.mark.unit
@@ -120,10 +123,10 @@ def test_sidebar_reports_the_configured_model(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     llm_model: str,
-    provider: str,
     model: str,
+    where: str,
 ) -> None:
-    """The banner must name the provider and model actually in use.
+    """The banner must name the model in use and say whether it is local.
 
     This is the only place the running model is shown, and on the shared lab
     machine it is how someone tells a local model from a cloud one before
@@ -149,6 +152,7 @@ def test_sidebar_reports_the_configured_model(
 
     app = _app(tmp_path, monkeypatch).run()
 
+    [header] = [e for e in app.sidebar.expander if e.label.startswith("Model · ")]
+    assert header.label == f"Model · {model}"
     captions = " ".join(c.value for c in app.sidebar.caption)
-    assert f"**Provider:** {provider}" in captions, captions
-    assert f"**Model:** {model}" in captions, captions
+    assert where in captions, captions
