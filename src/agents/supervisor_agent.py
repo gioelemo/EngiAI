@@ -33,6 +33,7 @@ from src.agents.rag_agent import RAGAgent
 from src.agents.search_agent import SearchAgent
 from src.checkpoint import get_checkpointer
 from src.models.state import MessagesState
+from src.tools.human_input import ask_human_for_clarification
 from src.utils.prompts import (
     EXCALIDRAW_CAPABILITY_BLOCK,
     SUPERVISOR_AGENT_SYSTEM_PROMPT,
@@ -43,6 +44,10 @@ from src.utils.prompts import (
 from src.utils.response_recovery import recover_local_response
 
 logger = logging.getLogger(__name__)
+
+# A delegated agent that calls this has asked the user something and stopped
+# (BaseAgent routes the call to clarification_response, then END).
+_CLARIFICATION_TOOL = ask_human_for_clarification.name
 
 # Maximum consecutive re-routings to the same agent before the supervisor
 # forces FINISH.  Smaller models often fail to emit FINISH and keep
@@ -286,6 +291,7 @@ class SupervisorAgent:
         self._consecutive_same_agent_count: int = 0
         self._last_delegation_had_tools: bool = True
         self._expects_followup: bool = False
+        self._awaiting_user: bool = False
 
         # Build the supervisor graph
         self.graph = self._build_graph()
@@ -800,7 +806,15 @@ class SupervisorAgent:
         Returns to supervisor only when both conditions hold (agent was
         productive AND the supervisor indicated more agents are needed).
         Otherwise ends directly to avoid wasteful LLM re-evaluation.
+
+        Before either: an agent that asked the user a question ends the turn,
+        whatever was planned next, so the question is what the user sees.
         """
+        if self._awaiting_user:
+            logger.info(
+                "[SUPERVISOR] Agent asked the user a question — ending the turn."
+            )
+            return END
         if not self._last_delegation_had_tools:
             logger.info("[SUPERVISOR] Agent produced no tool calls — ending directly.")
             return END
@@ -900,9 +914,20 @@ class SupervisorAgent:
         # BaseAgent._force_end_node). Counting it here would report the exact
         # opposite of what happened -- no tool ran -- and re-route to an agent
         # that had just given up.
+        #
+        # A clarification is not work done either: the agent stopped to ask the
+        # user something. Counting it let the supervisor carry on to the next
+        # planned step, the question was never shown, and the loop guard then
+        # told the router the step had "completed its work", so a later agent
+        # acted on a result that did not exist.
+        self._awaiting_user = any(
+            isinstance(m, ToolMessage) and m.name == _CLARIFICATION_TOOL
+            for m in new_messages
+        )
         self._last_delegation_had_tools = any(
             isinstance(m, ToolMessage)
             and not m.additional_kwargs.get(FORCED_STOP_MARKER)
+            and m.name != _CLARIFICATION_TOOL
             for m in new_messages
         )
         return {"messages": new_messages, "next": ""}
@@ -922,6 +947,7 @@ class SupervisorAgent:
         self._consecutive_same_agent_count = 0
         self._last_delegation_had_tools = True
         self._expects_followup = False
+        self._awaiting_user = False
 
         # If state is None, we're resuming from an interrupt - pass None to graph
         if state is None:
