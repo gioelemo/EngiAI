@@ -27,10 +27,14 @@ recording:
 from __future__ import annotations
 
 import contextlib
+import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from sqlalchemy import text
+
+from src.ui.database import DatabaseManager
 
 with contextlib.suppress(ImportError):
     from streamlit.testing.v1 import AppTest
@@ -156,3 +160,51 @@ def test_sidebar_reports_the_configured_model(
     assert header.label == f"Model · {model}"
     captions = " ".join(c.value for c in app.sidebar.caption)
     assert where in captions, captions
+
+
+@pytest.mark.unit
+def test_chat_list_is_grouped_by_date_and_searchable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chats with the same title stay distinguishable: grouped, and findable.
+
+    Seeded the way a real deployment looked, with a title repeated across days.
+    Start times are set in the database's own naive UTC, which the list converts
+    to local time before grouping.
+    """
+    app_test = _app(tmp_path, monkeypatch)
+    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")
+    now_utc = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+    for name, days_ago in [
+        ("Slice and print STL file", 0),
+        ("Slice and print STL file", 1),
+        ("Definition of a beam", 12),
+    ]:
+        chat_id = db.create_conversation(name)
+        db.add_message(chat_id, "user", name)
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("UPDATE conversations SET created_at = :at WHERE id = :id"),
+                # Text in SQLAlchemy's own SQLite format: a datetime here goes
+                # through sqlite3's default adapter, deprecated in Python 3.12.
+                {
+                    "at": (now_utc - datetime.timedelta(days=days_ago)).isoformat(
+                        sep=" "
+                    ),
+                    "id": chat_id,
+                },
+            )
+
+    app = app_test.run()
+    groups = {"Pinned", "Today", "Yesterday", "Previous 7 days", "Previous 30 days"}
+    shown = [c.value for c in app.sidebar.caption if c.value in groups]
+    assert shown == ["Today", "Yesterday", "Previous 30 days"], shown
+
+    search = app.sidebar.text_input(key="sidebar_search")
+    search.input("beam").run()
+    rows = [b for b in app.sidebar.button if (b.key or "").startswith("chat_")]
+    assert [b.label for b in rows] == ["Definition of a beam"]
+
+    search.input("no such chat").run()
+    assert not [b for b in app.sidebar.button if (b.key or "").startswith("chat_")]
+    assert any("No chats match" in c.value for c in app.sidebar.caption)
