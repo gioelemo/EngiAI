@@ -302,6 +302,24 @@ class TestStreamlitUI:
 
     # ── sidebar management ────────────────────────────────────────────────────────
 
+    def test_chat_search_filters_while_typing(self, live_page: Page) -> None:
+        """The chat list filters as you type, without Enter.
+
+        `live=True` commits after a short typing pause; AppTest feeds values
+        directly, so only a browser shows that no Enter is needed.
+        """
+        sidebar = live_page.locator("[data-testid='stSidebar']")
+        rows = sidebar.locator("[class*='st-key-chat_'] button")
+        expect(rows.first).to_be_visible()
+        search = sidebar.get_by_placeholder("Search chats")
+
+        search.fill("no chat is called this")  # fill types, it never presses Enter
+        expect(sidebar.get_by_text("No chats match")).to_be_visible(timeout=10_000)
+        expect(rows).to_have_count(0)
+
+        search.fill("")
+        expect(rows.first).to_be_visible(timeout=10_000)
+
     def test_new_chat_creates_sidebar_entry(self, live_page: Page) -> None:
         """After clicking '+ New Chat', the sidebar must show a chat entry."""
         sidebar = live_page.locator("[data-testid='stSidebar']")
