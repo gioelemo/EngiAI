@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.6.1 (2026-10-27)
+
+### Bug Fixes
+
+- **ui**: Remove dead sidebar CSS and make a disabled delete look disabled
+  ([`22466fd`](https://github.com/gioelemo/EngiAI/commit/22466fda1f15393df74beffcbdae62920a377951))
+
+
 ## v2.6.0 (2026-10-27)
 
 ### Features
