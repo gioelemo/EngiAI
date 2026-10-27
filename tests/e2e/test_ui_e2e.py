@@ -302,6 +302,49 @@ class TestStreamlitUI:
 
     # ── sidebar management ────────────────────────────────────────────────────────
 
+    def test_sidebar_css_has_no_dead_rules(self, live_page: Page) -> None:
+        """Every rule in the sidebar CSS must parse and match something.
+
+        Streamlit renames its DOM between releases, and a rule aimed at an old
+        name stops working without any error: by 1.66 seven of fourteen rules
+        here were dead (`[data-testid="column"]` is now `stColumn`; the nav
+        from `st.navigation` has no `.stPageLink`; one used `:contains()`,
+        which is not CSS at all and was dropped). A browser is the only place
+        that can tell, so this fails the first run after such an upgrade.
+        """
+        report = live_page.evaluate(
+            """() => {
+              const style = [...document.querySelectorAll('style')]
+                .find(s => s.textContent.includes('Chat list rows'));
+              if (!style) return {missing: true};
+              const written = [...style.textContent
+                  .replace(/\\/\\*[\\s\\S]*?\\*\\//g, '')
+                  .matchAll(/([^{}]+?)\\s*\\{/g)].map(m => m[1].trim());
+              const parsed = [...style.sheet.cssRules].map(r => r.selectorText);
+              // :hover only applies under the pointer; test what it attaches to.
+              const unmatched = parsed.filter(
+                sel => document.querySelectorAll(sel.replace(/:hover/g, '')).length === 0);
+              return {missing: false, written: written.length, parsed: parsed.length, unmatched};
+            }"""
+        )
+
+        assert not report["missing"], "sidebar style block not found"
+        assert report["parsed"] == report["written"], (
+            "the browser dropped invalid rules from the sidebar CSS"
+        )
+        assert report["unmatched"] == [], "sidebar CSS rules that match nothing"
+
+    def test_a_disabled_delete_button_looks_disabled(self, live_page: Page) -> None:
+        """The only chat cannot be deleted, and its "x" must not look clickable.
+
+        A rule written for disabled chat buttons, which no longer exist, made
+        exactly this one button look enabled.
+        """
+        sidebar = live_page.locator("[data-testid='stSidebar']")
+        delete = sidebar.locator("[class*='st-key-delete_'] button").first
+        expect(delete).to_be_disabled()
+        expect(delete).to_have_css("cursor", "not-allowed")
+
     def test_chat_search_filters_while_typing(self, live_page: Page) -> None:
         """The chat list filters as you type, without Enter.
 
