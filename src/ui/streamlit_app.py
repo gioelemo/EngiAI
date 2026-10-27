@@ -1819,28 +1819,19 @@ def main() -> None:
             init_weave()
         st.session_state.weave_initialized = True
 
-    # Custom CSS for sidebar and chat management
+    # Custom CSS for the sidebar. Every rule here must match something:
+    # Streamlit renames its DOM between releases, and rules aimed at the old
+    # names stop working without an error (tests/e2e checks this on each run).
     st.markdown(
         """
         <style>
-        /* Lock sidebar width for chat management - only when expanded.
-           Streamlit opens it at 300px too, but lets it be dragged 200-600px. */
+        /* Lock the sidebar width while it is expanded. Streamlit opens it at
+           300px too, but lets it be dragged anywhere from 200 to 600px. */
         [data-testid="stSidebar"][data-collapsed="false"] {
             min-width: 300px;
             max-width: 300px;
         }
-        /* Make navigation icons bigger */
-        [data-testid="stSidebar"] .stPageLink svg {
-            width: 2.5rem !important;
-            height: 2.5rem !important;
-        }
-        [data-testid="stSidebar"] .stPageLink {
-            padding: 1rem 0.5rem !important;
-        }
-        [data-testid="stSidebar"] .stPageLink span {
-            font-size: 1.1rem !important;
-        }
-        /* Chat list styling - Simple and clean */
+        /* Chat list rows (pin, title, delete): flat, left-aligned buttons. */
         [data-testid="stSidebar"] button[kind="secondary"] {
             text-align: left !important;
             border: none !important;
@@ -1852,7 +1843,6 @@ def main() -> None:
             justify-content: flex-start !important;
             margin: 0 !important;
         }
-        /* Remove internal button padding and force left alignment */
         [data-testid="stSidebar"] button[kind="secondary"] p {
             margin: 0 !important;
             padding: 0 !important;
@@ -1866,34 +1856,7 @@ def main() -> None:
         [data-testid="stSidebar"] button[kind="secondary"]:hover:not(:disabled) {
             background: rgba(128, 128, 128, 0.1) !important;
         }
-        /* Disabled buttons (active chat) - same styling as enabled */
-        [data-testid="stSidebar"] button[kind="secondary"]:disabled {
-            opacity: 1.0 !important;
-            color: inherit !important;
-            cursor: default !important;
-        }
-        /* Delete button (x) styling */
-        [data-testid="stSidebar"] button[kind="secondary"]:has(p:contains("x")) {
-            padding: 0.25rem 0.5rem !important;
-            font-size: 1.2rem !important;
-            min-width: 2rem !important;
-            text-align: center !important;
-        }
-        /* Remove column padding for chat rows */
-        [data-testid="stSidebar"] [data-testid="column"] {
-            padding: 0 !important;
-        }
-        /* Reduce spacing between chat items - very compact */
-        [data-testid="stSidebar"] .element-container {
-            margin-bottom: 0rem !important;
-            padding-bottom: 0rem !important;
-        }
-        [data-testid="stSidebar"] .row-widget {
-            margin-bottom: 0rem !important;
-            margin-top: 0rem !important;
-            gap: 0 !important;
-        }
-        /* Target the specific container divs */
+        /* Tighter spacing between sidebar blocks. */
         [data-testid="stSidebar"] [data-testid="stVerticalBlock"] > div {
             gap: 0rem !important;
         }
