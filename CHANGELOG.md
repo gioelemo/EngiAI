@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.5.0 (2026-10-27)
+
+### Features
+
+- **ui**: Search chats while typing; stop the job monitor rerunning the page
+  ([`b2c12f0`](https://github.com/gioelemo/EngiAI/commit/b2c12f050f478bd2dccb20aa6ca51102862106ac))
+
+
 ## v2.4.0 (2026-10-26)
 
 ### Features
