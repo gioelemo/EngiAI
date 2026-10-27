@@ -9,12 +9,16 @@ tool calls deep inside a sub-agent still arrive here
 (``tests/test_agents/test_supervisor_events.py`` pins this). The supervisor
 announces each routing decision with a custom event, ``ROUTE_EVENT``.
 
-When the run ends, the panel collapses to a one-line summary, and the steps are
-kept with the answer so ``render_activity`` can show them again in the history.
+Each step is drawn as an ``st.expander(type="step")``, so consecutive steps form
+a connected timeline: a short label (the agent routed to, the tool and how long
+it took) with the detail inside (the router's reason, the outcome). When the
+run ends, the panel collapses to a one-line summary, and the steps are kept with
+the answer so ``render_activity`` can show them again in the history.
 """
 
 from __future__ import annotations
 
+import ast
 import time
 from typing import Any
 from uuid import UUID
@@ -39,7 +43,9 @@ AGENT_LABELS = {
 }
 
 # Routing reasons are one sentence by instruction, but a model can ignore that.
-_MAX_REASON_CHARS = 200
+# The reason sits inside its step now, not in the label, so it can run longer.
+_MAX_REASON_CHARS = 600
+_MAX_ERROR_CHARS = 300
 _MINUTE = 60
 
 # BaseAgent's clarification tool is a question for the user, not work done, so
@@ -57,6 +63,45 @@ def format_duration(seconds: float) -> str:
     return f"{minutes} min {rest} s" if rest else f"{minutes} min"
 
 
+# One timeline step, as stored with the answer (JSON-safe): an icon, a short
+# label, and the detail shown when the step is opened. Streamlit ends a
+# timeline at a step with no content, so the detail is never empty. Answers
+# saved before the timeline stored plain markdown lines; render_activity still
+# shows those.
+Step = dict[str, str]
+
+
+def _step(icon: str, label: str, detail: str) -> Step:
+    return {"icon": icon, "label": label, "detail": detail.strip() or "—"}
+
+
+def _draw_step(container: Any, step: Step) -> None:
+    """Draw ``step`` into ``container`` as one step of a timeline."""
+    exp = container.expander(step["label"], icon=step["icon"], type="step")
+    exp.markdown(step["detail"])
+
+
+def _clipped(text: str, limit: int) -> str:
+    text = text.strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _clarification_question(inputs: Any, input_str: str) -> str:
+    """The question a clarification call asks, from the tool's input.
+
+    The only tool input the panel shows: it is the question the user is about
+    to be asked anyway. Other inputs can carry whole scripts or commands.
+    """
+    if not isinstance(inputs, dict):
+        try:
+            inputs = ast.literal_eval(input_str)
+        except (ValueError, SyntaxError):
+            return ""
+    if isinstance(inputs, dict):
+        return str(inputs.get("clarification_request") or "")
+    return ""
+
+
 class ActivityTracker(BaseCallbackHandler):
     """Draws a run's routing decisions and tool calls into an ``st.status``.
 
@@ -70,11 +115,12 @@ class ActivityTracker(BaseCallbackHandler):
     def __init__(self, status: Any = None) -> None:
         self._status = status
         self._started = time.monotonic()
-        self._steps: list[str] = []
+        self._steps: list[Step] = []
         self._agents: list[str] = []
         self._tool_count = 0
-        self._tools: dict[UUID, tuple[str, float, Any]] = {}
-        self._pending: list[str] = []
+        # run_id -> (tool name, start time, slot holding its step, question)
+        self._tools: dict[UUID, tuple[str, float, Any, str]] = {}
+        self._pending: list[Step] = []
 
     # -- LangChain callbacks -------------------------------------------------
     # The signatures are BaseCallbackHandler's: mypy requires the supertype's
@@ -82,51 +128,63 @@ class ActivityTracker(BaseCallbackHandler):
     # marked rather than renamed.
 
     def on_custom_event(self, name: str, data: Any, **_kwargs: Any) -> None:
-        """Turn a routing decision into a line such as "Routed to HPC agent"."""
+        """Turn a routing decision into a step such as "Routed to HPC agent"."""
         if name != ROUTE_EVENT or not isinstance(data, dict):
             return
         agent = data.get("agent")
-        reason = str(data.get("reasoning") or "").strip()
-        if len(reason) > _MAX_REASON_CHARS:
-            reason = reason[: _MAX_REASON_CHARS - 1].rstrip() + "…"
+        reason = _clipped(str(data.get("reasoning") or ""), _MAX_REASON_CHARS)
 
         if agent == "supervisor_response":
-            line = ":material/chat: Answering directly"
+            step = _step(":material/chat:", "Answering directly", reason)
         elif agent in AGENT_LABELS:
             label = AGENT_LABELS[agent]
             if label not in self._agents:
                 self._agents.append(label)
-            line = f":material/alt_route: Routed to **{label}**"
+            title = f"Routed to **{label}**"
             # The supervisor's loop guard overrode the router, which had picked
             # the agent that just finished. Saying so explains why the route
             # differs from what the router wanted.
             overridden = AGENT_LABELS.get(str(data.get("redirected_from")))
             if overridden:
-                line += f" (redirected: the router picked {overridden} again)"
+                title += " (redirected)"
+                reason = (
+                    f"The router picked {overridden} again, which had just "
+                    f"finished, so the supervisor asked it again. {reason}"
+                )
+            step = _step(":material/alt_route:", title, reason)
         else:  # FINISH, or a value the router should not produce
             return
-        self._add(f"{line} — {reason}" if reason else line)
+        self._add(step)
 
     def on_tool_start(
         self,
         serialized: dict[str, Any] | None,
-        input_str: str,  # noqa: ARG002
+        input_str: str,
         *,
         run_id: UUID,
         **kwargs: Any,
     ) -> None:
-        """Show "Running `tool`…" until the tool reports back."""
+        """Show a "Running `tool`…" step until the tool reports back."""
         name = (serialized or {}).get("name") or kwargs.get("name") or "tool"
+        question = (
+            _clarification_question(kwargs.get("inputs"), input_str)
+            if name == _CLARIFICATION_TOOL
+            else ""
+        )
         slot = None
         if self._status is not None and self._on_script_thread():
             self._flush()
+            # The slot becomes the step, so it does not split the timeline.
             slot = self._status.empty()
-            slot.markdown(
-                ":material/help: Asking you a question…"
+            running = (
+                _step(":material/help:", "Asking you a question…", question)
                 if name == _CLARIFICATION_TOOL
-                else f":material/progress_activity: Running `{name}`…"
+                else _step(
+                    ":material/progress_activity:", f"Running `{name}`…", "Running…"
+                )
             )
-        self._tools[run_id] = (name, time.monotonic(), slot)
+            _draw_step(slot, running)
+        self._tools[run_id] = (name, time.monotonic(), slot, question)
 
     def on_tool_end(
         self,
@@ -135,18 +193,18 @@ class ActivityTracker(BaseCallbackHandler):
         run_id: UUID,
         **_kwargs: Any,
     ) -> None:
-        """Replace the running line with the tool's name and how long it took."""
-        self._finish_tool(run_id, ":material/check:", "")
+        """Replace the running step with the tool's name and how long it took."""
+        self._finish_tool(run_id, "done")
 
     def on_tool_error(
         self,
-        error: BaseException,  # noqa: ARG002
+        error: BaseException,
         *,
         run_id: UUID,
         **_kwargs: Any,
     ) -> None:
         """Mark the tool as failed; the agent sees the error and may retry."""
-        self._finish_tool(run_id, ":material/error:", " failed")
+        self._finish_tool(run_id, "failed", error)
 
     # -- run lifecycle -------------------------------------------------------
 
@@ -171,7 +229,7 @@ class ActivityTracker(BaseCallbackHandler):
         has not failed, but it has not finished either.
         """
         for run_id in list(self._tools):  # still running when the run stopped
-            self._finish_tool(run_id, ":material/pause:", " did not finish")
+            self._finish_tool(run_id, "unfinished")
         self._flush()
         record = self.record(waiting=waiting)
         if self._status is not None:
@@ -197,35 +255,56 @@ class ActivityTracker(BaseCallbackHandler):
 
     # -- internals -----------------------------------------------------------
 
-    def _finish_tool(self, run_id: UUID, icon: str, outcome: str) -> None:
-        name, started, slot = self._tools.pop(run_id, ("tool", time.monotonic(), None))
-        if name == _CLARIFICATION_TOOL and not outcome:
-            line = ":material/help: Asked you a question"
+    def _finish_tool(
+        self, run_id: UUID, outcome: str, error: BaseException | None = None
+    ) -> None:
+        name, started, slot, question = self._tools.pop(
+            run_id, ("tool", time.monotonic(), None, "")
+        )
+        elapsed = format_duration(time.monotonic() - started)
+        if name == _CLARIFICATION_TOOL and outcome == "done":
+            step = _step(
+                ":material/help:",
+                "Asked you a question",
+                question or "The agent asked for more details.",
+            )
         else:
             self._tool_count += 1
-            elapsed = format_duration(time.monotonic() - started)
-            line = f"{icon} `{name}`{outcome} · {elapsed}"
-        self._steps.append(line)
+            if outcome == "done":
+                step = _step(":material/check:", f"`{name}` · {elapsed}", "Completed.")
+            elif outcome == "failed":
+                step = _step(
+                    ":material/error:",
+                    f"`{name}` failed · {elapsed}",
+                    _clipped(f"{type(error).__name__}: {error}", _MAX_ERROR_CHARS),
+                )
+            else:
+                step = _step(
+                    ":material/pause:",
+                    f"`{name}` did not finish · {elapsed}",
+                    "The run stopped before this tool reported back.",
+                )
+        self._steps.append(step)
         if slot is not None and self._on_script_thread():
-            slot.markdown(line)
+            _draw_step(slot, step)
         elif self._status is not None:
-            self._pending.append(line)
+            self._pending.append(step)
 
-    def _add(self, line: str) -> None:
-        self._steps.append(line)
+    def _add(self, step: Step) -> None:
+        self._steps.append(step)
         if self._status is None:
             return
         if self._on_script_thread():
             self._flush()
-            self._status.markdown(line)
+            _draw_step(self._status, step)
         else:
-            self._pending.append(line)
+            self._pending.append(step)
 
     def _flush(self) -> None:
         if self._status is None or not self._pending or not self._on_script_thread():
             return
-        for line in self._pending:
-            self._status.markdown(line)
+        for step in self._pending:
+            _draw_step(self._status, step)
         self._pending.clear()
 
     @staticmethod
@@ -234,7 +313,7 @@ class ActivityTracker(BaseCallbackHandler):
 
 
 def render_activity(record: dict[str, Any] | None, message_idx: int) -> None:
-    """Show a stored run's steps as a compact expander above its answer."""
+    """Show a stored run's steps as a timeline, in a compact expander above its answer."""
     if not record or not record.get("steps"):
         return
     with st.expander(
@@ -244,4 +323,7 @@ def render_activity(record: dict[str, Any] | None, message_idx: int) -> None:
         key=f"activity_{message_idx}",
     ):
         for step in record["steps"]:
-            st.markdown(step)
+            if isinstance(step, dict):
+                _draw_step(st, step)
+            else:  # saved before the timeline: one markdown line per step
+                st.markdown(step)
