@@ -1534,8 +1534,52 @@ def _display_compact_job_row(job_id: str, status: dict[str, Any]) -> None:
         st.code(status["raw_output"], language="text")
 
 
+def job_monitor_refresh_every(
+    jobs: dict[str, dict[str, Any]], interval: int
+) -> int | None:
+    """Seconds between job-monitor refreshes, or None once every job is done.
+
+    Each refresh asks the cluster about every job over SSH, so a finished
+    monitor stops asking.
+    """
+    if any(not job.get("is_completed", False) for job in jobs.values()):
+        return interval
+    return None
+
+
+def _job_monitor_body() -> None:
+    """The monitor's contents; a fragment, so its timer reruns only this."""
+    jobs = st.session_state.monitored_jobs
+    if not jobs:
+        return
+    active_before = job_monitor_refresh_every(jobs, 1) is not None
+    refresh_interval = st.session_state.get("job_monitor_refresh_interval", 60)
+
+    with st.expander(f"🚀 SLURM Job Monitor ({len(jobs)} jobs)", expanded=False):
+        local_time = time.strftime("%H:%M:%S", time.localtime())
+        st.caption(
+            f"*Auto-refreshing every {refresh_interval}s... (Last update: {local_time})*"
+            if active_before
+            else f"*All jobs finished. (Last update: {local_time})*"
+        )
+        for job_id in list(jobs):
+            _display_compact_job_row(job_id, get_job_status_display(job_id))
+
+    # The fragment keeps the timer it was started with until the whole page
+    # reruns. When the last job finishes, rerun the page once so
+    # render_job_monitor_compact restarts it without a timer.
+    if active_before and job_monitor_refresh_every(jobs, 1) is None:
+        st.rerun()
+
+
 def render_job_monitor_compact() -> None:
-    """Render compact job monitoring widget at bottom of chat."""
+    """Render compact job monitoring widget at bottom of chat.
+
+    Refreshed by a fragment timer, so only the monitor reruns. It used to end
+    the page with time.sleep(interval) and st.rerun(): while any job was
+    active, the whole chat page -- history and whiteboard included -- stayed
+    "running" and redrew itself every interval.
+    """
     # Initialize monitoring state if not exists
     if "monitored_jobs" not in st.session_state:
         st.session_state.monitored_jobs = {}
@@ -1543,34 +1587,11 @@ def render_job_monitor_compact() -> None:
     if not st.session_state.monitored_jobs:
         return
 
-    # Collapsible section for job monitor
-    with st.expander(
-        f"🚀 SLURM Job Monitor ({len(st.session_state.monitored_jobs)} jobs)",
-        expanded=False,
-    ):
-        # Display refresh info
-        refresh_interval = st.session_state.get("job_monitor_refresh_interval", 60)
-        local_time = time.strftime("%H:%M:%S", time.localtime())
-        st.caption(
-            f"*Auto-refreshing every {refresh_interval}s... (Last update: {local_time})*"
-        )
-
-        # Display jobs in a table-like format
-        for job_id, _job_info in list(st.session_state.monitored_jobs.items()):
-            status = get_job_status_display(job_id)
-            _display_compact_job_row(job_id, status)
-
-    # Auto-refresh based on configured interval - only if there are active jobs
-    if st.session_state.monitored_jobs:
-        has_active_jobs = any(
-            not job_info.get("is_completed", False)
-            for job_info in st.session_state.monitored_jobs.values()
-        )
-
-        if has_active_jobs:
-            refresh_interval = st.session_state.get("job_monitor_refresh_interval", 60)
-            time.sleep(refresh_interval)
-            st.rerun()
+    refresh_interval = st.session_state.get("job_monitor_refresh_interval", 60)
+    run_every = job_monitor_refresh_every(
+        st.session_state.monitored_jobs, refresh_interval
+    )
+    st.fragment(_job_monitor_body, run_every=run_every)()
 
 
 _MODEL_SELECTOR_KEY = "llm_model_selector"
@@ -1694,6 +1715,55 @@ def _render_chat_row(
             st.rerun()
 
 
+@st.fragment
+def _render_chat_list() -> None:
+    """The sidebar's searchable, date-grouped chat list.
+
+    A fragment so live search reruns only the list: with the whole page
+    rerunning on every typing pause, the chat history and whiteboard would
+    redraw as you type. Opening, pinning or deleting a chat still reruns the
+    page, since those buttons call st.rerun(), whose scope is the app.
+    """
+    # Filter chats to only show those with at least 1 message OR the active chat
+    # (so that newly created empty chats are visible). The predicate works from
+    # metadata alone, so listing a conversation never requires loading it.
+    chats_with_messages = {
+        chat_id: chat_data
+        for chat_id, chat_data in st.session_state.chats.items()
+        if chat_is_listable(chat_id, chat_data, st.session_state.active_chat_id)
+    }
+
+    # Search and date groups, so chats can be told apart even when titles
+    # repeat (a title is the first words of a chat's first message).
+    query = ""
+    if chats_with_messages:
+        query = st.text_input(
+            "Search chats",
+            # Not "chat_...": the browser tests find chat rows by st-key-chat_.
+            key="sidebar_search",
+            placeholder="Search chats",
+            icon=":material/search:",
+            label_visibility="collapsed",
+            # Filters while typing, after a short pause. That reruns only this
+            # fragment, not the page beside it.
+            live=True,
+        )
+    groups = group_chats(
+        list(chats_with_messages.items()), query, datetime.datetime.now()
+    )
+    only_chat = len(chats_with_messages) == 1
+    for label, items in groups:
+        st.caption(label)
+        for chat_id, chat_data in items:
+            _render_chat_row(chat_id, chat_data, only_chat=only_chat)
+    if query and not groups:
+        st.caption(f"No chats match “{query}”.")
+
+    # Show empty state if no chats
+    if not chats_with_messages:
+        st.info("No conversations yet. Click '+ New Chat' to start!")
+
+
 def render_sidebar() -> None:
     """Render the sidebar with chat management controls."""
     # New Chat button at the top
@@ -1726,41 +1796,7 @@ def render_sidebar() -> None:
 
     st.markdown("---")
 
-    # Filter chats to only show those with at least 1 message OR the active chat
-    # (so that newly created empty chats are visible). The predicate works from
-    # metadata alone, so listing a conversation never requires loading it.
-    chats_with_messages = {
-        chat_id: chat_data
-        for chat_id, chat_data in st.session_state.chats.items()
-        if chat_is_listable(chat_id, chat_data, st.session_state.active_chat_id)
-    }
-
-    # Search and date groups, so chats can be told apart even when titles
-    # repeat (a title is the first words of a chat's first message).
-    query = ""
-    if chats_with_messages:
-        query = st.text_input(
-            "Search chats",
-            # Not "chat_...": the browser tests find chat rows by st-key-chat_.
-            key="sidebar_search",
-            placeholder="Search chats",
-            icon=":material/search:",
-            label_visibility="collapsed",
-        )
-    groups = group_chats(
-        list(chats_with_messages.items()), query, datetime.datetime.now()
-    )
-    only_chat = len(chats_with_messages) == 1
-    for label, items in groups:
-        st.caption(label)
-        for chat_id, chat_data in items:
-            _render_chat_row(chat_id, chat_data, only_chat=only_chat)
-    if query and not groups:
-        st.caption(f"No chats match “{query}”.")
-
-    # Show empty state if no chats
-    if not chats_with_messages:
-        st.info("No conversations yet. Click '+ New Chat' to start!")
+    _render_chat_list()
 
 
 def main() -> None:
