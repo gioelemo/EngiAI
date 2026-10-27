@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.6.0 (2026-10-27)
+
+### Features
+
+- **ui**: Draw the activity panel as a connected timeline
+  ([`2f73dbf`](https://github.com/gioelemo/EngiAI/commit/2f73dbf5a8ed6d02c782437b192303b2c1943d01))
+
+
 ## v2.5.0 (2026-10-27)
 
 ### Features
