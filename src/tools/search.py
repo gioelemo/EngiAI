@@ -18,8 +18,12 @@ from config import config
 logger = logging.getLogger(__name__)
 
 DUCKDUCKGO_LITE_URL = "https://lite.duckduckgo.com/lite/"
-# DDGS no longer exposes Bing text search; Yahoo still provides that index.
-KEYLESS_FALLBACK_BACKENDS = "brave,google,yahoo"
+# One engine per provider: Brave, Google (through Startpage) and Bing (through
+# Yahoo; DDGS no longer exposes Bing text search directly). DDGS disabled its
+# own Google engine in 9.16.1, after it had stopped returning results; Startpage
+# serves Google's index instead. test_keyless_fallback_backends_are_available
+# catches the next engine DDGS disables.
+KEYLESS_FALLBACK_BACKENDS = "brave,startpage,yahoo"
 SEARCH_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36"
