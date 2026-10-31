@@ -39,6 +39,9 @@ if TYPE_CHECKING:
     from engibench.problems.thermoelastic2d.v0 import (
         ThermoElastic2D,  # type: ignore[import-untyped]
     )
+    from engibench.problems.thermoelastic3d.v0 import (
+        ThermoElastic3D,  # type: ignore[import-untyped]
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +67,9 @@ if find_spec("engibench") is None:  # pragma: no cover - install-time guard
 ProblemId = Literal["beams2d", "photonics2d"]
 
 # Problems the EngiBench design tools can drive: a superset of ProblemId.
-DesignProblemId = Literal["beams2d", "photonics2d", "thermoelastic2d", "beams3d"]
+DesignProblemId = Literal[
+    "beams2d", "photonics2d", "thermoelastic2d", "beams3d", "thermoelastic3d"
+]
 
 # Where each problem class lives: {problem_id: (module, class name)}, one entry
 # per DesignProblemId. The class name doubles as the lazily re-exported module
@@ -74,6 +79,7 @@ _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
     "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
     "thermoelastic2d": ("engibench.problems.thermoelastic2d.v0", "ThermoElastic2D"),
     "beams3d": ("engibench.problems.beams3d.v0", "Beams3D"),
+    "thermoelastic3d": ("engibench.problems.thermoelastic3d.v0", "ThermoElastic3D"),
 }
 
 
@@ -190,5 +196,6 @@ __all__ = [
     "Photonics2D",
     "ProblemId",
     "ThermoElastic2D",
+    "ThermoElastic3D",
     "harness_problem_id",
 ]

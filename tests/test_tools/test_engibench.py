@@ -599,3 +599,57 @@ def test_beams3d_renders_as_a_3d_plot(tmp_path, monkeypatch):
     assert res["success"] is True, res
     assert res["design_shape"] == (16, 16, 16)
     assert Path(res["save_path"]).exists()
+
+
+# ============================================================================
+# THERMOELASTIC3D
+# ============================================================================
+
+
+@pytest.fixture
+def thermoelastic3d(tmp_path, monkeypatch):
+    """ThermoElastic3D capped at 3 iterations, whose test split has one sample.
+
+    The sample keeps EngiBench's defaults but moves the vertical load to
+    another top corner.
+    """
+    from engibench.problems.thermoelastic3d.v0 import ThermoElastic3D
+
+    monkeypatch.chdir(tmp_path)
+    optimize = ThermoElastic3D.optimize
+
+    def capped(self, starting_point, config=None):
+        return optimize(self, starting_point, {**(config or {}), "max_iter": 3})
+
+    monkeypatch.setattr(ThermoElastic3D, "optimize", capped)
+    row = dataclasses.asdict(ThermoElastic3D.conditions)
+    load = np.zeros_like(row["force_elements_z"])
+    load[-1, 0, -1] = 1
+    row = {key: np.asarray(value).tolist() for key, value in row.items()}
+    row["force_elements_z"] = load.tolist()
+    monkeypatch.setattr(
+        ThermoElastic3D, "dataset", property(lambda _self: {"test": [row]})
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("thermoelastic3d")
+def test_thermoelastic3d_runs_on_a_sample_layout_and_simulates_on_it():
+    base = {"problem_type": "thermoelastic3d", "volume_fraction": 0.3, "weight": 0.8}
+    res = _quiet(optimize_design, base | {"boundary_conditions": "test:0"})
+
+    assert res["success"] is True, res
+    assert res["design_shape"] == [16, 16, 16]
+    assert "ignored_parameters" not in res
+    initial = get_initial_design("thermoelastic3d")
+    assert initial is not None
+    np.testing.assert_allclose(initial, 0.3)
+
+    on_the_design = {**base, "design_description": "optimized design"}
+    reused = _quiet(simulate_design, on_the_design)
+    default = _quiet(
+        simulate_design, on_the_design | {"boundary_conditions": "default"}
+    )
+
+    assert "(on boundary_conditions 'test:0', as optimized)" in reused["message"]
+    assert reused["structural_compliance"] != default["structural_compliance"]

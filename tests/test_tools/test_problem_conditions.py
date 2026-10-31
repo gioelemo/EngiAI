@@ -192,6 +192,21 @@ def test_conditions_split_into_values_and_masks() -> None:
     assert array_condition_keys(beams3d) == []
 
 
+@pytest.mark.unit
+def test_conditions_with_required_masks_read_the_class_defaults() -> None:
+    """thermoelastic3d's Conditions cannot be built bare: its masks are required."""
+    thermo3d = PROBLEM_CLASSES["thermoelastic3d"]
+
+    assert scalar_condition_keys(thermo3d) == ["volfrac", "rmin", "penal", "weight"]
+    assert array_condition_keys(thermo3d) == [
+        "fixed_elements",
+        "force_elements_x",
+        "force_elements_y",
+        "force_elements_z",
+        "heatsink_elements",
+    ]
+
+
 class _FakeProblem:
     """Stands in for a problem whose dataset has one test sample."""
 

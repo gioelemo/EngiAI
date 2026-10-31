@@ -12,7 +12,7 @@ Two things differ by problem:
   thermoelastic2d's volume fraction is ``volume_fraction_target``, not
   ``volfrac``. ``_RENAMES`` maps the shared name onto the problem's own.
 - **Array conditions.** thermoelastic2d's supports, loads and heat sinks are
-  65x65 node masks, which nobody types into a chat. They come from a preset
+  65x65 node masks (17x17x17 in thermoelastic3d), which nobody types into a chat. They come from a preset
   instead, named by ``boundary_conditions``: EngiBench's default layout, or
   the layout of a dataset sample (``"test:12"``).
 
@@ -88,7 +88,13 @@ class BuiltConfig:
 
 @cache
 def _condition_defaults(problem_class: type) -> dict[str, Any]:
-    return dataclasses.asdict(problem_class.Conditions())  # type: ignore[attr-defined]
+    # thermoelastic3d's Conditions has required mask fields and cannot be built
+    # bare; its class-level ``conditions`` holds the defaults instead. beams2d
+    # has no class-level instance, only one per problem object.
+    conditions = getattr(problem_class, "conditions", None)
+    if conditions is None or not dataclasses.is_dataclass(conditions):
+        conditions = problem_class.Conditions()  # type: ignore[attr-defined]
+    return dataclasses.asdict(conditions)  # type: ignore[arg-type]
 
 
 def scalar_condition_keys(problem_class: type) -> list[str]:

@@ -239,7 +239,7 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912, PLR0915
     scale_z: float = 10.0,
     mirror_y: bool = False,
     problem_type: Literal[
-        "beams2d", "photonics2d", "thermoelastic2d", "beams3d"
+        "beams2d", "photonics2d", "thermoelastic2d", "beams3d", "thermoelastic3d"
     ] = "beams2d",
     threshold: float = 0.5,
     smooth_sigma: float = 0.0,
@@ -256,7 +256,7 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912, PLR0915
     For continuous designs (thermoelastic2d): the density field is passed directly to xeltofab
     with `level=threshold` as the iso-surface cutoff.
 
-    3D designs (beams3d) are not extruded: their density field is meshed directly, after
+    3D designs (beams3d, thermoelastic3d) are not extruded: their density field is meshed directly, after
     interpolating it to a finer grid so the surface is smooth rather than stepped. One voxel
     becomes `scale_xy` units along every axis, and `scale_z` does not apply.
 
@@ -277,8 +277,8 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912, PLR0915
         problem_type: Selects how the density field is interpreted, and names the
             output file. "beams2d" (default) rounds to binary before extrusion and
             mirrors as a half-beam; the continuous problems ("photonics2d",
-            "thermoelastic2d", "beams3d") pass the field through and mirror by
-            reflection. Constrained to these values so a model cannot invent another
+            "thermoelastic2d", "beams3d", "thermoelastic3d") pass the field
+            through and mirror by reflection. Constrained to these values so a model cannot invent another
             and silently take the continuous branch for a discrete design.
         threshold: Density iso-level for solid vs void (default: 0.5); maps to xeltofab `level`
         smooth_sigma: Pre-threshold Gaussian smoothing sigma (default: 0.0 = no smoothing)

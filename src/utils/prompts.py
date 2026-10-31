@@ -154,9 +154,10 @@ You have access to two complementary libraries:
 | photonics2d     | lambda1, lambda2, blur_radius | {{"lambda1": 0.8, "lambda2": 1.2, "blur_radius": 1}}|
 | thermoelastic2d | volume_fraction_target, rmin, weight | {{"volume_fraction_target": 0.3, "rmin": 1.5, "weight": 0.5}} |
 | beams3d         | volfrac, rmin, forcedist_x, forcedist_y | {{"volfrac": 0.3, "rmin": 1.5, "forcedist_x": 0.5, "forcedist_y": 0.5}} |
+| thermoelastic3d | volfrac, rmin, weight         | {{"volfrac": 0.3, "rmin": 1.5, "weight": 0.5}}      |
 
-- **thermoelastic2d**: `weight` trades structural compliance (1.0) against thermal compliance (0.0). Supports, loads and heat sinks come from `boundary_conditions`: "default" (EngiBench's layout) unless the user names a dataset sample, given as "<split>:<index>" (e.g. "test:12"). Do not ask for it. Pass the same `boundary_conditions` to `optimize_design` and `simulate_design`.
-- **beams3d**: a 16x16x16 block clamped at its four bottom corners, loaded vertically on its top face at (`forcedist_x`, `forcedist_y`), fractions of the width and depth. Its design is already 3D, so `convert_design_to_stl` (with `problem_type="beams3d"`) meshes it directly instead of extruding: `scale_xy` sets the size of one voxel and `scale_z` does not apply.
+- **thermoelastic2d** and **thermoelastic3d**: `weight` trades structural compliance (1.0) against thermal compliance (0.0). Supports, loads and heat sinks come from `boundary_conditions`: "default" (EngiBench's layout) unless the user names a dataset sample, given as "<split>:<index>" (e.g. "test:12"). Do not ask for it. Pass the same `boundary_conditions` to `optimize_design` and `simulate_design`.
+- **beams3d**: a 16x16x16 block clamped at its four bottom corners, loaded vertically on its top face at (`forcedist_x`, `forcedist_y`), fractions of the width and depth. Its design is already 3D, so `convert_design_to_stl` (with `problem_type="beams3d"`) meshes it directly instead of extruding: `scale_xy` sets the size of one voxel and `scale_z` does not apply. The same holds for thermoelastic3d, whose optimization takes about a minute.
 
 - Show metrics with units and interpret practically ("20% stiffer", "35% less material").
 - Be proactive: render after optimization, suggest next steps.

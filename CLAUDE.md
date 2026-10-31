@@ -110,7 +110,7 @@ src/
 take. `SUPPORTED_PROBLEMS` gates EngiOpt as well (model download, sampling,
 training, evaluation, the harness's `TRAINING_CODE_PROBLEM_ID`), so it lists
 only problems with training templates and baselines. `thermoelastic2d` is in
-the first only, and so is `beams3d`.
+the first only, and so are `beams3d` and `thermoelastic3d`.
 
 Parameters reach EngiBench through `src/tools/problem_conditions.py`:
 
@@ -122,17 +122,20 @@ Parameters reach EngiBench through `src/tools/problem_conditions.py`:
 - **A flat argument missing from the signature never reaches the tool**:
   LangChain drops it silently. Any name a model may pass flat must be a real
   parameter.
-- **thermoelastic2d's supports, loads and heat sinks are 65x65 node masks**,
-  set only through `boundary_conditions`: `"default"` or a dataset sample's,
-  `"<split>:<index>"`. `simulate_design` on a stored design reuses the preset it
-  was optimized with, because on another layout its compliance is off by orders
-  of magnitude.
-- **Its dataset is 361 MB, 3.9 GB once prepared.** `optimize_design` starts it
+- **The thermoelastic problems' supports, loads and heat sinks are node
+  masks** (65x65, 17x17x17 in 3D), set only through `boundary_conditions`:
+  `"default"` or a dataset sample's, `"<split>:<index>"`. `simulate_design` on a
+  stored design reuses the preset it was optimized with, because on another
+  layout its compliance is off by orders of magnitude.
+- **thermoelastic2d's dataset is 361 MB, 3.9 GB once prepared.** `optimize_design` starts it
   from a uniform design, as EngiBench recommends, so only "random design" and a
-  sample preset load it; the tests fake it. beams3d starts uniform too.
+  sample preset load it; the tests fake it. The 3D problems start uniform too.
+  thermoelastic3d's `Conditions` has required mask fields, so its defaults are
+  read from the class-level `conditions` instead of a bare `Conditions()`.
 
-`convert_design_to_stl` meshes a 3D design (`beams3d`, indexed `[y, x, z]`)
-directly instead of extruding it, and three things there are load-bearing:
+`convert_design_to_stl` meshes a 3D design (`beams3d`, `thermoelastic3d`, both
+indexed `[y, x, z]`) directly instead of extruding it, and three things there
+are load-bearing:
 
 - **The field is padded with void** before marching cubes, which otherwise
   leaves the surface open wherever solid meets the grid edge -- and beams3d is
