@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.10.0 (2026-10-31)
+
+### Features
+
+- **ui**: Replace the sidebar's pin and delete buttons with a chat menu
+  ([`e45a026`](https://github.com/gioelemo/EngiAI/commit/e45a02609b924c3b791db7f3e2f261d225854843))
+
+
 ## v2.9.0 (2026-10-31)
 
 ### Features
