@@ -36,7 +36,7 @@ RAG runs on [MMORE](https://github.com/EPFLiGHT/mmore) from the official upstrea
 
 The supervisor routes requests to specialized agents:
 
-- **Engineering** — topology optimization with EngiBench (beams2d, photonics2d, thermoelastic2d, beams3d)
+- **Engineering** — topology optimization with EngiBench (beams2d, photonics2d, thermoelastic2d, beams3d, thermoelastic3d)
 - **Search** — keyless DuckDuckGo-first web research (Tavily optional)
 - **RAG** — document Q&A with MMORE multimodal RAG
 - **ArXiv** — scientific paper search and analysis

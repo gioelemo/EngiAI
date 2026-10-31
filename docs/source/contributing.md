@@ -109,7 +109,12 @@ All three edits are in `src/tools/problems.py`.
 1. **Update the DesignProblemId Type**:
    ```python
    DesignProblemId = Literal[
-       "beams2d", "photonics2d", "thermoelastic2d", "beams3d", "yournewproblem"
+       "beams2d",
+       "photonics2d",
+       "thermoelastic2d",
+       "beams3d",
+       "thermoelastic3d",
+       "yournewproblem",
    ]
    ```
 
@@ -120,6 +125,7 @@ All three edits are in `src/tools/problems.py`.
        "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
        "thermoelastic2d": ("engibench.problems.thermoelastic2d.v0", "ThermoElastic2D"),
        "beams3d": ("engibench.problems.beams3d.v0", "Beams3D"),
+       "thermoelastic3d": ("engibench.problems.thermoelastic3d.v0", "ThermoElastic3D"),
        "yournewproblem": ("engibench.problems.yours.v0", "YourNewProblem"),
    }
    ```
