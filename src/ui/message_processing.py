@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from st_copy import copy_button
 
 from src.ui.activity import render_activity
+from src.ui.chat_management import get_db
 from src.ui.media_display import (
     display_image,
     display_log_file,
@@ -485,6 +486,35 @@ def _display_suggested_prompts(message: dict, message_idx: int) -> None:
                 st.rerun()
 
 
+def _render_feedback(message: dict) -> None:
+    """Thumbs up/down under an answer, saved to its database row.
+
+    Keyed by the row id, not the position in the chat: positions repeat across
+    conversations, so a positional key would carry one chat's rating over to
+    another's answer. Only answers that recorded their model are rated: a
+    rating is only useful if it says which model it is about, and the rest
+    (canned replies, answers from before ratings existed) cannot.
+    """
+    message_id = message.get("id")
+    if message_id is None or not message.get("model"):
+        return
+    key = f"feedback_{message_id}"
+    st.feedback(
+        "thumbs",
+        key=key,
+        default=message.get("feedback"),
+        on_change=_save_feedback,
+        args=(message, key),
+    )
+
+
+def _save_feedback(message: dict, key: str) -> None:
+    """Store a rating change; clicking the chosen thumb again clears it."""
+    rating = st.session_state.get(key)
+    message["feedback"] = rating
+    get_db().set_message_feedback(message["id"], rating)
+
+
 def display_message(message: dict, message_idx: int = 0) -> None:
     """Display a single message in the chat interface.
 
@@ -525,16 +555,20 @@ def display_message(message: dict, message_idx: int = 0) -> None:
         # Display text content
         st.markdown(content)
 
-        # Add copy button after content for assistant messages
+        # Copy and rate buttons after content for assistant messages
         if message["role"] == "assistant":
-            # Use Streamlit-style copy button
-            copy_button(
-                content,
-                icon="st",  # Use Streamlit's native icon style
-                tooltip="Copy message",
-                copied_label="Copied!",
-                key=f"copy_msg_{message_idx}",
-            )
+            with st.container(
+                horizontal=True, gap="small", vertical_alignment="center"
+            ):
+                # Use Streamlit-style copy button
+                copy_button(
+                    content,
+                    icon="st",  # Use Streamlit's native icon style
+                    tooltip="Copy message",
+                    copied_label="Copied!",
+                    key=f"copy_msg_{message_idx}",
+                )
+                _render_feedback(message)
 
         # Display all file types
         _display_uploaded_files(message, message_idx)

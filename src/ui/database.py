@@ -45,7 +45,11 @@ _indexes_ensured: set[str] = set()
 # Columns added to ``messages`` after databases already existed. create_all()
 # only creates missing tables, so _ensure_columns adds these to an older one.
 # Each must be nullable, since existing rows get NULL.
-_ADDED_MESSAGE_COLUMNS = {"activity": "JSON"}
+_ADDED_MESSAGE_COLUMNS = {
+    "activity": "JSON",
+    "feedback": "INTEGER",
+    "model": "VARCHAR(200)",
+}
 _columns_ensured: set[str] = set()
 
 
@@ -180,6 +184,9 @@ class Message(Base):  # type: ignore[valid-type,misc]
     activity = Column(
         JSON, nullable=True
     )  # What the run did: summary and steps (src/ui/activity.py)
+    # The user's rating of an answer: 1 thumbs up, 0 thumbs down, NULL unrated
+    feedback = Column(Integer, nullable=True)
+    model = Column(String(200), nullable=True)  # The model that wrote the answer
     created_at = Column(DateTime, default=_utc_now)
 
     # get_messages filters on conversation_id and orders by created_at, so the
@@ -486,8 +493,9 @@ class DatabaseManager:
         suggested_prompts: list[str] | None = None,
         attachments: dict[str, Any] | None = None,
         activity: dict[str, Any] | None = None,
-    ) -> None:
-        """Add a message to a conversation.
+        model: str | None = None,
+    ) -> int:
+        """Add a message to a conversation and return its id.
 
         Args:
             conversation_id: The conversation UUID
@@ -498,6 +506,8 @@ class DatabaseManager:
                         and/or 'audio' (dict with 'data' and 'format') keys
             activity: Optional record of the run behind an assistant message,
                       as returned by ``ActivityTracker.finish``
+            model: The model that wrote an assistant message, so its rating
+                   can be told apart from other models'
         """
         # Extract images and audio from attachments dict
         images = attachments.get("images") if attachments else None
@@ -512,6 +522,7 @@ class DatabaseManager:
                 images=images,
                 audio=audio,
                 activity=activity,
+                model=model,
             )
             session.add(message)
 
@@ -532,6 +543,7 @@ class DatabaseManager:
                 )
 
             session.commit()
+            return int(message.id)  # type: ignore[arg-type]
 
     def recount_conversation_messages(self) -> dict[str, tuple[int, int]]:
         """Reset every conversation's message_count to its real message total.
@@ -601,6 +613,7 @@ class DatabaseManager:
 
             return [
                 {
+                    "id": msg.id,
                     "role": msg.role,
                     "content": msg.content,
                     "created_at": msg.created_at,
@@ -608,8 +621,31 @@ class DatabaseManager:
                     "images": msg.images,
                     "audio": msg.audio,
                     "activity": msg.activity,
+                    "feedback": msg.feedback,
+                    "model": msg.model,
                 }
                 for msg in messages
+            ]
+
+    def set_message_feedback(self, message_id: int, feedback: int | None) -> None:
+        """Rate an answer: 1 thumbs up, 0 thumbs down, None to clear the rating."""
+        with self.get_session() as session:
+            message = session.query(Message).filter_by(id=message_id).first()
+            if message:
+                message.feedback = feedback  # type: ignore[assignment]
+                session.commit()
+
+    def get_rated_answers(self) -> list[dict[str, Any]]:
+        """Every rated answer's rating, model and activity record, for the totals."""
+        with self.get_session() as session:
+            rows: list[Any] = (
+                session.query(Message.feedback, Message.model, Message.activity)
+                .filter(Message.feedback.isnot(None))
+                .all()
+            )
+            return [
+                {"feedback": feedback, "model": model, "activity": activity}
+                for feedback, model, activity in rows
             ]
 
     def save_conversation_state(

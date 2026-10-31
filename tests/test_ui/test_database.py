@@ -195,6 +195,82 @@ def test_older_messages_table_gains_the_activity_column(tmp_path):
 
 
 @pytest.mark.unit
+def test_a_table_with_activity_gains_feedback_and_model(tmp_path):
+    """The upgrade every current deployment takes: activity exists, the rest not.
+
+    An existing rating-less message reads back unrated, with no model.
+    """
+    url = f"sqlite:///{tmp_path / 'before_ratings.db'}"
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE messages ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "conversation_id VARCHAR NOT NULL, role VARCHAR NOT NULL, "
+                "content TEXT NOT NULL, images JSON, suggested_prompts JSON, "
+                "audio JSON, activity JSON, created_at DATETIME)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO messages (conversation_id, role, content) "
+                "VALUES ('c1', 'assistant', 'from before ratings')"
+            )
+        )
+    engine.dispose()
+
+    db = DatabaseManager(database_url=url)
+
+    assert str(db.engine.url) == url, "fell back to another database"
+    [old] = db.get_messages("c1")
+    assert (old["feedback"], old["model"]) == (None, None)
+    db.set_message_feedback(old["id"], 1)
+    assert db.get_messages("c1")[0]["feedback"] == 1
+
+
+@pytest.mark.unit
+def test_add_message_returns_the_id_a_rating_is_saved_against(
+    db_manager, sample_conversation_id
+):
+    first = db_manager.add_message(sample_conversation_id, "user", "Optimize a beam")
+    answer = db_manager.add_message(
+        sample_conversation_id, "assistant", "Done.", model="openai:gpt-4.1"
+    )
+
+    assert answer != first
+    stored = db_manager.get_messages(sample_conversation_id)
+    assert [m["id"] for m in stored] == [first, answer]
+    assert stored[1]["model"] == "openai:gpt-4.1"
+    assert stored[1]["feedback"] is None
+
+
+@pytest.mark.unit
+def test_ratings_are_set_cleared_and_listed(db_manager, sample_conversation_id):
+    """Thumbs up is 1, down is 0, and clearing removes the answer from the totals."""
+    record = {"summary": "Done", "steps": [], "agents": ["HPC agent"]}
+    liked = db_manager.add_message(
+        sample_conversation_id, "assistant", "a", activity=record, model="m1"
+    )
+    disliked = db_manager.add_message(
+        sample_conversation_id, "assistant", "b", model="m2"
+    )
+    db_manager.add_message(sample_conversation_id, "assistant", "unrated", model="m1")
+
+    db_manager.set_message_feedback(liked, 1)
+    db_manager.set_message_feedback(disliked, 0)
+    assert sorted(
+        db_manager.get_rated_answers(), key=lambda a: a["feedback"], reverse=True
+    ) == [
+        {"feedback": 1, "model": "m1", "activity": record},
+        {"feedback": 0, "model": "m2", "activity": None},
+    ]
+
+    db_manager.set_message_feedback(disliked, None)
+    assert [a["model"] for a in db_manager.get_rated_answers()] == ["m1"]
+
+
+@pytest.mark.unit
 def test_multiple_messages(db_manager, sample_conversation_id):
     """Test adding multiple messages in order."""
     db_manager.add_message(sample_conversation_id, "user", "First message")

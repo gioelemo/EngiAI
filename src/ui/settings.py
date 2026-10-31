@@ -28,6 +28,7 @@ from src.tools.hpc import (  # noqa: E402
     set_current_session_id,
     set_ssh_credentials,
 )
+from src.ui.answer_ratings import render_answer_ratings  # noqa: E402
 from src.ui.chat_export import (  # noqa: E402
     sanitize_for_json,
     to_json,
@@ -1416,6 +1417,13 @@ def render() -> None:
     st.markdown("## 📊 API Usage Monitor")
     st.markdown("Track your external API usage and limits.")
     _render_api_usage_tabs()
+
+    st.markdown("---")
+
+    # === ANSWER RATINGS (full width) ===
+    st.markdown("## 👍 Answer Ratings")
+    st.markdown("How the thumbs under each answer add up, by model and by agent.")
+    render_answer_ratings(_init_db().get_rated_answers())
 
     st.markdown("---")
 
