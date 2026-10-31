@@ -108,7 +108,9 @@ All three edits are in `src/tools/problems.py`.
 
 1. **Update the DesignProblemId Type**:
    ```python
-   DesignProblemId = Literal["beams2d", "photonics2d", "thermoelastic2d", "yournewproblem"]
+   DesignProblemId = Literal[
+       "beams2d", "photonics2d", "thermoelastic2d", "beams3d", "yournewproblem"
+   ]
    ```
 
 2. **Add the engibench import path to `_PROBLEM_IMPORTS`**:
@@ -117,6 +119,7 @@ All three edits are in `src/tools/problems.py`.
        "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
        "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
        "thermoelastic2d": ("engibench.problems.thermoelastic2d.v0", "ThermoElastic2D"),
+       "beams3d": ("engibench.problems.beams3d.v0", "Beams3D"),
        "yournewproblem": ("engibench.problems.yours.v0", "YourNewProblem"),
    }
    ```
@@ -142,7 +145,8 @@ Two cases need an edit in `src/tools/problem_conditions.py`. If the problem
 names a shared parameter differently (thermoelastic2d's volume fraction is
 `volume_fraction_target`), add it to `_RENAMES`. If it has array conditions,
 they are set through the `boundary_conditions` preset; check that a dataset
-sample's arrays use the problem's own field names.
+sample's arrays use the problem's own field names. A new 3D problem also needs
+its value in the `problem_type` Literal of `convert_design_to_stl`.
 
 ### What NOT to Modify
 

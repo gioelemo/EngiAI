@@ -78,9 +78,12 @@ def get_problem_class(problem_type: str) -> type:
 
 
 # Problems whose optimizer should start from a uniform design at the target
-# volume fraction, as EngiBench recommends for thermoelastic2d, rather than
-# from a random dataset design. Maps to the condition holding the fraction.
-_UNIFORM_START_KEY = {"thermoelastic2d": "volume_fraction_target"}
+# volume fraction, as EngiBench does for thermoelastic2d and beams3d, rather
+# than from a random dataset design. Maps to the condition holding the fraction.
+_UNIFORM_START_KEY = {
+    "thermoelastic2d": "volume_fraction_target",
+    "beams3d": "volfrac",
+}
 
 
 def _make_problem(problem_class: type, seed: int, config: dict[str, Any]) -> Any:
@@ -246,15 +249,17 @@ def create_problem(
     Create an optimization problem using EngiBench.
 
     This unified tool works with any problem type available in EngiBench.
-    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d')
         problem_config: Problem-specific configuration parameters (optional)
             For beams2d: {"volfrac": 0.35, "rmin": 2.0, "forcedist": 0.2}
             For photonics2d: {"lambda1": 1.2, "lambda2": 1.3, "blur_radius": 2.0}
             For thermoelastic2d: {"volume_fraction_target": 0.3, "rmin": 1.5,
                 "weight": 0.5, "boundary_conditions": "default"}
+            For beams3d: {"volfrac": 0.3, "rmin": 1.5, "forcedist_x": 0.5,
+                "forcedist_y": 0.5}
         seed: Random seed for reproducibility (default: 0)
 
     Returns:
@@ -332,15 +337,17 @@ def simulate_design(  # noqa: PLR0913
     blur_radius: float | None = None,
     weight: float | None = None,
     volume_fraction_target: float | None = None,
+    forcedist_x: float | None = None,
+    forcedist_y: float | None = None,
     boundary_conditions: str | None = None,
 ) -> dict[str, Any]:
     """
     Simulate a design and return its performance metrics.
 
-    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d')
         design_description: Which design to simulate ("random design", "optimized design", "last design")
         seed: Random seed for reproducibility
 
@@ -348,6 +355,7 @@ def simulate_design(  # noqa: PLR0913
         - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0);
           volume_fraction_target is thermoelastic2d's own name for it
         - force_distance / forcedist: Load position for beams2d (0.0 to 1.0)
+        - forcedist_x, forcedist_y: Load position on beams3d's top face (0.0 to 1.0)
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
@@ -380,6 +388,8 @@ def simulate_design(  # noqa: PLR0913
             "blur_radius": blur_radius,
             "weight": weight,
             "volume_fraction_target": volume_fraction_target,
+            "forcedist_x": forcedist_x,
+            "forcedist_y": forcedist_y,
             BOUNDARY_CONDITIONS_KEY: boundary_conditions,
         }
         problem_class = get_problem_class(problem_type)
@@ -473,6 +483,8 @@ def optimize_design(  # noqa: PLR0913
     blur_radius: float | None = None,
     weight: float | None = None,
     volume_fraction_target: float | None = None,
+    forcedist_x: float | None = None,
+    forcedist_y: float | None = None,
     boundary_conditions: str | None = None,
 ) -> dict[str, Any]:
     """
@@ -481,19 +493,20 @@ def optimize_design(  # noqa: PLR0913
     Optimize a design using physics-based gradient optimization.
 
     This is the PRIMARY tool for all optimization and design tasks.
-    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d'.
 
     The optimized design is always saved to outputs/ directory to reduce context
     consumption. Use np.load(design_path) to load the design array.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d')
         seed: Random seed for optimization (default: 0)
 
         Configuration parameters (pass directly OR in problem_config dict):
         - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0);
           volume_fraction_target is thermoelastic2d's own name for it
         - force_distance / forcedist: Load position for beams2d (0.0 to 1.0)
+        - forcedist_x, forcedist_y: Load position on beams3d's top face (0.0 to 1.0)
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
@@ -531,6 +544,8 @@ def optimize_design(  # noqa: PLR0913
             "blur_radius": blur_radius,
             "weight": weight,
             "volume_fraction_target": volume_fraction_target,
+            "forcedist_x": forcedist_x,
+            "forcedist_y": forcedist_y,
             BOUNDARY_CONDITIONS_KEY: boundary_conditions,
         }
         logger.info(
@@ -800,15 +815,17 @@ def render_design(  # noqa: PLR0913
     blur_radius: float | None = None,
     weight: float | None = None,
     volume_fraction_target: float | None = None,
+    forcedist_x: float | None = None,
+    forcedist_y: float | None = None,
     boundary_conditions: str | None = None,
 ) -> dict[str, Any]:
     """
     Render a design as a visual heatmap and save it as an image file.
 
-    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d', 'beams3d')
         design_description: Which design to render ("random design", "optimized design", "initial design")
         save_path: Base filename for the image (saved in outputs/ directory)
         seed: Random seed for reproducibility (None = use random seed)
@@ -817,6 +834,7 @@ def render_design(  # noqa: PLR0913
         - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0);
           volume_fraction_target is thermoelastic2d's own name for it
         - force_distance / forcedist: Load position for beams2d (0.0 to 1.0)
+        - forcedist_x, forcedist_y: Load position on beams3d's top face (0.0 to 1.0)
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
@@ -847,6 +865,8 @@ def render_design(  # noqa: PLR0913
             "blur_radius": blur_radius,
             "weight": weight,
             "volume_fraction_target": volume_fraction_target,
+            "forcedist_x": forcedist_x,
+            "forcedist_y": forcedist_y,
             BOUNDARY_CONDITIONS_KEY: boundary_conditions,
         }
         problem_class = get_problem_class(problem_type)
@@ -942,7 +962,7 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
     source of problem specifications.
 
     Args:
-        problem_type: Type of problem ("beams2d", "photonics2d", "thermoelastic2d")
+        problem_type: Type of problem ("beams2d", "photonics2d", "thermoelastic2d", "beams3d")
             Default: "beams2d"
 
     Returns:
@@ -1026,7 +1046,7 @@ def get_dataset_info(problem_type: str = "beams2d") -> dict[str, Any]:
     and their corresponding parameters.
 
     Args:
-        problem_type: Type of problem ("beams2d", "photonics2d", "thermoelastic2d")
+        problem_type: Type of problem ("beams2d", "photonics2d", "thermoelastic2d", "beams3d")
             Default: "beams2d"
 
     Returns:

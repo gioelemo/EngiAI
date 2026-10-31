@@ -181,6 +181,15 @@ def test_conditions_split_into_values_and_masks() -> None:
     assert scalar_condition_keys(thermo) == ["volume_fraction_target", "rmin", "weight"]
     assert array_condition_keys(thermo) == _MASKS
     assert array_condition_keys(PROBLEM_CLASSES["beams2d"]) == []
+    # Beams3D builds its support and load masks from these; they are not inputs.
+    beams3d = PROBLEM_CLASSES["beams3d"]
+    assert scalar_condition_keys(beams3d) == [
+        "volfrac",
+        "rmin",
+        "forcedist_x",
+        "forcedist_y",
+    ]
+    assert array_condition_keys(beams3d) == []
 
 
 class _FakeProblem:

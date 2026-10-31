@@ -515,3 +515,87 @@ def test_serialized_steps_drop_design_sized_arrays():
         "step": 1,
         "obj_values_update": None,
     }
+
+
+# ============================================================================
+# BEAMS3D
+# ============================================================================
+# Like thermoelastic2d, it optimizes from a uniform start, so these tests never
+# load its dataset.
+
+
+@pytest.fixture
+def beams3d(tmp_path, monkeypatch):
+    """Beams3D capped at 3 iterations.
+
+    Its cap is fixed when the config is built, so ``optimize`` is wrapped
+    instead of patching a class attribute.
+    """
+    from engibench.problems.beams3d.v0 import Beams3D
+
+    monkeypatch.chdir(tmp_path)
+    optimize = Beams3D.optimize
+
+    def capped(self, starting_point, config=None):
+        return optimize(self, starting_point, {**(config or {}), "max_iter": 3})
+
+    monkeypatch.setattr(Beams3D, "optimize", capped)
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("beams3d")
+def test_beams3d_optimizes_and_simulates_from_a_uniform_start():
+    load = {"forcedist_x": 0.3, "forcedist_y": 0.5}
+    res = _quiet(
+        optimize_design,
+        {"problem_type": "beams3d", "volume_fraction": 0.25, "rmin": 1.5, **load},
+    )
+
+    assert res["success"] is True, res
+    assert res["design_shape"] == [16, 16, 16]
+    assert "ignored_parameters" not in res
+    initial = get_initial_design("beams3d")
+    assert initial is not None
+    np.testing.assert_allclose(initial, 0.25)
+    assert len(json.dumps(res)) < 5000, "per-step 3D arrays must be dropped"
+
+    sim = _quiet(
+        simulate_design,
+        {"problem_type": "beams3d", "design_description": "optimized design", **load},
+    )
+    assert sim["success"] is True, sim
+    assert sim["c"] > 0
+
+
+@pytest.mark.unit
+def test_beams3d_names_its_own_load_parameters():
+    """A beams2d ``forcedist`` is not silently taken as a 3D load position."""
+    res = create_problem.invoke(
+        {
+            "problem_type": "beams3d",
+            "problem_config": {"volfrac": 0.25, "forcedist": 0.2, "forcedist_x": 0.3},
+        }
+    )
+
+    assert res["success"] is True, res
+    assert res["conditions"].forcedist_x == 0.3
+    assert res["ignored_parameters"] == ["forcedist"]
+    assert (
+        "beams3d takes only volfrac, rmin, forcedist_x, forcedist_y" in (res["message"])
+    )
+
+
+@pytest.mark.unit
+def test_beams3d_renders_as_a_3d_plot(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    design = np.zeros((16, 16, 16), dtype=np.float32)
+    design[:, :, :4] = 1.0
+    set_unified_last_design("beams3d", design)
+
+    res = render_design.invoke(
+        {"problem_type": "beams3d", "design_description": "optimized design"}
+    )
+
+    assert res["success"] is True, res
+    assert res["design_shape"] == (16, 16, 16)
+    assert Path(res["save_path"]).exists()
