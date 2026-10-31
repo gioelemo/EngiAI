@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.6.2 (2026-10-31)
+
+### Bug Fixes
+
+- **search**: Replace the disabled Google fallback engine with Startpage
+  ([`029a3ee`](https://github.com/gioelemo/EngiAI/commit/029a3eeeb208c54104c9795ec872af53e7497f93))
+
+
 ## v2.6.1 (2026-10-27)
 
 ### Bug Fixes
