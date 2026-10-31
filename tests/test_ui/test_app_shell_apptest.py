@@ -20,7 +20,7 @@ recording:
   not asserted here.
 * **Pinning does not take effect in a bare session.** `toggle_pin_chat` defers to
   `db.toggle_pin_conversation`, which no-ops when the conversation has never been
-  persisted, so a pin click leaves `pinned` False. The button's presence is
+  persisted, so a pin click leaves `pinned` False. The menu's presence is
   asserted; its effect belongs to the lifecycle tests.
 """
 
@@ -81,22 +81,115 @@ def test_app_starts_with_a_conversation_and_a_sidebar(
 
 
 @pytest.mark.unit
-def test_each_conversation_gets_pin_and_delete_controls(
-    app_shell: AppTestType,
-) -> None:
-    """Every conversation row must carry controls keyed to that conversation.
+def test_each_conversation_gets_its_own_menu(app_shell: AppTestType) -> None:
+    """Every conversation row must carry a title and a menu keyed to that chat.
 
-    The keys are what tie a row's buttons to one chat id. A shared or missing key
-    is how a delete button ends up removing the wrong conversation, and nothing
-    else in the suite checks the wiring.
+    The keys are what tie a row's controls to one chat id. A shared or missing
+    key is how a delete ends up removing the wrong conversation, and nothing
+    else in the suite checks the wiring. The only chat, while open, offers no
+    Delete: there would be nothing left to show.
     """
     app = app_shell.run()
     chat_id = app.session_state["active_chat_id"]
 
-    keys = {b.key for b in app.sidebar.button}
-    assert f"chat_{chat_id}" in keys, keys
-    assert f"pin_{chat_id}" in keys, keys
-    assert f"delete_{chat_id}" in keys, keys
+    assert f"chat_{chat_id}" in {b.key for b in app.sidebar.button}
+    menu = app.sidebar.menu_button(key=f"menu_{chat_id}")
+    assert [o.split()[-1] for o in menu.options] == ["Pin", "Rename", "Export"]
+
+
+def _seed(tmp_path: Path, *names: str, pinned: str | None = None) -> dict[str, str]:
+    """Conversations with one message each, as the sidebar lists them: title -> id."""
+    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")
+    ids = {}
+    for name in names:
+        ids[name] = db.create_conversation(name)
+        db.add_message(ids[name], "user", f"First message of {name}")
+        if name == pinned:
+            db.toggle_pin_conversation(ids[name])
+    return ids
+
+
+@pytest.mark.unit
+def test_menus_offer_delete_and_the_pin_state_they_would_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_test = _app(tmp_path, monkeypatch)
+    ids = _seed(tmp_path, "Beam study", "Photonics run", pinned="Photonics run")
+
+    app = app_test.run()
+
+    options = {
+        name: [o.split()[-1] for o in app.sidebar.menu_button(key=f"menu_{i}").options]
+        for name, i in ids.items()
+    }
+    assert options == {
+        "Beam study": ["Pin", "Rename", "Export", "Delete"],
+        "Photonics run": ["Unpin", "Rename", "Export", "Delete"],
+    }
+
+
+@pytest.mark.unit
+def test_delete_asks_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Choosing Delete opens a confirmation and deletes nothing yet.
+
+    What the confirmation's own buttons do is a browser test: AppTest reruns
+    the whole script, so a dialog opened by a menu is gone before its buttons
+    can be clicked (tests/e2e covers them).
+    """
+    app_test = _app(tmp_path, monkeypatch)
+    ids = _seed(tmp_path, "Beam study", "Photonics run")
+    app = app_test.run()
+
+    app.sidebar.menu_button(key=f"menu_{ids['Beam study']}").click(
+        ":material/delete: Delete"
+    ).run()
+
+    assert not app.exception
+    assert any(
+        m.value == "**Beam study** and all its messages will be deleted."
+        for m in app.markdown
+    )
+    assert {b.key for b in app.button} >= {
+        f"cancel_delete_{ids['Beam study']}",
+        f"confirm_delete_{ids['Beam study']}",
+    }
+    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")
+    assert db.get_conversation(ids["Beam study"]) is not None
+
+
+@pytest.mark.unit
+def test_rename_opens_with_the_current_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_test = _app(tmp_path, monkeypatch)
+    ids = _seed(tmp_path, "Beam study", "Photonics run")
+    app = app_test.run()
+
+    app.sidebar.menu_button(key=f"menu_{ids['Beam study']}").click(
+        ":material/edit: Rename"
+    ).run()
+
+    assert not app.exception
+    assert [t.value for t in app.text_input if t.label == "Name"] == ["Beam study"]
+
+
+@pytest.mark.unit
+def test_export_offers_three_formats_of_any_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat that has not been opened is loaded for its export."""
+    app_test = _app(tmp_path, monkeypatch)
+    ids = _seed(tmp_path, "Beam study", "Photonics run")
+    app = app_test.run()
+
+    app.sidebar.menu_button(key=f"menu_{ids['Beam study']}").click(
+        ":material/download: Export"
+    ).run()
+
+    assert not app.exception
+    downloads = app.get("download_button")
+    assert [d.proto.label for d in downloads] == ["JSON", "Markdown", "PDF"]
+    assert any(c.value == "Beam study · 1 message" for c in app.caption)
 
 
 @pytest.mark.unit

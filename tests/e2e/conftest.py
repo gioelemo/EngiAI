@@ -240,6 +240,23 @@ def _clean_app_state(
 
 
 @pytest.fixture
+def two_chats(_clean_app_state: None, e2e_db_path: Path) -> dict[str, str]:
+    """Two conversations with a message each, stored before the page loads.
+
+    Request it before ``live_page``: the app lists conversations once, when the
+    browser session starts. Returns title -> conversation id.
+    """
+    from src.ui.database import DatabaseManager
+
+    db = DatabaseManager(database_url=f"sqlite:///{e2e_db_path}")
+    ids = {}
+    for name in ("Beam study", "Photonics run"):
+        ids[name] = db.create_conversation(name)
+        db.add_message(ids[name], "user", f"First message of {name}")
+    return ids
+
+
+@pytest.fixture
 def live_page(page: Page, streamlit_server: str, _clean_app_state: None) -> Page:
     """Navigate to the running Streamlit app and wait for the first run to finish.
 

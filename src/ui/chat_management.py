@@ -6,6 +6,7 @@ Handles chat creation, switching, deletion, and state management.
 
 import datetime
 import logging
+import re
 import uuid
 from typing import Any
 
@@ -22,6 +23,10 @@ logger = logging.getLogger(__name__)
 # Marks a failure to list conversations at all, as opposed to a failure to load
 # one particular chat (where `chat_load_error` holds that chat's id).
 _CHAT_LIST_LOAD_ERROR = "__conversation_list__"
+
+# The title a chat gets before its first message ("New Chat 3"; "Chat 3" in
+# older versions). Only this is replaced by a generated title.
+_PLACEHOLDER_TITLE = re.compile(r"(?:New Chat|Chat) \d+")
 
 
 def get_selected_model() -> str:
@@ -637,11 +642,10 @@ def save_active_chat_to_storage() -> None:
         if len(active_chat["messages"]) < 1:
             return
 
-        # Auto-generate title from first message
+        # Auto-generate title from first message, replacing only the placeholder
+        # a chat is created with: a name the user chose must survive.
         new_title = None
-        if active_chat["title"].startswith("New Chat") or active_chat[
-            "title"
-        ].startswith("Chat "):
+        if _PLACEHOLDER_TITLE.fullmatch(active_chat["title"]):
             first_user_msg = next(
                 (
                     msg["content"]
@@ -820,6 +824,29 @@ def chat_is_listable(
     if not chat.get("hydrated", True):
         return True
     return len(chat.get("messages", [])) >= 1
+
+
+def rename_chat(chat_id: str, name: str) -> None:
+    """Give a chat a name of the user's choosing.
+
+    A chat not yet in the database (no message sent) keeps the name in session
+    state, and is created under it when its first message is saved.
+    """
+    name = name.strip()
+    chat = st.session_state.chats.get(chat_id)
+    if chat is None or not name:
+        return
+    chat["title"] = name
+    if chat.get("saved_to_db", True):
+        get_db().update_conversation_name(chat_id, name)
+
+
+def chat_messages(chat_id: str) -> list[dict[str, Any]]:
+    """A chat's display messages, loading the chat first if it has not been opened."""
+    if chat_id == st.session_state.get("active_chat_id"):
+        return list(st.session_state.get("messages") or [])
+    hydrate_chat(chat_id)
+    return list(st.session_state.chats.get(chat_id, {}).get("messages") or [])
 
 
 def toggle_pin_chat(chat_id: str) -> None:

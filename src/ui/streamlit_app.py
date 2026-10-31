@@ -48,8 +48,10 @@ from src.ui.canvas_sync import (  # noqa: E402
 from src.ui.canvas_sync import (  # noqa: E402
     push_canvas_before_turn as _push_canvas_before_turn,
 )
+from src.ui.chat_export import file_stem, to_json, to_markdown, to_pdf  # noqa: E402
 from src.ui.chat_management import (  # noqa: E402
     chat_is_listable,
+    chat_messages,
     create_new_chat,
     delete_chat,
     describe_model,
@@ -61,6 +63,7 @@ from src.ui.chat_management import (  # noqa: E402
     initialize_chat_state,
     load_chats_from_database,
     model_option_label,
+    rename_chat,
     save_active_chat_to_storage,
     select_model,
     switch_to_chat,
@@ -1648,10 +1651,20 @@ _MAX_TITLE_LENGTH = 35
 _TRUNCATED_TITLE_LENGTH = 32
 
 
+# Each chat's sidebar menu, by action: the label it shows.
+_CHAT_ACTIONS = {
+    "pin": ":material/push_pin: Pin",
+    "unpin": ":material/keep_off: Unpin",
+    "rename": ":material/edit: Rename",
+    "export": ":material/download: Export",
+    "delete": ":material/delete: Delete",
+}
+
+
 def _render_chat_row(
     chat_id: str, chat_data: dict[str, Any], *, only_chat: bool
 ) -> None:
-    """One chat in the sidebar list: pin, title (opens it) and delete."""
+    """One chat in the sidebar list: its title, which opens it, and a menu."""
     title = chat_data["title"]
     is_active = chat_id == st.session_state.active_chat_id
     is_pinned = chat_data.get("pinned", False)
@@ -1661,22 +1674,15 @@ def _render_chat_row(
     if len(title) > _MAX_TITLE_LENGTH:
         display_title = f"{title[:_TRUNCATED_TITLE_LENGTH]}..."
 
-    # Create a container for each chat item with pin, title, and delete buttons
-    col1, col2, col3 = st.columns([1, 7, 1])
+    actions = ["unpin" if is_pinned else "pin", "rename", "export"]
+    # The open chat, when it is the only one, has nothing to fall back to.
+    if not (is_active and only_chat):
+        actions.append("delete")
 
-    with col1:
-        # Pin button (star icon when pinned, outline when not)
-        pin_icon = "⭐" if is_pinned else "☆"
-        if st.button(
-            pin_icon,
-            key=f"pin_{chat_id}",
-            help="Pin/Unpin conversation",
-            type="secondary",
-        ):
-            toggle_pin_chat(chat_id)
-            st.rerun()
-
-    with col2:
+    # Columns, not a horizontal container: a fixed share keeps a long title on
+    # its row, cut with an ellipsis, instead of pushing the menu below it.
+    title_col, menu_col = st.columns([8, 1], gap="small", vertical_alignment="center")
+    with title_col:
         # All chats show as buttons for consistent positioning
         button_clicked = st.button(
             display_title,
@@ -1685,32 +1691,108 @@ def _render_chat_row(
             type="secondary",
             disabled=False,  # Always clickable to allow navigation from other pages
         )
-        # Switch chat if clicked and not active, or navigate if active but not on chat page
-        if button_clicked:
-            if not is_active:
-                # Switching to a different chat
-                switch_to_chat(chat_id)
-                st.rerun()
-            else:
-                # Active chat clicked - just navigate to chat page.
-                # Sync first so that clicking it retries a load that failed:
-                # switch_to_chat is never reached for the active chat, so
-                # without this a chat that failed to load would stay broken
-                # for as long as it remained active. Syncing an already
-                # loaded chat costs nothing.
-                sync_active_chat_to_session()
-                st.session_state._switch_to_chat_page = True
-                st.rerun()
+    with menu_col:
+        action = st.menu_button(
+            "",
+            actions,
+            # Not "chat_...": the browser tests find chat rows by st-key-chat_.
+            key=f"menu_{chat_id}",
+            format_func=lambda option: _CHAT_ACTIONS[option],
+            type="tertiary",
+            # No help tooltip: shown under the pointer, it covers the open menu.
+        )
 
-    with col3:
-        # Simple x button for delete
-        if st.button(
-            "x",
-            key=f"delete_{chat_id}",
-            help="Delete",
-            disabled=is_active and only_chat,
-            type="secondary",
-        ):
+    # Switch chat if clicked and not active, or navigate if active but not on chat page
+    if button_clicked:
+        if not is_active:
+            # Switching to a different chat
+            switch_to_chat(chat_id)
+            st.rerun()
+        else:
+            # Active chat clicked - just navigate to chat page.
+            # Sync first so that clicking it retries a load that failed:
+            # switch_to_chat is never reached for the active chat, so
+            # without this a chat that failed to load would stay broken
+            # for as long as it remained active. Syncing an already
+            # loaded chat costs nothing.
+            sync_active_chat_to_session()
+            st.session_state._switch_to_chat_page = True
+            st.rerun()
+
+    if action in ("pin", "unpin"):
+        toggle_pin_chat(chat_id)
+        st.rerun()
+    elif action == "rename":
+        _rename_chat_dialog(chat_id)
+    elif action == "export":
+        _export_chat_dialog(chat_id)
+    elif action == "delete":
+        _delete_chat_dialog(chat_id)
+
+
+@st.dialog("Rename chat", icon=":material/edit:")
+def _rename_chat_dialog(chat_id: str) -> None:
+    """Ask for a new name; a form, so Enter saves too."""
+    current = st.session_state.chats.get(chat_id, {}).get("title", "")
+    with st.form(f"rename_form_{chat_id}", border=False):
+        name = st.text_input("Name", value=current, max_chars=80)
+        if st.form_submit_button("Save", type="primary"):
+            if name.strip():
+                rename_chat(chat_id, name)
+                st.rerun()
+            st.warning("A chat needs a name.")
+
+
+@st.dialog("Export chat", icon=":material/download:")
+def _export_chat_dialog(chat_id: str) -> None:
+    """Offer a chat's messages as JSON, Markdown or PDF."""
+    chat = st.session_state.chats.get(chat_id, {})
+    title = chat.get("title", "Chat")
+    messages = chat_messages(chat_id)
+    if not messages:
+        st.info("This chat has no messages yet.")
+        return
+    count = len(messages)
+    st.caption(f"{title} · {count} message{'' if count == 1 else 's'}")
+    stem = file_stem(title)
+    with st.container(horizontal=True):
+        st.download_button(
+            "JSON",
+            to_json(messages),
+            f"{stem}.json",
+            mime="application/json",
+            icon=":material/data_object:",
+            on_click="ignore",
+        )
+        st.download_button(
+            "Markdown",
+            to_markdown(messages),
+            f"{stem}.md",
+            mime="text/markdown",
+            icon=":material/description:",
+            on_click="ignore",
+        )
+        # Built on click: a long chat with images takes a while to lay out.
+        st.download_button(
+            "PDF",
+            lambda: to_pdf(messages, title, chat.get("created_at")),
+            f"{stem}.pdf",
+            mime="application/pdf",
+            icon=":material/picture_as_pdf:",
+            on_click="ignore",
+        )
+
+
+@st.dialog("Delete chat?", icon=":material/delete:")
+def _delete_chat_dialog(chat_id: str) -> None:
+    """Confirm before deleting: it removes the chat's messages for good."""
+    title = st.session_state.chats.get(chat_id, {}).get("title", "This chat")
+    st.markdown(f"**{title}** and all its messages will be deleted.")
+    st.caption("This can't be undone.")
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        if st.button("Cancel", key=f"cancel_delete_{chat_id}"):
+            st.rerun()
+        if st.button("Delete", key=f"confirm_delete_{chat_id}", type="primary"):
             delete_chat(chat_id)
             st.rerun()
 
@@ -1831,7 +1913,7 @@ def main() -> None:
             min-width: 300px;
             max-width: 300px;
         }
-        /* Chat list rows (pin, title, delete): flat, left-aligned buttons. */
+        /* Chat list rows: flat, left-aligned title buttons. */
         [data-testid="stSidebar"] button[kind="secondary"] {
             text-align: left !important;
             border: none !important;
