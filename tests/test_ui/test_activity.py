@@ -116,6 +116,7 @@ def test_routes_and_tools_become_steps_and_a_summary() -> None:
     assert failed["detail"] == "RuntimeError: boom"
     assert record["summary"].startswith("Done in ")
     assert record["summary"].endswith(" · HPC agent · 2 tools")
+    assert record["agents"] == ["HPC agent"], "what answer ratings are totalled by"
 
 
 @pytest.mark.unit

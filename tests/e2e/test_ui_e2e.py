@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from pathlib import Path
 
 import pytest
 
@@ -385,6 +386,32 @@ class TestStreamlitUI:
         expect(
             sidebar.get_by_role("button", name="Beam study", exact=True)
         ).to_have_count(0)
+
+    def test_rating_an_answer_is_saved_and_totalled(
+        self,
+        answered_chat: dict[str, int | str],
+        e2e_db_path: Path,
+        live_page: Page,
+    ) -> None:
+        """👍 under an answer is stored on its row and counted on Settings."""
+        from src.ui.database import DatabaseManager
+
+        sidebar = live_page.locator("[data-testid='stSidebar']")
+        sidebar.get_by_role("button", name="Beam study", exact=True).click()
+        wait_for_app_idle(live_page)
+
+        thumbs = live_page.locator(f".st-key-feedback_{answered_chat['answer']} button")
+        expect(thumbs).to_have_count(2)
+        thumbs.first.click()
+        wait_for_app_idle(live_page)
+
+        db = DatabaseManager(database_url=f"sqlite:///{e2e_db_path}")
+        [_, answer] = db.get_messages(str(answered_chat["chat"]))
+        assert answer["feedback"] == 1
+
+        sidebar.get_by_role("link", name=re.compile("settings", re.IGNORECASE)).click()
+        wait_for_app_idle(live_page)
+        expect(live_page.get_by_text("1 rated answer")).to_be_visible()
 
     def test_chat_search_filters_while_typing(self, live_page: Page) -> None:
         """The chat list filters as you type, without Enter.

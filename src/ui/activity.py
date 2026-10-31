@@ -250,8 +250,12 @@ class ActivityTracker(BaseCallbackHandler):
             )
 
     def record(self, *, waiting: bool = False) -> dict[str, Any]:
-        """What is stored with the answer: its summary line and its steps."""
-        return {"summary": self.summary(waiting=waiting), "steps": list(self._steps)}
+        """What is stored with the answer: its summary line, steps and agents."""
+        return {
+            "summary": self.summary(waiting=waiting),
+            "steps": list(self._steps),
+            "agents": list(self._agents),
+        }
 
     # -- internals -----------------------------------------------------------
 

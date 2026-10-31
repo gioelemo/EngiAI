@@ -1260,6 +1260,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                     "content": full_response,
                     "suggested_prompts": suggested_prompts,
                     "activity": activity_record,
+                    "model": get_selected_model(),
                 }
                 if assistant_audio:
                     assistant_msg["audio"] = assistant_audio
@@ -1272,13 +1273,15 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                     assistant_attachments: dict[str, Any] = {}
                     if assistant_audio:
                         assistant_attachments["audio"] = dict(assistant_audio)
-                    db.add_message(
+                    # Kept on the message: a rating is saved against it.
+                    assistant_msg["id"] = db.add_message(
                         conversation_id=st.session_state.active_chat_id,
                         role="assistant",
                         content=full_response,
                         suggested_prompts=suggested_prompts,
                         attachments=assistant_attachments or None,
                         activity=activity_record,
+                        model=assistant_msg["model"],
                     )
             else:
                 st.info("Agent is processing... (no response yet)")

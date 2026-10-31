@@ -257,6 +257,28 @@ def two_chats(_clean_app_state: None, e2e_db_path: Path) -> dict[str, str]:
 
 
 @pytest.fixture
+def answered_chat(_clean_app_state: None, e2e_db_path: Path) -> dict[str, int | str]:
+    """A conversation whose answer recorded its model, so it can be rated.
+
+    Request it before ``live_page``, like ``two_chats``. Returns the
+    conversation id (``chat``) and the answer's row id (``answer``).
+    """
+    from src.ui.database import DatabaseManager
+
+    db = DatabaseManager(database_url=f"sqlite:///{e2e_db_path}")
+    chat = db.create_conversation("Beam study")
+    db.add_message(chat, "user", "Optimize a beam")
+    answer = db.add_message(
+        chat,
+        "assistant",
+        "Here is your optimized beam.",
+        activity={"summary": "Done", "steps": [], "agents": ["Engineering agent"]},
+        model="openai:gpt-4.1",
+    )
+    return {"chat": chat, "answer": answer}
+
+
+@pytest.fixture
 def live_page(page: Page, streamlit_server: str, _clean_app_state: None) -> Page:
     """Navigate to the running Streamlit app and wait for the first run to finish.
 

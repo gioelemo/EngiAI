@@ -420,6 +420,10 @@ def _to_display_message(msg: dict[str, Any]) -> dict[str, Any]:
         display_msg["audio"] = msg["audio"]
     if msg.get("activity"):
         display_msg["activity"] = msg["activity"]
+    # The id is what a rating is saved against; the model is what it rates.
+    for key in ("id", "feedback", "model"):
+        if msg.get(key) is not None:
+            display_msg[key] = msg[key]
     return display_msg
 
 
