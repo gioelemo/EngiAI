@@ -469,16 +469,22 @@ def test_slurm_section_is_present(settings_app: AppTestType) -> None:
 
 @pytest.mark.unit
 def test_about_section_reports_the_version(settings_app: AppTestType) -> None:
-    """The About expander must carry the app version.
+    """The About expander must carry the released version.
+
+    The release job bumps ``src.__version__``; a number typed into the page
+    instead said 1.1.0 through every release from 2.0 to 2.10, while a check
+    for the word "Version" kept passing.
 
     AppTest reads an expander's children whatever its open state, so unlike the
     browser test this needs no click on the summary.
     """
+    from src import __version__
+
     app = settings_app.run()
 
     about = [e for e in app.expander if e.label == "About"]
     assert about, f"expanders: {[e.label for e in app.expander]}"
-    assert any("Version" in m.value for m in about[0].markdown)
+    assert any(f"Version: {__version__}" in m.value for m in about[0].markdown)
 
 
 # ── validation ────────────────────────────────────────────────────────────────
