@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.11.0 (2026-10-31)
+
+### Features
+
+- **ui**: Rate answers with thumbs up or down
+  ([`3467498`](https://github.com/gioelemo/EngiAI/commit/34674984cc03f3320a1fb03dff13dfc2aa70a709))
+
+
 ## v2.10.0 (2026-10-31)
 
 ### Features
