@@ -49,6 +49,7 @@ _ADDED_MESSAGE_COLUMNS = {
     "activity": "JSON",
     "feedback": "INTEGER",
     "model": "VARCHAR(200)",
+    "charts": "JSON",
 }
 _columns_ensured: set[str] = set()
 
@@ -187,6 +188,7 @@ class Message(Base):  # type: ignore[valid-type,misc]
     # The user's rating of an answer: 1 thumbs up, 0 thumbs down, NULL unrated
     feedback = Column(Integer, nullable=True)
     model = Column(String(200), nullable=True)  # The model that wrote the answer
+    charts = Column(JSON, nullable=True)  # Convergence charts (src/ui/charts.py)
     created_at = Column(DateTime, default=_utc_now)
 
     # get_messages filters on conversation_id and orders by created_at, so the
@@ -494,6 +496,7 @@ class DatabaseManager:
         attachments: dict[str, Any] | None = None,
         activity: dict[str, Any] | None = None,
         model: str | None = None,
+        charts: list[dict[str, Any]] | None = None,
     ) -> int:
         """Add a message to a conversation and return its id.
 
@@ -508,6 +511,8 @@ class DatabaseManager:
                       as returned by ``ActivityTracker.finish``
             model: The model that wrote an assistant message, so its rating
                    can be told apart from other models'
+            charts: Charts drawn under an assistant message, as built by
+                    ``src.ui.charts.convergence_charts``
         """
         # Extract images and audio from attachments dict
         images = attachments.get("images") if attachments else None
@@ -523,6 +528,7 @@ class DatabaseManager:
                 audio=audio,
                 activity=activity,
                 model=model,
+                charts=charts,
             )
             session.add(message)
 
@@ -623,6 +629,7 @@ class DatabaseManager:
                     "activity": msg.activity,
                     "feedback": msg.feedback,
                     "model": msg.model,
+                    "charts": msg.charts,
                 }
                 for msg in messages
             ]

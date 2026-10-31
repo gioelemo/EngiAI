@@ -83,9 +83,10 @@ def test_display_messages_keep_the_rating_fields_from_the_database():
         "activity": None,
     }
 
-    shown = _to_display_message(stored)
+    shown = _to_display_message({**stored, "charts": [{"kind": "convergence"}]})
 
     assert (shown["id"], shown["feedback"], shown["model"]) == (7, 0, "ollama:qwen3:4b")
+    assert shown["charts"] == [{"kind": "convergence"}]
     assert "feedback" not in _to_display_message({**stored, "feedback": None})
 
 

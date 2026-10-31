@@ -224,7 +224,7 @@ def test_a_table_with_activity_gains_feedback_and_model(tmp_path):
 
     assert str(db.engine.url) == url, "fell back to another database"
     [old] = db.get_messages("c1")
-    assert (old["feedback"], old["model"]) == (None, None)
+    assert (old["feedback"], old["model"], old["charts"]) == (None, None, None)
     db.set_message_feedback(old["id"], 1)
     assert db.get_messages("c1")[0]["feedback"] == 1
 
@@ -234,14 +234,20 @@ def test_add_message_returns_the_id_a_rating_is_saved_against(
     db_manager, sample_conversation_id
 ):
     first = db_manager.add_message(sample_conversation_id, "user", "Optimize a beam")
+    chart = {"kind": "convergence", "problem": "beams2d", "steps": [1, 2], "series": {}}
     answer = db_manager.add_message(
-        sample_conversation_id, "assistant", "Done.", model="openai:gpt-4.1"
+        sample_conversation_id,
+        "assistant",
+        "Done.",
+        model="openai:gpt-4.1",
+        charts=[chart],
     )
 
     assert answer != first
     stored = db_manager.get_messages(sample_conversation_id)
     assert [m["id"] for m in stored] == [first, answer]
     assert stored[1]["model"] == "openai:gpt-4.1"
+    assert stored[1]["charts"] == [chart]
     assert stored[1]["feedback"] is None
 
 
