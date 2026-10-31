@@ -11,6 +11,7 @@ These tools allow LLM agents to interact with EngiBench simulators.
 from __future__ import annotations
 
 import contextvars
+import dataclasses
 import datetime
 import logging
 import random
@@ -22,6 +23,16 @@ import matplotlib
 import numpy as np
 from langchain_core.tools import tool
 
+from src.tools.problem_conditions import (
+    BOUNDARY_CONDITIONS_KEY,
+    BuiltConfig,
+    array_condition_keys,
+    boundary_condition_arrays,
+    build_problem_config,
+    conditions_for_display,
+    preset_name,
+    scalar_condition_keys,
+)
 from src.tools.problems import PROBLEM_CLASSES
 
 if TYPE_CHECKING:
@@ -66,6 +77,73 @@ def get_problem_class(problem_type: str) -> type:
     return PROBLEM_REGISTRY[problem_key]
 
 
+# Problems whose optimizer should start from a uniform design at the target
+# volume fraction, as EngiBench recommends for thermoelastic2d, rather than
+# from a random dataset design. Maps to the condition holding the fraction.
+_UNIFORM_START_KEY = {"thermoelastic2d": "volume_fraction_target"}
+
+
+def _make_problem(problem_class: type, seed: int, config: dict[str, Any]) -> Any:
+    """Instantiate a problem, passing ``config`` only to classes that accept it."""
+    try:
+        return problem_class(seed=seed, config=config)
+    except TypeError as exc:
+        # Fall back to seed-only initialization if config keyword is not supported.
+        # Re-raise other TypeErrors so that genuine bugs are not masked.
+        msg = str(exc)
+        if "unexpected keyword argument" in msg and "config" in msg:
+            return problem_class(seed=seed)
+        raise
+
+
+def _full_config(
+    problem_type: str, problem: Any, built: BuiltConfig, preset: str | None
+) -> dict[str, Any]:
+    """``built.config`` plus the masks the ``boundary_conditions`` preset names."""
+    problem_class = get_problem_class(problem_type)
+    if not array_condition_keys(problem_class):
+        return built.config
+    return {**built.config, **boundary_condition_arrays(problem_class, problem, preset)}
+
+
+def _note_ignored(
+    result: dict[str, Any], problem_type: str, built: BuiltConfig
+) -> None:
+    """Tell the model which parameters it passed went unused, and why."""
+    if not built.ignored:
+        return
+    result["ignored_parameters"] = built.ignored
+    notes = []
+    if built.unknown:
+        problem_class = get_problem_class(problem_type)
+        accepted = scalar_condition_keys(problem_class)
+        if array_condition_keys(problem_class):
+            accepted.append(BOUNDARY_CONDITIONS_KEY)
+        notes.append(
+            f"⚠️ Ignored {', '.join(built.unknown)}: {problem_type} takes only "
+            f"{', '.join(accepted)}."
+        )
+    if built.shadowed:
+        notes.append(
+            f"⚠️ Ignored {', '.join(built.shadowed)}: flat parameters are not used "
+            "when problem_config is given, so pass every parameter in one place."
+        )
+    result["message"] = " ".join([result.get("message", ""), *notes]).strip()
+
+
+def _starting_design(
+    problem_type: str, problem: Any, config: dict[str, Any]
+) -> np.ndarray:
+    """The design ``optimize_design`` starts from."""
+    key = _UNIFORM_START_KEY.get(problem_type.lower())
+    if key is None:
+        design, _ = problem.random_design()
+        return design
+    fraction = config.get(key, getattr(problem.conditions, key))
+    space = problem.design_space
+    return np.full(space.shape, fraction, dtype=space.dtype)
+
+
 def set_session_id(session_id: str) -> None:
     """Set the session ID for state isolation in batch evaluations.
 
@@ -93,13 +171,14 @@ def get_problem_state(problem_type: str) -> dict[str, Any]:
     """Get the state dictionary for a given problem type in the current session.
 
     This function is session-aware and prevents state leakage between evaluation examples.
-    Each session gets its own isolated state dictionary for storing designs only.
+    Each session gets its own isolated state dictionary for storing designs, and
+    the boundary_conditions preset the last optimization used.
 
     Args:
         problem_type: Type of problem (e.g., 'beams2d')
 
     Returns:
-        State dictionary with keys: last_design, initial_design
+        State dictionary with keys: last_design, initial_design, boundary_conditions
     """
     problem_key = problem_type.lower()
     session_id = get_current_session_id()
@@ -113,6 +192,7 @@ def get_problem_state(problem_type: str) -> dict[str, Any]:
         _problem_states[session_id][problem_key] = {
             "last_design": None,
             "initial_design": None,
+            "boundary_conditions": None,
         }
 
     return _problem_states[session_id][problem_key]
@@ -166,13 +246,15 @@ def create_problem(
     Create an optimization problem using EngiBench.
 
     This unified tool works with any problem type available in EngiBench.
-    Currently supported: 'beams2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
         problem_config: Problem-specific configuration parameters (optional)
             For beams2d: {"volfrac": 0.35, "rmin": 2.0, "forcedist": 0.2}
             For photonics2d: {"lambda1": 1.2, "lambda2": 1.3, "blur_radius": 2.0}
+            For thermoelastic2d: {"volume_fraction_target": 0.3, "rmin": 1.5,
+                "weight": 0.5, "boundary_conditions": "default"}
         seed: Random seed for reproducibility (default: 0)
 
     Returns:
@@ -192,36 +274,34 @@ def create_problem(
         >>> # Photonics2D.Conditions(lambda1=1.19, lambda2=1.30, blur_radius=2.0)
     """
     try:
-        # Convert None to empty dict for consistency
-        config = problem_config if problem_config is not None else {}
-
         problem_class = get_problem_class(problem_type)
+        built = build_problem_config(problem_type, problem_class, problem_config, {})
+        config = built.config
+        problem = _make_problem(problem_class, seed, config)
 
-        # Try to create problem with config, fall back to seed-only if not supported
-        try:
-            problem = problem_class(seed=seed, config=config)
-        except TypeError as exc:
-            # Fall back to seed-only initialization if config keyword is not supported
-            msg = str(exc)
-            if "unexpected keyword argument" in msg and "config" in msg:
-                problem = problem_class(seed=seed)
-            else:
-                raise
+        # Report the conditions as requested: a class that takes no config at
+        # construction (thermoelastic2d) would otherwise show its defaults.
+        preset = preset_name(problem_config, None)
+        conditions = dataclasses.replace(
+            problem.conditions, **_full_config(problem_type, problem, built, preset)
+        )
 
-        return {
+        result = {
             "problem_id": problem_type.lower(),
             "problem_type": problem_type.lower(),
             "design_space": str(problem.design_space),
             "objectives": [
                 (name, str(direction)) for name, direction in problem.objectives
             ],
-            "conditions": problem.conditions,
+            "conditions": conditions_for_display(conditions),
             "conditions_keys": problem.conditions_keys,
             "dataset_id": problem.dataset_id,
             "success": True,
             "message": f"Created {problem_type} problem with seed {seed}"
-            + (f" and config {config}" if config else ""),
+            + (f" and config {config}" if config else "")
+            + (f" and boundary_conditions {preset!r}" if preset else ""),
         }
+        _note_ignored(result, problem_type, built)
     except ValueError as e:
         return {"success": False, "error": str(e)}
     except ImportError:
@@ -231,6 +311,8 @@ def create_problem(
         }
     except Exception as e:
         return {"success": False, "error": f"Failed to create problem: {e!s}"}
+    else:
+        return result
 
 
 @tool
@@ -249,28 +331,38 @@ def simulate_design(  # noqa: PLR0913
     lambda2: float | None = None,
     blur_radius: float | None = None,
     weight: float | None = None,
+    volume_fraction_target: float | None = None,
+    boundary_conditions: str | None = None,
 ) -> dict[str, Any]:
     """
     Simulate a design and return its performance metrics.
 
-    Currently supported: 'beams2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
         design_description: Which design to simulate ("random design", "optimized design", "last design")
         seed: Random seed for reproducibility
 
         Configuration parameters (pass directly OR in problem_config dict):
-        - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0)
+        - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0);
+          volume_fraction_target is thermoelastic2d's own name for it
         - force_distance / forcedist: Load position for beams2d (0.0 to 1.0)
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
+        - weight: thermoelastic2d objective weight, 1.0 = purely structural,
+          0.0 = purely thermal
+        - boundary_conditions: thermoelastic2d supports, loads and heat sinks:
+          "default" (EngiBench's layout) or a dataset sample's as
+          "<split>:<index>", e.g. "test:12"
 
         problem_config: Alternative: pass all config as a dict
 
     Returns:
-        dict with: success, compliance (beams2d), total_overlap (photonics2d), etc.
+        dict with: success, compliance (beams2d), total_overlap (photonics2d),
+        structural_compliance / thermal_compliance / volume_fraction_error
+        (thermoelastic2d), etc.
 
     Example:
         >>> simulate_design(problem_type="beams2d", design_description="optimized design", volume_fraction=0.4)
@@ -287,23 +379,32 @@ def simulate_design(  # noqa: PLR0913
             "lambda2": lambda2,
             "blur_radius": blur_radius,
             "weight": weight,
+            "volume_fraction_target": volume_fraction_target,
+            BOUNDARY_CONDITIONS_KEY: boundary_conditions,
         }
-        config = _build_problem_config_from_flat_params(problem_config, **flat_params)
+        problem_class = get_problem_class(problem_type)
+        built = build_problem_config(
+            problem_type, problem_class, problem_config, flat_params
+        )
 
         # Create a fresh problem instance for this simulation
-        problem_class = get_problem_class(problem_type)
-        try:
-            problem = problem_class(seed=seed, config=config)
-        except TypeError as exc:
-            # Fall back to seed-only initialization if config keyword is not supported
-            msg = str(exc)
-            if "unexpected keyword argument" in msg and "config" in msg:
-                problem = problem_class(seed=seed)
-            else:
-                raise
+        problem = _make_problem(problem_class, seed, built.config)
 
         # Get the design to simulate based on description
-        design, _ = _get_design_to_render(problem_type, design_description, problem)
+        design, design_type = _get_design_to_render(
+            problem_type, design_description, problem
+        )
+
+        # A design stored by optimize_design is simulated on the supports and
+        # loads it was optimized for, unless others are named: on any other
+        # layout its compliance is off by orders of magnitude.
+        preset = preset_name(problem_config, boundary_conditions)
+        reused_preset = None
+        if preset is None and design_type != "random design":
+            preset = reused_preset = get_problem_state(problem_type)[
+                BOUNDARY_CONDITIONS_KEY
+            ]
+        config = _full_config(problem_type, problem, built, preset)
 
         # Store design if it's newly generated
         if not _should_use_last_design(design_description):
@@ -338,7 +439,10 @@ def simulate_design(  # noqa: PLR0913
             f"{name}={result[name]:.6f}" for name in objective_names if name in result
         ]
         message = f"Simulated {design_description}: " + ", ".join(obj_strings)
+        if reused_preset is not None:
+            message += f" (on boundary_conditions {reused_preset!r}, as optimized)"
         result["message"] = message
+        _note_ignored(result, problem_type, built)
 
     except ValueError as e:
         return {"success": False, "error": str(e)}
@@ -351,86 +455,6 @@ def simulate_design(  # noqa: PLR0913
         return {"success": False, "error": f"Simulation failed: {e!s}"}
     else:
         return result
-
-
-def _build_problem_config_from_flat_params(
-    problem_config: dict[str, Any] | None,
-    **kwargs: Any,
-) -> dict[str, Any]:
-    """Build problem_config from flat parameters, supporting common LLM parameter aliases.
-
-    LLMs often pass parameters with different names than expected. This function
-    normalizes them to the correct config keys.
-
-    Args:
-        problem_type: Type of problem (beams2d, photonics2d)
-        problem_config: Existing problem_config dict (may contain aliased keys)
-        **kwargs: Flat parameters that may use aliases
-
-    Returns:
-        Normalized problem_config dict
-    """
-    # Parameter aliases: LLM name -> config key (shared across all problems)
-    all_aliases = {
-        # Beams2D aliases
-        "volume_fraction": "volfrac",
-        "vol_frac": "volfrac",
-        "volume": "volfrac",
-        "force_distance": "forcedist",
-        "force_distribution": "forcedist",  # backwards compat alias
-        "force_dist": "forcedist",
-        "load_position": "forcedist",
-        "filter_radius": "rmin",
-        # Photonics2D aliases
-        "wavelength1": "lambda1",
-        "wavelength_1": "lambda1",
-        "wavelength2": "lambda2",
-        "wavelength_2": "lambda2",
-        "blur": "blur_radius",
-    }
-
-    # Valid config keys that don't need aliasing
-    valid_keys = {
-        "volfrac",
-        "rmin",
-        "forcedist",
-        "lambda1",
-        "lambda2",
-        "blur_radius",
-        "weight",
-    }
-
-    # Keys to skip (not config parameters)
-    skip_keys = {
-        "problem_id",
-        "grid_size",
-        "problem_type",
-        "seed",
-        "save_result",
-        "design_description",
-        "save_path",
-    }
-
-    def normalize_params(params: dict[str, Any]) -> dict[str, Any]:
-        """Normalize a dict of parameters, applying aliases."""
-        config: dict[str, Any] = {}
-        for key, value in params.items():
-            if value is None or key in skip_keys:
-                continue
-            # Check if this is an alias
-            if key in all_aliases:
-                config[all_aliases[key]] = value
-            # Check if it's already a valid config key
-            elif key in valid_keys:
-                config[key] = value
-        return config
-
-    # If problem_config was provided, normalize it (may contain aliased keys)
-    if problem_config:
-        return normalize_params(problem_config)
-
-    # Otherwise normalize kwargs
-    return normalize_params(kwargs)
 
 
 @tool
@@ -448,6 +472,8 @@ def optimize_design(  # noqa: PLR0913
     lambda2: float | None = None,
     blur_radius: float | None = None,
     weight: float | None = None,
+    volume_fraction_target: float | None = None,
+    boundary_conditions: str | None = None,
 ) -> dict[str, Any]:
     """
     ✅ USE THIS TOOL for: "optimize", "optimization", "topology optimization", "minimize compliance", "design a beam".
@@ -455,21 +481,27 @@ def optimize_design(  # noqa: PLR0913
     Optimize a design using physics-based gradient optimization.
 
     This is the PRIMARY tool for all optimization and design tasks.
-    Currently supported: 'beams2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
 
     The optimized design is always saved to outputs/ directory to reduce context
     consumption. Use np.load(design_path) to load the design array.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
         seed: Random seed for optimization (default: 0)
 
         Configuration parameters (pass directly OR in problem_config dict):
-        - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0)
+        - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0);
+          volume_fraction_target is thermoelastic2d's own name for it
         - force_distance / forcedist: Load position for beams2d (0.0 to 1.0)
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
+        - weight: thermoelastic2d objective weight, 1.0 = purely structural,
+          0.0 = purely thermal
+        - boundary_conditions: thermoelastic2d supports, loads and heat sinks:
+          "default" (EngiBench's layout) or a dataset sample's as
+          "<split>:<index>", e.g. "test:12"
 
         problem_config: Alternative: pass all config as a dict (e.g., {"volfrac": 0.4, "rmin": 2.0})
 
@@ -482,6 +514,9 @@ def optimize_design(  # noqa: PLR0913
 
         # Dict format (also supported):
         >>> optimize_design(problem_type="beams2d", problem_config={"volfrac": 0.4, "forcedist": 0.2}, seed=42)
+
+        # Thermoelastic, on the supports and loads of a dataset sample:
+        >>> optimize_design(problem_type="thermoelastic2d", volume_fraction=0.3, weight=0.7, boundary_conditions="test:12")
     """
     try:
         # Build dict from flat parameters
@@ -495,34 +530,28 @@ def optimize_design(  # noqa: PLR0913
             "lambda2": lambda2,
             "blur_radius": blur_radius,
             "weight": weight,
+            "volume_fraction_target": volume_fraction_target,
+            BOUNDARY_CONDITIONS_KEY: boundary_conditions,
         }
         logger.info(
             f"optimize_design called with problem_config={problem_config}, flat_params={flat_params}"
         )
-        config = _build_problem_config_from_flat_params(problem_config, **flat_params)
-        logger.info(f"Built config: {config}")
-        config_was_empty = config == {}
+        problem_class = get_problem_class(problem_type)
+        built = build_problem_config(
+            problem_type, problem_class, problem_config, flat_params
+        )
+        logger.info(f"Built config: {built.config}")
+        preset = preset_name(problem_config, boundary_conditions)
+        config_was_empty = built.config == {} and preset is None
 
         # Create a fresh problem instance for this optimization.
         # Problem instances are lightweight and creating fresh instances ensures
         # that config parameters are properly applied without state interference.
-        problem_class = get_problem_class(problem_type)
+        # Only classes that support it (e.g., Beams2D) get config here.
+        problem = _make_problem(problem_class, seed, built.config)
+        config = _full_config(problem_type, problem, built, preset)
 
-        # Only pass config to problem classes that support it (e.g., Beams2D)
-        # ThermoElastic2D and others may not accept config parameter
-        try:
-            problem = problem_class(seed=seed, config=config)
-        except TypeError as exc:
-            # Fall back to seed-only initialization if config keyword is not supported.
-            # Re-raise other TypeErrors so that genuine bugs are not masked.
-            msg = str(exc)
-            if "unexpected keyword argument" in msg and "config" in msg:
-                problem = problem_class(seed=seed)
-            else:
-                raise
-
-        # Get starting design using random design from official API
-        design, _ = problem.random_design()
+        design = _starting_design(problem_type, problem, config)
 
         # Store initial design separately for later visualization
         set_initial_design(problem_type, design)
@@ -536,6 +565,8 @@ def optimize_design(  # noqa: PLR0913
 
         # Store optimized design as the new last_design
         set_unified_last_design(problem_type, optimized_design)
+        if array_condition_keys(problem_class):
+            get_problem_state(problem_type)[BOUNDARY_CONDITIONS_KEY] = preset
 
         # Save design to file (always save to reduce context consumption)
         output_dir = Path("outputs")
@@ -559,6 +590,7 @@ def optimize_design(  # noqa: PLR0913
             warning_msg = " ⚠️ WARNING: No config parameters provided! Used defaults which may not match requirements!"
             result["message"] = result.get("message", "") + warning_msg
             result["config_warning"] = True
+        _note_ignored(result, problem_type, built)
     except ValueError as e:
         return {"success": False, "error": str(e)}
     except ImportError:
@@ -667,23 +699,30 @@ def _get_design_to_render(
     return design, "random design"
 
 
+def _is_field(value: Any) -> bool:
+    """Whether ``value`` is a design-sized array rather than a few numbers."""
+    return isinstance(value, np.ndarray) and value.ndim >= EXPECTED_ARRAY_DIMENSIONS
+
+
 def _serialize_optimization_step(step: Any) -> dict[str, Any]:
     """Convert a single optimization step to JSON-serializable format.
 
-    Excludes 'design' arrays to save context.
+    Excludes 'design' and every other design-sized array to save context:
+    thermoelastic2d records the design, its sensitivities and its update at
+    each of ~120 steps, about 1.5M numbers in all.
     """
     step_dict = {}
 
     if hasattr(step, "__dict__"):
         # Convert OptiStep object to dict
         for key, value in step.__dict__.items():
-            if key == "design":
+            if key == "design" or _is_field(value):
                 continue
             step_dict[key] = value.tolist() if isinstance(value, np.ndarray) else value
     elif isinstance(step, dict):
         # Already a dict, just convert arrays
         for key, value in step.items():
-            if key == "design":
+            if key == "design" or _is_field(value):
                 continue
             step_dict[key] = value.tolist() if isinstance(value, np.ndarray) else value
     else:
@@ -760,24 +799,32 @@ def render_design(  # noqa: PLR0913
     lambda2: float | None = None,
     blur_radius: float | None = None,
     weight: float | None = None,
+    volume_fraction_target: float | None = None,
+    boundary_conditions: str | None = None,
 ) -> dict[str, Any]:
     """
     Render a design as a visual heatmap and save it as an image file.
 
-    Currently supported: 'beams2d', 'photonics2d'.
+    Currently supported: 'beams2d', 'photonics2d', 'thermoelastic2d'.
 
     Args:
-        problem_type: Type of problem ('beams2d', 'photonics2d')
+        problem_type: Type of problem ('beams2d', 'photonics2d', 'thermoelastic2d')
         design_description: Which design to render ("random design", "optimized design", "initial design")
         save_path: Base filename for the image (saved in outputs/ directory)
         seed: Random seed for reproducibility (None = use random seed)
 
         Configuration parameters (pass directly OR in problem_config dict):
-        - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0)
+        - volume_fraction / volfrac: Material volume constraint (0.0 to 1.0);
+          volume_fraction_target is thermoelastic2d's own name for it
         - force_distance / forcedist: Load position for beams2d (0.0 to 1.0)
         - filter_radius / rmin: Density filter radius
         - lambda1, lambda2: Wavelengths for photonics2d
         - blur_radius: Blur radius for photonics2d
+        - weight: thermoelastic2d objective weight, 1.0 = purely structural,
+          0.0 = purely thermal
+        - boundary_conditions: thermoelastic2d supports, loads and heat sinks:
+          "default" (EngiBench's layout) or a dataset sample's as
+          "<split>:<index>", e.g. "test:12"
 
         problem_config: Alternative: pass all config as a dict
 
@@ -799,8 +846,13 @@ def render_design(  # noqa: PLR0913
             "lambda2": lambda2,
             "blur_radius": blur_radius,
             "weight": weight,
+            "volume_fraction_target": volume_fraction_target,
+            BOUNDARY_CONDITIONS_KEY: boundary_conditions,
         }
-        config = _build_problem_config_from_flat_params(problem_config, **flat_params)
+        problem_class = get_problem_class(problem_type)
+        built = build_problem_config(
+            problem_type, problem_class, problem_config, flat_params
+        )
 
         # Create outputs directory
         output_dir = Path("outputs")
@@ -821,23 +873,14 @@ def render_design(  # noqa: PLR0913
         if full_save_path.suffix.lower() not in image_extensions:
             full_save_path = full_save_path.with_suffix(".png")
 
-        # Create a fresh problem instance for rendering
-        problem_class = get_problem_class(problem_type)
-
         # Use random seed if none provided, otherwise use the provided seed
         if seed is None:
             seed = random.randint(0, 999999)
 
-        # Initialize problem with config (if provided) to ensure correct rendering parameters
-        try:
-            problem: Problem = problem_class(seed=seed, config=config)
-        except TypeError as exc:
-            # Fall back to seed-only initialization if config keyword is not supported
-            msg = str(exc)
-            if "unexpected keyword argument" in msg and "config" in msg:
-                problem = problem_class(seed=seed)
-            else:
-                raise
+        # Initialize problem with config (if provided) to ensure correct rendering
+        # parameters. The boundary_conditions preset is accepted but not resolved:
+        # no renderer draws the masks, and resolving a sample loads the dataset.
+        problem: Problem = _make_problem(problem_class, seed, built.config)
 
         # Get the design to render based on description
         design, design_type = _get_design_to_render(
@@ -864,7 +907,7 @@ def render_design(  # noqa: PLR0913
         npy_path = full_save_path.with_suffix(".npy")
         np.save(str(npy_path), design)
 
-        return {
+        result = {
             "success": True,
             "problem_type": problem_type.lower(),
             "save_path": str(full_save_path),
@@ -874,6 +917,7 @@ def render_design(  # noqa: PLR0913
             "seed": seed,
             "message": f"Successfully rendered {design_type} and saved to {full_save_path}. Design array saved to {npy_path}.",
         }
+        _note_ignored(result, problem_type, built)
 
     except ValueError as e:
         return {"success": False, "error": str(e)}
@@ -884,6 +928,8 @@ def render_design(  # noqa: PLR0913
         }
     except Exception as e:
         return {"success": False, "error": f"Rendering failed: {e!s}"}
+    else:
+        return result
 
 
 @tool
@@ -896,7 +942,7 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
     source of problem specifications.
 
     Args:
-        problem_type: Type of problem ("beams2d", "photonics2d")
+        problem_type: Type of problem ("beams2d", "photonics2d", "thermoelastic2d")
             Default: "beams2d"
 
     Returns:
@@ -905,9 +951,10 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
         - problem_type: str
         - design_space: str (from problem.design_space)
         - objectives: list of tuples (name, direction) from problem.objectives
-        - conditions: dict (from problem.conditions)
+        - conditions: dict (from problem.conditions; node masks are summarized)
         - conditions_keys: list (from problem.conditions_keys)
         - dataset_id: str (from problem.dataset_id)
+        - boundary_conditions: how to set the node masks, for problems that have them
 
     Example:
         >>> details = get_problem_details("beams2d")
@@ -931,7 +978,7 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
         problem_class = PROBLEM_REGISTRY[problem_key]
         problem = problem_class()  # Metadata-only instance
 
-        return {
+        details = {
             "success": True,
             "problem_type": problem_key,
             "design_space": str(problem.design_space),
@@ -943,7 +990,7 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
             "objectives": [
                 (name, str(direction)) for name, direction in problem.objectives
             ],
-            "conditions": problem.conditions,
+            "conditions": conditions_for_display(problem.conditions),
             "conditions_keys": problem.conditions_keys,
             "dataset_id": problem.dataset_id,
             "description": f"Information from the EngiBench {problem_key} problem object. "
@@ -951,6 +998,13 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
             f"The objectives specify what to optimize. "
             f"The conditions are the parameters that can be varied for different problem instances.",
         }
+        masks = array_condition_keys(problem_class)
+        if masks:
+            details["boundary_conditions"] = (
+                f"{', '.join(masks)} are node masks, set together through the "
+                "boundary_conditions parameter: 'default' (EngiBench's layout) or "
+                "a dataset sample's as '<split>:<index>', e.g. 'test:12'."
+            )
     except ImportError:
         return {
             "success": False,
@@ -958,6 +1012,8 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
         }
     except Exception as e:
         return {"success": False, "error": f"Failed to get problem details: {e!s}"}
+    else:
+        return details
 
 
 @tool
@@ -970,7 +1026,7 @@ def get_dataset_info(problem_type: str = "beams2d") -> dict[str, Any]:
     and their corresponding parameters.
 
     Args:
-        problem_type: Type of problem ("beams2d", "photonics2d")
+        problem_type: Type of problem ("beams2d", "photonics2d", "thermoelastic2d")
             Default: "beams2d"
 
     Returns:

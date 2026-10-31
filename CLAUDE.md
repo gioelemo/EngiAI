@@ -103,6 +103,34 @@ src/
   query on an existing database fails. `_ensure_columns` never raises: a raise
   there would send `DatabaseManager` to its SQLite fallback.
 
+### EngiBench Problems
+
+`src/tools/problems.py` holds two lists, and they differ on purpose.
+`DESIGN_PROBLEMS` is what the design tools (create, simulate, optimize, render)
+take. `SUPPORTED_PROBLEMS` gates EngiOpt as well (model download, sampling,
+training, evaluation, the harness's `TRAINING_CODE_PROBLEM_ID`), so it lists
+only problems with training templates and baselines. `thermoelastic2d` is in
+the first only.
+
+Parameters reach EngiBench through `src/tools/problem_conditions.py`:
+
+- **Each problem takes its own condition names**, plus shared aliases;
+  `thermoelastic2d` maps `volfrac` onto its `volume_fraction_target`. Anything
+  else comes back as `ignored_parameters` with a warning in the message, not an
+  error. A golden test pins the beams2d/photonics2d mappings, because the
+  paper's benchmarks scored those exact arguments.
+- **A flat argument missing from the signature never reaches the tool**:
+  LangChain drops it silently. Any name a model may pass flat must be a real
+  parameter.
+- **thermoelastic2d's supports, loads and heat sinks are 65x65 node masks**,
+  set only through `boundary_conditions`: `"default"` or a dataset sample's,
+  `"<split>:<index>"`. `simulate_design` on a stored design reuses the preset it
+  was optimized with, because on another layout its compliance is off by orders
+  of magnitude.
+- **Its dataset is 361 MB, 3.9 GB once prepared.** `optimize_design` starts it
+  from a uniform design, as EngiBench recommends, so only "random design" and a
+  sample preset load it; the tests fake it.
+
 ### External Services
 
 - **MMORE**: Multimodal RAG service at `MMORE_RAG_URL` (default: localhost:8000).
@@ -383,9 +411,10 @@ fails on any `--problem` argument declared without `choices`.
 The last three families set `dataset_name=""` and `objectives=[]` — permitted
 because `ProblemConfig` only requires objectives when a dataset is present — and
 each brings its own `score_categories` rather than the shared design split.
-`thermoelastic2d` is registered but the agent's EngiBench tools support only
-beams2d and photonics2d (`src/tools/problems.py`), so it fails at
-`create_problem`.
+`thermoelastic2d` runs but is not yet a valid benchmark: its prompts do not pass
+each sample's supports and loads, so the agent optimizes EngiBench's default
+layout, which no `thermoelastic_2d_v0` test sample uses. The fix is the v1
+dataset plus `boundary_conditions="<split>:<index>"` in each prompt.
 
 ### Training-Code Generation (journal extension)
 

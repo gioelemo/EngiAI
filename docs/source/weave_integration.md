@@ -58,10 +58,14 @@ The registry (`benchmarks/shared/problem_registry.py`) defines eight benchmark p
 | **thermoelastic2d** | `IDEALLab/thermoelastic_2d_v0` | Thermal structures | Structural compliance, thermal compliance, volume fraction |
 
 ```{note}
-thermoelastic2d is still registered as a benchmark problem, but the engineering
-agent's EngiBench tools currently support only beams2d and photonics2d
-(`src/tools/problems.py`), so evaluations against it will fail at
-`create_problem`.
+`thermoelastic2d` runs, but is not yet a valid benchmark. Each dataset sample
+has its own supports, loads and heat sinks, and the prompts do not pass them
+on, so the agent optimizes EngiBench's default layout, which no sample in the
+`thermoelastic_2d_v0` test split uses: the design-quality scores compare
+against the optimum of a different problem. Making it valid means moving the
+registry to `thermoelastic_2d_v1`, the dataset EngiBench 0.2.0 loads, and
+naming each sample's layout in its prompt, which the tools take as
+`boundary_conditions="<split>:<index>"`.
 ```
 
 **Other tracks**: `rag_beams2d` (retrieval), `hpc_train_beams2d` / `hpc_train_photonics2d` (SLURM training), `training_code_beams2d` / `training_code_photonics2d` (training-code generation).

@@ -3,6 +3,8 @@
 import pytest
 
 from src.tools.problems import (
+    DESIGN_PROBLEMS,
+    PROBLEM_CLASSES,
     PROBLEM_ID_ENV_VAR,
     SUPPORTED_PROBLEMS,
     harness_problem_id,
@@ -53,3 +55,19 @@ def test_registered_problems_cover_beams_and_photonics():
     """Both benchmarked problems are registered so injection resolves them."""
     assert "beams2d" in SUPPORTED_PROBLEMS
     assert "photonics2d" in SUPPORTED_PROBLEMS
+
+
+@pytest.mark.unit
+def test_design_problems_cover_the_training_ones_and_all_have_a_class():
+    """Every problem the training pipeline takes, the design tools take too."""
+    assert set(SUPPORTED_PROBLEMS) <= set(DESIGN_PROBLEMS)
+    assert list(PROBLEM_CLASSES) == DESIGN_PROBLEMS
+
+
+@pytest.mark.unit
+def test_thermoelastic_stays_out_of_the_training_pipeline(monkeypatch):
+    """It has no training templates or baselines, so the harness must not bind to it."""
+    assert "thermoelastic2d" in DESIGN_PROBLEMS
+    assert "thermoelastic2d" not in SUPPORTED_PROBLEMS
+    monkeypatch.setenv(PROBLEM_ID_ENV_VAR, "thermoelastic2d")
+    assert harness_problem_id("beams2d") == "beams2d"

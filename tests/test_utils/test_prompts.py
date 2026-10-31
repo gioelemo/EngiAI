@@ -5,11 +5,10 @@ Covers _is_eval_mode, strip_suggested_prompts, and _get_problem_examples_text.
 All tests are pure-Python with no external dependencies.
 """
 
-from unittest.mock import patch
-
 import pytest
 
 from src.utils.prompts import (
+    _build_engineering_agent_prompt,
     _get_problem_examples_text,
     _is_eval_mode,
     strip_suggested_prompts,
@@ -91,25 +90,29 @@ def test_strip_suggested_prompts_only_section():
 @pytest.mark.unit
 def test_problem_examples_text_two_problems():
     """Two problems → joined with ' or '."""
-    with patch("src.utils.prompts.SUPPORTED_PROBLEMS", ["beams2d", "photonics2d"]):
-        result = _get_problem_examples_text()
+    result = _get_problem_examples_text(["beams2d", "photonics2d"])
     assert result == "'beams2d' or 'photonics2d'"
 
 
 @pytest.mark.unit
 def test_problem_examples_text_three_or_more():
     """Three or more problems → Oxford comma list with 'or' before the last."""
-    with patch(
-        "src.utils.prompts.SUPPORTED_PROBLEMS",
-        ["beams2d", "photonics2d", "thermoelastic2d"],
-    ):
-        result = _get_problem_examples_text()
+    result = _get_problem_examples_text(["beams2d", "photonics2d", "thermoelastic2d"])
     assert result == "'beams2d', 'photonics2d', or 'thermoelastic2d'"
 
 
 @pytest.mark.unit
 def test_problem_examples_text_one_problem():
     """Single problem → returned as-is (no 'or')."""
-    with patch("src.utils.prompts.SUPPORTED_PROBLEMS", ["beams2d"]):
-        result = _get_problem_examples_text()
+    result = _get_problem_examples_text(["beams2d"])
     assert result == "'beams2d'"
+
+
+@pytest.mark.unit
+def test_engineering_prompt_scopes_ml_models_to_their_problems():
+    """The design tools take every design problem; EngiOpt models only two."""
+    prompt = _build_engineering_agent_prompt()
+
+    assert "'beams2d', 'photonics2d', or 'thermoelastic2d'" in prompt
+    assert "Available for 'beams2d' or 'photonics2d' only." in prompt
+    assert "| thermoelastic2d |" in prompt
