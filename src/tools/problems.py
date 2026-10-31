@@ -6,8 +6,7 @@ This is the SINGLE FILE to update when adding a new problem type:
 3. Add to ProblemId only once the EngiOpt training pipeline supports it
 
 Everything else (DESIGN_PROBLEMS, SUPPORTED_PROBLEMS, PROBLEM_CLASSES, the
-``Beams2D`` / ``Photonics2D`` / ``ThermoElastic2D`` re-exports) is derived
-automatically.
+problem-class re-exports such as ``Beams2D``) is derived automatically.
 
 There are two lists because two parts of the agent use them. The EngiBench
 design tools (create, simulate, optimize, render) can drive any problem in
@@ -33,6 +32,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 if TYPE_CHECKING:
     from engibench.problems.beams2d.v1 import Beams2D  # type: ignore[import-untyped]
+    from engibench.problems.beams3d.v0 import Beams3D  # type: ignore[import-untyped]
     from engibench.problems.photonics2d.v1 import (
         Photonics2D,  # type: ignore[import-untyped]
     )
@@ -64,7 +64,7 @@ if find_spec("engibench") is None:  # pragma: no cover - install-time guard
 ProblemId = Literal["beams2d", "photonics2d"]
 
 # Problems the EngiBench design tools can drive: a superset of ProblemId.
-DesignProblemId = Literal["beams2d", "photonics2d", "thermoelastic2d"]
+DesignProblemId = Literal["beams2d", "photonics2d", "thermoelastic2d", "beams3d"]
 
 # Where each problem class lives: {problem_id: (module, class name)}, one entry
 # per DesignProblemId. The class name doubles as the lazily re-exported module
@@ -73,6 +73,7 @@ _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
     "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
     "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
     "thermoelastic2d": ("engibench.problems.thermoelastic2d.v0", "ThermoElastic2D"),
+    "beams3d": ("engibench.problems.beams3d.v0", "Beams3D"),
 }
 
 
@@ -184,6 +185,7 @@ __all__ = [
     "PROBLEM_ID_ENV_VAR",
     "SUPPORTED_PROBLEMS",
     "Beams2D",
+    "Beams3D",
     "DesignProblemId",
     "Photonics2D",
     "ProblemId",

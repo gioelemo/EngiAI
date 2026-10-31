@@ -110,7 +110,7 @@ src/
 take. `SUPPORTED_PROBLEMS` gates EngiOpt as well (model download, sampling,
 training, evaluation, the harness's `TRAINING_CODE_PROBLEM_ID`), so it lists
 only problems with training templates and baselines. `thermoelastic2d` is in
-the first only.
+the first only, and so is `beams3d`.
 
 Parameters reach EngiBench through `src/tools/problem_conditions.py`:
 
@@ -129,7 +129,23 @@ Parameters reach EngiBench through `src/tools/problem_conditions.py`:
   of magnitude.
 - **Its dataset is 361 MB, 3.9 GB once prepared.** `optimize_design` starts it
   from a uniform design, as EngiBench recommends, so only "random design" and a
-  sample preset load it; the tests fake it.
+  sample preset load it; the tests fake it. beams3d starts uniform too.
+
+`convert_design_to_stl` meshes a 3D design (`beams3d`, indexed `[y, x, z]`)
+directly instead of extruding it, and three things there are load-bearing:
+
+- **The field is padded with void** before marching cubes, which otherwise
+  leaves the surface open wherever solid meets the grid edge -- and beams3d is
+  clamped at its corners. Unpadded, the mesh is not watertight.
+- **Winding is fixed by sign.** Marching cubes winds this field inward
+  (negative volume) and swapping the axes to `[x, y, z]` flips it again, so the
+  mesh is inverted whenever its final volume is negative. Slicers read inward
+  winding as inside-out.
+- **xeltofab's repair, remesh and decimation stay off.** Each needs an optional
+  library (pymeshlab, gpytoolbox, pyfqmr) installed in some environments and
+  not others, so with them on the same design meshes differently on the Mac
+  and in Docker. Its default `morph_radius=1` is off too: the opening erases
+  members under three voxels thick, most of a 16^3 design.
 
 ### External Services
 

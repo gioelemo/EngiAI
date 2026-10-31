@@ -3,7 +3,8 @@ Tests for STL export functionality.
 
 Covers 2D array to 3D STL mesh conversion via xeltofab's extrude_2d backend:
 mirroring, versioning, connectivity reporting, and the result-dict contract
-that the benchmark scorer depends on.
+that the benchmark scorer depends on. 3D designs (beams3d) are meshed directly,
+and their tests check the mesh's geometry against the voxels it came from.
 """
 
 from pathlib import Path
@@ -212,13 +213,13 @@ def test_convert_design_missing_file():
 
 @pytest.mark.unit
 def test_convert_design_wrong_dimensions(tmp_path):
-    wrong_dim = np.ones((3, 3, 3))
+    wrong_dim = np.ones((3, 3, 3, 3))
     npy_path = tmp_path / "wrong_dim.npy"
     np.save(npy_path, wrong_dim)
 
     result = convert_design_to_stl.invoke({"npy_file_path": str(npy_path)})
     assert result["success"] is False
-    assert "Expected 2D array" in result["error"]
+    assert "Expected a 2D or 3D array, got 4D" in result["error"]
 
 
 # ============================================================================
@@ -752,3 +753,105 @@ def test_versioned_filename_skips_taken_versions(tmp_path):
     (tmp_path / "beam_v1.stl").touch()
     (tmp_path / "beam_v2.stl").touch()
     assert _get_versioned_filename(tmp_path / "beam.stl") == tmp_path / "beam_v3.stl"
+
+
+# ============================================================================
+# convert_design_to_stl — 3D designs (beams3d)
+# ============================================================================
+
+
+def _export_3d(tmp_path, monkeypatch, design, **args):
+    monkeypatch.chdir(tmp_path)
+    npy_path = tmp_path / "design3d.npy"
+    np.save(npy_path, design.astype(np.float32))
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(npy_path), "problem_type": "beams3d", **args}
+    )
+    assert result["success"] is True, result
+    return result, trimesh.load_mesh(result["stl_path"])
+
+
+def _block(shape=(16, 16, 16), corner=(0, 0, 0), size=6):
+    """A solid cube of ``size`` voxels at ``corner``, indexed [y, x, z]."""
+    field = np.zeros(shape)
+    y, x, z = corner
+    field[y : y + size, x : x + size, z : z + size] = 1.0
+    return field
+
+
+@pytest.mark.integration
+def test_3d_block_meshes_to_its_voxels(tmp_path, monkeypatch):
+    """One voxel is one unit, the mesh is closed and wound outward.
+
+    The block touches the grid's corner: unpadded, marching cubes would leave
+    those faces open.
+    """
+    result, mesh = _export_3d(tmp_path, monkeypatch, _block())
+
+    assert result["is_watertight"] is True
+    assert result["volume_mm3"] == pytest.approx(216, rel=0.03)  # > 0: outward
+    np.testing.assert_allclose(mesh.bounds, [[0, 0, 0], [6, 6, 6]], atol=0.1)
+    assert result["non_zero_cells"] == 216
+    assert result["design_shape"] == (16, 16, 16)
+    assert "6x6" not in result["message"]
+    assert "16x16x16 voxels, 1.0 units per voxel" in result["message"]
+
+
+@pytest.mark.integration
+def test_3d_axes_come_out_as_x_y_z(tmp_path, monkeypatch):
+    """beams3d designs are indexed [y, x, z]; the STL must read [x, y, z]."""
+    field = np.zeros((16, 16, 16))
+    field[0:2, 0:8, 0:4] = 1.0  # 2 deep in y, 8 wide in x, 4 tall in z
+
+    _, mesh = _export_3d(tmp_path, monkeypatch, field)
+
+    np.testing.assert_allclose(mesh.extents, [8, 2, 4], atol=0.1)
+
+
+@pytest.mark.integration
+def test_3d_scale_xy_sets_the_voxel_size_on_every_axis(tmp_path, monkeypatch):
+    result, mesh = _export_3d(tmp_path, monkeypatch, _block(), scale_xy=2.5)
+
+    np.testing.assert_allclose(mesh.extents, [15, 15, 15], atol=0.25)
+    assert result["volume_mm3"] == pytest.approx(216 * 2.5**3, rel=0.03)
+
+
+@pytest.mark.integration
+def test_3d_mirror_reflects_along_x(tmp_path, monkeypatch):
+    result, mesh = _export_3d(tmp_path, monkeypatch, _block(), mirror_y=True)
+
+    assert result["design_shape"] == (16, 32, 16)
+    assert result["num_components"] == 2
+    # 32 wide, so upsampled only 2x: smoothing overshoots a little more.
+    np.testing.assert_allclose(mesh.extents, [32, 6, 6], atol=0.15)
+    assert result["volume_mm3"] == pytest.approx(2 * 216, rel=0.03)
+
+
+@pytest.mark.integration
+def test_3d_min_component_area_counts_voxels(tmp_path, monkeypatch):
+    field = _block()
+    field[12, 12, 12] = 1.0  # a lone voxel, far from the block
+
+    result, mesh = _export_3d(tmp_path, monkeypatch, field, min_component_area=2)
+
+    assert result["num_components"] == 2, "reported before filtering, as in 2D"
+    assert len(mesh.split(only_watertight=False)) == 1
+
+
+@pytest.mark.integration
+def test_3d_says_scale_z_does_not_apply(tmp_path, monkeypatch):
+    result, mesh = _export_3d(tmp_path, monkeypatch, _block(), scale_z=20.0)
+
+    assert "scale_z applies only to 2D designs" in result["message"]
+    np.testing.assert_allclose(mesh.extents, [6, 6, 6], atol=0.1)
+
+
+@pytest.mark.unit
+def test_3d_connectivity_counts_diagonal_voxels_as_connected():
+    """Corner-touching voxels share a vertex: 26-connectivity, not 6."""
+    field = np.zeros((4, 4, 4))
+    field[0, 0, 0] = field[1, 1, 1] = 1.0
+    assert _check_design_connectivity(field) == (True, 1)
+
+    field[3, 3, 3] = 1.0  # separated by a void cell
+    assert _check_design_connectivity(field) == (False, 2)

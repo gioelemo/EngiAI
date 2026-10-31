@@ -113,6 +113,7 @@ def test_engineering_prompt_scopes_ml_models_to_their_problems():
     """The design tools take every design problem; EngiOpt models only two."""
     prompt = _build_engineering_agent_prompt()
 
-    assert "'beams2d', 'photonics2d', or 'thermoelastic2d'" in prompt
+    assert "'beams2d', 'photonics2d', 'thermoelastic2d', or 'beams3d'" in prompt
     assert "Available for 'beams2d' or 'photonics2d' only." in prompt
     assert "| thermoelastic2d |" in prompt
+    assert "| beams3d " in prompt
