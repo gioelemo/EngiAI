@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.9.0 (2026-10-31)
+
+### Features
+
+- **engibench**: Add thermoelastic3d to the design tools
+  ([`6323f25`](https://github.com/gioelemo/EngiAI/commit/6323f253669e1a6c91166d5cdba01e9028fd3529))
+
+
 ## v2.8.0 (2026-10-31)
 
 ### Features
