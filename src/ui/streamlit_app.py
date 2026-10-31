@@ -48,6 +48,7 @@ from src.ui.canvas_sync import (  # noqa: E402
 from src.ui.canvas_sync import (  # noqa: E402
     push_canvas_before_turn as _push_canvas_before_turn,
 )
+from src.ui.charts import convergence_charts  # noqa: E402
 from src.ui.chat_export import file_stem, to_json, to_markdown, to_pdf  # noqa: E402
 from src.ui.chat_management import (  # noqa: E402
     chat_is_listable,
@@ -1261,6 +1262,8 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                     "suggested_prompts": suggested_prompts,
                     "activity": activity_record,
                     "model": get_selected_model(),
+                    # The optimizations this turn ran, drawn under the answer.
+                    "charts": convergence_charts(new_messages),
                 }
                 if assistant_audio:
                     assistant_msg["audio"] = assistant_audio
@@ -1282,6 +1285,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                         attachments=assistant_attachments or None,
                         activity=activity_record,
                         model=assistant_msg["model"],
+                        charts=assistant_msg["charts"] or None,
                     )
             else:
                 st.info("Agent is processing... (no response yet)")

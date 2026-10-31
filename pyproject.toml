@@ -382,6 +382,9 @@ exclude = [
 ]
 [[tool.mypy.overrides]]
 module = [
+  # Streamlit's charting dependency (src/ui/charts.py); not installed in CI mypy.
+  "altair",
+  "altair.*",
   "arxiv",
   "bs4",
   "benchmarks.shared.metrics",
