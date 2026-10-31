@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.7.0 (2026-10-31)
+
+### Features
+
+- **engibench**: Add thermoelastic2d to the design tools
+  ([`c7eb1b0`](https://github.com/gioelemo/EngiAI/commit/c7eb1b01746d0fc4f4c0ff5dbb0310623bc94378))
+
+
 ## v2.6.2 (2026-10-31)
 
 ### Bug Fixes
