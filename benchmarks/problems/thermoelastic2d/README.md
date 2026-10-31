@@ -63,11 +63,14 @@ Options:
 
 ### 2. Run Evaluation
 
-> **Registered but not currently runnable.** The agent's EngiBench tools support
-> only `beams2d` and `photonics2d` (`src/tools/problems.py`), so the command
-> below fails at `create_problem`. Everything else on this page — the dataset,
-> the prompts, the scoring config — is maintained and correct; only the agent
-> path is closed.
+> **Runnable, but not yet a valid benchmark.** Each dataset sample
+> has its own supports, loads and heat sinks, and the prompts do not pass them
+> on, so the agent optimizes EngiBench's default layout, which no sample in the
+> `thermoelastic_2d_v0` test split uses: the design-quality scores compare
+> against the optimum of a different problem. Making it valid means moving the
+> registry to `thermoelastic_2d_v1`, the dataset EngiBench 0.2.0 loads, and
+> naming each sample's layout in its prompt, which the tools take as
+> `boundary_conditions="<split>:<index>"`.
 
 Evaluate an agent on thermoelastic2d:
 

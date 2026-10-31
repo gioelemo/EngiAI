@@ -220,10 +220,14 @@ python evaluations/evaluate_agent.py --problem photonics2d --samples 10
 python evaluations/evaluate_agent.py --problem thermoelastic2d --samples 10
 ```
 
-> **Registered but not currently runnable.** The agent's EngiBench tools support
-> only `beams2d` and `photonics2d` (`src/tools/problems.py`), so an evaluation
-> against `thermoelastic2d` fails at `create_problem`. The problem stays
-> registered, and its prompts and scoring config are maintained.
+> **Runnable, but not yet a valid benchmark.** Each dataset sample
+> has its own supports, loads and heat sinks, and the prompts do not pass them
+> on, so the agent optimizes EngiBench's default layout, which no sample in the
+> `thermoelastic_2d_v0` test split uses: the design-quality scores compare
+> against the optimum of a different problem. Making it valid means moving the
+> registry to `thermoelastic_2d_v1`, the dataset EngiBench 0.2.0 loads, and
+> naming each sample's layout in its prompt, which the tools take as
+> `boundary_conditions="<split>:<index>"`.
 
 ## Beyond design optimization
 

@@ -143,7 +143,7 @@ See the [Paper Import Guide](paper_import_guide.md) for detailed instructions.
 ### Design Workflow
 
 1. **Generate Design**: "Create a 2D beam design"
-2. **Optimize**: "Optimize for minimal compliance" (works with beams2d, photonics2d)
+2. **Optimize**: "Optimize for minimal compliance" (works with beams2d, photonics2d, thermoelastic2d)
 3. **Export**: "Convert to STL for 3D printing"
 
 ### HPC Training Workflow

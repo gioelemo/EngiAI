@@ -8,6 +8,8 @@ NOTE: Tests marked as @pytest.mark.slow are SKIPPED in CI (runs with -m "not slo
 They only run when you explicitly run pytest locally without the marker filter.
 """
 
+import dataclasses
+import json
 from pathlib import Path
 
 import matplotlib
@@ -22,6 +24,7 @@ pytest.importorskip("engibench")
 from src.tools.engibench import (
     EXPECTED_ARRAY_DIMENSIONS,
     _problem_states,
+    _serialize_optimization_step,
     _session_id_var,
     clear_session_state,
     create_problem,
@@ -354,3 +357,161 @@ def test_optimize_design_smoke(problem):
         )
     assert res["success"] is True
     assert "design_shape" in res
+
+
+# ============================================================================
+# THERMOELASTIC2D
+# ============================================================================
+# Its dataset is a 361 MB download, so these tests never touch it: the optimizer
+# starts from a uniform design, and a sample preset reads a one-row fake.
+
+
+@pytest.fixture
+def thermoelastic(tmp_path, monkeypatch):
+    """ThermoElastic2D capped at 3 iterations, whose test split has one sample.
+
+    The sample keeps EngiBench's supports and heat sink but moves the load, so
+    its compliance differs from the default layout's.
+    """
+    from engibench.problems.thermoelastic2d.utils import (
+        get_res_bounds,
+        indices_to_binary_matrix,
+    )
+    from engibench.problems.thermoelastic2d.v0 import ThermoElastic2D
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ThermoElastic2D.Config, "max_iter", 3)
+    row = dataclasses.asdict(ThermoElastic2D.Conditions())
+    bottom = get_res_bounds(65, 65)[3]
+    load = indices_to_binary_matrix([bottom[10]], 65, 65)
+    row |= {"force_elements_x": load, "force_elements_y": load}
+    row = {key: np.asarray(value).tolist() for key, value in row.items()}
+    monkeypatch.setattr(
+        ThermoElastic2D, "dataset", property(lambda _self: {"test": [row]})
+    )
+
+
+def _quiet(tool, args):
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        return tool.invoke(args)
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("thermoelastic")
+def test_thermoelastic_optimizes_from_a_uniform_start_with_small_output():
+    """EngiBench recommends a uniform start; per-step design arrays stay out."""
+    res = _quiet(
+        optimize_design,
+        {"problem_type": "thermoelastic2d", "volume_fraction": 0.25, "weight": 0.7},
+    )
+
+    assert res["success"] is True, res
+    assert res["design_shape"] == [64, 64]
+    assert "ignored_parameters" not in res
+    initial = get_initial_design("thermoelastic2d")
+    assert initial is not None
+    np.testing.assert_allclose(initial, 0.25)
+    assert {key for step in res["optimization_info"] for key in step} <= {
+        "obj_values",
+        "step",
+        "obj_values_update",
+    }
+    assert len(json.dumps(res)) < 5000
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("thermoelastic")
+def test_thermoelastic_simulates_on_the_layout_it_was_optimized_for():
+    """Without a preset, simulate reuses the optimization's: any other layout
+    gives a compliance off by orders of magnitude."""
+    base = {"problem_type": "thermoelastic2d", "volume_fraction": 0.3}
+    res = _quiet(optimize_design, base | {"boundary_conditions": "test:0"})
+    assert res["success"] is True, res
+
+    on_the_design = {**base, "design_description": "optimized design"}
+    reused = _quiet(simulate_design, on_the_design)
+    explicit = _quiet(
+        simulate_design, on_the_design | {"boundary_conditions": "test:0"}
+    )
+    default = _quiet(
+        simulate_design, on_the_design | {"boundary_conditions": "default"}
+    )
+
+    assert "(on boundary_conditions 'test:0', as optimized)" in reused["message"]
+    assert reused["structural_compliance"] == explicit["structural_compliance"]
+    assert reused["structural_compliance"] != default["structural_compliance"]
+    assert {
+        "structural_compliance",
+        "thermal_compliance",
+        "volume_fraction_error",
+    } <= set(reused)
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("thermoelastic")
+def test_thermoelastic_create_problem_shows_the_requested_conditions():
+    """ThermoElastic2D takes no config when built; its defaults must not show."""
+    res = create_problem.invoke(
+        {
+            "problem_type": "thermoelastic2d",
+            "problem_config": {
+                "volfrac": 0.25,
+                "weight": 0.7,
+                "boundary_conditions": "test:0",
+            },
+        }
+    )
+
+    assert res["success"] is True, res
+    conditions = res["conditions"]
+    assert conditions["volume_fraction_target"] == 0.25
+    assert conditions["weight"] == 0.7
+    assert conditions["force_elements_x"] == "65x65 node mask, 1 node set"
+    assert "boundary_conditions 'test:0'" in res["message"]
+
+
+@pytest.mark.unit
+def test_thermoelastic_details_explain_the_masks():
+    res = get_problem_details.invoke({"problem_type": "thermoelastic2d"})
+
+    assert res["success"] is True, res
+    assert res["conditions"]["heatsink_elements"] == "65x65 node mask, 3 nodes set"
+    assert "boundary_conditions parameter" in res["boundary_conditions"]
+    assert "boundary_conditions" not in get_problem_details.invoke(
+        {"problem_type": "beams2d"}
+    )
+
+
+@pytest.mark.unit
+def test_a_parameter_the_problem_does_not_take_is_named_back():
+    """beams2d used to fail on ``weight`` with a TypeError from EngiBench."""
+    res = create_problem.invoke(
+        {"problem_type": "beams2d", "problem_config": {"volfrac": 0.4, "weight": 0.5}}
+    )
+
+    assert res["success"] is True, res
+    assert res["ignored_parameters"] == ["weight"]
+    assert (
+        "beams2d takes only volfrac, rmin, forcedist, overhang_constraint"
+        in (res["message"])
+    )
+
+
+@pytest.mark.unit
+def test_serialized_steps_drop_design_sized_arrays():
+    from engibench.core import OptiStep
+
+    field = np.zeros((4, 4))
+    step = OptiStep(
+        obj_values=np.array([1.0, 2.0]),
+        step=1,
+        x=field,
+        x_sensitivities=field,
+        x_update=field,
+    )
+
+    assert _serialize_optimization_step(step) == {
+        "obj_values": [1.0, 2.0],
+        "step": 1,
+        "obj_values_update": None,
+    }

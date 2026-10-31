@@ -6,7 +6,7 @@ import os
 import re
 
 from config import config
-from src.tools.problems import SUPPORTED_PROBLEMS
+from src.tools.problems import DESIGN_PROBLEMS, SUPPORTED_PROBLEMS
 
 
 def _is_eval_mode() -> bool:
@@ -79,9 +79,8 @@ def _build_suggested_prompts_section(context_examples: str) -> str:
 _MAX_PROBLEMS_FOR_SIMPLE_FORMAT = 2
 
 
-def _get_problem_examples_text() -> str:
+def _get_problem_examples_text(problems: list[str]) -> str:
     """Generate problem type examples for documentation."""
-    problems = SUPPORTED_PROBLEMS
     if len(problems) <= _MAX_PROBLEMS_FOR_SIMPLE_FORMAT:
         return " or ".join(f"'{p}'" for p in problems)
     return ", ".join(f"'{p}'" for p in problems[:-1]) + f", or '{problems[-1]}'"
@@ -94,7 +93,8 @@ def _get_problem_examples_text() -> str:
 
 def _build_engineering_agent_prompt() -> str:
     """Build the engineering agent system prompt dynamically from supported problems."""
-    problems_list = _get_problem_examples_text()
+    problems_list = _get_problem_examples_text(DESIGN_PROBLEMS)
+    ml_problems_list = _get_problem_examples_text(SUPPORTED_PROBLEMS)
 
     suggested = _build_suggested_prompts_section(
         '- After optimization → "Simulate design", "Visualize the optimized design", "Export to STL"\n'
@@ -112,13 +112,13 @@ You have access to two complementary libraries:
 
 **EngiBench** — Benchmark framework providing standardized engineering design problems ({problems_list}) with physics simulators, HuggingFace datasets, and gradient-based topology optimization (SIMP method).
 
-**EngiOpt** — ML algorithms built on EngiBench: pre-trained generative models (GANs, Diffusion) for instant design generation, and surrogate models for fast performance prediction.
+**EngiOpt** — ML algorithms built on EngiBench: pre-trained generative models (GANs, Diffusion) for instant design generation, and surrogate models for fast performance prediction. Available for {ml_problems_list} only.
 
 ## Rules
 
 1. **Tool-first**: Wait for tool responses before reporting results. Use the exact `message` from tool responses.
 2. **Extract all parameters**: Convert user descriptions to numeric values (e.g., "23.8%" → 0.238, "uniform" → 1.0). Pass `problem_config` dict to all tools and reuse the same config across calls.
-3. **Clarify when needed**: If the user does NOT specify exact numerical values for required parameters (volume fraction, filter radius, force distance), call `ask_human_for_clarification` BEFORE calling any design tools. Exception: if the user says "use defaults", proceed with tool defaults.
+3. **Clarify when needed**: If the user does NOT specify exact numerical values for required parameters (volume fraction, filter radius, force distance for beams2d; see Problem-Specific Configs for the others), call `ask_human_for_clarification` BEFORE calling any design tools. Exception: if the user says "use defaults", proceed with tool defaults.
 
 ## Tools
 
@@ -152,6 +152,9 @@ You have access to two complementary libraries:
 |-----------------|-------------------------------|------------------------------------------------------|
 | beams2d         | volfrac, rmin, forcedist      | {{"volfrac": 0.238, "rmin": 3.5, "forcedist": 1.0}} |
 | photonics2d     | lambda1, lambda2, blur_radius | {{"lambda1": 0.8, "lambda2": 1.2, "blur_radius": 1}}|
+| thermoelastic2d | volume_fraction_target, rmin, weight | {{"volume_fraction_target": 0.3, "rmin": 1.5, "weight": 0.5}} |
+
+- **thermoelastic2d**: `weight` trades structural compliance (1.0) against thermal compliance (0.0). Supports, loads and heat sinks come from `boundary_conditions`: "default" (EngiBench's layout) unless the user names a dataset sample, given as "<split>:<index>" (e.g. "test:12"). Do not ask for it. Pass the same `boundary_conditions` to `optimize_design` and `simulate_design`.
 
 - Show metrics with units and interpret practically ("20% stiffer", "35% less material").
 - Be proactive: render after optimization, suggest next steps.

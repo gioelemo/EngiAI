@@ -54,7 +54,7 @@ Each agent is autonomous and equipped with specific tools:
 Handles structural design and optimization workflows.
 
 **Tools**:
-- EngiBench optimization (beams2d, photonics2d) via unified problem registry
+- EngiBench optimization (beams2d, photonics2d, thermoelastic2d) via unified problem registry
 - Design simulation and analysis with dynamic objective extraction
 - STL export for 3D printing
 - W&B model management (download, load, sample, evaluate)

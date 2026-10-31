@@ -1,11 +1,19 @@
 """Problem type definitions and registry for EngiBench integration.
 
 This is the SINGLE FILE to update when adding a new problem type:
-1. Add to ProblemId Literal type
+1. Add to the DesignProblemId Literal type
 2. Add the engibench import path to _PROBLEM_IMPORTS
+3. Add to ProblemId only once the EngiOpt training pipeline supports it
 
-Everything else (SUPPORTED_PROBLEMS, PROBLEM_CLASSES, the ``Beams2D`` /
-``Photonics2D`` re-exports) is derived automatically.
+Everything else (DESIGN_PROBLEMS, SUPPORTED_PROBLEMS, PROBLEM_CLASSES, the
+``Beams2D`` / ``Photonics2D`` / ``ThermoElastic2D`` re-exports) is derived
+automatically.
+
+There are two lists because two parts of the agent use them. The EngiBench
+design tools (create, simulate, optimize, render) can drive any problem in
+``DesignProblemId``. ``ProblemId`` gates the EngiOpt side as well -- model
+download, sampling, training and evaluation -- which needs per-problem
+training templates and committed baselines, so it lists fewer problems.
 
 The engibench problem classes are imported *lazily*, on first lookup. Importing
 ``engibench.problems.beams2d.v1`` eagerly costs ~1.7 s (it drags in seaborn ->
@@ -28,6 +36,9 @@ if TYPE_CHECKING:
     from engibench.problems.photonics2d.v1 import (
         Photonics2D,  # type: ignore[import-untyped]
     )
+    from engibench.problems.thermoelastic2d.v0 import (
+        ThermoElastic2D,  # type: ignore[import-untyped]
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -49,15 +60,19 @@ if find_spec("engibench") is None:  # pragma: no cover - install-time guard
     )
     raise ImportError(_msg)
 
-# Type alias for problem IDs - this is the single source of truth for supported problems
+# Problems the whole agent supports, EngiOpt training pipeline included.
 ProblemId = Literal["beams2d", "photonics2d"]
 
-# Where each problem class lives: {problem_id: (module, class name)}.
-# The class name doubles as the lazily re-exported module attribute
-# (``from src.tools.problems import Beams2D`` keeps working).
+# Problems the EngiBench design tools can drive: a superset of ProblemId.
+DesignProblemId = Literal["beams2d", "photonics2d", "thermoelastic2d"]
+
+# Where each problem class lives: {problem_id: (module, class name)}, one entry
+# per DesignProblemId. The class name doubles as the lazily re-exported module
+# attribute (``from src.tools.problems import Beams2D`` keeps working).
 _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
     "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
     "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
+    "thermoelastic2d": ("engibench.problems.thermoelastic2d.v0", "ThermoElastic2D"),
 }
 
 
@@ -115,8 +130,9 @@ def __getattr__(name: str) -> type:
     return getattr(import_module(module_path), name)  # type: ignore[no-any-return]
 
 
-# Supported problem types - automatically derived from ProblemId
+# Supported problem types - automatically derived from the Literals above
 SUPPORTED_PROBLEMS = list(get_args(ProblemId))
+DESIGN_PROBLEMS = list(get_args(DesignProblemId))
 
 # Env var the eval harness sets per training-code run to bind the whole pipeline
 # to the registered benchmark's problem (see ``harness_problem_id``).
@@ -163,11 +179,14 @@ def harness_problem_id(problem_id: str) -> str:
 
 # Export problem classes for type hints
 __all__ = [
+    "DESIGN_PROBLEMS",
     "PROBLEM_CLASSES",
     "PROBLEM_ID_ENV_VAR",
     "SUPPORTED_PROBLEMS",
     "Beams2D",
+    "DesignProblemId",
     "Photonics2D",
     "ProblemId",
+    "ThermoElastic2D",
     "harness_problem_id",
 ]

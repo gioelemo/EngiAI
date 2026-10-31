@@ -49,9 +49,14 @@ config permits because objectives are only required when a dataset is present.
 Each brings its own scoring split rather than the shared design one.
 
 ```{warning}
-`thermoelastic2d` is registered, but the engineering agent's EngiBench tools
-support only `beams2d` and `photonics2d` (`src/tools/problems.py`). Evaluations
-against it fail at `create_problem`.
+`thermoelastic2d` runs, but is not yet a valid benchmark. Each dataset sample
+has its own supports, loads and heat sinks, and the prompts do not pass them
+on, so the agent optimizes EngiBench's default layout, which no sample in the
+`thermoelastic_2d_v0` test split uses: the design-quality scores compare
+against the optimum of a different problem. Making it valid means moving the
+registry to `thermoelastic_2d_v1`, the dataset EngiBench 0.2.0 loads, and
+naming each sample's layout in its prompt, which the tools take as
+`boundary_conditions="<split>:<index>"`.
 ```
 
 ## Scoring
