@@ -2,6 +2,22 @@
 
 <!-- version list -->
 
+## v2.12.0 (2026-10-31)
+
+### Bug Fixes
+
+- **types**: Let mypy skip altair, which the CI job does not install
+  ([`90095f0`](https://github.com/gioelemo/EngiAI/commit/90095f0f36945cb0f34a6d62d01545ae0731e307))
+
+- **ui**: Show the released version in Settings' About section
+  ([`db72abe`](https://github.com/gioelemo/EngiAI/commit/db72abeb8c2d67091f6947ea742843b31f0220a6))
+
+### Features
+
+- **ui**: Chart each optimization's convergence under its answer
+  ([`3e1e49e`](https://github.com/gioelemo/EngiAI/commit/3e1e49eab5152520a4b1dd7cbdc0dd43fb1fa129))
+
+
 ## v2.11.0 (2026-10-31)
 
 ### Features
