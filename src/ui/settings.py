@@ -17,6 +17,7 @@ if str(project_root) not in sys.path:
 
 from config import config  # noqa: E402
 from scripts.import_local_papers import LocalPaperImporter  # noqa: E402
+from src import __version__  # noqa: E402
 from src.tools.connection import HPCConnection  # noqa: E402
 from src.tools.hpc import (  # noqa: E402
     CREDENTIAL_EXPIRATION_SECONDS,
@@ -1331,10 +1332,10 @@ def _render_about_section() -> None:
     """Render about section."""
     st.markdown("## About")
     st.markdown(
-        """
+        f"""
         **EngiAI - Engineering Design Assistant**
 
-        Version: 1.1.0
+        Version: {__version__}
 
         This application uses:
         - Multi-agent AI system for specialized tasks
