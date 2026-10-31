@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.8.0 (2026-10-31)
+
+### Features
+
+- **engibench**: Add beams3d and 3D STL export
+  ([`d169681`](https://github.com/gioelemo/EngiAI/commit/d1696811c37686d5f28d125db53b7f8cfe9968a3))
+
+
 ## v2.7.0 (2026-10-31)
 
 ### Features
