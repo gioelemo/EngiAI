@@ -334,16 +334,57 @@ class TestStreamlitUI:
         )
         assert report["unmatched"] == [], "sidebar CSS rules that match nothing"
 
-    def test_a_disabled_delete_button_looks_disabled(self, live_page: Page) -> None:
-        """The only chat cannot be deleted, and its "x" must not look clickable.
+    def test_deleting_a_chat_asks_first(
+        self, two_chats: dict[str, str], live_page: Page
+    ) -> None:
+        """Delete opens a confirmation; Cancel keeps the chat, Delete removes it.
 
-        A rule written for disabled chat buttons, which no longer exist, made
-        exactly this one button look enabled.
+        The confirmation's buttons are only clickable in a browser: AppTest
+        reruns the whole script, which closes a dialog a menu opened.
         """
         sidebar = live_page.locator("[data-testid='stSidebar']")
-        delete = sidebar.locator("[class*='st-key-delete_'] button").first
-        expect(delete).to_be_disabled()
-        expect(delete).to_have_css("cursor", "not-allowed")
+        row = sidebar.get_by_role("button", name="Beam study", exact=True)
+        menu = sidebar.locator(f".st-key-menu_{two_chats['Beam study']} button").first
+
+        menu.click()
+        live_page.get_by_role("menuitem", name="Delete").click()
+        dialog = live_page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Beam study and all its messages")
+        dialog.get_by_role("button", name="Cancel").click()
+        wait_for_app_idle(live_page)
+        expect(dialog).to_have_count(0)
+        expect(row).to_be_visible()
+
+        menu.click()
+        live_page.get_by_role("menuitem", name="Delete").click()
+        dialog.get_by_role("button", name="Delete").click()
+        wait_for_app_idle(live_page)
+        expect(dialog).to_have_count(0)
+        expect(row).to_have_count(0)
+        expect(
+            sidebar.get_by_role("button", name="Photonics run", exact=True)
+        ).to_be_visible()
+
+    def test_renaming_a_chat_from_its_menu(
+        self, two_chats: dict[str, str], live_page: Page
+    ) -> None:
+        """Enter in the rename dialog saves, closes it, and relabels the row."""
+        sidebar = live_page.locator("[data-testid='stSidebar']")
+        sidebar.locator(f".st-key-menu_{two_chats['Beam study']} button").first.click()
+        live_page.get_by_role("menuitem", name="Rename").click()
+
+        name = live_page.get_by_role("dialog").get_by_label("Name")
+        name.fill("Cantilever study")
+        name.press("Enter")
+        wait_for_app_idle(live_page)
+
+        expect(live_page.get_by_role("dialog")).to_have_count(0)
+        expect(
+            sidebar.get_by_role("button", name="Cantilever study", exact=True)
+        ).to_be_visible()
+        expect(
+            sidebar.get_by_role("button", name="Beam study", exact=True)
+        ).to_have_count(0)
 
     def test_chat_search_filters_while_typing(self, live_page: Page) -> None:
         """The chat list filters as you type, without Enter.

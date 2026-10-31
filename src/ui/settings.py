@@ -1,6 +1,5 @@
 """Settings page for the EngiAI Streamlit app."""
 
-import json
 import logging
 import os
 import secrets
@@ -29,8 +28,13 @@ from src.tools.hpc import (  # noqa: E402
     set_current_session_id,
     set_ssh_credentials,
 )
+from src.ui.chat_export import (  # noqa: E402
+    sanitize_for_json,
+    to_json,
+    to_markdown,
+    to_pdf,
+)
 from src.ui.database import DatabaseManager  # noqa: E402
-from src.ui.pdf_export import create_pdf_from_conversation  # noqa: E402
 from src.ui.voices import voice_setting_defaults  # noqa: E402
 from src.utils.api_usage import (  # noqa: E402
     USAGE_THRESHOLD_CRITICAL,
@@ -280,45 +284,21 @@ def _get_pdf_export_data() -> tuple[str, datetime | None]:
 
 def _sanitize_for_json(messages):
     """Remove non-JSON-serializable data like bytes objects."""
-    sanitized = []
-    for msg in messages:
-        msg_copy = msg.copy()
-        # Remove or convert bytes objects
-        if isinstance(msg_copy.get("content"), list):
-            msg_copy["content"] = [
-                item
-                for item in msg_copy["content"]
-                if not isinstance(item.get("audio"), bytes)
-            ]
-        sanitized.append(msg_copy)
-    return sanitized
+    return sanitize_for_json(messages)
 
 
 def _get_json_export_data(has_messages: bool) -> str:
     """Get JSON export data for chat messages."""
     if not has_messages:
         return ""
-    try:
-        sanitized_messages = _sanitize_for_json(st.session_state.messages)
-        return json.dumps(sanitized_messages, indent=2)
-    except (TypeError, AttributeError):
-        # An empty export looks to the user exactly like an empty conversation,
-        # so the reason has to land somewhere. The fallback is kept: a download
-        # button that errors is worse than one that yields an empty array.
-        logger.exception("Could not serialise conversation for JSON export")
-        return json.dumps([], indent=2)  # Fallback to empty array
+    return to_json(st.session_state.messages)
 
 
 def _get_markdown_export_data(has_messages: bool) -> str:
     """Get Markdown export data for chat messages."""
     if not has_messages:
         return ""
-    md_content = "# Chat Export\n\n"
-    for msg in st.session_state.messages:
-        role = msg.get("role", "unknown").capitalize()
-        content = msg.get("content", "")
-        md_content += f"## {role}\n\n{content}\n\n---\n\n"
-    return md_content
+    return to_markdown(st.session_state.messages)
 
 
 def _get_pdf_export_data_bytes(has_messages: bool) -> bytes:
@@ -326,11 +306,7 @@ def _get_pdf_export_data_bytes(has_messages: bool) -> bytes:
     if not has_messages:
         return b""
     conversation_name, created_at = _get_pdf_export_data()
-    return create_pdf_from_conversation(
-        conversation_name=conversation_name,
-        messages=st.session_state.messages,
-        created_at=created_at,
-    )
+    return to_pdf(st.session_state.messages, conversation_name, created_at)
 
 
 def _render_chat_quick_settings() -> None:

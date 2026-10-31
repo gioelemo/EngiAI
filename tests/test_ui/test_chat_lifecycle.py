@@ -13,6 +13,7 @@ import pytest
 from config import config
 from src.ui.chat_management import (
     chat_is_listable,
+    chat_messages,
     create_new_chat,
     describe_model,
     ensure_agent,
@@ -21,6 +22,7 @@ from src.ui.chat_management import (
     initialize_chat_state,
     load_chats_from_database,
     model_option_label,
+    rename_chat,
     save_active_chat_to_storage,
     select_model,
     switch_to_chat,
@@ -679,3 +681,123 @@ def test_ensure_agent_only_spins_while_building():
 
         ensure_agent()
         assert st.spinner.call_count == 1, "spinner shown when nothing was built"
+
+
+# ============================================================================
+# rename_chat, chat_messages, and the auto-title that must not undo a rename
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_rename_updates_the_list_and_the_database():
+    chat_id = "chat-abc-123"
+    st, db = _st_with_chat(chat_id, _chat(chat_id))
+
+    with patch("src.ui.chat_management.st", st):
+        rename_chat(chat_id, "  Beam study  ")
+
+    assert st.session_state.chats[chat_id]["title"] == "Beam study"
+    db.update_conversation_name.assert_called_once_with(chat_id, "Beam study")
+
+
+@pytest.mark.unit
+def test_renaming_an_unsaved_chat_waits_for_its_first_save():
+    """A chat with no message yet is not in the database; it is created later,
+    under the title held in session state."""
+    chat_id = "chat-new"
+    st, db = _st_with_chat(chat_id, {**_chat(chat_id), "saved_to_db": False})
+
+    with patch("src.ui.chat_management.st", st):
+        rename_chat(chat_id, "Beam study")
+
+    assert st.session_state.chats[chat_id]["title"] == "Beam study"
+    db.update_conversation_name.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", ["", "   "])
+def test_a_blank_name_is_ignored(name):
+    chat_id = "chat-abc-123"
+    st, db = _st_with_chat(chat_id, _chat(chat_id))
+
+    with patch("src.ui.chat_management.st", st):
+        rename_chat(chat_id, name)
+
+    assert st.session_state.chats[chat_id]["title"] == "Test Chat"
+    db.update_conversation_name.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("title", "generated"),
+    [
+        ("New Chat 3", True),
+        ("Chat 3", True),  # the placeholder older versions used
+        ("Chat about beams", False),  # a name the user chose
+        ("New Chat ideas", False),
+    ],
+)
+def test_only_the_placeholder_title_is_replaced(title, generated):
+    """The first save names a chat after its first message, but only a chat
+    still called by its placeholder: a rename must survive it."""
+    first = [{"role": "user", "content": "optimize a beam"}]
+    chat = {
+        "id": "c1",
+        "title": title,
+        "messages": first,
+        "agent_state": {"messages": []},
+        "config": {},
+        "waiting_for_confirmation": False,
+        "saved_to_db": True,
+    }
+    st = make_st(
+        active_chat_id="c1",
+        chats={"c1": chat},
+        messages=first,
+        agent=None,
+        agent_state={"messages": []},
+        config={},
+        waiting_for_confirmation=False,
+        db_manager=MagicMock(),
+    )
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch(
+            "src.ui.chat_management.generate_chat_title", return_value="Optimize a beam"
+        ),
+    ):
+        save_active_chat_to_storage()
+
+    assert chat["title"] == ("Optimize a beam" if generated else title)
+
+
+@pytest.mark.unit
+def test_chat_messages_reads_the_open_chat_from_the_session():
+    """The open chat's session messages are the newest; the stored copy can lag."""
+    live = [{"role": "user", "content": "newest"}]
+    st = make_st(
+        active_chat_id="c1",
+        chats={"c1": {**_chat("c1"), "messages": []}},
+        messages=live,
+    )
+
+    with patch("src.ui.chat_management.st", st):
+        assert chat_messages("c1") == live
+
+
+@pytest.mark.unit
+def test_chat_messages_loads_an_unopened_chat_first():
+    stored = [{"role": "user", "content": "from the database"}]
+    st = make_st(active_chat_id="c1", chats={"c2": {"hydrated": False}}, messages=[])
+
+    def hydrate(chat_id):
+        st.session_state.chats[chat_id].update(messages=stored, hydrated=True)
+        return True
+
+    with (
+        patch("src.ui.chat_management.st", st),
+        patch("src.ui.chat_management.hydrate_chat", side_effect=hydrate) as h,
+    ):
+        assert chat_messages("c2") == stored
+    h.assert_called_once_with("c2")
