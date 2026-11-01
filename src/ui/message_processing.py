@@ -466,25 +466,27 @@ def _display_suggested_prompts(message: dict, message_idx: int) -> None:
     if not suggestions:
         return
 
-    st.markdown("---")
-    st.markdown("**💡 Suggested next steps:**")
+    key = f"hist_suggestion_{message_idx}"
+    st.pills(
+        ":material/lightbulb: Suggested next steps",
+        suggestions,
+        key=key,
+        on_change=_send_suggestion,
+        args=(key,),
+    )
 
-    # Create columns for suggestions (max 2 per row)
-    num_cols = min(2, len(suggestions))
-    cols = st.columns(num_cols)
 
-    for idx, suggestion in enumerate(suggestions):
-        col_idx = idx % num_cols
-        with cols[col_idx]:
-            # Create a button for each suggestion
-            if st.button(
-                suggestion,
-                key=f"hist_suggestion_{message_idx}_{idx}",
-                width="stretch",
-            ):
-                # Store the selected suggestion to process
-                st.session_state.selected_suggestion = suggestion
-                st.rerun()
+def _send_suggestion(key: str) -> None:
+    """Send the chosen suggestion as the next message.
+
+    A pill is a one-off action here, not a choice to keep, so it is cleared:
+    left selected, it would stay highlighted, and choosing it again would not
+    register as a change.
+    """
+    suggestion = st.session_state.get(key)
+    st.session_state[key] = None
+    if suggestion:
+        st.session_state.selected_suggestion = suggestion
 
 
 def _render_feedback(message: dict) -> None:
