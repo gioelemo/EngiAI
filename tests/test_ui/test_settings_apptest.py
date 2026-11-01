@@ -303,7 +303,7 @@ def test_3d_viewer_defaults(settings_app: AppTestType) -> None:
     assert next(s for s in app.selectbox if s.label == "Material").value == "material"
     assert next(c for c in app.color_picker if c.label == "Color").value == "#0069B4"
     assert next(s for s in app.slider if s.label == "Opacity").value == 1.0
-    assert next(c for c in app.checkbox if c.label == "Auto-rotate").value is True
+    assert next(t for t in app.toggle if t.label == "Auto-rotate").value is True
 
 
 @pytest.mark.unit

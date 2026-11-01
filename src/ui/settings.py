@@ -37,6 +37,7 @@ from src.ui.chat_export import (  # noqa: E402
     to_pdf,
 )
 from src.ui.database import DatabaseManager  # noqa: E402
+from src.ui.stl_view import render_view_controls  # noqa: E402
 from src.ui.voices import voice_setting_defaults  # noqa: E402
 from src.utils.api_usage import (  # noqa: E402
     USAGE_THRESHOLD_CRITICAL,
@@ -398,52 +399,7 @@ def _render_chat_quick_settings() -> None:
 
 def _render_stl_quick_settings() -> None:
     """Render compact 3D viewer settings for card layout."""
-    col1, col2 = st.columns(2)
-
-    with col1:
-        # Color picker
-        stl_color = st.color_picker(
-            "Color",
-            value=st.session_state.stl_color,
-            help="Choose a color for your 3D models",
-            key="color_picker_card_widget",
-        )
-        if stl_color != st.session_state.stl_color:
-            _save_setting_to_db("stl_color", stl_color)
-
-        # Opacity slider
-        stl_opacity = st.slider(
-            "Opacity",
-            min_value=0.0,
-            max_value=1.0,
-            value=st.session_state.stl_opacity,
-            step=0.1,
-            key="opacity_slider_card_widget",
-        )
-        if stl_opacity != st.session_state.stl_opacity:
-            _save_setting_to_db("stl_opacity", stl_opacity)
-
-    with col2:
-        # Material selector
-        material_options = ["material", "flat", "wireframe"]
-        material_index = material_options.index(st.session_state.stl_material)
-        stl_material = st.selectbox(
-            "Material",
-            options=material_options,
-            index=material_index,
-            key="material_selector_card_widget",
-        )
-        if stl_material != st.session_state.stl_material:
-            _save_setting_to_db("stl_material", stl_material)
-
-        # Auto-rotate toggle
-        stl_auto_rotate = st.checkbox(
-            "Auto-rotate",
-            value=st.session_state.stl_auto_rotate,
-            key="auto_rotate_checkbox_card_widget",
-        )
-        if stl_auto_rotate != st.session_state.stl_auto_rotate:
-            _save_setting_to_db("stl_auto_rotate", stl_auto_rotate)
+    render_view_controls("settings_stl")
 
 
 def _render_voice_provider_controls() -> None:
