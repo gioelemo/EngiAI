@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v2.13.0 (2026-11-01)
+
+### Features
+
+- **agents**: Tell agents they may answer with a Mermaid diagram
+  ([`9bebcb7`](https://github.com/gioelemo/EngiAI/commit/9bebcb782e33f1bef903bc8fc5a57b34d7d4a50f))
+
+- **ui**: Adjust the 3D viewer's look from a popover beside each model
+  ([`324b5ff`](https://github.com/gioelemo/EngiAI/commit/324b5fff706660c8b30964fa35b7adeb704e82be))
+
+- **ui**: Show SLURM job states as badges in the job monitor
+  ([`21ce1fd`](https://github.com/gioelemo/EngiAI/commit/21ce1fdd891419109d17b4d40a100734b4423d57))
+
+- **ui**: Show suggested next steps as pills
+  ([`814bf01`](https://github.com/gioelemo/EngiAI/commit/814bf01d03239939d517a11de6c573ead57a6978))
+
+
 ## v2.12.0 (2026-10-31)
 
 ### Bug Fixes
