@@ -14,8 +14,9 @@ def _is_eval_mode() -> bool:
     return os.getenv("EVAL_MODE", "false").lower() == "true"
 
 
-# Regex to strip the "## Suggested Next Prompts" section from agent prompts.
-# Matches from the heading to the end of the string (it's always the last section).
+# Regex to strip the UI-only tail of agent prompts: the "## Suggested Next
+# Prompts" section and the "## Diagrams" section after it. Matches from the
+# heading to the end of the string, so both must stay last.
 _SUGGESTED_PROMPTS_RE = re.compile(r"\n*## Suggested Next Prompts.*", re.DOTALL)
 
 
@@ -27,6 +28,19 @@ def strip_suggested_prompts(prompt: str) -> str:
 # ============================================================================
 # Suggested Next Prompts — shared boilerplate (UI feature, stripped in eval)
 # ============================================================================
+
+# The chat draws a mermaid code block as a diagram (st.markdown renders them).
+# UI-only like the suggestions, and stripped with them in eval mode: benchmark
+# answers are scored as text. It must not mention the whiteboard: with the
+# canvas off, no prompt may (tests/test_agents/test_excalidraw_agent.py).
+_DIAGRAMS_SECTION = """\
+## Diagrams
+
+When a short diagram explains something better than prose -- a workflow, a
+pipeline, a decision, a sequence of steps -- you may include one as a
+```mermaid code block; the chat draws it. Keep it small, and only add one when
+it helps.
+"""
 
 _SUGGESTED_PROMPTS_BOILERPLATE = """\
 ## Suggested Next Prompts
@@ -54,7 +68,9 @@ Suggestion 3 text here
 """
 
 
-def _build_suggested_prompts_section(context_examples: str) -> str:
+def _build_suggested_prompts_section(
+    context_examples: str, *, diagrams: bool = True
+) -> str:
     """Build the Suggested Next Prompts section with context-specific examples.
 
     Args:
@@ -68,7 +84,7 @@ def _build_suggested_prompts_section(context_examples: str) -> str:
 {_SUGGESTED_PROMPTS_BOILERPLATE}
 **Context-specific examples:**
 {context_examples}
-"""
+""" + (f"\n{_DIAGRAMS_SECTION}" if diagrams else "")
 
 
 # ============================================================================
@@ -593,7 +609,9 @@ Put text on shapes with `label` rather than as separate `text` elements.
 - If a tool rejects your payload, read the error: it names the element and what was wrong with it.
 """ + _build_suggested_prompts_section(
     '- After drawing → "Add labels to the diagram", "Change the layout", "Clear the whiteboard"\n'
-    '- After reading the canvas → "Explain this sketch", "Tidy up the diagram"'
+    '- After reading the canvas → "Explain this sketch", "Tidy up the diagram"',
+    # It draws on the whiteboard; a diagram in its reply would duplicate that.
+    diagrams=False,
 )
 
 
