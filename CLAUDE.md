@@ -37,6 +37,12 @@ make docs                 # Build docs (auto-generates API docs)
 make docs-watch           # Live preview with auto-rebuild
 ```
 
+A passing `make lint` does not guarantee CI's mypy job passes: that job installs
+only mypy, numpy, pytest, types-requests and langchain-core. A new import of any
+other third-party package needs its name (bare and `.*`) in the
+`ignore_missing_imports` overrides in `pyproject.toml`, or CI fails with
+`import-not-found`, as `altair` did in #521.
+
 ## Releases
 
 Releases are automatic. On every push to `main` that passes `linux-test`, the
@@ -150,6 +156,32 @@ are load-bearing:
   and in Docker. Its default `morph_radius=1` is off too: the opening erases
   members under three voxels thick, most of a 16^3 design.
 
+### Chat UI
+
+The chat (`src/ui/`) keeps more per answer than its text. Things to know before
+changing it:
+
+- **Messages carry three newer columns**, all added through
+  `_ADDED_MESSAGE_COLUMNS`: `feedback` (1 thumbs up, 0 down), `model` (the
+  model that wrote the answer) and `charts` (`src/ui/charts.py`).
+  `add_message` returns the row id, and the rating widget is keyed by it, not by
+  the answer's position, which repeats across chats. Only answers that recorded
+  their model can be rated.
+- **Convergence charts** are built after a turn from its `optimize_design`
+  `ToolMessage`s, whose content is `str(result)`, parsed with
+  `ast.literal_eval`. Set a chart's height on `st.altair_chart`, never on the
+  spec: Streamlit fits title, axes and legend into a spec height, which left the
+  plot a sliver.
+- **The 3D viewer's look** (color, material, opacity, auto-rotate) is one
+  preference, edited on Settings or in the View popover beside each model, both
+  through `src/ui/stl_view.py`. Each copy's widget state is reset from the
+  setting on every run, or two popovers would contradict each other.
+- **Job badges** (`src/ui/job_badges.py`): "Finished" means the job left
+  `squeue`, which cannot say whether it succeeded.
+- **The sidebar menu's dialogs** (rename, export, delete) can only be clicked
+  through in Playwright: AppTest reruns the whole script, and a dialog opened by
+  a menu's one-shot value is gone by then.
+
 ### External Services
 
 - **MMORE**: Multimodal RAG service at `MMORE_RAG_URL` (default: localhost:8000).
@@ -259,8 +291,9 @@ def test_something():
         # test code
 ```
 
-Patch the symbol where it is *defined*, not on the agent under test. Only
-`base_agent` and `supervisor_agent` import `init_chat_model`; all eight agent
+Patch the symbol where it is *defined*, not on the agent under test. Of the
+agents, only `base_agent` and `supervisor_agent` import `init_chat_model`
+(`src/ui/chat_management.py` also does, for chat titles); all eight agent
 modules inherit it through `BaseAgent`, so
 `patch("src.agents.<any>_agent.init_chat_model", ...)` raises `AttributeError`.
 `prusa_agent` was the exception until it moved onto `BaseAgent` too — every
@@ -291,13 +324,15 @@ guards both settings.
 ### UI tests come in two layers
 
 **Streamlit's own `AppTest`** (`tests/test_ui/test_settings_apptest.py`,
-`test_home_apptest.py`) runs a page function in-process and inspects the element
-tree. No browser, no server: 32 cases in ~15s, `unit`-marked, so they run in the
-`linux-test` PR job. This is where widget defaults, reveal-on-toggle
-behaviour and page copy belong. `AppTest.from_file` resolves relative paths
+`test_home_apptest.py`, `test_chat_apptest.py`, `test_app_shell_apptest.py`, plus
+widget-level tests such as `test_answer_ratings.py` and `test_stl_view.py`) runs a
+page or function in-process and inspects the element tree. No browser, no
+server: the Settings and Home suites alone are 39 cases in ~11s, `unit`-marked,
+so they run in the `linux-test` PR job. This is where widget defaults,
+reveal-on-toggle behaviour and page copy belong. `AppTest.from_file` resolves relative paths
 against the *calling* file, so pass an absolute path.
 
-**Playwright** (`tests/e2e/`, 17 tests, ~40s) covers only what AppTest cannot
+**Playwright** (`tests/e2e/`, 25 tests, ~50s) covers only what AppTest cannot
 reach: the whiteboard's custom component in its iframe, the tab title from
 `st.set_page_config`, routing and sidebar chrome, and the chat page. Before adding
 a browser test, check it is not really an AppTest — the download test was the last
@@ -305,12 +340,16 @@ one to go, because what it uniquely asserted (a `.json` suffix reaching the
 browser) is checkable from the `st.download_button` proto's media URL, and chasing
 a real download made it the suite's last flake.
 
-Two traps:
+Three traps:
 
-- **The chat page cannot be loaded by AppTest today.** `from_file` trips a
-  circular import (`chat` imports `streamlit_app`, which imports `chat` back) and
-  `from_function` fails on globals the function's module does not own. Fixing it
-  means moving code in `src/ui/`.
+- **The chat page needs a seeded conversation in AppTest**
+  (`tests/test_ui/test_chat_apptest.py`). The `chat`/`streamlit_app` import cycle
+  is gone since 16d51b02, but a fresh database leaves `chat_load_error` equal to
+  `active_chat_id`, so an unseeded run renders only the "could not be loaded"
+  error.
+- **`AppTest.from_function` runs the function's source on its own**, without its
+  module's imports, so an annotation naming one (`dict[str, Any]`) raises
+  `NameError`. Leave script functions unannotated.
 - **`config` is a session-wide singleton** built at import. `tests/test_config`
   rebuilds it with `importlib.reload`, which rebinds it for the rest of the
   session, so a test that reads `config.<attr>` must pin the attribute rather
@@ -378,7 +417,9 @@ test that waits on it resumes mid-rerun.
 ## Configuration
 
 Required environment variables (see `.env.example`):
-- `OPENAI_API_KEY`, `GOOGLE_API_KEY`,`TAVILY_API_KEY` - Required API keys
+- `OPENAI_API_KEY`, `GOOGLE_API_KEY` - API keys for the cloud models in use;
+  none is needed when every model is local (see Local Models). `TAVILY_API_KEY`
+  only with `SEARCH_PROVIDER=tavily`, since search defaults to keyless DuckDuckGo
 - `LLM_MODEL` - Model spec (default: `openai:gpt-4.1`)
 - `MMORE_RAG_URL` - RAG service URL
 - `MMORE_IMAGE` - Pinned upstream MMORE image, CPU base (never use an `edge-*` tag)
