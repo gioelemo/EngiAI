@@ -80,6 +80,7 @@ from src.ui.database import DatabaseManager  # noqa: E402
 from src.ui.file_processing import (  # noqa: E402
     process_uploaded_images,
 )
+from src.ui.job_badges import job_state_badge  # noqa: E402
 from src.ui.message_processing import (  # noqa: E402
     format_and_display_messages,
 )
@@ -1501,43 +1502,22 @@ def add_job_to_monitor(job_id: str, initial_state: str = "SUBMITTED") -> None:
 
 def _display_compact_job_row(job_id: str, status: dict[str, Any]) -> None:
     """Display a single job row in compact format."""
-    if not status["success"]:
-        col1, col2, col3 = st.columns([2, 3, 1])
-        with col1:
-            st.code(job_id, language="text")
-        with col2:
-            st.error(f"❌ Error: {status.get('error', 'Unknown')}")
-        with col3:
-            if st.button("🗑️", key=f"remove_error_compact_{job_id}", help="Remove"):
-                del st.session_state.monitored_jobs[job_id]
-                st.rerun()
-        return
-
-    state = status["state"]
-    is_completed = status["is_completed"]
-
-    # Update job info
-    st.session_state.monitored_jobs[job_id]["state"] = state
-    st.session_state.monitored_jobs[job_id]["is_completed"] = is_completed
-    st.session_state.monitored_jobs[job_id]["last_check"] = time.time()
-
-    # Compact display
-    col1, col2, col3 = st.columns([2, 3, 1])
+    col1, col2, col3 = st.columns([2, 3, 1], vertical_alignment="center")
     with col1:
         st.code(job_id, language="text")
     with col2:
-        if is_completed:
-            st.success(state, icon="✅")
-        elif state in {"R", "RUNNING"}:
-            st.info(f"{state} (Running)", icon="▶️")
-        elif state in {"PD", "PENDING"}:
-            st.warning(f"{state} (Pending)", icon="⏳")
-        else:
-            st.info(state, icon="⚙️")
+        st.badge(**job_state_badge(status))
     with col3:
         if st.button("🗑️", key=f"remove_compact_{job_id}", help="Remove"):
             del st.session_state.monitored_jobs[job_id]
             st.rerun()
+    if not status["success"]:
+        return
+
+    # Update job info
+    st.session_state.monitored_jobs[job_id]["state"] = status["state"]
+    st.session_state.monitored_jobs[job_id]["is_completed"] = status["is_completed"]
+    st.session_state.monitored_jobs[job_id]["last_check"] = time.time()
 
     # Show details in sub-expander
     with st.expander(f"Details for {job_id}", expanded=False):
