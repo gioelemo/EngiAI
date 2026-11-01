@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from src.ui import streamlit_app
+from src.ui.job_badges import job_state_badge
 from src.ui.streamlit_app import job_monitor_refresh_every
 from tests.test_ui.conftest import make_st
 
@@ -103,3 +104,43 @@ def test_no_page_rerun_otherwise(before: tuple[bool, ...], now_completed: bool) 
     _refresh(st, now_completed=now_completed)
 
     st.rerun.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("state", "label", "color"),
+    [
+        ("R", "Running", "blue"),
+        ("RUNNING", "Running", "blue"),
+        ("PD", "Pending", "orange"),
+        ("CG", "Completing", "blue"),
+        ("S", "Suspended", "orange"),
+        ("NF", "NF", "gray"),  # a code without a badge of its own is shown as is
+    ],
+)
+def test_a_queued_job_shows_its_state(state: str, label: str, color: str) -> None:
+    badge = job_state_badge({"success": True, "state": state, "is_completed": False})
+
+    assert (badge["label"], badge["color"]) == (label, color)
+    assert state in badge["help"]
+
+
+@pytest.mark.unit
+def test_a_job_that_left_the_queue_is_finished_not_completed() -> None:
+    """squeue cannot tell a job that succeeded from one that failed."""
+    badge = job_state_badge(
+        {"success": True, "state": "COMPLETED", "is_completed": True}
+    )
+
+    assert (badge["label"], badge["color"]) == ("Finished", "gray")
+    assert "exit status" in badge["help"]
+
+
+@pytest.mark.unit
+def test_a_failed_status_check_says_why() -> None:
+    badge = job_state_badge(
+        {"success": False, "state": "ERROR", "error": "SSH connection failed"}
+    )
+
+    assert (badge["label"], badge["color"]) == ("Status unavailable", "red")
+    assert badge["help"] == "SSH connection failed"

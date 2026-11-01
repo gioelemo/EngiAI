@@ -13,6 +13,8 @@ import streamlit as st
 from PIL import Image
 from streamlit_stl import stl_from_file  # type: ignore[import-untyped]
 
+from src.ui.stl_view import render_view_controls
+
 logger = logging.getLogger(__name__)
 
 # Add project root to Python path
@@ -338,9 +340,15 @@ def display_stl(stl_path: Path, idx: int, button_key_prefix: str) -> None:
         return
 
     try:
-        st.markdown(f"**3D Model: {stl_path.name}**")
         # Include button_key_prefix to make key unique across messages
         stable_key = f"{button_key_prefix}_stl_{abs(hash(str(stl_path)))}_{idx}"
+        title, view = st.columns([4, 1], vertical_alignment="center")
+        with title:
+            st.markdown(f"**3D Model: {stl_path.name}**")
+        # The look is a preference for every model; changed here, it applies to
+        # all of them, as it does from Settings.
+        with view, st.popover("View", icon=":material/tune:", width="stretch"):
+            render_view_controls(f"{stable_key}_view")
         stl_from_file(
             file_path=str(stl_path),
             color=st.session_state.stl_color,

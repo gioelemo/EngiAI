@@ -640,3 +640,36 @@ def test_audio_mime_types_covers_every_registry_format():
 
     for spec in PROVIDERS.values():
         assert spec.audio_format in AUDIO_MIME_TYPES
+
+
+@pytest.mark.unit
+def test_suggested_prompts_are_pills_that_send_and_clear():
+    """Choosing a suggestion queues it as the next message and leaves no pill
+    selected: a suggestion is a one-off action, not a choice to keep."""
+    import contextlib
+
+    with contextlib.suppress(ImportError):
+        from streamlit.testing.v1 import AppTest
+
+    def script():
+        from src.ui.message_processing import display_message
+
+        display_message(
+            {
+                "role": "assistant",
+                "content": "Done.",
+                "suggested_prompts": ["Simulate the design", "Render the design"],
+            },
+            3,
+        )
+
+    app = AppTest.from_function(script, default_timeout=60).run()
+    [pills] = app.button_group
+    assert pills.key == "hist_suggestion_3"
+    assert list(pills.options) == ["Simulate the design", "Render the design"]
+
+    pills.set_value("Render the design").run()
+
+    assert not app.exception
+    assert app.session_state["selected_suggestion"] == "Render the design"
+    assert app.button_group[0].value is None

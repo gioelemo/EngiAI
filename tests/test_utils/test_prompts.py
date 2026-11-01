@@ -121,3 +121,18 @@ def test_engineering_prompt_scopes_ml_models_to_their_problems():
     assert "| thermoelastic2d |" in prompt
     assert "| beams3d " in prompt
     assert "| thermoelastic3d |" in prompt
+
+
+@pytest.mark.unit
+def test_chat_prompts_offer_diagrams_and_benchmarks_do_not_see_them():
+    """The chat draws ```mermaid blocks; benchmark answers are scored as text,
+    so the hint goes with the suggestions section that eval mode strips."""
+    from src.utils import prompts
+
+    engineering = _build_engineering_agent_prompt()
+    assert "## Diagrams" in engineering
+    assert "```mermaid" in engineering
+    assert "## Diagrams" not in prompts.strip_suggested_prompts(engineering)
+
+    # The whiteboard agent draws on the whiteboard; a diagram reply would duplicate it.
+    assert "## Diagrams" not in prompts.EXCALIDRAW_AGENT_SYSTEM_PROMPT
