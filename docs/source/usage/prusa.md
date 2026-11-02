@@ -19,7 +19,8 @@ The Prusa Agent communicates with Prusa Connect via an MCP (Model Context Protoc
   needs system WebKit2GTK — on Debian/Ubuntu:
   `sudo apt install gir1.2-webkit2-4.1 libgirepository1.0-dev`.
 - MCP server — installed as a pip dependency from git
-  (`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git`), declared in
+  (`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@3ad22b143a02d6a3d25da262667a47bf3d06064b`,
+  pinned to a commit), declared in
   `services/prusa_mcp_server/requirements-mcp.txt`. No submodule
   initialization is required; `services/prusa_mcp_server/run.sh` and the
   `prusa-mcp-server` Docker image install it automatically.
@@ -74,6 +75,8 @@ This starts:
 - **Chatbot container**: Main application
 - **PostgreSQL container**: Database
 - **Prusa MCP Server**: Prusa Connect integration (reads tokens from `./data/prusa_tokens.json`)
+- **MMORE RAG service**: Document retrieval (port 8000)
+- **Canvas MCP server**: The chat whiteboard (`127.0.0.1:8766`)
 
 ### 3. Configuration
 
@@ -90,7 +93,7 @@ And the MCP server only needs the token file path (already set in
 `docker-compose.yml`):
 
 ```bash
-PRUSA_TOKEN_FILE=./data/prusa_tokens.json
+PRUSA_TOKEN_FILE=/app/data/prusa_tokens.json
 ```
 
 No `PRUSA_EMAIL`, `PRUSA_PASSWORD`, `HEADLESS`, or Playwright variables are
@@ -109,7 +112,7 @@ the Docker service name, and nothing else.
 
 ```bash
 # Comma-separated. Include the :PORT forms as well as the bare names.
-PRUSA_MCP_ALLOWED_HOSTS=localhost,localhost:8000,my-host.local,my-host.local:8000
+PRUSA_MCP_ALLOWED_HOSTS=localhost,localhost:8765,my-host.local,my-host.local:8765
 ```
 
 The un-namespaced `MCP_ALLOWED_HOSTS` is still read, and warns. Prefer the
@@ -125,16 +128,17 @@ machine that can reach the port.
 
 ### Disabling Prusa Integration
 
-If you don't need 3D printing features, disable MCP:
+If you don't need 3D printing features, disable MCP when running the app
+outside Docker (`make run-ui`):
 
 ```bash
 SKIP_MCP=true
 ```
 
-Then use the basic Docker deployment:
-```bash
-./docker-compose-wrapper.sh up -d    # or: make docker-up
-```
+This turns off the whiteboard canvas as well; `SKIP_CANVAS=true` turns off only
+the canvas. Under Docker Compose the value in `.env` has no effect:
+`docker-compose.yml` sets `SKIP_MCP=false` for the chatbot and starts the Prusa
+MCP server with the rest of the stack.
 
 ## Using the Prusa Agent
 
@@ -297,9 +301,9 @@ curl http://localhost:8765/sse
 **Solutions**:
 1. Verify `SKIP_MCP=false` in `.env`
 2. Check `PRUSA_MCP_URL` is correct
-3. Restart Docker containers:
+3. Recreate the chatbot so it reconnects to the MCP server:
    ```bash
-   ./docker-compose-wrapper.sh restart
+   ./docker-compose-wrapper.sh up -d --force-recreate --no-deps chatbot   # not "restart": on macOS it breaks the SSH-agent socket mount
    ```
 
 ### Not Authenticated / Login Failed
@@ -356,7 +360,7 @@ ls -lh outputs/*.stl
 
 1. **Token File**: `./data/prusa_tokens.json` is a bearer credential for your
    Prusa Account — it is written with mode `0600` and must never be committed
-   to git. `./data/` is already in `.gitignore`.
+   to git. `data/prusa_tokens.json` is already in `.gitignore`.
 2. **No Passwords On Disk**: Your Prusa Account email and password are never
    stored locally; they are only ever entered on `account.prusa3d.com` during
    the one-time webview login.
@@ -367,7 +371,9 @@ ls -lh outputs/*.stl
 4. **Revoking Access**: To revoke the MCP server's access, sign in to
    `account.prusa3d.com`, remove the authorized application, and delete
    `./data/prusa_tokens.json`.
-5. **MCP Server**: Only accessible within the Docker network by default.
+5. **MCP Server**: Published on every host interface (port 8765); only the
+   Host-header allowlist restricts it — see
+   [Transport security](prusa-transport-security).
 6. **Network**: Use HTTPS for production deployments.
 
 ## Limitations

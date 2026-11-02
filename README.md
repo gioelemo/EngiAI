@@ -23,7 +23,7 @@ EngiAI provides an AI-powered assistant for mechanical engineering design, integ
 ```bash
 git clone https://github.com/gioelemo/EngiAI.git
 cd EngiAI
-cp .env.example .env       # add OPENAI_API_KEY / GOOGLE_API_KEY / TAVILY_API_KEY
+cp .env.example .env       # add OPENAI_API_KEY and/or GOOGLE_API_KEY (web search needs no key)
 ./docker-compose-wrapper.sh up -d   # or: make docker-up (also starts the host service)
 make mmore-index           # ingest the RAG corpus (see services/mmore/)
 ```
@@ -77,7 +77,7 @@ To build the docs locally: `make docs` (or `make docs-watch` for live preview).
 src/          # agents, tools, UI, models
 config.py     # environment-variable configuration, imported across the app
 benchmarks/   # evaluation framework and per-problem prompts
-services/     # standalone services (MMORE RAG image, Prusa MCP, canvas MCP, host_service)
+services/     # standalone services (MMORE RAG image, Prusa MCP, canvas MCP, host_service, HPC broker)
 docs/         # full Sphinx documentation
 scripts/      # utility scripts
 tests/        # unit and integration tests

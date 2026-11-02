@@ -79,6 +79,11 @@ python evaluate_agent.py \
 | `--prompt-style` | Prompt style (full/natural/workflow-random/workflow-conditional/hpc-train-*/rag-eval/...) | `full` |
 | `--mmore` | Enable MMORE RAG system for document retrieval | Disabled |
 | `--no-mmore` | Disable MMORE RAG system (default) | — |
+| `--empty-rag` | RAG tools available but the index is empty (control condition) | — |
+| `--algorithm` | Source algorithm for `training_code_*` problems; ignored by other problems | `cgan_cnn_2d` |
+| `--max-submit-jobs` | Per-trial cap on full training-job submissions for `training_code_*` problems | `3` |
+| `--skip-preflight` | Skip the training-run credential/W&B preflight check | Off |
+
 ## Results Organization
 
 Results are automatically organized by model and problem type:
@@ -110,7 +115,7 @@ For reproducible benchmarking and statistical analysis (matching EngiOpt paper m
 python run_full_benchmark.py \
   --problem beams2d \
   --samples 50 \
-  --seeds 1 \
+  --seeds 1
 ```
 
 This runs the complete pipeline:
@@ -128,7 +133,7 @@ Run with multiple seeds to collect statistical data:
 python run_full_benchmark.py \
   --problem beams2d \
   --samples 50 \
-  --seeds 1 2 3 4 5 6 7 8 9 10 \
+  --seeds 1 2 3 4 5 6 7 8 9 10
 ```
 
 All seeds are aggregated into single files: `design_data.json` and `global_metrics.json`.
@@ -230,7 +235,7 @@ This generates comprehensive analysis including:
 
 ### Output Quality Scorer
 
-All problems use the output quality scorer (`score_output_quality`) which provides:
+The design-optimization problems use the output quality scorer (`score_output_quality`) which provides:
 
 - **Design Quality Metrics**
   - IoU (Intersection over Union) - Topology overlap
@@ -357,8 +362,8 @@ See `benchmarks/shared/problem_registry.py` for complete examples of beams2d, ph
 - Ensure you have the `weave` package installed
 
 ### Design extraction failures
-- Check that `src/tools/engibench.py` includes `optimized_design` field in return dict
-- Verify the agent is calling `optimize_design` with a `config` parameter
+- Check that `optimize_design` returns a `design_path`
+- Verify the agent passes the optimization parameters (flat, e.g. `volfrac`, or `problem_config`); a call with none sets `config_warning`
 - Review debug output for parsing errors
 
 ## MMORE RAG Evaluation
@@ -367,7 +372,7 @@ To evaluate the agent **with** the MMORE RAG system enabled (for retrieval-augme
 
 ### Setup
 
-A separate Docker Compose file is provided for running MMORE during evaluations:
+The `mmore-rag-eval` service in `docker-compose.yml` (profile `eval`, its own compose project) runs MMORE during evaluations:
 
 ```bash
 # Start the MMORE evaluation service (runs on port 8001)

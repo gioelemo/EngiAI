@@ -17,7 +17,7 @@ The system uses a **supervisor-based multi-agent architecture** where a central 
 - **Features**:
   - Interactive chat interface
   - Multi-chat session management with database persistence
-  - File upload (PDFs, designs, data)
+  - File upload (images and PDFs)
   - Real-time design visualization
   - Settings configuration
   - W&B report embedding
@@ -243,16 +243,16 @@ Tools are reusable functions that agents use to complete tasks.
 All configuration via environment variables (`.env` file):
 
 ```bash
-# Core
+# Core: one LLM key for the cloud provider in use (none for ollama: models)
 OPENAI_API_KEY=sk-...
-TAVILY_API_KEY=tvly-...
+# TAVILY_API_KEY=tvly-...  # only with SEARCH_PROVIDER=tavily
 LLM_MODEL=openai:gpt-4.1
 
 # Database
 DATABASE_URL=postgresql://user:pass@postgres:5432/engineer_assistant
 
 # Optional Integrations
-SKIP_MCP=true              # Disable Prusa integration
+SKIP_MCP=true              # Disable Prusa and the whiteboard canvas
 PRUSA_MCP_URL=http://prusa-mcp-server:8765
 HOST_SERVICE_PORT=9999     # For GUI app launching
 HPC_HOST_ALIAS=euler       # SSH config alias

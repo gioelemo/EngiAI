@@ -77,9 +77,9 @@ docs/
 │   ├── quickstart.md        # Quick start tutorial
 │   ├── configuration.md     # Configuration reference
 │   ├── _static/             # Static files (images, CSS, etc.)
-│   ├── _templates/          # Custom templates
 │   ├── usage/               # User guides
 │   │   ├── agents.md
+│   │   ├── canvas.md
 │   │   ├── tools.md
 │   │   ├── hpc.md
 │   │   ├── prusa.md
@@ -192,7 +192,7 @@ The configuration follows EngiBench's setup with:
 - MyST Parser for Markdown support with `dollarmath` and `amsmath` extensions
 - Napoleon for Google/NumPy-style docstrings
 - GitHub integration buttons
-- Intersphinx links to Python and LangChain docs
+- Intersphinx links to the Python docs
 
 ## Auto-Generating API Documentation
 
@@ -254,47 +254,12 @@ make docs-api
 
 ## Deployment
 
-### GitHub Pages
+### Vercel
 
-1. Build docs: `make docs`
-2. Push `docs/build/dirhtml/` to `gh-pages` branch
-3. Enable GitHub Pages in repo settings
-
-### Read the Docs
-
-1. Connect your GitHub repo to [readthedocs.org](https://readthedocs.org)
-2. RTD will auto-build on each commit
-3. Add `.readthedocs.yaml` config (optional)
-
-### Automated GitHub Action
-
-Create `.github/workflows/docs.yml`:
-
-```yaml
-name: Documentation
-
-on:
-  push:
-    branches: [main]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-python@v4
-        with:
-          python-version: '3.13'
-      - name: Install dependencies
-        run: pip install -e ".[docs]"
-      - name: Build docs
-        run: cd docs && make html
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs/build/html
-```
+The published docs are built by Vercel on every push. `vercel.json` runs
+`bash docs/build-vercel.sh`, which installs the docs toolchain and builds the
+`dirhtml` output, and Vercel serves `docs/build/dirhtml/`. There is no GitHub
+Pages or Read the Docs deployment to maintain.
 
 ## Tips
 

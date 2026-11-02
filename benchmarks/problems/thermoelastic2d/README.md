@@ -53,7 +53,7 @@ The dataset includes element arrays defining:
 Generate prompts from the HuggingFace dataset:
 
 ```bash
-python benchmarks/problems/thermoelastic2d/generate_prompts.py --split test --samples 50
+python benchmarks/problems/thermoelastic2d/generate_prompts.py --split test --samples 5
 ```
 
 Options:
@@ -81,6 +81,9 @@ python benchmarks/evaluations/evaluate_agent.py \
   --samples 5 \
   --split test
 ```
+
+The `--samples` and `--seed` here must match the ones the prompts were
+generated with: `evaluate_agent.py` builds the prompt file name from them.
 
 ### 3. Explore Dataset
 

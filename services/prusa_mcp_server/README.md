@@ -19,7 +19,9 @@ This directory contains the externalized Prusa MCP server that can run as a stan
 ## Files
 
 - **`server.py`**: HTTP/SSE wrapper for the Prusa MCP server
-- **`client.py`**: HTTP client for connecting to the external server
+- **`run_server.py`**: Script entry point that calls `server.main()`
+- **`client.py`**: Backwards-compatible re-export of the MCP client, which now lives in `src/tools/mcp_client.py`
+- **`requirements-mcp.txt`**: The server's dependencies, with `prusa-mcp` pinned to a commit
 - **`Dockerfile`**: Docker image for the standalone server
 - **`run.sh`**: Bash script to run the server locally
 - **`README.md`**: This file
@@ -75,6 +77,9 @@ make docker-up   # or: ./docker-compose-wrapper.sh up -d
 This will start:
 - **Prusa MCP Server** on port 8765
 - **Main Chatbot** on port 8501 (connected to MCP server)
+- **MMORE RAG** on port 8000
+- **Canvas MCP Server** on 127.0.0.1:8766
+- **PostgreSQL** on port 5432
 
 **3. View logs:**
 ```bash
@@ -110,12 +115,13 @@ docker run -d \
 
 **On Server B (Chatbot):**
 ```bash
-# Set the MCP server URL to point to Server A
+# Set the MCP server URL to point to Server A.
+# One LLM key for the cloud provider in use (OPENAI_API_KEY or GOOGLE_API_KEY);
+# web search needs no key.
 docker run -d \
   --name engiai \
   -p 8501:8501 \
   -e OPENAI_API_KEY=your-key \
-  -e TAVILY_API_KEY=your-key \
   -e SKIP_MCP=false \
   -e PRUSA_MCP_URL=http://server-a-ip:8765 \
   engiai-chatbot
@@ -227,7 +233,7 @@ asyncio.run(test())
 
 ### Server won't start
 
-**Error**: `FileNotFoundError: Prusa MCP server not found`
+**Error**: `ModuleNotFoundError: No module named 'prusa_mcp'`
 
 **Solution**: Ensure `prusa-mcp` is installed:
 ```bash
@@ -274,15 +280,8 @@ pip install -r services/prusa_mcp_server/requirements-mcp.txt
 
 ## Migration from Embedded MCP
 
-The codebase has been updated to support both embedded and external MCP:
+PrusaAgent always connects over SSE to `PRUSA_MCP_URL` (default `http://localhost:8765`); there is no embedded stdio mode any more.
 
-**Old (Embedded):**
-```python
-# Uses stdio transport internally
-prusa_agent = PrusaAgent(skip_mcp=False)
-```
-
-**New (External):**
 ```bash
 # Set environment variables
 export SKIP_MCP=false
@@ -291,8 +290,6 @@ export PRUSA_MCP_URL=http://localhost:8765
 # Start external MCP server first
 ./services/prusa_mcp_server/run.sh
 
-# Then start chatbot (automatically uses HTTP client)
+# Then start chatbot
 streamlit run src/ui/streamlit_app.py
 ```
-
-The agent code automatically detects `PRUSA_MCP_URL` and switches to HTTP transport!

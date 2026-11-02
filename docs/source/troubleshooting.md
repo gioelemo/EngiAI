@@ -20,7 +20,9 @@ docker-compose logs -f chatbot
    # Check your .env file
    cat .env | grep API_KEY
    ```
-   Solution: Ensure `OPENAI_API_KEY`, `GOOGLE_API_KEY`, and `TAVILY_API_KEY` are set
+   Solution: Set one LLM key for the cloud provider in use (`OPENAI_API_KEY` or
+   `GOOGLE_API_KEY`); none is needed for `ollama:` models, and `TAVILY_API_KEY`
+   only with `SEARCH_PROVIDER=tavily`
 
 2. **Port already in use**:
    ```bash
@@ -181,7 +183,9 @@ streamlit run src/ui/streamlit_app.py
 
 ### Missing API Keys Error
 
-**Symptom**: `ValueError` about missing configuration
+**Symptom**: the logs show `Neither OPENAI_API_KEY nor GOOGLE_API_KEY is set`
+and answers fail. A missing key only warns; a `ValueError` at startup is a
+different problem (see [ValueError at startup](#valueerror-at-startup)).
 
 **Check .env file exists**:
 ```bash
@@ -478,12 +482,13 @@ curl http://localhost:8765/sse
 
 **Symptom**: Prusa-related tools missing
 
-**Solution**: Set `SKIP_MCP=true` to disable MCP integration if you don't need 3D printing features
+**Solution**: Tools load once at startup, so start the Prusa MCP server and then recreate the chatbot (see the next section). Outside Docker, `SKIP_MCP=true` turns the integration off if you don't need 3D printing; under Docker Compose it has no effect, because the chatbot service forces `SKIP_MCP=false`.
 
 ### The assistant says printer control is unavailable
 
 **Symptom**: a printer question is answered with "3D printer control is not
-available in this context — the Prusa MCP server is not reachable."
+available in this context — the Prusa MCP server is either switched off or was
+unreachable at startup. Everything else still works."
 
 **Cause**: the agent loaded no tools, either because `SKIP_MCP=true` or because
 the server was down when the app started. Tools are loaded once at startup, so
@@ -491,7 +496,7 @@ starting the server afterwards is not enough — restart the app too.
 
 ```bash
 docker compose up -d prusa-mcp-server
-docker compose restart chatbot
+./docker-compose-wrapper.sh up -d --force-recreate --no-deps chatbot   # not "restart": on macOS it breaks the SSH-agent socket mount
 ```
 
 This message is deliberate. Before it existed the same situation produced a
@@ -514,18 +519,21 @@ something it could not.
 
 ```bash
 docker compose ps excalidraw-mcp-server
-docker logs excalidraw-mcp-server | grep "allowed hosts"
+docker logs excalidraw-mcp-server 2>&1 | grep "allowed hosts"
 ```
 
 Check `SKIP_MCP` and `SKIP_CANVAS` are **both** `false`. `SKIP_MCP=true`
 disables the canvas as well as the printer.
 
-### The app will not start with the canvas enabled
+### Printer tools missing after enabling the canvas
 
-**Symptom**: `httpx2.ConnectError: All connection attempts failed` at startup.
+**Symptom**: the app starts, but its startup log shows `Prusa MCP server
+unreachable at <url>; the printer agent will have no tools`.
 
 **Cause**: enabling the canvas means `SKIP_MCP=false`, which enables the Prusa
-agent too. Both servers need to be running, or start neither:
+agent too. Without its server the app still starts, but printer questions get
+the "not available" reply above. Start both servers, then recreate the chatbot,
+since tools load once at startup:
 
 ```bash
 docker compose up -d prusa-mcp-server excalidraw-mcp-server
@@ -603,9 +611,9 @@ Then restart both host service and Docker containers.
    ssh-add -l
    ```
 
-3. **Restart Docker container**:
+3. **Recreate the chatbot container**:
    ```bash
-   docker-compose restart chatbot
+   ./docker-compose-wrapper.sh up -d --force-recreate --no-deps chatbot   # not "restart": on macOS it breaks the SSH-agent socket mount
    ```
 
 ### "Agent has no identities" Error
@@ -628,7 +636,7 @@ ssh-add ~/.ssh/id_ed25519
 1. ✅ SSH agent is running on host: `ssh-add -l`
 2. ✅ `SSH_AUTH_SOCK` environment variable is set
 3. ✅ `~/.ssh/config` has `AddKeysToAgent yes` and `UseKeychain yes`
-4. ✅ Restart Docker after adding keys
+4. ✅ Recreate the chatbot container after adding keys (`up -d --force-recreate --no-deps chatbot`, not `restart`)
 
 ### SSH Key Permission Errors
 
@@ -691,18 +699,17 @@ chmod 644 ~/.ssh/known_hosts
 **Solutions**:
 1. Limit conversation history length
 2. Clear browser cache
-3. Restart Docker containers:
+3. Recreate the Docker containers:
    ```bash
-   docker-compose restart
+   ./docker-compose-wrapper.sh up -d --force-recreate   # not "restart": on macOS it breaks the chatbot's SSH-agent socket mount
    ```
 
 ### Streamlit Performance Issues
 
 **Solutions**:
-1. Reduce max tokens in settings
-2. Limit chat history length
-3. Use a smaller LLM model
-4. Close unused browser tabs
+1. Limit chat history length
+2. Pick a smaller, faster model in the sidebar model picker (`LLM_MODEL_OPTIONS`)
+3. Close unused browser tabs
 
 **Clear Streamlit cache**:
 ```bash
@@ -744,9 +751,13 @@ pip install -e .
 pip install -e .
 ```
 
-### "ValueError: Invalid configuration"
+### ValueError at startup
 
-**Solution**: Check all required environment variables in `.env`
+**Solution**: A setting in `.env` has an invalid *value* (for example
+`LLM_TEMPERATURE`, `SEARCH_PROVIDER` or `LLM_MODEL_LABELS`); the message names
+it. Missing API keys never raise: you need one LLM key for the cloud provider
+in use (`OPENAI_API_KEY` or `GOOGLE_API_KEY`), none for `ollama:` models, and
+`TAVILY_API_KEY` only with `SEARCH_PROVIDER=tavily`.
 
 ### "Connection refused" (Port 8501)
 

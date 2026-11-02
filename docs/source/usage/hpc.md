@@ -60,10 +60,10 @@ copy mounted into Docker, restart the broker before testing the new token:
 
 ```bash
 sudo launchctl kickstart -k system/ch.ethz.ideal.engiai-hpc-broker
-docker compose restart chatbot
+./docker-compose-wrapper.sh up -d --force-recreate --no-deps chatbot   # not "restart": on macOS it breaks the SSH-agent socket mount
 ```
 
-Restarting the chatbot is required when the client token was replaced rather
+Recreating the chatbot is required when the client token was replaced rather
 than edited in place, because Docker may otherwise retain the old bind-mounted
 file inode. Never paste either token into logs, tickets, or chat messages.
 
@@ -117,10 +117,10 @@ If you prefer to do it by hand:
 ssh euler
 module load stack/2024-06 gcc/12.2.0 python_cuda/3.11.6 cuda/12.1.1
 git clone https://github.com/IDEALLab/EngiOpt.git ~/EngiOpt
-git -C ~/EngiOpt checkout fb8fb12cfd0945bea0d335f06f8147af700e3ba0
+git -C ~/EngiOpt checkout 7a98ba52107ccd42d91809f276a1bf7339c85898
 python -m venv ~/venvs/engiai
 source ~/venvs/engiai/bin/activate
-pip install "engibench[all] @ git+https://github.com/IDEALLab/EngiBench.git@221605876556e23bb97ae3c73d58c74fa7338473"
+pip install "engibench[all] @ git+https://github.com/IDEALLab/EngiBench.git@dbd753b4ddf15b4f81800e4b359c2c0994b297b9"
 pip install -e ~/EngiOpt
 ```
 
@@ -128,7 +128,7 @@ pip install -e ~/EngiOpt
 The commit hashes above must match the versions pinned in `pyproject.toml`. The script reads the same pins; check `pyproject.toml` if either is outdated.
 ```
 
-The EngiOpt path (`~/EngiOpt`) and venv path (`~/venvs/engiai`) are configurable in the Settings UI under **SLURM Configuration > EngiOpt Path** and **Virtual Environment Path**.
+The EngiOpt path (`~/EngiOpt`) and venv path (`~/venvs/engiai`) are configurable in the Settings UI under **SLURM Cluster Configuration > EngiOpt Path** and **Virtual Environment Path**.
 
 You must always load the modules before activating the venv, since it depends on the module-provided Python:
 
@@ -179,7 +179,12 @@ The HPC agent has access to these tools:
 | `monitor_job_until_complete` | Poll until job finishes |
 | `cancel_slurm_job` | Cancel a running job |
 | `download_job_outputs` | Retrieve output files via SFTP |
+| `check_job_status_change` | Report whether a job's state changed since the last check |
 | `get_active_jobs_summary` | List all active jobs |
+
+For the training-code workflow it also has `write_training_script`,
+`validate_training_script`, `generate_training_slurm`, `validate_slurm_script`,
+`dryrun_training_script`, `diagnose_job_failure` and `evaluate_model`.
 
 ## SLURM Configuration
 
@@ -193,7 +198,7 @@ SLURM_MEM_PER_CPU=7GB
 SLURM_GPUS=rtx_4090:1
 ```
 
-These can also be configured via the Settings UI.
+These are read from the environment only; the Settings UI does not expose them.
 
 ## ML Training Pipeline
 

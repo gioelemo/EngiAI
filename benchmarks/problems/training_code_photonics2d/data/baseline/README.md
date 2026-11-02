@@ -81,9 +81,9 @@ runs across that change.
 
 ## Regenerating the baseline (two steps)
 
-Both steps require a GPU host + `wandb login`. The training default is 200
-epochs, so `--n-epochs 100` is pinned to match the grid (`TRAINING_CODE_EPOCHS` /
-the tool default).
+Both steps require a GPU host + `wandb login`. The template default is already
+100 epochs; `--n-epochs 100` stays explicit so the baseline cannot drift if that
+changes, and matches the grid (`TRAINING_CODE_EPOCHS` / the tool default).
 
 **Step 1 — retrain the reference on Euler (GPU).** Uploads a
 `photonics2d_cgan_cnn_2d_generator:seed_{SEED}` artifact per seed (plus the

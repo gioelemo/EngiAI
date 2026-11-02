@@ -13,7 +13,7 @@ seeds present here.
 
 These CSVs were computed on **MPS**, and the current evaluator reproduces them
 bit-for-bit there. `tests/test_benchmarks/test_baseline_reproduction.py` asserts
-it for seeds 1-3 (slow-marked; skipped without MPS and a W&B session).
+it for seeds 1-5 (slow-marked; skipped without MPS and a W&B session).
 
 On CPU the same checkpoints give an MMD about **0.07% away** — small against the
 0.035..0.588 spread across seeds, but not zero. The cause is structural, so it
@@ -57,8 +57,9 @@ pulled from the official project.
 
 ## Regenerating a baseline (two steps)
 
-Both steps require a GPU host + `wandb login`. The training default is 200
-epochs, so **pin `--n-epochs 100`** to match.
+Both steps require a GPU host + `wandb login`. The template default is already
+100 epochs; `--n-epochs 100` stays explicit so the baseline cannot drift if that
+changes.
 
 **Step 1 — retrain the reference in the clean project (GPU).** Uploads a
 `beams2d_{algorithm}_*` model artifact per seed to `engiopt-clean-100`. On Euler,

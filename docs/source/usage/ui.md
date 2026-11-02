@@ -31,9 +31,8 @@ Interactive chat with the AI assistant:
 
 Upload files for processing:
 
-- **Papers**: PDF papers for analysis and RAG
-- **Designs**: NumPy arrays (.npy) or images
-- **Data**: CSV, JSON, or other data formats
+- **Papers**: PDF files
+- **Images**: PNG, JPG, GIF, WebP (attached with the paperclip in the chat input)
 
 ### 3. Visualization
 
@@ -60,7 +59,7 @@ Draw and sketch designs directly in the chat:
 - **Real-time Drawing**: Native Excalidraw canvas for visual design discussions
 - **Canvas Export**: Export drawings as PNG images to chat
 - **Custom Descriptions**: Add optional text descriptions when sending canvas images
-- **Smart State Detection**: Send button disabled when canvas is empty
+- **Empty-canvas warning**: Sending an empty canvas shows a warning instead of a message
 - **Keyboard Shortcuts**:
   - `Ctrl/Cmd + Enter`: Send canvas to chat
   - `Ctrl/Cmd + K`: Create new chat
@@ -75,7 +74,8 @@ The canvas automatically clears after sending, and visual indicators show the cu
 > The dependency is pinned to a **tag** (`@v0.2.0`). The package ships a compiled
 > frontend bundle and pip caches by version, so an environment created before a
 > bump keeps the old build with no warning. After the pin changes, run
-> `pip install -e . --force-reinstall --no-deps` (or recreate the venv) and check
+> `pip install --force-reinstall --no-deps "streamlit-excalidraw @ git+https://github.com/gioelemo/streamlit-excalidraw.git@v0.2.0"`
+> (or recreate the venv) and check
 > with `python -c "import streamlit_excalidraw as m; print(m.__version__)"`.
 
 ### 6. Voice Interaction
@@ -103,7 +103,7 @@ Speak to the assistant and hear responses:
 
 Configure the assistant:
 
-- **API Usage Monitor**: Track external API usage and limits (tabbed, read-only)
+- **API Usage Monitor**: Shows the web-search provider (DuckDuckGo needs no key; Tavily usage when selected)
 - **3D Viewer**: STL viewer display options
 - **Voice Interaction**:
   - Select voice provider (ElevenLabs, OpenAI or Google Gemini)
@@ -131,7 +131,7 @@ A dedicated page that embeds the Weights & Biases report configured via `WANDB_R
 
 ### Analyze a Paper
 
-1. Click "Upload File" in the sidebar
+1. Attach the PDF with the paperclip in the chat input
 2. Select a PDF paper
 3. Ask: "What are the key findings of this paper?"
 4. The assistant will analyze and summarize
@@ -200,24 +200,17 @@ streamlit cache clear
 
 For better performance:
 
-1. Reduce max tokens in settings
-2. Limit chat history length
-3. Use a smaller LLM model
-4. Close unused browser tabs
+1. Limit chat history length
+2. Pick a smaller or faster model in the sidebar model picker (`LLM_MODEL_OPTIONS`)
+3. Close unused browser tabs
 
 ## Development Mode
 
-Enable development features:
+Auto-reload on file changes:
 
 ```bash
-export STREAMLIT_ENV=development
 streamlit run src/ui/streamlit_app.py --server.runOnSave true
 ```
-
-Features:
-- Auto-reload on file changes
-- Debug information
-- Performance profiling
 
 ## Next Steps
 

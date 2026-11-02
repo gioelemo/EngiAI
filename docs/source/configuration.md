@@ -23,7 +23,8 @@ The assistant uses environment variables for configuration. These are stored in 
 These must be set for the assistant to function:
 
 ```bash
-# OpenAI API Key (Required for all LLM operations)
+# One LLM key for the cloud provider in use (OPENAI_API_KEY or GOOGLE_API_KEY);
+# none for ollama: models
 OPENAI_API_KEY=sk-your-openai-api-key-here
 
 # Web search (DuckDuckGo is keyless and is the default)
@@ -31,11 +32,11 @@ SEARCH_PROVIDER=duckduckgo
 SEARCH_REGION=us-en
 SEARCH_TIMEOUT_SECONDS=10
 
-# Optional Tavily backend
+# Optional Tavily backend (TAVILY_API_KEY only with SEARCH_PROVIDER=tavily)
 # SEARCH_PROVIDER=tavily
 # TAVILY_API_KEY=tvly-your-tavily-api-key-here
 
-# Google API Key (Required for all LLM operations)
+# Google API Key (the alternative to OPENAI_API_KEY)
 GOOGLE_API_KEY=sk-your-google-api-key-here
 
 # MMORE RAG Service (Required for document retrieval)
@@ -91,7 +92,7 @@ WANDB_API_KEY=your-wandb-key
 WANDB_ENTITY=your-team
 
 # Prusa 3D Printer Integration (optional)
-SKIP_MCP=true                           # Set to false to enable Prusa integration
+SKIP_MCP=true                           # true disables Prusa and the whiteboard canvas
 PRUSA_MCP_URL=http://localhost:8765     # URL of a running Prusa MCP server
 PRUSA_MCP_HOST=0.0.0.0                  # Host for the standalone MCP server
 PRUSA_MCP_PORT=8765                     # Port for the standalone MCP server
@@ -101,13 +102,13 @@ DATABASE_URL=sqlite:///data/conversations.db
 ```
 
 **For Prusa 3D printer integration:**
-- The Prusa MCP server is installed as a pip dependency from git
-  (`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git`), declared in
-  `services/prusa_mcp_server/requirements-mcp.txt`.
+- The Prusa MCP server is installed as a pip dependency from git, pinned to a
+  commit (`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@<commit>`),
+  declared in `services/prusa_mcp_server/requirements-mcp.txt`.
 - It is installed automatically by the Prusa MCP Dockerfile or by
   `./services/prusa_mcp_server/run.sh`. No submodule initialization is required.
 - See `services/prusa_mcp_server/README.md` for setup and credential handling.
-- Set `SKIP_MCP=false` to enable. This also enables the whiteboard canvas — see [Whiteboard Canvas](usage/canvas.md).
+- `SKIP_MCP=true` disables both the printer and the whiteboard canvas — see [Whiteboard Canvas](usage/canvas.md). Outside Docker, set `SKIP_MCP=false` to enable the printer; the canvas also needs `SKIP_CANVAS=false`, since `.env.example` ships `True`. Docker Compose forces both to `false` for the chatbot, so there `.env` has no effect on them.
 
 ### Voice Integration
 
@@ -438,8 +439,8 @@ See the [Database Setup Guide](database_setup.md) for detailed instructions on:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `POSTGRES_PASSWORD` | `change_me` | Consumed by `docker-compose.yml` only — no Python reads it. It sets the container's superuser password *and* is substituted into the fallback `DATABASE_URL`. Change it before deploying. |
-| `OLLAMA_NUM_CTX` | `32768` | Context window passed as `num_ctx` to Ollama-backed models. Applied only when `LLM_MODEL` starts with `ollama:`. Parsed at import time, so a non-integer value fails immediately. |
-| `LLM_MODEL_OPTIONS` | selected model | Comma-separated allow-list shown in the per-session model selector. The default model is inserted automatically if omitted. |
+| `OLLAMA_NUM_CTX` | `32768` | Context window passed as `num_ctx` to Ollama-backed models. Applied to any agent or router model whose identifier starts with `ollama:` (the session's pick or `LLM_ROUTER_MODEL`, not only `LLM_MODEL`). Parsed at import time, so a non-integer value fails immediately. |
+| `LLM_MODEL_OPTIONS` | `LLM_MODEL` | Comma-separated allow-list shown in the per-session model selector. The default model is inserted automatically if omitted. |
 | `LLM_MODEL_LABELS` | `{}` | Optional JSON object mapping model identifiers to friendly selector labels. Unknown models fall back to their identifier. |
 | `LLM_ROUTER_MODEL` | selected model | Optional model used only for supervisor routing. A small local model reduces latency while the selected profile still performs the actual task. |
 | `LLM_ROUTER_TEMPERATURE` | `0.1` | Temperature used only for structured supervisor routing. Kept separate from response creativity because some small local models fail to emit structured output at exactly zero. |

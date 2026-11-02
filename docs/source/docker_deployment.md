@@ -163,21 +163,23 @@ If you build the image on your local machine and want to deploy on Windows Serve
 - `TAVILY_API_KEY`: Required only when `SEARCH_PROVIDER=tavily`
 
 ### Important Variables
-- `SKIP_MCP`: Skip Prusa MCP server initialization (default: `false` in Docker)
-  - Set to `true` to disable 3D printer integration
-  - Set to `false` (default in docker-compose) to enable Prusa MCP
+- `SKIP_MCP`: Disable the Prusa and whiteboard-canvas MCP integrations (code default: `false`)
+  - Outside Docker, set to `true` to disable both
+  - Under docker-compose it has no effect: the chatbot service forces `SKIP_MCP=false` (see below)
 
 ### Optional Variables
 
 - `LLM_MODEL`: Model to use (default: `openai:gpt-4.1`)
-- `DATABASE_URL`: Database connection string (default: `sqlite:///data/conversations.db`)
+- `DATABASE_URL`: Database connection string. Leave it unset under Docker Compose,
+  which builds `postgresql://engiai_user:${POSTGRES_PASSWORD}@postgres:5432/engineer_assistant`;
+  outside Docker the default is `sqlite:///data/conversations.db`
 - `LANGCHAIN_TRACING`: Enable LangSmith tracing (default: `false`)
 
 See `.env.example` in the project root for all available configuration options.
 
 ### About MCP Server (Prusa 3D Printer Integration)
 
-The application includes optional integration with Prusa Connect via an MCP (Model Context Protocol) server for 3D printer management. For most deployments, this is not needed and should be disabled by setting `SKIP_MCP=true`.
+The application includes optional integration with Prusa Connect via an MCP (Model Context Protocol) server for 3D printer management. For most deployments it is not needed, but note that setting `SKIP_MCP=true` in `.env` does nothing under Docker Compose (see below).
 
 **To enable Prusa integration** (advanced):
 1. Run the one-time OAuth2 login on the host with `make prusa-login` (writes `./data/prusa_tokens.json`, which the container mounts as `PRUSA_TOKEN_FILE=/app/data/prusa_tokens.json`)
@@ -267,7 +269,11 @@ The application stores conversation data in the `/app/data` directory. To persis
 
 **Error**: `ValueError` in config validation
 
-**Solution**: Ensure `OPENAI_API_KEY` and `TAVILY_API_KEY` are set in your `.env` file or passed as environment variables.
+**Solution**: A `ValueError` at startup means a setting has an invalid *value*
+(for example `LLM_TEMPERATURE`, `SEARCH_PROVIDER` or `LLM_MODEL_LABELS`); the
+message names it. A missing key only logs a warning: you need one LLM key for
+the cloud provider in use (`OPENAI_API_KEY` or `GOOGLE_API_KEY`), none for
+`ollama:` models, and `TAVILY_API_KEY` only with `SEARCH_PROVIDER=tavily`.
 
 ### Port 8501 already in use
 
@@ -278,7 +284,7 @@ docker run -p 8080:8501 ...  # Access on http://localhost:8080
 
 ### Database connection issues
 
-**Solution**: If using PostgreSQL, ensure the database is accessible from the container. For SQLite (default), ensure the data directory is mounted.
+**Solution**: Under Docker Compose the chatbot uses the `postgres` service (leave `DATABASE_URL` unset); check that it is healthy with `./docker-compose-wrapper.sh ps`. With a custom PostgreSQL URL, ensure the database is accessible from the container. With SQLite (the default outside Docker), ensure the data directory is mounted.
 
 ### Viewing container logs
 
@@ -294,7 +300,7 @@ docker logs -f engiai
 
 ```bash
 # Using Docker Compose
-./docker-compose-wrapper.sh restart
+./docker-compose-wrapper.sh up -d --force-recreate --no-deps chatbot   # not "restart": on macOS it breaks the SSH-agent socket mount
 
 # Using Docker CLI
 docker restart engiai

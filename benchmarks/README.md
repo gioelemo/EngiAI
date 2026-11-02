@@ -18,13 +18,19 @@ benchmarks/
 ├── README.md                    # This file
 ├── shared/                      # Shared infrastructure
 │   ├── problem_registry.py     # Central problem definitions
+│   ├── problem_config.py       # ProblemConfig dataclass
+│   ├── prompt_generation.py    # Shared generate_prompts.py CLI
 │   ├── explore_dataset.py      # Dataset explorer
 │   ├── scorers/                # Evaluation scorers
 │   │   ├── output_quality_scorer.py    # Design quality scorer
 │   │   ├── task_completion_scorer.py   # Task completion checker
-│   │   └── tool_use_scorer.py          # Tool usage efficiency
+│   │   ├── tool_use_scorer.py          # Tool usage efficiency
+│   │   ├── rag_scorer.py               # RAG parameter accuracy
+│   │   ├── hpc_workflow_scorer.py      # HPC workflow completion
+│   │   └── training_code_scorer.py     # Training-code generation
 │   ├── metrics.py             # MMD, DPP, RVC, optimality gap computation
-│   └── utils.py               # Shared helper functions
+│   ├── utils.py               # Shared helper functions
+│   └── ...                    # Training-code contract, blanking and adapter helpers
 ├── problems/                    # Problem-specific prompt generation
 │   ├── beams2d/                # 2D beam topology optimization
 │   │   ├── README.md
@@ -39,17 +45,26 @@ benchmarks/
 │   │   ├── generate_prompts.py
 │   │   └── data/
 │   │       └── generated/      # Generated prompts
-│   └── thermoelastic2d/        # 2D thermoelastic multi-objective
-│       ├── README.md
-│       ├── generate_prompts.py
-│       └── data/
-│           └── generated/      # Generated prompts
+│   ├── thermoelastic2d/        # 2D thermoelastic multi-objective
+│   │   ├── README.md
+│   │   ├── generate_prompts.py
+│   │   └── data/
+│   │       └── generated/      # Generated prompts
+│   ├── rag_beams2d/            # RAG retrieval (handcrafted prompts)
+│   ├── hpc_train_beams2d/      # HPC orchestration (data/baseline/ holds baselines)
+│   ├── hpc_train_photonics2d/
+│   ├── training_code_beams2d/  # Training-code generation (templates/, data/baseline/)
+│   └── training_code_photonics2d/
+├── spikes/                     # One-off feasibility spikes
 └── evaluations/                # Unified evaluation framework
     ├── README.md
     ├── evaluate_agent.py      # Main evaluation script (saves to Weave)
     ├── extract_data.py        # Extract per-design data from Weave to JSON
     ├── compute_global_metrics.py  # Compute global metrics from JSON
+    ├── compute_hpc_metrics.py # Metrics for the HPC and training-code problems
     ├── run_full_benchmark.py  # Run complete evaluation pipeline
+    ├── plots/                 # Figures and tables (run_all.py)
+    ├── stats/                 # Statistical analysis (see stats/README.md)
     └── results/               # Results organized by model and problem
         ├── models/                # LLM agent results (JSON format)
         │   └── {model-name}/
@@ -72,7 +87,7 @@ First, generate prompts from the dataset for the problem you want to evaluate:
 ```bash
 conda activate engiai
 cd benchmarks/problems/beams2d
-python generate_prompts.py
+python generate_prompts.py --samples 5
 ```
 
 ### 2. (Optional) Validate Prompts
@@ -92,6 +107,12 @@ cd ../../evaluations
 python evaluate_agent.py --problem beams2d --model gpt-4o --samples 5
 ```
 
+`evaluate_agent.py` loads
+`<problem>_prompts_<samples>_samples_<split>_<style>_seed<seed>.json`, so pass
+the same `--samples` and `--seed` (and `--prompt-style` for the `--style` you
+generated) on both commands; otherwise it stops with "File not found".
+`run_full_benchmark.py` generates matching prompts for you.
+
 ### 4. View Results
 
 - **Local:** Check `evaluations/results/models/{model}/{problem}/{prompt_style}/{rag_status}/comparisons/seed_N/` for comparison images
@@ -104,6 +125,7 @@ To collect statistics across multiple optimization runs (matching the EngiOpt pa
 ### Single Seed Evaluation
 
 ```bash
+python ../problems/beams2d/generate_prompts.py --samples 50 --seed 1
 python evaluate_agent.py \
   --problem beams2d \
   --samples 50 \
@@ -129,6 +151,7 @@ Run the same evaluation with different seeds to collect statistics:
 ```bash
 # Run 10 seeds matching EngiOpt paper methodology
 for seed in {1..10}; do
+  python ../problems/beams2d/generate_prompts.py --samples 50 --seed $seed
   python evaluate_agent.py \
     --problem beams2d \
     --samples 50 \
@@ -326,7 +349,7 @@ The benchmarks use multiple scorer systems:
 
 ### Output Quality Scorer
 
-All problems use the output quality scorer (`score_output_quality`) which evaluates design quality:
+The design-optimization problems use the output quality scorer (`score_output_quality`) which evaluates design quality:
 
 - **Design Quality Metrics**
   - **IoU** (Intersection over Union) - Topology overlap
@@ -466,17 +489,25 @@ To create problem-specific scorers:
        return {"score": 0.85, "details": "..."}
    ```
 
-2. **Add to problem configuration** in `evaluations/evaluate_agent.py`:
+2. **Register it** in `scorer_map` in `evaluations/evaluate_agent.py`, and set
+   `primary_scorer=` on the problem's `ProblemConfig` in `shared/problem_registry.py`:
    ```python
+   # evaluations/evaluate_agent.py
    from benchmarks.problems.your_problem.scorers import score_your_metric
 
-   PROBLEM_CONFIGS = {
-       "your_problem": {
-           "scorers": [score_your_metric],
-           ...
-       }
+   scorer_map = {
+       ...
+       "your_metric": score_your_metric,
    }
+
+   # shared/problem_registry.py
+   "your_problem": ProblemConfig(
+       ...
+       primary_scorer="your_metric",
+   )
    ```
+   The primary scorer takes the place of `score_output_quality` for that problem;
+   the task-completion and tool-use scorers still run.
 
 3. **(Optional) Export from problem's `__init__.py`** for easier imports
 
@@ -531,8 +562,8 @@ TC_PROBLEM=photonics2d TC_ALGORITHM=cgan_cnn_2d \
 - Ensure you have the `weave` package installed
 
 ### Design extraction failures
-- Check that `src/tools/engibench.py` includes `optimized_design` field in return dict
-- Verify the agent is calling `optimize_design` with a `config` parameter
+- Check that `optimize_design` returns a `design_path`
+- Verify the agent passes the optimization parameters (flat, e.g. `volfrac`, or `problem_config`); a call with none sets `config_warning`
 - Review debug output for parsing errors
 
 ## Notes

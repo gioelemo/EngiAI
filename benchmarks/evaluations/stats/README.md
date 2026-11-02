@@ -57,7 +57,7 @@ python benchmarks/evaluations/stats/gen_stats_tables.py
 ```
 
 Each writes its CSVs + `SUMMARY.md` to `--out` (defaults: `<grid>/stats`,
-`<grid>/stats_hpc`, `<grid>/stats_workflow_<problem>`). P4.2
+`<grid>/stats_hpc`, `<grid>/stats_workflow_<problem>`, `<grid>/stats_rag`). P4.2
 (`weight_sensitivity.csv`) is emitted only for training-code.
 
 ## What it computes and why

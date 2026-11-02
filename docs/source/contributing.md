@@ -7,7 +7,7 @@ Thank you for your interest in contributing to EngiAI! This document provides gu
 1. **Fork the repository** on GitHub
 2. **Clone your fork**:
    ```bash
-   git clone https://github.com/YOUR_USERNAME/engiai.git
+   git clone https://github.com/YOUR_USERNAME/EngiAI.git
    cd EngiAI
    ```
 3. **Create environment and install dependencies**:
