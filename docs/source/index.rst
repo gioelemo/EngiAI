@@ -95,6 +95,7 @@ The system uses a supervisor-based architecture where specialized agents handle 
 * **HPC Agent**: High-performance computing job management
 * **Prusa Agent**: 3D printer control and monitoring
 * **CLI Agent**: Command-line tool execution
+* **Excalidraw Agent**: Draws on the chat whiteboard
 
 See :doc:`architecture` for detailed system design.
 
@@ -102,7 +103,7 @@ Key Capabilities
 ----------------
 
 **Engineering & Optimization**
-   * Topology optimization with EngiBench (beams2d, photonics2d, thermoelastic2d)
+   * Topology optimization with EngiBench (beams2d, photonics2d, thermoelastic2d, beams3d, thermoelastic3d)
    * STL export for 3D printing
    * Design simulation and constraints checking
    * Multi-physics optimization

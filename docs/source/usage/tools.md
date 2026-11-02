@@ -70,7 +70,7 @@ from src.tools.hpc import submit_slurm_job
 
 result = submit_slurm_job.invoke(
     {
-        "slurm_file": "#!/bin/bash\n#SBATCH --job-name=test\npython train.py",
+        "slurm_file": "outputs/train.slurm",
         "host_alias": "euler",
     }
 )
@@ -98,19 +98,21 @@ Polling-based monitors that sit on top of `get_slurm_job_status`:
 
 - `monitor_job_until_complete` — Poll a job until it finishes (or `max_checks` is reached) and optionally auto-download outputs
 - `check_job_status_change` — Compare a job's current state against a cached status and return whether it changed
-- `get_active_jobs_summary` — Summarize all jobs currently tracked in the in-memory status cache
+- `get_active_jobs_summary` — Summarize the user's active (running/pending) jobs in the SLURM queue
 
 ## Engineering Tools
 
 Optimization and design tools using EngiBench.
 
-Supported problem types:
+Supported problem types (`DESIGN_PROBLEMS` in `src/tools/problems.py`):
 - **beams2d**: 2D structural topology optimization
 - **photonics2d**: 2D photonic device topology optimization
+- **thermoelastic2d**: 2D coupled thermal-structural topology optimization
+- **beams3d**: 3D structural topology optimization
+- **thermoelastic3d**: 3D coupled thermal-structural topology optimization
 
-(`thermoelastic2d` is still registered as a benchmark problem — see
-`benchmarks/shared/problem_registry.py` — but is not supported by these tools,
-so an evaluation against it fails at `create_problem`.)
+The EngiOpt tools below (model download, sampling, training, evaluation) take
+only `beams2d` and `photonics2d` (`SUPPORTED_PROBLEMS`).
 
 ### `optimize_design`
 
@@ -152,14 +154,14 @@ Tools for working with trained generative models:
 Single source of truth for supported generative algorithm IDs. Add an entry to `SUPPORTED_ALGORITHMS` (and to the `AlgorithmId` Literal) to expose a new algorithm to every EngiOpt tool automatically.
 
 - `AlgorithmId` — Literal type of valid algorithm IDs (currently `cgan_cnn_2d`, `diffusion_2d_cond`)
-- `SUPPORTED_ALGORITHMS` — Dict of algorithm metadata (class, dimensions, conditional, model type, model file names)
+- `SUPPORTED_ALGORITHMS` — Dict of algorithm metadata (class, dimensions, conditional, model, model component types)
 - `ALGORITHM_IDS` — List derived from `AlgorithmId`, used by the EngiOpt tools for validation
 
 ## Export Tools
 
 ### `convert_design_to_stl`
 
-Convert a 2D design to STL format for 3D printing. Uses [xeltofab](https://xel-to-fab.vercel.app/docs/api/extrude-2d)'s marching-cubes extruder, which produces watertight-by-construction meshes with smoother surfaces than the previous voxel-block backend.
+Convert a design to STL format for 3D printing: 2D designs are extruded with [xeltofab](https://xel-to-fab.vercel.app/docs/api/extrude-2d)'s marching-cubes extruder, which produces watertight-by-construction meshes with smoother surfaces than the previous voxel-block backend; 3D designs (beams3d, thermoelastic3d) are meshed directly.
 
 ```python
 from src.tools import convert_design_to_stl

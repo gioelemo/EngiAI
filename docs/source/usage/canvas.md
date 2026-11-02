@@ -120,4 +120,4 @@ note above.
 
 **Nothing renders but chat works.** That is the intended failure mode — every
 canvas call is fail-soft, so a server that is down costs a drawing, never an
-answer. `ENGIAI_LOG_LEVEL=DEBUG` shows the reason.
+answer. The reason is logged as a warning in the app's logs (`docker compose logs chatbot`).

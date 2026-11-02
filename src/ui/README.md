@@ -6,12 +6,10 @@ This directory contains the web-based user interface for the EngiAI chatbot.
 
 - 💬 **Chat Interface**: Clean, intuitive chat interface for interacting with the multi-agent system
 - 🔧 **Tool Visualization**: See which tools the agents are using in real-time
-- 🖼️ **Image Gallery**: View all generated designs and visualizations in the sidebar
 - 📸 **Inline Images**: Images mentioned in messages are automatically displayed
 - 🎨 **3D Model Viewer**: Interactive STL file visualization with auto-rotate and zoom controls
-- 🏛️ **3D Model Gallery**: Browse and interact with all 3D printable models in the sidebar
-- 📥 **File Downloads**: Download generated designs and outputs directly from the UI
-- 🗑️ **Conversation Management**: Clear and restart conversations as needed
+- 📥 **File Downloads**: Downloads appear beside each generated file in the chat
+- 🗑️ **Conversation Management**: Delete a chat from the menu beside it in the sidebar, or clear the open one with Settings → Chat & UI → Clear
 - 🎨 **Responsive Design**: Works on desktop and mobile browsers
 
 ## Quick Start
@@ -45,8 +43,8 @@ The application will open automatically in your default browser at `http://local
 
 1. **Ask Questions**: Type your engineering questions in the chat input at the bottom
 2. **View Responses**: See the agent's responses, including tool usage and results
-3. **Download Outputs**: Use the sidebar to download any generated files (`.npy` designs)
-4. **Clear Conversation**: Click the "Clear Conversation" button in the sidebar to start fresh
+3. **Download Outputs**: Downloads appear beside each generated file in the chat
+4. **Clear Conversation**: Delete a chat from the menu beside it in the sidebar, or clear the open one with Settings → Chat & UI → Clear
 
 ## Pages
 
@@ -55,14 +53,15 @@ The application will open automatically in your default browser at `http://local
 
 The Settings page (`settings.py`) opens with a Quick Settings card grid — Chat &
 UI, 3D Viewer, Voice Interaction, Media Saving (with File Management nested
-inside it) — followed by HPC Connection, SLURM Cluster Configuration and the API
-Usage Monitor, then two collapsible sections: Paper Import (Advanced) and About.
+inside it) — followed by HPC Connection, SLURM Cluster Configuration, the API
+Usage Monitor and Answer Ratings, then two collapsible sections: Paper Import
+(Advanced) and About.
 LLM model and temperature are **not** here; they come from `LLM_MODEL` and
 `LLM_TEMPERATURE`.
 
 ## Supporting modules
 
-Beyond the chat pipeline, four modules back distinct features:
+Beyond the chat pipeline, five modules back distinct features:
 
 | Module | Backs | Needs |
 |---|---|---|
@@ -76,8 +75,7 @@ Beyond the chat pipeline, four modules back distinct features:
 
 The UI automatically uses the configuration from `config.py`. Make sure your environment variables are set:
 
-- `OPENAI_API_KEY`: Your OpenAI API key (required)
-- `GOOGLE_API_KEY`: Your Google API key (required)
+- `OPENAI_API_KEY` / `GOOGLE_API_KEY`: one LLM key for the cloud provider in use; none for `ollama:` models
 - `SEARCH_PROVIDER`: Web-search backend (`duckduckgo` by default or `tavily`)
 - `TAVILY_API_KEY`: Required only when `SEARCH_PROVIDER=tavily`
 

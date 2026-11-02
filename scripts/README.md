@@ -55,8 +55,8 @@ Inspect documents uploaded to MMORE RAG service:
 # Show all uploaded documents
 python inspect_mmore.py
 
-# Get detailed stats
-python inspect_mmore.py --stats
+# List unique source files
+python inspect_mmore.py --sources
 
 # List all document IDs
 python inspect_mmore.py --list

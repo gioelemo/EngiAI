@@ -39,11 +39,11 @@ Photonics 2D is a topology optimization problem focused on designing optical str
 ### Generate Prompts
 
 ```bash
-python benchmarks/problems/photonics2d/generate_prompts.py --split test --samples 50
+python benchmarks/problems/photonics2d/generate_prompts.py --split test --samples 5
 ```
 
 This will create prompt files in `data/generated/`:
-- `photonics2d_prompts_50_samples_test_full_seed0.json`
+- `photonics2d_prompts_5_samples_test_full_seed0.json`
 - Or similar files for other splits, `--style` values and `--seed`s
   (pattern: `photonics2d_prompts_{samples}_samples_{split}_{style}_seed{seed}.json`;
   an omitted `--seed` becomes `seed0`)
@@ -56,6 +56,9 @@ python benchmarks/evaluations/evaluate_agent.py \
     --scorers output_quality \
     --samples 5
 ```
+
+The `--samples` and `--seed` here must match the ones the prompts were
+generated with: `evaluate_agent.py` builds the prompt file name from them.
 
 ## Differences from Beams2D
 

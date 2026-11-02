@@ -47,12 +47,11 @@ wsl
 
 ### Step 1: Transfer Archives to Server
 
-Transfer the release archives to your Windows Server:
+Transfer the release archive to your Windows Server:
 
 ```powershell
 # Example using SCP (from your local machine)
-scp engiai-v1.1.0.zip user@server-ip:C:\Temp\
-scp prusa-mcp-server-v1.1.0.zip user@server-ip:C:\Temp\
+scp engiai-vX.Y.Z.zip user@server-ip:C:\Temp\
 ```
 
 Or use any file transfer method (RDP, file share, etc.)
@@ -66,13 +65,11 @@ Open WSL Ubuntu terminal:
 mkdir -p ~/deployments
 cd ~/deployments
 
-# Copy archives from Windows to WSL
-cp /mnt/c/Temp/engiai-v1.1.0.zip .
-cp /mnt/c/Temp/prusa-mcp-server-v1.1.0.zip .
+# Copy the archive from Windows to WSL
+cp /mnt/c/Temp/engiai-vX.Y.Z.zip .
 
-# Extract archives
-unzip engiai-v1.1.0.zip -d engiai
-unzip prusa-mcp-server-v1.1.0.zip -d .
+# Extract the archive
+unzip engiai-vX.Y.Z.zip -d engiai
 
 # Navigate to the application directory (match the -d target above; if the
 # archive nests a top-level folder, cd into that instead)
@@ -94,9 +91,9 @@ nano .env
 Required environment variables:
 
 ```bash
-# OpenAI API Key (required)
+# One LLM key for the cloud provider in use (OPENAI_API_KEY or GOOGLE_API_KEY);
+# none for ollama: models
 OPENAI_API_KEY=sk-...
-# Google API Key (required)
 GOOGLE_API_KEY=sk-...
 # Keyless web search (default)
 SEARCH_PROVIDER=duckduckgo
@@ -231,7 +228,7 @@ New-NetFirewallRule -DisplayName "EngiAI" -Direction Inbound -LocalPort 8501 -Pr
 
 # Pull/extract new version
 cd ~/deployments
-unzip engiai-vX.X.X.zip -d engiai-new
+unzip engiai-vX.Y.Z.zip -d engiai-new
 cd engiai-new
 
 # Copy your .env file from the old version
@@ -249,7 +246,8 @@ cp ../engiai/.env .
 The application stores data in:
 - **Database**: PostgreSQL volume `postgres_data` (named `engiai_postgres_data`)
 - **Conversations**: `./data/conversations.db` (if using SQLite)
-- **Papers**: `./data/` directory
+- **Papers**: `./papers/` (or the host path in `PAPERS_SOURCE_DIR`), mounted
+  read-only at `/app/papers`; the RAG index lives in `./data/mmore/`
 - **Outputs**: `./outputs/` directory
 
 ```{warning}
@@ -439,5 +437,6 @@ For issues and support:
 
 ## Version
 
-This deployment guide targets EngiAI v1.1.0 (the authoritative version is
-`version` in `pyproject.toml`; keep `release` in `docs/source/conf.py` in sync).
+The authoritative version is `version` in `pyproject.toml`; semantic-release
+stamps it and `release` in `docs/source/conf.py` on every release, so never
+edit either by hand.

@@ -38,6 +38,8 @@ Handles structural design and topology optimization using EngiBench problems (be
 - `convert_design_to_stl` — Export to STL for 3D printing
 - `get_problem_details` / `get_dataset_info` — Problem metadata
 - `download_wandb_model` / `load_wandb_model` / `sample_designs_from_model` — Generative model tools
+- `list_available_algorithms` / `generate_training_command` / `evaluate_model` — Algorithm registry, built-in engiopt training scripts and model evaluation
+- `ask_human_for_clarification` — Ask the user for missing design parameters instead of guessing
 
 **Example queries:**
 ```
@@ -91,7 +93,7 @@ Manages high-performance computing workflows on SLURM clusters.
 - `download_job_outputs` — Retrieve results
 - `write_training_script` / `validate_training_script` / `generate_training_slurm` / `validate_slurm_script` / `dryrun_training_script` / `diagnose_job_failure` / `evaluate_model` — training-code generation and evaluation pipeline
 - `check_job_status_change` — detect a change in a job's cached state
-- `get_active_jobs_summary` — summarize all tracked jobs
+- `get_active_jobs_summary` — summarize the user's active (running/pending) jobs in the SLURM queue
 
 (`generate_training_command`, for built-in engiopt algorithms, lives on the Engineering Agent.)
 

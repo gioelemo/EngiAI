@@ -17,7 +17,7 @@ The import script (`scripts/import_local_papers.py`) provides automatic importin
 - **Error Handling**: Continues processing even if individual files fail
 - **Retry Logic**: Automatic retry with exponential backoff for failed uploads (3 attempts)
 - **Recursive Directory Scanning**: Processes PDFs in subdirectories
-- **Metadata Tracking**: Tags documents with source information in MMORE
+- **Metadata Tracking**: Records file id, size/mtime and import time in the local state file
 - **Dry-Run Mode**: Preview what will be imported without making changes
 - **Large File Support**: No size cap — files over 50 MB log a warning that processing may take a while, then upload normally
 
@@ -135,10 +135,12 @@ python scripts/import_local_papers.py --dry-run
 
 # Output example:
 # Found 150 PDF files
-# 120 already imported (unchanged)
-# 25 new files to import
-# 5 modified files to re-import
-# Total to process: 30 files
+# New file: paper_2025.pdf
+# Modified file: survey.pdf
+# Found 30 new or modified files to import
+# DRY RUN - Would import the following files:
+#   - paper_2025.pdf
+#   - survey.pdf
 ```
 
 ### Command-Line Options
@@ -453,11 +455,11 @@ for file_id in file_ids:
 
 ### No Files Found
 
-**Problem**: Script reports "0 PDF files found"
+**Problem**: Script reports "Found 0 PDF files"
 
 **Solutions**:
 - Check the source directory path is correct
-- Verify files have `.pdf` extension (case-insensitive)
+- Verify files end in `.pdf` or `.PDF` (mixed case such as `.Pdf` is not matched)
 - Look for hidden files (those starting with `.` are skipped)
 - Run with `--verbose` to see scanning process
 
@@ -510,8 +512,9 @@ Log format:
 2025-11-06 10:30:15 - INFO - Scanning for PDF files in /Volumes/Papers...
 2025-11-06 10:30:16 - INFO - Found 42 PDF files
 2025-11-06 10:30:17 - INFO - New file: paper_2025.pdf
+2025-11-06 10:30:17 - INFO - Found 1 new or modified files to import
 2025-11-06 10:30:18 - INFO - Processing paper_2025.pdf...
-2025-11-06 10:30:22 - INFO - Successfully imported paper_2025.pdf (15 chunks)
+2025-11-06 10:30:22 - INFO - Successfully uploaded MMORE: paper_2025.pdf (fileId: paper_2025)
 ```
 
 ## Best Practices
@@ -529,14 +532,13 @@ Log format:
 
 - **File Size**: Large PDFs take longer to process
 - **File Count**: Processing many files can take time
-- **Embedding Generation**: OpenAI API calls are rate-limited
+- **Embedding Generation**: runs locally in the MMORE container (CPU-bound on the default image)
 - **Disk I/O**: Reading from network shares is slower than local disk
 
 **Optimization Tips**:
 - Use `--max-files` to process in batches
 - Schedule during off-peak hours
 - Consider copying files locally for faster processing
-- Monitor OpenAI API usage
 
 ## Advanced Usage
 

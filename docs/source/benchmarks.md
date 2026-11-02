@@ -20,7 +20,8 @@ Two steps. Prompts are generated once per problem and style, then evaluated:
 cd benchmarks/problems/beams2d
 python generate_prompts.py --samples 5 --style workflow-random --seed 42
 
-# 2. run the agents against it
+# 2. run the agents against it, from the repo root
+cd ../../..
 python benchmarks/evaluations/evaluate_agent.py \
     --problem beams2d --samples 5 --prompt-style workflow-random --seed 42
 ```

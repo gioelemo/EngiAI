@@ -83,9 +83,12 @@ cp .env.example .env
 Edit `.env` and add your API keys:
 
 ```bash
-# Required
+# One LLM key for the cloud provider in use (OPENAI_API_KEY or GOOGLE_API_KEY);
+# none for ollama: models
 OPENAI_API_KEY=sk-your-key-here
-TAVILY_API_KEY=tvly-your-key-here
+
+# Web search is keyless DuckDuckGo by default; Tavily only with SEARCH_PROVIDER=tavily
+# TAVILY_API_KEY=tvly-your-key-here
 
 # Database (for local development, use SQLite)
 DATABASE_URL=sqlite:///data/conversations.db

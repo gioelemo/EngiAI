@@ -29,8 +29,8 @@ for the pinned version and how to bump it.
 
 **Prusa Connect MCP** (Optional - for 3D printer integration):
 
-The Prusa MCP server is installed as a pip dependency from git
-(`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git`),
+The Prusa MCP server is installed as a pip dependency from git, pinned to a
+commit (`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@<commit>`),
 declared in `services/prusa_mcp_server/requirements-mcp.txt`.
 To run it standalone, use `./services/prusa_mcp_server/run.sh`,
 or start it via `make docker-up` (which builds the
@@ -52,14 +52,13 @@ cp .env.example .env
 ```
 
 Required configuration:
-- **OpenAI API Key**: Get from [OpenAI Platform](https://platform.openai.com/api-keys)
-- **Google API Key**: Get from [Google AI Studio](https://aistudio.google.com/apikey)
-- **Web search**: DuckDuckGo is enabled by default without an API key. Tavily is optional.
+- **One LLM key for the cloud provider in use**: `OPENAI_API_KEY` (from [OpenAI Platform](https://platform.openai.com/api-keys)) or `GOOGLE_API_KEY` (from [Google AI Studio](https://aistudio.google.com/apikey)); none for `ollama:` models
+- **Web search**: DuckDuckGo is enabled by default without an API key. `TAVILY_API_KEY` is needed only with `SEARCH_PROVIDER=tavily`.
 - **MMORE_RAG_URL**: URL to MMORE service (default: `http://localhost:8000`)
 
 Optional (for Prusa 3D printer integration):
 - **PRUSA_MCP_URL**: URL of the Prusa MCP server (default: `http://localhost:8765`)
-- **SKIP_MCP**: Set to `false` to enable (default: `true`)
+- **SKIP_MCP**: `true` disables both the Prusa and the whiteboard canvas integrations. `.env.example` ships `True`, but Docker Compose forces `false` for the chatbot, so both are on under `make docker-up`.
 
 #### 4. Start with Docker Compose
 

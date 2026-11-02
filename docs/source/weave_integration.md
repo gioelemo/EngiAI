@@ -85,8 +85,8 @@ python evaluate_agent.py --problem beams2d
 # Photonic device design
 python evaluate_agent.py --problem photonics2d
 
-# Thermoelastic optimization — registered, but see the note above: the
-# engineering agent's tools do not currently support this problem
+# Thermoelastic optimization — runs, but see the note above: not yet a
+# valid benchmark
 python evaluate_agent.py --problem thermoelastic2d
 ```
 
@@ -141,9 +141,12 @@ The Weave UI shows:
 
 Evaluated for each generated design:
 
-- **Compliance**: Structural flexibility (lower is better)
-- **Volume Fraction**: Material usage (target-dependent)
-- **Binary Score**: How close to binary (0/1) values
+- **IoU** and **Pixel Accuracy**: Overlap with the ground-truth design
+- **MSE**: Mean squared error against the ground-truth design
+- **Constraint Match**: How closely the design meets the target conditions (e.g., volume fraction)
+- **Objective Match**: How close the objectives (e.g., compliance) come to the ground truth's
+- **Connectivity**: Whether the design is a single connected component
+- **Watertightness**: Whether the exported STL mesh is watertight
 
 ### Global Metrics (computed offline)
 
@@ -227,7 +230,7 @@ See the [Evaluation Guide](https://github.com/gioelemo/EngiAI/blob/main/benchmar
 
 1. **Start Small**: Test with `--samples 10` before running full evaluations
 2. **Use Generic Scorer**: For per-design analysis and debugging
-3. **Use EngiBench Scorer**: For comparing overall performance across agents
+3. **Use the offline global metrics** (`compute_global_metrics.py`): For comparing overall performance across agents
 4. **Track Costs**: Monitor token usage in the Weave UI to manage API costs
 5. **Version Control**: Keep track of agent configurations and model versions
 6. **Regular Testing**: Run benchmarks regularly to detect performance regressions
@@ -266,7 +269,7 @@ python evaluate_agent.py --problem beams2d
 # Verify dataset names match HuggingFace
 PROBLEMS = {
     "beams2d": ProblemConfig(
-        dataset="IDEALLab/beams_2d_50_100_v0",  # Must match exactly
+        dataset_name="IDEALLab/beams_2d_50_100_v0",  # Must match exactly
         ...
     )
 }
@@ -274,7 +277,7 @@ PROBLEMS = {
 
 ### Scorer Not Found
 
-**Problem**: `ValueError: Unknown scorer: ...`
+**Problem**: `error: argument --scorers: invalid choice: ...`
 
 **Solution**: Use valid scorer names: `all`, `output_quality`, `task_completion`, or `tool_use`
 

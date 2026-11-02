@@ -95,8 +95,8 @@ Stores conversation metadata:
 - `updated_at` (DateTime): Last update timestamp
 - `message_count` (Integer): Number of messages
 - `pinned` (Boolean): Whether conversation is pinned to top
-- `voice_id` (String): Voice name (e.g., "George" for ElevenLabs, "alloy" for OpenAI)
-- `voice_provider` (String): Voice provider ("elevenlabs" or "openai")
+- `voice_id` (String): Voice name (e.g., "George" for ElevenLabs, "alloy" for OpenAI, "Kore" for Google)
+- `voice_provider` (String): Voice provider ("elevenlabs", "openai" or "google")
 
 ### 2. `messages`
 Stores individual messages:
@@ -107,7 +107,15 @@ Stores individual messages:
 - `images` (JSON): List of image data (base64 encoded)
 - `suggested_prompts` (JSON): Follow-up prompt suggestions
 - `audio` (JSON): Audio attachment data
+- `activity` (JSON): What the run did: summary and steps (`src/ui/activity.py`)
+- `feedback` (Integer): The user's rating of an answer: 1 thumbs up, 0 thumbs down, NULL unrated
+- `model` (String): The model that wrote the answer
+- `charts` (JSON): Convergence charts (`src/ui/charts.py`)
 - `created_at` (DateTime): Creation timestamp
+
+Columns added after a database exists (`activity`, `feedback`, `model`,
+`charts`) are added to an older `messages` table at startup by
+`_ensure_columns` in `src/ui/database.py`; existing rows get NULL.
 
 ### 3. `conversation_states`
 Stores LangGraph agent state:
@@ -126,10 +134,10 @@ Stores user settings as key-value pairs:
 
 ## How It Works
 
-1. **Create Conversation**: User enters a name in the sidebar and clicks "Create New Conversation"
+1. **Create Conversation**: User clicks "+ New Chat" in the sidebar
    - Generates a unique UUID as session_id
-   - Creates entry in `conversations` table
-   - Initializes empty state in `conversation_states`
+   - Nothing is written to the database yet: the `conversations` row and its
+     `conversation_states` entry are created with the first message
 
 2. **Send Message**: User types a message
    - Message saved to `messages` table
@@ -144,9 +152,9 @@ Stores user settings as key-value pairs:
    - Messages displayed in chat interface
 
 4. **Load on Startup**: When app starts
-   - All conversations loaded from database
+   - Conversation metadata (title, timestamp, pin state, voice) loaded from database
    - Most recently updated conversation becomes active
-   - Messages and state restored
+   - A conversation's messages and state are loaded the first time it is opened
 
 ## Two things read `DATABASE_URL`
 

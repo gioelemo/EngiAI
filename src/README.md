@@ -25,7 +25,7 @@ src/
 │
 ├── tools/                      # Custom tools for agents
 │   ├── __init__.py
-│   ├── algorithms.py           # Optimization algorithm helpers
+│   ├── algorithms.py           # Generative algorithm registry (AlgorithmId, SUPPORTED_ALGORITHMS)
 │   ├── arxiv_tools.py          # ArXiv search tools
 │   ├── cli.py                  # CLI tools
 │   ├── connection.py           # SSH/HPC connection management
@@ -34,12 +34,15 @@ src/
 │   ├── engibench.py            # Engineering benchmarks (problem-agnostic)
 │   ├── engiopt.py              # ML model training & optimization
 │   ├── evaluate_cgan_mmd_only.py # MMD-only eval of the cgan_cnn_2d reference model
+│   ├── evaluate_checkpoint.py  # CLI: one W&B checkpoint -> metrics CSV (baselines)
 │   ├── functional_eval.py      # Functional eval of the agent's own sampler
 │   ├── hpc.py                  # HPC cluster operations
 │   ├── human_input.py          # Human-in-the-loop clarification
 │   ├── job_monitor.py          # SLURM job monitoring & notifications
 │   ├── mmd_eval.py             # MMD-only eval for training-code problems
 │   ├── mmore_client.py         # MMORE RAG service HTTP client
+│   ├── print_confirmation.py   # Human-in-the-loop gate for printer actions
+│   ├── problem_conditions.py   # LLM parameters -> each problem's EngiBench config
 │   ├── problems.py             # Problem registry (single source of truth)
 │   ├── rag_tools.py            # RAG retrieval tools
 │   ├── search.py               # Provider-neutral web search
@@ -51,17 +54,24 @@ src/
 ├── ui/                         # Web-based user interfaces (Streamlit)
 │   ├── __init__.py
 │   ├── README.md               # UI documentation
+│   ├── activity.py             # Live activity panel (routing, tool calls)
+│   ├── answer_ratings.py       # Thumbs-up/down totals by model and agent
 │   ├── canvas_bridge.py        # Excalidraw canvas ↔ chat bridge
+│   ├── canvas_sync.py          # Whiteboard scenes between canvas server and UI
+│   ├── charts.py               # Convergence charts for an answer's optimizations
 │   ├── chat.py                 # Chat view rendering
+│   ├── chat_export.py          # Chat export to JSON, Markdown or PDF
 │   ├── chat_management.py      # Conversation CRUD
 │   ├── confirmation_handler.py # Human-in-the-loop confirmation UI
 │   ├── database.py             # SQLite/PostgreSQL persistence helpers
 │   ├── file_processing.py      # File upload handling
 │   ├── home.py                 # Home page
+│   ├── job_badges.py           # Status badges in the chat's job monitor
 │   ├── media_display.py        # Image/STL rendering
 │   ├── message_processing.py   # Message formatting
 │   ├── pdf_export.py           # Export conversation to PDF
 │   ├── settings.py             # Settings UI
+│   ├── stl_view.py             # 3D viewer look (Settings and per-model popover)
 │   ├── streaming.py            # Streaming response handlers
 │   ├── streamlit_app.py        # Main Streamlit entry point
 │   ├── voices.py               # Voice provider registry (ElevenLabs/OpenAI/Google)
@@ -70,10 +80,13 @@ src/
 ├── utils/                      # Utility functions
 │   ├── __init__.py
 │   ├── api_usage.py            # API usage monitoring / cost tracking
+│   ├── input_rules.py          # Validation rules shared by server and Settings UI
 │   ├── prompts.py              # System prompts for all agents
+│   ├── response_recovery.py    # Local-model answer recovery (never replays tools)
+│   ├── response_text.py        # Parser for the user-visible part of a reply
 │   └── weave_integration.py    # Weave tracing utilities for benchmarking
 │
-├── checkpoint.py               # PostgreSQL/SQLite LangGraph checkpointing
+├── checkpoint.py               # LangGraph checkpointer (PostgresSaver, else in-memory)
 └── __init__.py
 ```
 
@@ -106,7 +119,7 @@ The system uses a **supervisor-based multi-agent architecture**:
 Contains LangChain tools that agents can use. Each tool is decorated with `@tool`.
 
 **Current tools:**
-- **`algorithms.py`**: Optimization algorithm helpers used by engineering tools
+- **`algorithms.py`**: Generative algorithm registry (`AlgorithmId`, `SUPPORTED_ALGORITHMS`)
 - **`arxiv_tools.py`**: ArXiv paper search and metadata retrieval
 - **`cli.py`**: CLI command execution
 - **`connection.py`**: SSH connection management for remote HPC systems
@@ -119,7 +132,7 @@ Contains LangChain tools that agents can use. Each tool is decorated with `@tool
 - **`problems.py`**: Problem registry (single source of truth for all supported problem types)
 - **`rag_tools.py`**: Document retrieval and Q&A tools backed by MMORE
 - **`search.py`**: Web search using keyless DuckDuckGo by default, with Tavily as an optional backend
-- **`stl_export.py`**: Watertight STL generation from 2D topology optimization results (xeltofab marching-cubes backend)
+- **`stl_export.py`**: Watertight STL generation from 2D (extruded) and 3D (meshed directly) designs (xeltofab marching-cubes backend)
 - **`web_crawler.py`**: Web crawling for scientific article/content retrieval
 
 #### Training-code generation
@@ -227,9 +240,16 @@ The system uses a **unified problem registry** that makes adding new problems st
 
 Both edits are in `src/tools/problems.py`.
 
-1. **Update the ProblemId type**:
+1. **Update the DesignProblemId type**:
    ```python
-   ProblemId = Literal["beams2d", "photonics2d", "newproblem"]
+   DesignProblemId = Literal[
+       "beams2d",
+       "photonics2d",
+       "thermoelastic2d",
+       "beams3d",
+       "thermoelastic3d",
+       "newproblem",
+   ]
    ```
 
 2. **Add the engibench import path to `_PROBLEM_IMPORTS`**:
@@ -237,6 +257,9 @@ Both edits are in `src/tools/problems.py`.
    _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
        "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
        "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
+       "thermoelastic2d": ("engibench.problems.thermoelastic2d.v0", "ThermoElastic2D"),
+       "beams3d": ("engibench.problems.beams3d.v0", "Beams3D"),
+       "thermoelastic3d": ("engibench.problems.thermoelastic3d.v0", "ThermoElastic3D"),
        "newproblem": ("engibench.problems.yours.v0", "NewProblemClass"),
    }
    ```
@@ -246,12 +269,19 @@ Both edits are in `src/tools/problems.py`.
    ~2 s back onto every agent and Streamlit start; `tests/test_tools/
    test_import_cost.py` fails if it happens.
 
+Add it to `ProblemId` as well only once EngiOpt supports it: that list also
+gates model download, sampling, training and evaluation, which need training
+templates and committed baselines for the problem.
+
 **That's it!** The system automatically:
-- ✅ Enables the problem in all tools (`engibench.py`, `engiopt.py`)
+- ✅ Enables the problem in the design tools (`engibench.py`)
 - ✅ Updates documentation in all agent prompts
 - ✅ Extracts objectives dynamically from `problem.objectives`
 - ✅ Handles visualization and constraints
-- ✅ Works with model training and sampling
+
+A problem that names a shared parameter differently, or has array conditions,
+also needs an edit in `src/tools/problem_conditions.py`; see the
+[contributing guide](../docs/source/contributing.md).
 
 No need to modify `engibench.py`, `engiopt.py`, or `prompts.py` - they adapt automatically!
 
@@ -278,10 +308,10 @@ ruff check src/
 The system uses environment variables for configuration. Copy `.env.example` to `.env` and configure:
 
 ```bash
-# API Keys
+# API keys: one LLM key for the cloud provider in use, none for ollama: models
 OPENAI_API_KEY=sk-...
 GOOGLE_API_KEY=your-google-api-key
-TAVILY_API_KEY=tvly-...
+# TAVILY_API_KEY=tvly-...  # only with SEARCH_PROVIDER=tavily (search defaults to keyless DuckDuckGo)
 WANDB_API_KEY=...
 
 # Model Selection
