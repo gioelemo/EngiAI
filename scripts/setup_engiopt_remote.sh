@@ -54,7 +54,7 @@ ENGIBENCH_COMMIT="${ENGIBENCH_COMMIT:-$(pin_from_pyproject EngiBench || true)}"
 ENGIBENCH_COMMIT="${ENGIBENCH_COMMIT:-dbd753b4ddf15b4f81800e4b359c2c0994b297b9}"
 ENGIOPT_REPO="${ENGIOPT_REPO:-https://github.com/IDEALLab/EngiOpt.git}"
 ENGIOPT_COMMIT="${ENGIOPT_COMMIT:-$(pin_from_pyproject EngiOpt || true)}"
-ENGIOPT_COMMIT="${ENGIOPT_COMMIT:-fb8fb12cfd0945bea0d335f06f8147af700e3ba0}"
+ENGIOPT_COMMIT="${ENGIOPT_COMMIT:-7a98ba52107ccd42d91809f276a1bf7339c85898}"
 
 # --- Target locations (defaults match the Settings UI) -----------------------
 ENGIOPT_DIR="${ENGIOPT_DIR:-$HOME/EngiOpt}"
