@@ -194,6 +194,25 @@ def create_argument_parser(
     return parser
 
 
+def generated_prompt_file(
+    problem_name: str, samples: int, split: str, style: str, seed: int | None
+) -> Path:
+    """The prompt file the generator writes for these arguments.
+
+    ``evaluate_agent.py`` builds the same name from the problem's
+    ``prompt_file_template``, and ``validate_prompts.py`` reads it through this
+    function, so the three agree. An omitted seed is written as ``seed0``.
+    """
+    output_dir = (
+        Path(__file__).parent.parent / "problems" / problem_name / "data" / "generated"
+    )
+    seed_str = f"_seed{seed}" if seed is not None else "_seed0"
+    return (
+        output_dir
+        / f"{problem_name}_prompts_{samples}_samples_{split}_{style}{seed_str}.json"
+    )
+
+
 def run_prompt_generation_workflow(
     problem_name: str,
     prompt_creator_func: Callable[..., dict[str, Any]],
@@ -241,15 +260,9 @@ def run_prompt_generation_workflow(
         prompt_style=args.style,
     )
 
-    # Save locally with split and style in filename
-    output_dir = (
-        Path(__file__).parent.parent / "problems" / problem_name / "data" / "generated"
-    )
-    # Add seed to file name if provided (for beams2d and similar problems)
-    seed_str = f"_seed{args.seed}" if args.seed is not None else "_seed0"
-    output_file = (
-        output_dir
-        / f"{problem_name}_prompts_{args.samples}_samples_{args.split}_{args.style}{seed_str}.json"
+    # Save locally with split, style and seed in the file name
+    output_file = generated_prompt_file(
+        problem_name, args.samples, args.split, args.style, args.seed
     )
     save_prompts_locally(prompts, output_file, target_keys_to_keep)
 

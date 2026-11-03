@@ -95,7 +95,7 @@ python generate_prompts.py --samples 5
 Ensure the generated prompts are well-formed (currently only available for beams2d):
 
 ```bash
-python validate_prompts.py
+python validate_prompts.py --samples 5   # same --samples/--split/--style/--seed as generate_prompts.py
 ```
 
 ### 3. Evaluate Agent
@@ -466,8 +466,8 @@ To add a new problem type:
 6. **Test the workflow:**
    ```bash
    cd problems/your_problem
-   python generate_prompts.py
-   python validate_prompts.py
+   python generate_prompts.py --samples 5
+   python validate_prompts.py --samples 5
    cd ../../evaluations
    python evaluate_agent.py --problem your_problem --samples 5
    ```
