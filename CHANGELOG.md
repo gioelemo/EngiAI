@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v2.13.2 (2026-11-03)
+
+### Bug Fixes
+
+- **prusa**: Publish the mcp server on loopback by default
+  ([`f3fbbd7`](https://github.com/gioelemo/EngiAI/commit/f3fbbd7b51aa531752ccae19a735bf56d64fd318))
+
+- **prusa**: Tell the agent about its slicing and print tools
+  ([`b53d6db`](https://github.com/gioelemo/EngiAI/commit/b53d6dbb08dc693d1e1250802c6cd41181750b63))
+
+
 ## v2.13.1 (2026-11-03)
 
 ### Bug Fixes
