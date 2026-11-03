@@ -95,7 +95,7 @@ dependencies = [
     "trimesh>=4.0.0",
     "xeltofab==0.3.7",
     "wandb==0.31.0",
-    "watchdog==6.0.0",
+    "watchdog==7.0.0",
     "weave==0.54.0",
 ]
 
