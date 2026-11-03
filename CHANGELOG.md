@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v2.13.3 (2026-11-03)
+
+### Bug Fixes
+
+- **docker**: Publish postgres and mmore on loopback by default
+  ([`b069824`](https://github.com/gioelemo/EngiAI/commit/b069824626020b086b382c38bbc4a18ca2eb5f57))
+
+- **docker**: Publish the compose postgres on host port 5433
+  ([`4338eb3`](https://github.com/gioelemo/EngiAI/commit/4338eb3df88c4b07a26f5d1758df600ee90d30e3))
+
+
 ## v2.13.2 (2026-11-03)
 
 ### Bug Fixes
