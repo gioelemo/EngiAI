@@ -39,9 +39,10 @@ including the supported `--style` values.
 
 Validates that generated prompts are well-formed and complete.
 
-**Usage:**
+**Usage:** pass the same `--samples`, `--split`, `--style` and `--seed` as
+`generate_prompts.py`, so it reads the file that run wrote:
 ```bash
-python validate_prompts.py
+python validate_prompts.py --samples 5 --style full
 ```
 
 **Output:** `data/validated/beams2d_validation_report_{samples}_samples_{split}.json`

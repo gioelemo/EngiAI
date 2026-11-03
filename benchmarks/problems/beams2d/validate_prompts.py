@@ -5,7 +5,8 @@ This script checks that generated prompts correctly represent the beam
 conditions and are suitable for benchmarking the engineering agent.
 
 Validation checks:
-- Numerical accuracy: prompt text matches numerical conditions
+- Numerical accuracy: prompt text states the numerical conditions (all styles
+  but "natural", which describes them in words)
 - Consistency: descriptions align with parameter values
 - Completeness: all required fields are present
 - Range validity: parameters are within expected bounds
@@ -13,6 +14,7 @@ Validation checks:
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,8 @@ import weave
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
+from benchmarks.problems.beams2d.generate_prompts import PROMPT_STYLES  # noqa: E402
+from benchmarks.shared.prompt_generation import generated_prompt_file  # noqa: E402
 from src.utils.weave_integration import init_weave  # noqa: E402
 
 # Expected parameter ranges from dataset analysis
@@ -44,6 +48,13 @@ COMPLIANCE_FLEXIBLE_THRESHOLD = 200
 # Display limits
 MAX_FAILED_PROMPTS_TO_SHOW = 5
 
+# Conditions each numeric prompt states verbatim, with their labels in errors
+NUMERIC_CONDITIONS = {
+    "volfrac": "Volume fraction",
+    "forcedist": "Force distance",
+    "rmin": "Minimum radius",
+}
+
 
 class ValidationError(Exception):
     """Custom exception for validation errors."""
@@ -64,21 +75,14 @@ def validate_numerical_accuracy(prompt_data: dict[str, Any]) -> dict[str, Any]:
     conditions = prompt_data["conditions"]
     errors = []
 
-    # Check volume fraction in prompt
-    volfrac = conditions["volfrac"]
-    volfrac_pattern = rf"{volfrac * 100:.1f}%"
-    if volfrac_pattern not in prompt:
-        errors.append(f"Volume fraction {volfrac_pattern} not found in prompt text")
-
-    # Check rmin in prompt
-    rmin = conditions["rmin"]
-    rmin_pattern = rf"{rmin:.1f}"
-    if rmin_pattern not in prompt:
-        errors.append(f"Minimum radius {rmin_pattern} not found in prompt text")
-
-    # Verify force description is present
-    if "Load condition:" not in prompt:
-        errors.append("Force/load condition description missing from prompt")
+    # Every style but "natural" states the three values as generate_prompts.py
+    # formats them (plain f"{value}"); "natural" describes them in words only.
+    if prompt_data.get("prompt_style") != "natural":
+        for name, label in NUMERIC_CONDITIONS.items():
+            value = f"{conditions[name]}"
+            # A whole number, so 0.3 is not found inside 0.35.
+            if not re.search(rf"(?<![\d.]){re.escape(value)}(?!\d)", prompt):
+                errors.append(f"{label} {value} not found in prompt text")
 
     return {
         "check": "numerical_accuracy",
@@ -371,8 +375,12 @@ def save_validation_report(summary: dict[str, Any], output_file: Path) -> None:
     print(f"💾 Saved validation report to: {output_file}")
 
 
-def parse_arguments() -> argparse.Namespace:
-    """Parse command line arguments."""
+def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command line arguments.
+
+    The flags and defaults that pick the file match ``generate_prompts.py``'s, so
+    passing the same ones to both finds the file the generator wrote.
+    """
     parser = argparse.ArgumentParser(
         description="Validate generated beam design prompts"
     )
@@ -389,7 +397,27 @@ def parse_arguments() -> argparse.Namespace:
         default=50,
         help="Number of samples in the prompt file (default: 50)",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--style",
+        type=str,
+        default="full",
+        choices=list(PROMPT_STYLES),
+        help="Prompt style the file was generated with (default: full)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Seed the file was generated with (default: none, i.e. seed0)",
+    )
+    return parser.parse_args(argv)
+
+
+def prompt_file(args: argparse.Namespace) -> Path:
+    """The generated prompt file these arguments name."""
+    return generated_prompt_file(
+        "beams2d", args.samples, args.split, args.style, args.seed
+    )
 
 
 def main() -> None:
@@ -412,19 +440,16 @@ def main() -> None:
         print("⚠️  Weave not available, continuing without tracing...")
     print()
 
-    # Load generated prompts using new naming convention
-    input_file = (
-        Path(__file__).parent
-        / "data"
-        / "generated"
-        / f"beams2d_prompts_{args.samples}_samples_{args.split}.json"
-    )
+    # Load the file generate_prompts.py wrote for the same arguments
+    input_file = prompt_file(args)
     print(f"📂 Loading prompts from: {input_file}")
 
     if not input_file.exists():
         print(f"❌ Error: File not found: {input_file}")
+        seed_flag = f" --seed {args.seed}" if args.seed is not None else ""
         print(
-            f"Please run: python benchmarks/problems/beams2d/generate_prompts.py --split {args.split} --samples {args.samples}"
+            "Please run: python benchmarks/problems/beams2d/generate_prompts.py "
+            f"--split {args.split} --samples {args.samples} --style {args.style}{seed_flag}"
         )
         return
 
