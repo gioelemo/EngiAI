@@ -43,6 +43,12 @@ other third-party package needs its name (bare and `.*`) in the
 `ignore_missing_imports` overrides in `pyproject.toml`, or CI fails with
 `import-not-found`, as `altair` did in #521.
 
+pyright has the opposite trap. The pre-commit job runs it with no dependencies
+installed, so third-party types are Unknown there and pass unchecked. Only the
+pyright step in `linux-test`, which runs with them installed, catches errors
+like an optional `st.text_input` result. Its version is pinned in both places,
+and `tests/test_scripts/test_pyright_pin.py` keeps the two equal.
+
 ## Releases
 
 Releases are automatic. On every push to `main` that passes `linux-test`, the

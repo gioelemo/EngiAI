@@ -21,6 +21,12 @@ jobs:
       run: |
         pipx install uv
         uv pip install --system --prerelease=allow -e .[all]
+    # pre-commit runs pyright too, but that job installs no project
+    # dependencies and reportMissingImports is off, so third-party types are
+    # Unknown there and nothing that uses them is checked. Here they are
+    # installed. Keep the version in step with .pre-commit-config.yaml.
+    - name: Type-check with dependencies installed (pyright)
+      run: npx --yes pyright@1.1.347 --project pyproject.toml --pythonpath "$(which python)"
     - name: Full Python tests
       env:
         OPENAI_API_KEY: test-key-123
