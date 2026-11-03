@@ -441,6 +441,8 @@ See the [Database Setup Guide](database_setup.md) for detailed instructions on:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `POSTGRES_PASSWORD` | `change_me` | Consumed by `docker-compose.yml` only — no Python reads it. It sets the container's superuser password *and* is substituted into the fallback `DATABASE_URL`. Change it before deploying. |
+| `POSTGRES_BIND` / `MMORE_BIND` | `127.0.0.1` | Host address `docker-compose.yml` publishes Postgres (5432) and MMORE (8000, and the eval instance's 8001) on. Neither authenticates beyond Postgres's password, and the chatbot reaches both over the compose network, so loopback is enough unless another machine needs them. |
+| `CHATBOT_BIND` | `0.0.0.0` | Host address the app (8501) is published on. Every interface by default, so other machines can use it; the app has no login, so set `127.0.0.1` where only this machine or an SSH tunnel should reach it. |
 | `OLLAMA_NUM_CTX` | `32768` | Context window passed as `num_ctx` to Ollama-backed models. Applied to any agent or router model whose identifier starts with `ollama:` (the session's pick or `LLM_ROUTER_MODEL`, not only `LLM_MODEL`). Parsed at import time, so a non-integer value fails immediately. |
 | `LLM_MODEL_OPTIONS` | `LLM_MODEL` | Comma-separated allow-list shown in the per-session model selector. The default model is inserted automatically if omitted. |
 | `LLM_MODEL_LABELS` | `{}` | Optional JSON object mapping model identifiers to friendly selector labels. Unknown models fall back to their identifier. |

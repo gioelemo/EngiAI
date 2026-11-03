@@ -59,7 +59,10 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # Loopback by default: it holds every conversation, behind a password
+      # that defaults to change_me. The chatbot uses the engiai network, and
+      # host tools reach it on localhost:5432.
+      - "${POSTGRES_BIND:-127.0.0.1}:5432:5432"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U engiai_user -d engineer_assistant"]
@@ -158,7 +161,11 @@ services:
     <<: *mmore-common
     container_name: mmore-rag-service
     ports:
-      - "8000:8000"  # FastAPI server port
+      # FastAPI server port. Loopback by default: MMORE takes uploads and
+      # queries without authentication. The chatbot uses the engiai network,
+      # and host scripts (make mmore-index, import_local_papers.py) use
+      # localhost:8000. Set MMORE_BIND=0.0.0.0 to serve another machine.
+      - "${MMORE_BIND:-127.0.0.1}:8000:8000"
     volumes:
       - ./services/mmore/retriever_config.yaml:/config/retriever_config.yaml:ro
       # The database is mounted as a FILE, not a directory. Milvus Lite puts a
@@ -184,7 +191,8 @@ services:
     profiles: ["eval"]
     container_name: mmore-rag-eval
     ports:
-      - "8001:8000"
+      # Loopback by default, like mmore-rag-service (MMORE_BIND covers both).
+      - "${MMORE_BIND:-127.0.0.1}:8001:8000"
     volumes:
       - ./services/mmore/retriever_config.yaml:/config/retriever_config.yaml:ro
       - ./data/mmore/index-eval/mmore.db:/app/index.db  # its own database, NOT the main one
@@ -204,7 +212,11 @@ services:
     pull_policy: never
     container_name: engiai-chatbot
     ports:
-      - "8501:8501"
+      # Every interface by default, so lab members and the Windows/WSL
+      # deployment can reach the app. It has no login: anyone who reaches it
+      # can use the stored SSH and printer access. Set CHATBOT_BIND=127.0.0.1
+      # where only this machine (or an SSH tunnel) should.
+      - "${CHATBOT_BIND:-0.0.0.0}:8501:8501"
     extra_hosts:
       - "host.docker.internal:host-gateway"  # For Linux support
     env_file:
