@@ -77,7 +77,9 @@ ELEVENLABS_VOICE_IDS = _parse_voices_from_env()
 ELEVENLABS_DEFAULT_VOICE = os.getenv("ELEVENLABS_DEFAULT_VOICE", "George")
 
 # ElevenLabs model configurations
-ELEVENLABS_STT_MODEL = os.getenv("ELEVENLABS_STT_MODEL", "eleven_multilingual_v2")
+# The STT default must be a speech-to-text model: it used to be the TTS id
+# below, which speech_to_text.convert does not accept.
+ELEVENLABS_STT_MODEL = os.getenv("ELEVENLABS_STT_MODEL", "scribe_v2")
 ELEVENLABS_TTS_MODEL = os.getenv("ELEVENLABS_TTS_MODEL", "eleven_multilingual_v2")
 
 # ===== OpenAI Configuration =====

@@ -254,13 +254,13 @@ def _render_export_button(
             data,
             filename,
             mime=mime,
-            use_container_width=True,
+            width="stretch",
             type="secondary",
         )
     else:
         st.button(
             label,
-            use_container_width=True,
+            width="stretch",
             type="secondary",
             disabled=True,
         )
@@ -390,7 +390,7 @@ def _render_chat_quick_settings() -> None:
     # Row 2: Clear button
     col1, col2, col3 = st.columns(3)
     with col2:
-        if st.button("🗑️ Clear", use_container_width=True, type="secondary"):
+        if st.button("🗑️ Clear", width="stretch", type="secondary"):
             st.session_state.messages = []
             st.session_state.agent_state = {"messages": []}
             st.success("✅ Conversation cleared!")
@@ -788,7 +788,7 @@ def _render_paper_import_settings() -> None:
             help="Maximum number of files to import in one batch",
         )
 
-    if st.button("📥 Import Papers", type="primary", use_container_width=True):
+    if st.button("📥 Import Papers", type="primary", width="stretch"):
         with st.spinner("Importing papers..."):
             try:
                 # Create importer
@@ -1041,9 +1041,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
         col_save, col_test = st.columns(2)
 
         with col_save:
-            if st.button(
-                "💾 Save Credentials", type="primary", use_container_width=True
-            ):
+            if st.button("💾 Save Credentials", type="primary", width="stretch"):
                 if ssh_host and ssh_user and ssh_password:
                     success, message = set_ssh_credentials(
                         host=ssh_host,
@@ -1065,7 +1063,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                     st.error("Please fill in all fields (host, username, and password)")
 
         with col_test:
-            if st.button("🔌 Test Connection", use_container_width=True):
+            if st.button("🔌 Test Connection", width="stretch"):
                 if ssh_host and ssh_user and ssh_password:
                     with st.spinner("Testing connection..."):
                         try:
@@ -1132,7 +1130,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
             f"Using host alias: **{config.hpc_host_alias}** (from `HPC_HOST_ALIAS` in `.env`)"
         )
 
-        if st.button("🔌 Test SSH Config Connection", use_container_width=True):
+        if st.button("🔌 Test SSH Config Connection", width="stretch"):
             with st.spinner("Testing connection..."):
                 try:
                     # Clear any password credentials to use SSH config

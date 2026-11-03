@@ -283,7 +283,7 @@ def render_download_save_controls(file_path: Path, button_key_prefix: str) -> No
             file_name=file_path.name,
             mime=mime,
             key=f"{unique_key_base}_download",
-            use_container_width=True,
+            width="stretch",
         )
 
     # Save to server button
@@ -291,7 +291,7 @@ def render_download_save_controls(file_path: Path, button_key_prefix: str) -> No
         if st.button(
             "💾 Save to server",
             key=f"{unique_key_base}_save",
-            use_container_width=True,
+            width="stretch",
         ):
             save_dir = Path(st.session_state.media_save_dir)
             if save_file_to_server(file_path, save_dir):
