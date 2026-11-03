@@ -56,8 +56,9 @@ UI, 3D Viewer, Voice Interaction, Media Saving (with File Management nested
 inside it) — followed by HPC Connection, SLURM Cluster Configuration, the API
 Usage Monitor and Answer Ratings, then two collapsible sections: Paper Import
 (Advanced) and About.
-LLM model and temperature are **not** here; they come from `LLM_MODEL` and
-`LLM_TEMPERATURE`.
+LLM model and temperature are **not** here: the model is picked per session in
+the sidebar (`render_model_selector`, defaulting to `LLM_MODEL` among
+`LLM_MODEL_OPTIONS`), and temperature comes from `LLM_TEMPERATURE`.
 
 ## Supporting modules
 

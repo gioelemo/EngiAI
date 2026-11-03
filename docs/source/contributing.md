@@ -86,6 +86,20 @@ Commit message format:
 - `refactor:` code refactoring
 - `style:` formatting
 - `chore:` maintenance
+- `perf:`, `build:`, `ci:`, `revert:` performance, build system, CI, reverts
+
+Two rules CI enforces:
+
+- **Every commit in the PR is linted**, not just the PR title: the
+  `conventional-commits` job runs `conventional-commit-lint` over the whole
+  branch. The subject must start lowercase and must not end with a full stop
+  (`feat: add ArXiv search` passes, `feat: Add ArXiv search.` fails twice), and
+  the type must be one of those above.
+- **Commit types decide the version number.** Every push to `main` runs
+  python-semantic-release: a `feat` commit makes a minor release, `fix`/`perf` a
+  patch, `!` or `BREAKING CHANGE` a major one, anything else no release. One
+  `feat!` anywhere in a branch makes its merge a major release. Never edit the
+  version strings by hand.
 
 ### 6. Push and Create Pull Request
 
