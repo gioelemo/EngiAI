@@ -213,6 +213,13 @@ changing it:
   Disable with `SKIP_CANVAS=true`; `SKIP_MCP=true` disables it as well.
 - **PostgreSQL**: Conversation persistence (fallback: SQLite)
 
+Compose publishes every service on loopback by default (`POSTGRES_BIND`,
+`MMORE_BIND`, `PRUSA_MCP_BIND`; the canvas is fixed at `127.0.0.1`). The
+chatbot reaches them over the `engiai` network, and only Postgres
+authenticates, with a password that defaults to `change_me`. The app itself
+(`CHATBOT_BIND`) defaults to every interface, and it has no login.
+`tests/test_scripts/test_port_binding.py` pins these defaults.
+
 ### Local Models (Ollama)
 
 An `ollama:` prefix selects a locally served model, and no API key is needed so
