@@ -51,7 +51,7 @@ def _render_job_monitoring_prompt() -> None:
                     "✅ Yes, Monitor",
                     key=f"monitor_yes_{job_id}",
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     # Imported here, not at module scope: streamlit_app imports
                     # this module back, and a top-level import makes that cycle
@@ -71,7 +71,7 @@ def _render_job_monitoring_prompt() -> None:
                     "❌ No Thanks",
                     key=f"monitor_no_{job_id}",
                     type="secondary",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     st.session_state.pending_job_monitor.remove(job_id)
                     st.info("You can still add it manually from the job monitor widget")
@@ -173,7 +173,7 @@ def _render_canvas_column() -> None:
     if st.button(
         "📤 Send to Chat",
         key="canvas_send_button",
-        use_container_width=True,
+        width="stretch",
         type="primary",
         shortcut="Ctrl+Enter",
     ):
