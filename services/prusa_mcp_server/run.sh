@@ -31,7 +31,13 @@ fi
 # so the banner below advertised 8765 while the server actually bound 8000, and
 # 8000 is the port MMORE occupies. The `set -a` block above already exports
 # anything that came from .env; this covers the defaults applied here.
-export PRUSA_MCP_HOST="${PRUSA_MCP_HOST:-0.0.0.0}"
+#
+# Loopback, not 0.0.0.0: this script runs the server on the host itself, and the
+# server has no authentication (the print confirmation lives in the chatbot), so
+# every interface would let any machine on the network drive the printer. The
+# Docker image keeps server.py's 0.0.0.0, which is inside the container, and
+# compose publishes it on loopback (PRUSA_MCP_BIND).
+export PRUSA_MCP_HOST="${PRUSA_MCP_HOST:-127.0.0.1}"
 export PRUSA_MCP_PORT="${PRUSA_MCP_PORT:-8765}"
 
 echo "=========================================="

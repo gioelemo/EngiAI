@@ -113,6 +113,11 @@ docker run -d \
   prusa-mcp-server
 ```
 
+`-p 8765:8765` publishes the port on every interface, which this setup needs, so
+anything that can reach Server A can drive the printer: the server has no
+authentication, and the print confirmation runs in the chatbot. Firewall the
+port to Server B, and add Server A's hostname to `PRUSA_MCP_ALLOWED_HOSTS`.
+
 **On Server B (Chatbot):**
 ```bash
 # Set the MCP server URL to point to Server A.
@@ -194,7 +199,7 @@ env:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `PRUSA_MCP_HOST` | Host to bind the server to | `0.0.0.0` |
+| `PRUSA_MCP_HOST` | Host to bind the server to | `127.0.0.1` via `run.sh`; `0.0.0.0` inside the Docker image, published on `PRUSA_MCP_BIND` (default `127.0.0.1`) by compose |
 | `PRUSA_MCP_PORT` | Port to run the server on. `run.sh` and the Docker image both default to `8765`; starting the server any other way falls back to `8000` | `8765` via `run.sh` / Docker, `8000` otherwise |
 | `PRUSA_TOKEN_FILE` | OAuth2 token file (run `make prusa-login` on the host to populate) | `~/.config/prusa-mcp/tokens.json` |
 
