@@ -94,7 +94,7 @@ WANDB_ENTITY=your-team
 # Prusa 3D Printer Integration (optional)
 SKIP_MCP=true                           # true disables Prusa and the whiteboard canvas
 PRUSA_MCP_URL=http://localhost:8765     # URL of a running Prusa MCP server
-PRUSA_MCP_HOST=0.0.0.0                  # Host for the standalone MCP server
+PRUSA_MCP_HOST=127.0.0.1                # Host for the standalone MCP server (run.sh)
 PRUSA_MCP_PORT=8765                     # Port for the standalone MCP server
 
 # Database (optional, uses SQLite by default)
@@ -416,17 +416,19 @@ For experiment tracking:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `PRUSA_MCP_URL` | `http://localhost:8765` | Where the agent reaches the MCP server. Docker sets `http://prusa-mcp-server:8765`. Do not append `/sse` — the client adds it. |
-| `PRUSA_MCP_HOST` / `PRUSA_MCP_PORT` | `0.0.0.0` / `8765` | Bind address and port for the standalone server. `8765` is what `run.sh`, the Dockerfile and compose all use, so both can be left unset. `server.py`'s bare fallback is `8000` — the port MMORE occupies — and applies whenever the server is started without `run.sh` or Docker. Note `run.sh` sources `services/.env`, not the repo-root `.env`. |
+| `PRUSA_MCP_HOST` / `PRUSA_MCP_PORT` | `127.0.0.1` / `8765` | Bind address and port for the standalone server. `run.sh` binds loopback, since the server has no authentication; the Docker image binds `0.0.0.0` inside the container, and compose publishes it per `PRUSA_MCP_BIND`. `8765` is what `run.sh`, the Dockerfile and compose all use, so the port can be left unset. `server.py`'s bare fallback is `8000` — the port MMORE occupies — and applies whenever the server is started without `run.sh` or Docker. Note `run.sh` sources `services/.env`, not the repo-root `.env`. |
+| `PRUSA_MCP_BIND` | `127.0.0.1` | Host address `docker-compose.yml` publishes the server's port on. Loopback keeps other machines away from the printer-control tools; set `0.0.0.0` only to serve a chatbot on another machine. |
 | `PRUSA_MCP_ALLOWED_HOSTS` | see below | Host-header allowlist for the SSE transport. The un-namespaced `MCP_ALLOWED_HOSTS` is still honoured but deprecated — it is read by every MCP server in the stack, so a single value would be applied to both this server and the canvas server, and each would reject the other's hostname with HTTP 421. |
 | `PRUSA_TOKEN_FILE` | `~/.config/prusa-mcp/tokens.json` | OAuth2 token file, written by `make prusa-login`. Docker sets `/app/data/prusa_tokens.json` and mounts `./data`, so the host login is reused by the container. |
 
 ```{warning}
 `PRUSA_MCP_ALLOWED_HOSTS` **replaces** the default list rather than extending it. The
 default is `localhost`, `127.0.0.1` and `prusa-mcp-server`, each in bare and
-`:PORT` form. Since the server binds `0.0.0.0`, this allowlist is what stops
-other machines reaching the printer-control tools — widen it only to a host you
-control, and list hosts explicitly rather than using a wildcard. See
-[Transport security](prusa-transport-security).
+`:PORT` form. It is DNS-rebinding protection, not access control: what keeps
+other machines away from the printer-control tools is that the port is published
+on loopback only (`PRUSA_MCP_BIND`, default `127.0.0.1`). Widen the allowlist
+only to a host you control, and list hosts explicitly rather than using a
+wildcard. See [Transport security](prusa-transport-security).
 ```
 
 ## Database Setup

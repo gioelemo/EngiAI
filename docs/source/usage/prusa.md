@@ -102,11 +102,17 @@ used any more — delete them from your local `.env` if they are still there.
 (prusa-transport-security)=
 ### Transport security (`PRUSA_MCP_ALLOWED_HOSTS`)
 
-The standalone server binds `0.0.0.0` (override with `PRUSA_MCP_HOST`), so the
-SSE transport's Host-header allowlist is what keeps other machines from
-reaching it. By default that allowlist is `localhost`, `127.0.0.1` and
-`prusa-mcp-server`, each in bare and `:PORT` form — which covers local use and
-the Docker service name, and nothing else.
+The server has no authentication: it acts with the stored OAuth token for
+whoever reaches it, and EngiAI's print confirmation lives in the chatbot, so a
+client talking to the port directly skips it. What keeps other machines out is
+where the port listens. `docker-compose.yml` publishes it on `127.0.0.1` only
+(`PRUSA_MCP_BIND`), and `run.sh` binds `127.0.0.1` (`PRUSA_MCP_HOST`). Set
+either to `0.0.0.0` only to serve a chatbot on another machine.
+
+The SSE transport also checks a Host-header allowlist. That is DNS-rebinding
+protection, not access control, because any client can send an allowed Host.
+By default it is `localhost`, `127.0.0.1` and `prusa-mcp-server`, each in bare
+and `:PORT` form, which covers local use and the Docker service name.
 
 `PRUSA_MCP_ALLOWED_HOSTS` **replaces** that list rather than extending it:
 
@@ -121,9 +127,9 @@ so a single value would be applied to both this server and the canvas server
 and each would answer the other's hostname with HTTP 421.
 
 ```{warning}
-Widen this only to a host you control, and list hosts explicitly. Setting it to
-a wildcard removes the only barrier between the printer-control tools and any
-machine that can reach the port.
+Widen this only to a host you control, and list hosts explicitly, never a
+wildcard. If you also publish the port beyond loopback, every machine that can
+reach it can drive the printer without the confirmation step.
 ```
 
 ### Disabling Prusa Integration
@@ -383,8 +389,9 @@ docker compose exec prusa-mcp-server ls -l /app/outputs
 4. **Revoking Access**: To revoke the MCP server's access, sign in to
    `account.prusa3d.com`, remove the authorized application, and delete
    `./data/prusa_tokens.json`.
-5. **MCP Server**: Published on every host interface (port 8765); only the
-   Host-header allowlist restricts it — see
+5. **MCP Server**: Published on `127.0.0.1:8765` only. It has no authentication
+   and the print confirmation lives in the chatbot, so keep it off other
+   interfaces unless a chatbot on another machine needs it — see
    [Transport security](prusa-transport-security).
 6. **Network**: Use HTTPS for production deployments.
 

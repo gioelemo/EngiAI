@@ -200,7 +200,12 @@ changing it:
   terminal state (`queued`/`processing`/`done`/`failed`). See
   `services/mmore/README.md` for the pin and the bump procedure, and
   `services/mmore/frozen-v1/` for the pre-migration stack the papers used.
-- **Prusa MCP**: 3D printer control server (optional, set `SKIP_MCP=true` to disable)
+- **Prusa MCP**: 3D printer control server (optional, set `SKIP_MCP=true` to disable).
+  It has no authentication, and the print confirmation
+  (`src/tools/print_confirmation.py`) runs in the chatbot, so a client reaching
+  port 8765 directly can print unconfirmed. Hence compose publishes it on
+  `PRUSA_MCP_BIND` (default `127.0.0.1`) and `run.sh` binds loopback. Its
+  Host-header allowlist is DNS-rebinding protection, not access control.
 - **Canvas MCP** (`services/excalidraw_mcp_server/`): holds a whiteboard scene per
   conversation, keyed by `canvas_id` (= the LangGraph `thread_id`). Port 8766,
   published on loopback only since it takes unauthenticated writes. `scene.py` and

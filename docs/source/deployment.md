@@ -151,7 +151,7 @@ NAME                   STATUS                PORTS
 engiai-chatbot         Up (healthy)          0.0.0.0:8501->8501/tcp
 engiai-postgres        Up (healthy)          0.0.0.0:5432->5432/tcp
 mmore-rag-service      Up (healthy)          0.0.0.0:8000->8000/tcp
-prusa-mcp-server       Up (healthy)          0.0.0.0:8765->8765/tcp
+prusa-mcp-server       Up (healthy)          127.0.0.1:8765->8765/tcp
 excalidraw-mcp-server  Up (healthy)          127.0.0.1:8766->8766/tcp
 ```
 

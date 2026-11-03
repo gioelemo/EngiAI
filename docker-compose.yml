@@ -80,7 +80,14 @@ services:
     pull_policy: never
     container_name: prusa-mcp-server
     ports:
-      - "8765:8765"  # Map host 8765 to container 8765
+      # Loopback by default. The server has no authentication: it acts with the
+      # stored Prusa OAuth token for whoever reaches it, and EngiAI's print
+      # confirmation lives in the chatbot, so a client talking to this port
+      # directly skips it. The Host-header allowlist only stops DNS rebinding;
+      # any client can send an allowed Host. The chatbot reaches the server over
+      # the engiai network and is unaffected. Set PRUSA_MCP_BIND=0.0.0.0 only to
+      # serve a chatbot running on another machine.
+      - "${PRUSA_MCP_BIND:-127.0.0.1}:8765:8765"
     env_file:
       - .env  # Load all environment variables from .env file
     environment:
@@ -118,8 +125,8 @@ services:
     pull_policy: never
     container_name: excalidraw-mcp-server
     ports:
-      # Bound to loopback rather than every interface: unlike the printer
-      # server this one accepts writes to arbitrary canvas ids with no auth,
+      # Bound to loopback rather than every interface, like the printer
+      # server: this one accepts writes to arbitrary canvas ids with no auth,
       # and nothing outside this machine needs to reach it. Compose-internal
       # traffic uses the engiai network and is unaffected.
       - "127.0.0.1:8766:8766"

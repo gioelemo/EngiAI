@@ -63,3 +63,19 @@ def test_default_port_matches_the_rest_of_the_stack(run_sh):
     )
     assert match, "run.sh should default PRUSA_MCP_PORT with a :- fallback"
     assert match.group(1) == "8765"
+
+
+@pytest.mark.unit
+def test_default_host_is_loopback(run_sh):
+    """run.sh runs on the host; every interface would expose the printer to the LAN.
+
+    The server has no authentication and the print confirmation runs in the
+    chatbot, so a client reaching the port directly prints unconfirmed.
+    """
+    match = re.search(
+        r"^\s*export\s+PRUSA_MCP_HOST=\"?\$\{PRUSA_MCP_HOST:-([^}]+)\}",
+        run_sh,
+        re.MULTILINE,
+    )
+    assert match, "run.sh should default PRUSA_MCP_HOST with a :- fallback"
+    assert match.group(1) == "127.0.0.1"
