@@ -5,11 +5,11 @@ The Prusa Agent enables control of Prusa 3D printers through Prusa Connect, allo
 ## Overview
 
 The Prusa Agent communicates with Prusa Connect via an MCP (Model Context Protocol) server, providing tools for:
-- Listing available printers
-- Uploading STL/3MF files
-- Starting print jobs
-- Monitoring printer status
-- Managing print files
+- Listing available printers and their status, jobs, files and storage
+- Slicing an STL into G-code locally with PrusaSlicer (installed in the server's image)
+- Uploading G-code to a printer through Prusa Connect, and optionally starting the print
+- Pausing, resuming and stopping prints, and other printer commands
+- Deleting files from printer storage
 
 ## Prerequisites
 
@@ -154,17 +154,27 @@ The agent will return a list of your connected printers with their status.
 
 ### Printing a Design
 
-After optimizing a design and exporting to STL:
+Printing needs a PrusaSlicer config bundle that selects the printer, filament and
+print settings: in PrusaSlicer, **File → Export → Export Config**, saved under
+`outputs/` (for example `outputs/mk4.ini`) so the Prusa MCP container can read it.
 
 ```
-Print the design on my MK4
+Slice outputs/beam.stl with outputs/mk4.ini and print it on my MK4
 ```
 
 The agent will:
-1. Upload the STL file to Prusa Connect
-2. Select the specified printer
-3. Start the print job
-4. Provide a confirmation with job details
+1. Find the printer's UUID with `get_printers`
+2. Call `slice_and_print`, which slices the STL locally, uploads the G-code through
+   Prusa Connect and starts the print
+3. Stop and wait for you: the call is held, and a card in the chat shows the exact
+   tool and arguments with **✅ Confirm and run** and **✖️ Cancel**. A card that
+   would start a print says so in red. Nothing reaches the printer before you confirm.
+4. After you confirm, repeat the same call, which now goes through, and report the result
+
+An approval covers that one call only, and a request or an approval left unused
+expires after five minutes. Slicing alone (`slice_stl`, without an `output_path`)
+needs no confirmation; uploading (`upload_gcode`), printer commands and file
+deletion always do.
 
 ### Checking Printer Status
 
@@ -180,24 +190,25 @@ Returns information about:
 
 ### Uploading Files
 
-Upload a file without starting a print:
+Upload sliced G-code to a printer without starting it (`upload_gcode`, which
+also waits for your confirmation):
 
 ```
-Upload design.stl to Prusa Connect
+Upload outputs/beam.bgcode to my MK4 without printing
 ```
 
 ### Managing Files
 
-List files stored in Prusa Connect:
+List the files in a printer's storage:
 
 ```
-Show my Prusa Connect files
+Show the files on my MK4
 ```
 
-Delete a file:
+Delete a file (`delete_printer_file`, after your confirmation):
 
 ```
-Delete old-design.stl from Prusa Connect
+Delete old-design.bgcode from my MK4
 ```
 
 ## Workflow Example
@@ -211,12 +222,12 @@ Assistant: [Runs optimization using EngiBench]
 User: Export that to STL with 10mm height
 Assistant: [Generates STL file in outputs/ directory]
 
-User: Print it on my Prusa MK4
-Assistant: [Uploads to Prusa Connect and starts print job]
-  ✓ File uploaded: beam_optimized.stl
-  ✓ Printer selected: Original Prusa MK4
-  ✓ Print job started
-  ⏱ Estimated time: 2h 15min
+User: Slice it with outputs/mk4.ini and print it on my Prusa MK4
+Assistant: [Asks for confirmation: a card shows slice_and_print and its arguments]
+
+User: [Clicks ✅ Confirm and run]
+Assistant: [Slices the STL, uploads the G-code through Prusa Connect, starts the
+  print and reports the uploaded file]
 ```
 
 ## Advanced Usage
@@ -231,19 +242,13 @@ Print design.stl on "Workshop MK3S+"
 
 ### Print Settings
 
-The agent uses default print settings from Prusa Connect. To customize:
+Print settings come from the config bundle passed to the slicer, not from Prusa
+Connect. To change them, edit the profile in PrusaSlicer and export the bundle again.
+To review the G-code before printing, slice and upload without starting:
 
-1. Upload the file first:
-   ```
-   Upload beam.stl to Prusa Connect
-   ```
-
-2. Configure settings in Prusa Connect web interface
-
-3. Start the print:
-   ```
-   Start printing beam.stl on MK4
-   ```
+```
+Slice outputs/beam.stl with outputs/mk4.ini and upload it to my MK4 without printing
+```
 
 ### Monitoring Prints
 
@@ -338,21 +343,28 @@ curl http://localhost:8765/sse
 ### File Upload Failed
 
 **Common causes**:
-- File size too large (limit: 100MB)
-- Invalid STL/3MF format
-- Network connectivity issues
+- `STL not found` / `Config bundle not found`: the path is not visible inside the
+  Prusa MCP container, which sees only `./outputs` (as `/app/outputs`) and `./data`
+- `Slicing failed: ...`: PrusaSlicer rejected the model or the profile; the message
+  carries its output
+- `Could not determine team_id`: set `PRUSA_TEAM_ID` in `.env` (it is the id in the
+  Connect upload URL, `/app/users/teams/<TEAM_ID>/uploads`)
+- `Not authenticated`: an administrator runs `make prusa-login` on the host
 
-**Check file**:
+**Check the files are where the container looks**:
 ```bash
-# Verify STL file
-ls -lh outputs/*.stl
+ls -lh outputs/*.stl outputs/*.ini
+docker compose exec prusa-mcp-server ls -l /app/outputs
 ```
 
 ### Print Job Won't Start
 
 **Checklist**:
+- ✅ You confirmed the card in the chat (an unconfirmed call sends nothing)
 - ✅ Printer is idle (not printing, paused, or in error state)
 - ✅ File was uploaded successfully
+- ✅ No printer dialog is blocking it: one (such as an unfinished self-test) is
+  reported, not dismissed, so clear it on the printer
 - ✅ Printer has filament loaded
 - ✅ Print bed is clear
 
@@ -380,14 +392,14 @@ ls -lh outputs/*.stl
 
 - Only supports Prusa printers with Prusa Connect
 - Requires internet connection for cloud Prusa Connect
-- Print settings must be configured in Prusa Connect web interface
-- Cannot modify prints in progress (pause/resume via Prusa Connect UI)
+- Print settings come from an exported PrusaSlicer config bundle
+- Every action that moves hardware or deletes files waits for your confirmation in the chat
 
 ## Best Practices
 
 1. **Test prints**: Start with small test prints to verify setup
 2. **File naming**: Use descriptive names for uploaded files
-3. **Clean up**: Regularly delete old files from Prusa Connect
+3. **Clean up**: Regularly delete old files from printer storage
 4. **Monitor first print**: Watch the first layer of new designs
 5. **Backup designs**: Keep local copies of all STL files
 

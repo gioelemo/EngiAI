@@ -27,6 +27,22 @@ Interactive chat with the AI assistant:
 - Get help with research papers
 - Submit HPC jobs
 
+While an answer is being written, an **activity panel** shows each step live: the
+agent the request was routed to and why, and each tool call with how long it took.
+When the answer is done the panel collapses to a one-line summary above it, and it
+can be reopened from the chat history.
+
+Under each answer:
+
+- **Suggested next steps**: buttons that send a follow-up prompt with one click
+- **👍 / 👎**: rate the answer. Ratings are saved with the model that wrote it; the
+  totals are on the Settings page. Clicking the chosen thumb again clears it.
+
+**Model picker**: the sidebar's *Model* section names the model in use and, when
+`LLM_MODEL_OPTIONS` lists more than one, lets you switch for this browser session.
+`LLM_MODEL_LABELS` gives the entries friendly names. The picker is locked while an
+action is waiting for your confirmation.
+
 ### 2. File Upload
 
 Upload files for processing:
@@ -39,18 +55,26 @@ Upload files for processing:
 View results in real-time:
 
 - Design visualizations (2D/3D)
-- Optimization progress plots
-- Convergence curves
-- STL model previews
+- **Convergence charts**: every optimization in an answer gets a chart of its objective
+  over the iterations (one per objective for multi-objective problems), kept with the
+  answer when the chat is reopened
+- **STL model previews**: an interactive 3D viewer. The **View** button beside each
+  model sets color, material, opacity and auto-rotate; the setting applies to every
+  model and is the same one as on the Settings page
+- **SLURM job monitor**: submitted jobs appear in a panel under the chat with a status
+  badge (Pending, Running, Completing, …), refreshed automatically. *Finished* means
+  the job has left the queue; check its output to see whether it succeeded.
 
 ### 4. Chat Management
 
 Organize your conversations:
 
-- Create new chats
-- Save chat history
-- Load previous conversations
-- Export chat transcripts
+- **+ New Chat** in the sidebar starts a conversation; chats are saved automatically
+- Chats are grouped by date (Today, Yesterday, Previous 7 days, …), with pinned chats
+  on top, and **Search chats** filters them by title
+- Each chat's menu (the button beside its title) can **Pin/Unpin**, **Rename**,
+  **Export** (JSON, Markdown or PDF) or **Delete** it. The open chat cannot be
+  deleted while it is the only one.
 
 ### 5. Interactive Whiteboard (Excalidraw)
 
@@ -104,6 +128,7 @@ Speak to the assistant and hear responses:
 Configure the assistant:
 
 - **API Usage Monitor**: Shows the web-search provider (DuckDuckGo needs no key; Tavily usage when selected)
+- **Answer Ratings**: the 👍/👎 totals by model and by agent
 - **3D Viewer**: STL viewer display options
 - **Voice Interaction**:
   - Select voice provider (ElevenLabs, OpenAI or Google Gemini)
@@ -168,7 +193,7 @@ Settings exposes two collapsible sections at the bottom of the page:
 - **Paper Import (Advanced)** — configure the bulk paper import source directory and state file
 - **About** — build and environment information
 
-LLM model and temperature are configured through environment variables (`LLM_MODEL`, `LLM_TEMPERATURE`), not the Settings page. See the [configuration guide](../configuration.md).
+The model and temperature are not on the Settings page. `LLM_MODEL` sets the default model, which the sidebar's model picker can switch per session among `LLM_MODEL_OPTIONS`; temperature comes from `LLM_TEMPERATURE`. See the [configuration guide](../configuration.md).
 
 ## Persistence
 
