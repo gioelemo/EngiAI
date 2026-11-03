@@ -36,7 +36,7 @@ def _ports(service: str) -> list[str]:
     [
         ("prusa-mcp-server", "${PRUSA_MCP_BIND:-127.0.0.1}:8765:8765"),
         ("excalidraw-mcp-server", "127.0.0.1:8766:8766"),
-        ("postgres", "${POSTGRES_BIND:-127.0.0.1}:5432:5432"),
+        ("postgres", "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_HOST_PORT:-5433}:5432"),
         ("mmore-rag-service", "${MMORE_BIND:-127.0.0.1}:8000:8000"),
         ("mmore-rag-eval", "${MMORE_BIND:-127.0.0.1}:8001:8000"),
     ],

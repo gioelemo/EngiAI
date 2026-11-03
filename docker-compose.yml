@@ -60,9 +60,12 @@ services:
       - postgres_data:/var/lib/postgresql/data
     ports:
       # Loopback by default: it holds every conversation, behind a password
-      # that defaults to change_me. The chatbot uses the engiai network, and
-      # host tools reach it on localhost:5432.
-      - "${POSTGRES_BIND:-127.0.0.1}:5432:5432"
+      # that defaults to change_me. The chatbot uses the engiai network.
+      # Host port 5433, not 5432: a Postgres installed on the host usually
+      # listens on 127.0.0.1:5432, and a loopback bind on the same port
+      # fails, so this container would never start. (The 0.0.0.0 bind it
+      # replaced could share the port on macOS.) From the host: localhost:5433.
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_HOST_PORT:-5433}:5432"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U engiai_user -d engineer_assistant"]
