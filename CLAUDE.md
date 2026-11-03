@@ -220,6 +220,14 @@ authenticates, with a password that defaults to `change_me`. The app itself
 (`CHATBOT_BIND`) defaults to every interface, and it has no login.
 `tests/test_scripts/test_port_binding.py` pins these defaults.
 
+**A loopback bind can collide where `0.0.0.0` did not.** On macOS a wildcard
+bind shares its port with a host process listening on `127.0.0.1`, so a native
+Postgres on 5432 went unnoticed until #534 narrowed the bind. The database
+container then stayed in `Created`, and the app fell back to SQLite with an
+empty history. Hence the compose Postgres is on host port 5433
+(`POSTGRES_HOST_PORT`). Before narrowing another bind, check
+`lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+
 ### Local Models (Ollama)
 
 An `ollama:` prefix selects a locally served model, and no API key is needed so
