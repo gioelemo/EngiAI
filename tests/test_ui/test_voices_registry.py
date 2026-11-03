@@ -341,3 +341,13 @@ def test_voice_setting_defaults_seeds_a_model_key_per_provider():
     defaults = voice_setting_defaults()
     for spec in ALL_SPECS:
         assert defaults[spec.model_setting_key] == spec.default_tts_model
+
+
+@pytest.mark.unit
+def test_elevenlabs_stt_default_is_a_speech_to_text_model(monkeypatch):
+    """Unset, STT must not fall back to the TTS id, which STT does not accept."""
+    monkeypatch.delenv("ELEVENLABS_STT_MODEL", raising=False)
+    reloaded = importlib.reload(voices)
+
+    assert reloaded.ELEVENLABS_STT_MODEL == "scribe_v2"
+    assert reloaded.ELEVENLABS_STT_MODEL != reloaded.ELEVENLABS_TTS_MODEL
