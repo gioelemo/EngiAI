@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v2.13.1 (2026-11-03)
+
+### Bug Fixes
+
+- **benchmarks**: Let validate_prompts read and accept generated prompts
+  ([`a34db1d`](https://github.com/gioelemo/EngiAI/commit/a34db1df899fe1bfca9936cd72053347cc9b5389))
+
+- **voice**: Default elevenlabs stt to a speech-to-text model
+  ([`204f1d5`](https://github.com/gioelemo/EngiAI/commit/204f1d529a304deb96d341c31eba8d8a390fdd55))
+
+
 ## v2.13.0 (2026-11-01)
 
 ### Features
