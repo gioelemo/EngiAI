@@ -734,7 +734,13 @@ class TestConstructModel:
         # engiopt-source-of-truth kwargs; verifying the call site works
         # end-to-end against the real diffusers class proves the
         # constructor signature matches.
-        from diffusers import UNet2DConditionModel
+        #
+        # The public import, as the templates write it. diffusers loads its
+        # exports lazily, so pyright (with diffusers installed) cannot see the
+        # re-export; the ignore below and in this file's other tests is that.
+        from diffusers import (
+            UNet2DConditionModel,  # pyright: ignore[reportPrivateImportUsage]
+        )
 
         model = construct_model(
             UNet2DConditionModel,
@@ -1021,7 +1027,9 @@ def test_handlers_construct_delegate_to_construct_model() -> None:
     # Diffusion handler delegates to construct_model("diffusion") -- the
     # same path :class:`TestConstructModel.test_diffusion_family_uses_unet_kwargs`
     # exercises end-to-end against the real diffusers UNet.
-    from diffusers import UNet2DConditionModel
+    from diffusers import (
+        UNet2DConditionModel,  # pyright: ignore[reportPrivateImportUsage]
+    )
 
     diffusion_model = DiffusionHandler().construct(
         UNet2DConditionModel, latent_dim=8, problem=_BEAMS2D
@@ -1048,7 +1056,9 @@ class TestDiffusionHandler:
     """
 
     def test_construct_returns_diffusers_unet(self) -> None:
-        from diffusers import UNet2DConditionModel
+        from diffusers import (
+            UNet2DConditionModel,  # pyright: ignore[reportPrivateImportUsage]
+        )
 
         model = DiffusionHandler().construct(
             UNet2DConditionModel, latent_dim=32, problem=_BEAMS2D
@@ -1060,7 +1070,9 @@ class TestDiffusionHandler:
         assert model.config.encoder_hid_dim == _BEAMS2D.n_conds  # type: ignore[union-attr]
 
     def test_forward_returns_noise_prediction_matching_input_shape(self) -> None:
-        from diffusers import UNet2DConditionModel
+        from diffusers import (
+            UNet2DConditionModel,  # pyright: ignore[reportPrivateImportUsage]
+        )
 
         handler = DiffusionHandler()
         model = handler.construct(UNet2DConditionModel, latent_dim=32, problem=_BEAMS2D)
@@ -1069,7 +1081,9 @@ class TestDiffusionHandler:
         assert out.shape == (2, 1, *_BEAMS2D.design_shape)
 
     def test_family_check_passes_on_unet_with_cross_attention(self) -> None:
-        from diffusers import UNet2DConditionModel
+        from diffusers import (
+            UNet2DConditionModel,  # pyright: ignore[reportPrivateImportUsage]
+        )
 
         handler = DiffusionHandler()
         model = handler.construct(UNet2DConditionModel, latent_dim=32, problem=_BEAMS2D)
@@ -1715,7 +1729,9 @@ class TestDiffusion1dHandler:
         cleanly, so dispatcher misroutes surface immediately at the
         handler level.
         """
-        from diffusers import UNet2DConditionModel
+        from diffusers import (
+            UNet2DConditionModel,  # pyright: ignore[reportPrivateImportUsage]
+        )
 
         # Build the diffusers UNet via construct_model so it's a real
         # one, not a stub. (The 10 canonical kwargs run on it cleanly.)

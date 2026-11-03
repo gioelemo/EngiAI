@@ -1724,7 +1724,7 @@ def _rename_chat_dialog(chat_id: str) -> None:
     with st.form(f"rename_form_{chat_id}", border=False):
         name = st.text_input("Name", value=current, max_chars=80)
         if st.form_submit_button("Save", type="primary"):
-            if name.strip():
+            if name and name.strip():
                 rename_chat(chat_id, name)
                 st.rerun()
             st.warning("A chat needs a name.")
