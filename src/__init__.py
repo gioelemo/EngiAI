@@ -1,3 +1,3 @@
 """EngiAI Python package."""
 
-__version__ = "2.13.5"
+__version__ = "2.13.6"

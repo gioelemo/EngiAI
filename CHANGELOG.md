@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.6 (2026-11-04)
+
+### Bug Fixes
+
+- **tools**: Sample photonics2d through ml_gan_inference again
+  ([`ffc7ddb`](https://github.com/gioelemo/EngiAI/commit/ffc7ddba75ddeca3dc01aecc36b73cad40ea7b25))
+
+
 ## v2.13.5 (2026-11-04)
 
 ### Bug Fixes
