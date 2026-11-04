@@ -433,3 +433,216 @@ def test_complete_job_workflow(mock_fabric_connection, temp_slurm_file, tmp_path
     # Download outputs (will find no files, but should not error)
     hpc.get_job_output(job_id, local_dir=str(tmp_path))
     assert tmp_path.exists()
+
+
+# ============================================================================
+# AUTHENTICATION MODES
+# ============================================================================
+
+
+@pytest.mark.unit
+def test_password_mode_connects_without_keys_or_agent():
+    """Explicit credentials must not silently fall back to ~/.ssh keys."""
+    with patch("src.tools.connection.Connection") as conn_cls:
+        conn = HPCConnection(host="euler.ethz.ch", user="lab", password="pw", port=2222)
+
+    conn_cls.assert_called_once_with(
+        host="euler.ethz.ch",
+        user="lab",
+        port=2222,
+        connect_kwargs={"password": "pw", "look_for_keys": False, "allow_agent": False},
+    )
+    assert conn.auth_mode == "password"
+    assert conn.host_alias == "euler.ethz.ch"
+
+
+@pytest.mark.unit
+def test_a_failed_password_login_never_echoes_the_credentials():
+    with (
+        patch(
+            "src.tools.connection.Connection",
+            side_effect=OSError("auth failed for lab:s3cret-pw"),
+        ),
+        pytest.raises(RuntimeError) as excinfo,
+    ):
+        HPCConnection(host="euler.ethz.ch", user="lab", password="s3cret-pw")
+
+    message = str(excinfo.value)
+    assert "s3cret-pw" not in message
+    assert message.startswith("SSH connection failed. Please verify:")
+
+
+@pytest.mark.unit
+def test_no_alias_and_no_credentials_is_a_configuration_error():
+    with pytest.raises(RuntimeError, match="No HPC host configured"):
+        HPCConnection(host_alias="")
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_partial_credentials_fall_back_to_ssh_config():
+    """A host without a password is not password mode."""
+    conn = HPCConnection(host_alias="euler", host="euler.ethz.ch", user="lab")
+    assert conn.auth_mode == "SSH config"
+
+
+# ============================================================================
+# THIN COMMAND WRAPPERS
+# ============================================================================
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+@pytest.mark.parametrize(
+    ("call", "command"),
+    [
+        (lambda c: c.get_remote_directory(), "pwd"),
+        (lambda c: c.ensure_remote_dir("~/slurm_jobs"), "mkdir -p ~/slurm_jobs"),
+        (lambda c: c.test_slurm_script("~/j.slurm"), "sbatch --test-only ~/j.slurm"),
+        (lambda c: c.remove_remote_file("~/j.slurm"), "rm -f ~/j.slurm"),
+        (lambda c: c.list_active_jobs(), "squeue -u $USER"),
+        (lambda c: c.cancel_jobs(["11", "12"]), "scancel 11 12"),
+    ],
+)
+def test_wrappers_run_the_expected_command(call, command):
+    conn = HPCConnection(host_alias="euler")
+    with patch.object(conn, "run_command", return_value="ok") as run:
+        call(conn)
+    run.assert_called_once_with(command)
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_cancelling_no_jobs_runs_nothing():
+    conn = HPCConnection(host_alias="euler")
+    with patch.object(conn, "run_command") as run:
+        conn.cancel_jobs([])
+    run.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_diagnostics_return_the_accounting_line_and_the_log_tails():
+    conn = HPCConnection(host_alias="euler")
+    with patch.object(
+        conn,
+        "run_command",
+        side_effect=["FAILED|1:0", "Traceback ...\n----- STDOUT -----\n"],
+    ) as run:
+        sacct, logs = conn.get_job_diagnostics("77", remote_dir="~/jobs")
+
+    assert sacct == "FAILED|1:0"
+    assert logs.startswith("Traceback")
+    sacct_cmd, logs_cmd = (c.args[0] for c in run.call_args_list)
+    assert sacct_cmd.startswith("sacct -j 77 ")
+    assert (
+        "~/jobs/engiopt_*_77.err" in logs_cmd and "~/jobs/engiopt_*_77.out" in logs_cmd
+    )
+
+
+# ============================================================================
+# FAILURE PATHS
+# ============================================================================
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_submit_reports_a_remote_directory_it_cannot_create(temp_slurm_file):
+    conn = HPCConnection(host_alias="euler")
+    with (
+        patch.object(conn, "ensure_remote_dir", side_effect=RuntimeError("quota")),
+        pytest.raises(
+            RuntimeError, match="Failed to create remote directory ~/slurm_jobs"
+        ),
+    ):
+        conn.submit_job(str(temp_slurm_file))
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_submit_rejects_sbatch_output_without_a_job_id(temp_slurm_file):
+    conn = HPCConnection(host_alias="euler")
+    with (
+        patch.object(conn, "ensure_remote_dir"),
+        patch.object(conn, "put_file"),
+        patch.object(
+            conn, "run_command", return_value="sbatch: error: invalid partition"
+        ),
+        pytest.raises(RuntimeError, match="Could not parse job ID"),
+    ):
+        conn.submit_job(str(temp_slurm_file))
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_submit_reports_progress_to_the_callback(temp_slurm_file):
+    steps: list[str] = []
+    conn = HPCConnection(
+        host_alias="euler", progress_callback=lambda s, _m: steps.append(s)
+    )
+    with (
+        patch.object(conn, "ensure_remote_dir"),
+        patch.object(conn, "put_file"),
+        patch.object(conn, "run_command", return_value="Submitted batch job 4242"),
+    ):
+        assert conn.submit_job(str(temp_slurm_file)) == "4242"
+
+    assert steps[-1] == "complete"
+
+
+@pytest.mark.unit
+def test_close_swallows_a_socket_error(mock_fabric_connection):
+    mock_fabric_connection.close.side_effect = OSError("already closed")
+    HPCConnection(host_alias="euler").close()  # must not raise
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_status_query_failure_is_returned_as_text():
+    conn = HPCConnection(host_alias="euler")
+    with patch.object(conn, "run_command", side_effect=RuntimeError("timeout")):
+        assert conn.get_job_status("9") == "Error getting job status: timeout"
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_final_state_is_empty_when_sacct_fails():
+    conn = HPCConnection(host_alias="euler")
+    with patch.object(conn, "run_command", side_effect=RuntimeError("sacct down")):
+        assert conn.get_job_final_state("9") == ("", "")
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_output_download_skips_missing_files_and_keeps_going(tmp_path, caplog):
+    """A missing .out is normal; any other error is logged, and .err still downloads."""
+    conn = HPCConnection(host_alias="euler")
+    with (
+        patch.object(
+            conn,
+            "run_command",
+            side_effect=[
+                RuntimeError("permission denied"),
+                "~/slurm_jobs/engiopt_x_9.err",
+            ],
+        ),
+        patch.object(conn, "get_file") as get_file,
+    ):
+        conn.get_job_output("9", local_dir=str(tmp_path / "out"))
+
+    get_file.assert_called_once_with(
+        "~/slurm_jobs/engiopt_x_9.err", str(tmp_path / "out" / "engiopt_x_9.err")
+    )
+    assert "Warning downloading .out files: permission denied" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_fabric_connection")
+def test_output_download_is_quiet_about_no_such_file(tmp_path, caplog):
+    conn = HPCConnection(host_alias="euler")
+    with patch.object(
+        conn, "run_command", side_effect=RuntimeError("ls: No such file or directory")
+    ):
+        conn.get_job_output("9", local_dir=str(tmp_path))
+
+    assert "Warning downloading" not in caplog.text

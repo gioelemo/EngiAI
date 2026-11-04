@@ -730,3 +730,399 @@ def test_functional_eval_flat_conditioning_candidate_routes_and_scores(
 
     res = _run(tmp_path, candidate_path=str(path))
     assert res["success"], res
+
+
+# ---------------------------------------------------------------------------
+# The heavy seams themselves, each with only its outer dependency faked
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("mps", "cuda", "expected"),
+    [(True, True, "mps"), (False, True, "cuda"), (False, False, "cpu")],
+)
+def test_select_device_prefers_mps_then_cuda(monkeypatch, mps, cuda, expected):
+    monkeypatch.setattr(th.backends.mps, "is_available", lambda: mps)
+    monkeypatch.setattr(th.cuda, "is_available", lambda: cuda)
+    assert fe._select_device().type == expected
+
+
+@pytest.mark.unit
+def test_build_problem_seeds_the_problem_and_both_global_rngs():
+    """Same seed, same draws: the oracle's world is reproducible."""
+    first = fe._build_problem("beams2d", 7)
+    draws = (float(np.random.rand()), float(th.rand(1)))  # noqa: NPY002
+    fe._build_problem("beams2d", 7)
+    assert (float(np.random.rand()), float(th.rand(1))) == draws  # noqa: NPY002
+    assert type(first).__name__ == "Beams2D"
+
+
+@pytest.mark.unit
+def test_sample_conditions_hands_back_conditions_and_held_out_designs(monkeypatch):
+    import engiopt.dataset_sample_conditions as dsc
+
+    seen = {}
+
+    def _fake(**kwargs):
+        seen.update(kwargs)
+        return "tensor", "conds", "designs", "unused"
+
+    monkeypatch.setattr(dsc, "sample_conditions", _fake)
+    out = fe._sample_conditions("problem", 8, "cpu", 3)
+
+    assert out == ("tensor", "conds", "designs")
+    assert seen == {"problem": "problem", "n_samples": 8, "device": "cpu", "seed": 3}
+
+
+def _fake_wandb(monkeypatch, tmp_path, run):
+    import wandb
+
+    art_dir = tmp_path / "artifact"
+    art_dir.mkdir()
+    th.save({"generator": {"w": th.ones(1)}}, art_dir / "generator.pth")
+
+    class FakeArtifact:
+        created_at = "2026-11-04T00:00:00Z"
+
+        def logged_by(self):
+            return run
+
+        def download(self):
+            return str(art_dir)
+
+    class FakeApi:
+        def artifact(self, _path, type=None):
+            return FakeArtifact()
+
+    monkeypatch.setattr(wandb, "Api", FakeApi)
+
+
+def _download(seed=1):
+    return fe._download_checkpoint(
+        problem_id="beams2d",
+        contract=ALGORITHM_MANIFEST["cgan_cnn_2d"],
+        seed=seed,
+        wandb_entity=None,
+        wandb_project="engiopt",
+        device=th.device("cpu"),
+    )
+
+
+@pytest.mark.unit
+def test_download_checkpoint_needs_the_logging_run(tmp_path, monkeypatch):
+    _fake_wandb(monkeypatch, tmp_path, run=None)
+    with pytest.raises(
+        fe.FunctionalEvalError, match="Failed to retrieve the wandb run"
+    ):
+        _download()
+
+
+@pytest.mark.unit
+def test_download_checkpoint_skips_the_seed_check_when_it_cannot_parse_it(
+    tmp_path, monkeypatch
+):
+    """A non-numeric seed in the run config cannot be verified, so it is not fatal."""
+    run = types.SimpleNamespace(config={"latent_dim": "32", "seed": "auto"}, name="r")
+    _fake_wandb(monkeypatch, tmp_path, run)
+
+    ckpt, latent_dim = _download()
+
+    assert latent_dim == 32
+    assert th.equal(ckpt["generator"]["w"], th.ones(1))
+
+
+@pytest.mark.unit
+def test_compute_metrics_asks_for_cheap_metrics_in_mmd_only_mode(monkeypatch):
+    from src.tools import mmd_eval
+
+    seen = {}
+    monkeypatch.setattr(fe, "_evaluation_context", lambda *a: ("ctx", a))
+    monkeypatch.setattr(mmd_eval, "mmd_only_enabled", lambda: True)
+    monkeypatch.setattr(
+        fe,
+        "_score_context",
+        lambda ctx, cheap_only: seen.update(ctx=ctx, cheap=cheap_only) or {},
+    )
+
+    fe._compute_metrics("p", "gen", "ref", "conds", 10.0)
+
+    assert seen == {"ctx": ("ctx", ("p", "gen", "ref", "conds", 10.0)), "cheap": True}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("spec", "volume", "tol"),
+    [
+        (
+            types.SimpleNamespace(volume_condition="volfrac", copy_tol=0.05),
+            "volfrac",
+            0.05,
+        ),
+        (None, None, 0.01),
+    ],
+)
+def test_evaluation_context_takes_feasibility_from_the_frozen_spec(
+    monkeypatch, spec, volume, tol
+):
+    """Both tracks read the same spec, so they judge feasibility the same way."""
+    import engiopt.evaluation.context as ctx_mod
+
+    monkeypatch.setattr(fe, "_load_spec", lambda _pid: spec)
+    monkeypatch.setattr(ctx_mod, "EvaluationContext", lambda **kw: kw)
+    problem = types.SimpleNamespace(problem_id="beams2d")
+
+    ctx = fe._evaluation_context(problem, "gen", "ref", "conds", 10.0)
+
+    assert ctx["problem_id"] == "beams2d"
+    assert (ctx["volume_condition"], ctx["volfrac_tol"]) == (volume, tol)
+    assert (ctx["gen_designs"], ctx["ref_designs"], ctx["sigma"]) == (
+        "gen",
+        "ref",
+        10.0,
+    )
+
+
+@pytest.mark.unit
+def test_load_spec_without_a_problem_id_is_none():
+    assert fe._load_spec("") is None
+
+
+@pytest.mark.unit
+def test_load_spec_reads_the_v1_spec_and_tolerates_a_missing_one(monkeypatch):
+    from engiopt.evaluation.spec import EvalSpec
+
+    monkeypatch.setattr(EvalSpec, "load", staticmethod(lambda name: f"spec:{name}"))
+    assert fe._load_spec("beams2d") == "spec:beams2d/v1"
+
+    def _missing(name):
+        raise FileNotFoundError(name)
+
+    monkeypatch.setattr(EvalSpec, "load", staticmethod(_missing))
+    assert fe._load_spec("unknown2d") is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cheap_only", [True, False])
+def test_score_context_keeps_the_six_key_schema(monkeypatch, cheap_only):
+    """Cheap mode leaves the simulator-backed gaps NaN rather than absent."""
+    import math
+
+    from engiopt.evaluation.metrics import builtin
+
+    called = []
+    for name, value in {
+        "mmd": 0.4,
+        "dpp": 0.1,
+        "viol": 0.0,
+        "iog": 1.0,
+        "cog": 2.0,
+        "fog": 3.0,
+    }.items():
+        monkeypatch.setattr(
+            builtin, name, lambda _ctx, n=name, v=value: called.append(n) or v
+        )
+
+    scores = fe._score_context("ctx", cheap_only=cheap_only)
+
+    assert list(scores) == ["iog", "cog", "fog", "mmd", "dpp", "viol"]
+    assert (scores["mmd"], scores["dpp"], scores["viol"]) == (0.4, 0.1, 0.0)
+    if cheap_only:
+        assert all(math.isnan(scores[k]) for k in ("iog", "cog", "fog"))
+        assert not {"iog", "cog", "fog"} & set(called)
+    else:
+        assert (scores["iog"], scores["cog"], scores["fog"]) == (1.0, 2.0, 3.0)
+
+
+# ---------------------------------------------------------------------------
+# Loading the agent's model, and its sampler's failure modes
+# ---------------------------------------------------------------------------
+
+
+def _load_into_own_class(tmp_path, wrap):
+    path = _write(tmp_path, _GENERATOR + _SAMPLE_OK)
+    mod = fe._import_candidate(path)
+    state = _matching_ckpt(path)["generator"]
+    return fe._build_and_load(
+        mod,
+        contract=ALGORITHM_MANIFEST["cgan_cnn_2d"],
+        problem_contract=PROBLEM_MANIFEST["beams2d"],
+        latent_dim=_LATENT_DIM,
+        ckpt=wrap(state),
+        device=th.device("cpu"),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "wrap",
+    [lambda sd: {"state_dict": sd}, lambda sd: sd],
+    ids=["state_dict-key", "bare"],
+)
+def test_build_and_load_accepts_other_checkpoint_layouts(tmp_path, wrap):
+    model = _load_into_own_class(tmp_path, wrap)
+    assert not model.training  # put in eval mode
+
+
+@pytest.mark.unit
+def test_build_and_load_reports_a_constructor_that_raises(tmp_path, monkeypatch):
+    def _broken(*_a, **_k):
+        raise TypeError("unexpected keyword 'n_conds'")
+
+    monkeypatch.setattr(fe, "build_model_from_contract", _broken)
+    with pytest.raises(
+        fe.FunctionalEvalError, match="Could not construct the candidate's `Generator`"
+    ):
+        _load_into_own_class(tmp_path, lambda sd: {"generator": sd})
+
+
+def _sample_with(sampler, n=_N, shape=(2, 3)):
+    return fe.sample_designs(
+        types.SimpleNamespace(sample=sampler),
+        th.nn.Linear(1, 1),
+        th.zeros((n, 1)),
+        n_samples=n,
+        latent_dim=_LATENT_DIM,
+        design_shape=shape,
+        device=th.device("cpu"),
+    )
+
+
+@pytest.mark.unit
+def test_a_sampler_that_raises_is_reported():
+    # The harness binds sample()'s arguments by name, so the fake declares them all.
+    def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):  # noqa: ARG001
+        raise RuntimeError("CUDA out of memory")
+
+    with pytest.raises(
+        fe.FunctionalEvalError, match="`sample\\(\\)` raised: CUDA out of memory"
+    ):
+        _sample_with(sample)
+
+
+@pytest.mark.unit
+def test_a_sampler_that_returns_no_array_is_reported():
+    # The harness binds sample()'s arguments by name, so the fake declares them all.
+    def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):  # noqa: ARG001
+        return {"designs": "here"}
+
+    with pytest.raises(fe.FunctionalEvalError, match="did not return an array-like"):
+        _sample_with(sample)
+
+
+@pytest.mark.unit
+def test_a_sampler_that_returns_nan_is_reported():
+    # The harness binds sample()'s arguments by name, so the fake declares them all.
+    def sample(model, conditions_tensor, n_samples, latent_dim, design_shape, device):  # noqa: ARG001
+        out = np.zeros((n_samples, *design_shape))
+        out[0, 0, 0] = np.nan
+        return out
+
+    with pytest.raises(fe.FunctionalEvalError, match="non-finite"):
+        _sample_with(sample)
+
+
+@pytest.mark.unit
+def test_a_sampler_asking_for_an_unknown_argument_is_reported():
+    def sample(model, temperature):  # noqa: ARG001 -- temperature is not a harness argument
+        return np.zeros((_N, 2, 3))
+
+    with pytest.raises(fe.FunctionalEvalError):
+        _sample_with(sample)
+
+
+@pytest.mark.unit
+def test_output_std_of_a_single_design_is_undefined():
+    assert np.isnan(fe._batch_output_std(np.zeros((1, 2, 3))))
+
+
+@pytest.mark.unit
+def test_conditioning_probe_is_inconclusive_when_the_sampler_fails(monkeypatch):
+    def _sample(*_a, **_k):
+        raise fe.FunctionalEvalError("bad shape")
+
+    monkeypatch.setattr(fe, "sample_designs", _sample)
+    response = fe._conditioning_response(
+        None,
+        None,
+        th.zeros((_N, 1)),
+        n_samples=_N,
+        latent_dim=_LATENT_DIM,
+        design_shape=(2, 3),
+        device=th.device("cpu"),
+    )
+    assert np.isnan(response)
+
+
+# ---------------------------------------------------------------------------
+# run_functional_eval: each early refusal, and an unexpected failure
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_an_unknown_problem_is_refused(tmp_path):
+    path = _write(tmp_path, _GENERATOR + _SAMPLE_OK)
+    res = _run(tmp_path, candidate_path=str(path), problem_id="nonexistent2d")
+    assert res == {
+        "success": False,
+        "error": "no problem contract for 'nonexistent2d'.",
+    }
+
+
+@pytest.mark.unit
+def test_a_malformed_contract_declaration_is_refused(tmp_path, monkeypatch):
+    from benchmarks.shared.agent_contract import AgentContractError
+
+    def _raise(*_a):
+        raise AgentContractError("family must be a string")
+
+    monkeypatch.setattr(fe, "_resolve_algorithm_contract", _raise)
+    path = _write(tmp_path, _GENERATOR + _SAMPLE_OK)
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res["error"] == "malformed CONTRACT declaration: family must be a string"
+
+
+@pytest.mark.unit
+def test_an_algorithm_without_a_contract_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(fe, "_resolve_algorithm_contract", lambda *_a: None)
+    path = _write(tmp_path, _GENERATOR + _SAMPLE_OK)
+    res = _run(tmp_path, candidate_path=str(path), algorithm="mystery_gan")
+    assert res["error"] == "no algorithm contract for 'mystery_gan'."
+
+
+@pytest.mark.unit
+def test_conditions_that_cannot_be_routed_fail_the_eval(tmp_path, monkeypatch):
+    from benchmarks.shared.functional_adapter import AgentInterfaceError
+
+    path = _write(tmp_path, _GENERATOR + _SAMPLE_OK)
+    _patch_seams(monkeypatch, _matching_ckpt(path))
+
+    def _route(*_a):
+        raise AgentInterfaceError("cannot route to seq_3d")
+
+    monkeypatch.setattr(fe, "route_conditions", _route)
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res == {"success": False, "error": "cannot route to seq_3d"}
+
+
+@pytest.mark.unit
+def test_an_unexpected_failure_is_reported_never_a_silent_zero(tmp_path, monkeypatch):
+    path = _write(tmp_path, _GENERATOR + _SAMPLE_OK)
+    _patch_seams(monkeypatch, _matching_ckpt(path))
+
+    def _boom(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(fe, "_compute_metrics", _boom)
+    res = _run(tmp_path, candidate_path=str(path))
+    assert res == {"success": False, "error": "functional eval failed: disk full"}
+
+
+@pytest.mark.unit
+def test_a_candidate_path_that_does_not_exist_is_refused(tmp_path):
+    missing = tmp_path / "never_written.py"
+    res = _run(tmp_path, candidate_path=str(missing))
+    assert res == {
+        "success": False,
+        "error": f"candidate_path does not exist: {missing}",
+    }
