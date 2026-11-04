@@ -1429,6 +1429,10 @@ def get_orcreate_hpc_connection(host_alias: str | None = None):
     return st.session_state.hpc_connections[host_alias]
 
 
+# How HPCConnection.get_job_status words a failed check.
+_JOB_STATUS_ERROR_PREFIX = "Error getting job status:"
+
+
 def get_job_status_display(
     job_id: str, host_alias: str | None = None
 ) -> dict[str, Any]:
@@ -1443,6 +1447,18 @@ def get_job_status_display(
         # Use persistent connection instead of creating a new one each time
         hpc = get_orcreate_hpc_connection(host_alias)
         status_output = hpc.get_job_status(job_id)
+
+        # The SSH connection returns a failed check as text rather than raising.
+        # squeue's "Invalid job id" means SLURM has forgotten the job, so it is
+        # finished. Any other error means the status is unknown: parsed as squeue
+        # output it read as COMPLETED (one line) or as a state of "job" (two).
+        if status_output.startswith(_JOB_STATUS_ERROR_PREFIX):
+            if "invalid job id" in status_output.lower():
+                status_output = f"Job {job_id} not found or completed"
+            else:
+                raise RuntimeError(  # noqa: TRY301 -- reported by the handler below
+                    status_output.removeprefix(_JOB_STATUS_ERROR_PREFIX).strip()
+                )
 
         # Parse status output to extract key info
         is_completed = False

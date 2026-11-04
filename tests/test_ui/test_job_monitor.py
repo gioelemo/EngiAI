@@ -144,3 +144,201 @@ def test_a_failed_status_check_says_why() -> None:
 
     assert (badge["label"], badge["color"]) == ("Status unavailable", "red")
     assert badge["help"] == "SSH connection failed"
+
+
+# ---------------------------------------------------------------------------
+# What a status check reports
+# ---------------------------------------------------------------------------
+
+_SQUEUE_RUNNING = (
+    "JOBID PARTITION     NAME     USER ST       TIME  NODES NODELIST(REASON)\n"
+    "4242   gpu.4h       train    lab   R       1:02      1 eu-g1-001"
+)
+
+
+def _ssh_connection(**run):
+    """A real HPCConnection whose remote commands are faked."""
+    from unittest.mock import MagicMock
+
+    from src.tools.connection import HPCConnection
+
+    with patch("src.tools.connection.Connection"):
+        conn = HPCConnection(host_alias="euler")
+    conn.run_command = MagicMock(**run)
+    return conn
+
+
+def _status(conn) -> dict[str, Any]:
+    st = make_st(hpc_connections={"euler": conn})
+    with patch.object(streamlit_app, "st", st):
+        return streamlit_app.get_job_status_display("4242", host_alias="euler")
+
+
+@pytest.mark.unit
+def test_a_queued_job_reports_its_squeue_state() -> None:
+    status = _status(_ssh_connection(return_value=_SQUEUE_RUNNING))
+    assert (status["state"], status["is_completed"], status["success"]) == (
+        "R",
+        False,
+        True,
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "squeue_output",
+    ["", "JOBID PARTITION NAME USER ST TIME NODES NODELIST(REASON)"],
+    ids=["empty", "header-only"],
+)
+def test_a_job_no_longer_in_the_queue_is_finished(squeue_output: str) -> None:
+    status = _status(_ssh_connection(return_value=squeue_output))
+    assert (status["state"], status["is_completed"]) == ("COMPLETED", True)
+
+
+@pytest.mark.unit
+def test_a_purged_job_id_is_finished() -> None:
+    """Once SLURM forgets a job, squeue -j fails with 'Invalid job id': it is gone."""
+    error = RuntimeError(
+        "SSH command failed: squeue -j 4242\n"
+        "Error: slurm_load_jobs error: Invalid job id specified"
+    )
+    status = _status(_ssh_connection(side_effect=error))
+    assert (status["state"], status["is_completed"], status["success"]) == (
+        "COMPLETED",
+        True,
+        True,
+    )
+
+
+@pytest.mark.unit
+def test_a_failed_ssh_check_is_not_reported_as_finished() -> None:
+    """Regression: HPCConnection returns the SSH error as text, a single line,
+    which used to read as 'no longer in the queue' -> COMPLETED. The badge then
+    said Finished and the monitor stopped refreshing while the job still ran."""
+    error = RuntimeError("ssh: connect to host euler port 22: Operation timed out")
+    status = _status(_ssh_connection(side_effect=error))
+
+    assert status["success"] is False
+    assert status["is_completed"] is False
+    assert "Operation timed out" in status["error"]
+    assert job_state_badge(status)["label"] == "Status unavailable"
+
+
+@pytest.mark.unit
+def test_an_unreachable_cluster_is_an_error_not_a_crash() -> None:
+    st = make_st()
+    with (
+        patch.object(streamlit_app, "st", st),
+        patch(
+            "src.tools.hpc.create_hpc_connection", side_effect=RuntimeError("no alias")
+        ),
+    ):
+        status = streamlit_app.get_job_status_display("1", host_alias="euler")
+
+    assert status == {
+        "job_id": "1",
+        "state": "ERROR",
+        "is_completed": False,
+        "error": "no alias",
+        "success": False,
+    }
+
+
+@pytest.mark.unit
+def test_one_ssh_connection_is_kept_per_host() -> None:
+    """Each refresh reuses the connection instead of opening a new one."""
+    from config import config
+
+    st = make_st()
+    with (
+        patch.object(streamlit_app, "st", st),
+        patch.object(config, "hpc_host_alias", "euler"),
+        patch(
+            "src.tools.hpc.create_hpc_connection",
+            side_effect=lambda alias: f"conn:{alias}",
+        ) as create,
+    ):
+        first = streamlit_app.get_orcreate_hpc_connection()
+        again = streamlit_app.get_orcreate_hpc_connection("euler")
+        other = streamlit_app.get_orcreate_hpc_connection("leonhard")
+
+    assert first is again == "conn:euler"
+    assert other == "conn:leonhard"
+    assert [c.args[0] for c in create.call_args_list] == ["euler", "leonhard"]
+
+
+# ---------------------------------------------------------------------------
+# The monitor's rows
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_adding_a_job_starts_it_unfinished() -> None:
+    st = make_st()
+    with patch.object(streamlit_app, "st", st):
+        streamlit_app.add_job_to_monitor("77")
+
+    entry = st.session_state.monitored_jobs["77"]
+    assert (entry["job_id"], entry["state"], entry["is_completed"]) == (
+        "77",
+        "SUBMITTED",
+        False,
+    )
+
+
+def _row_st(jobs: dict[str, Any], *, remove: bool = False):
+    from unittest.mock import MagicMock
+
+    st = make_st(monitored_jobs=jobs)
+    cols = (MagicMock(), MagicMock(), MagicMock())
+    st.columns.return_value = cols
+    st.button.return_value = remove
+    return st
+
+
+@pytest.mark.unit
+def test_a_row_records_the_latest_status() -> None:
+    st = _row_st({"77": {"state": "PD", "is_completed": False, "last_check": 0}})
+    with patch.object(streamlit_app, "st", st):
+        streamlit_app._display_compact_job_row(
+            "77",
+            {"success": True, "state": "R", "is_completed": False, "raw_output": "…"},
+        )
+
+    entry = st.session_state.monitored_jobs["77"]
+    assert entry["state"] == "R" and entry["last_check"] > 0
+    assert st.badge.call_args.kwargs["label"] == "Running"
+
+
+@pytest.mark.unit
+def test_a_failed_check_keeps_the_last_known_state() -> None:
+    """An unavailable status must not overwrite what the job last reported."""
+    st = _row_st({"77": {"state": "R", "is_completed": False, "last_check": 0}})
+    with patch.object(streamlit_app, "st", st):
+        streamlit_app._display_compact_job_row(
+            "77",
+            {"success": False, "state": "ERROR", "is_completed": False, "error": "x"},
+        )
+
+    assert st.session_state.monitored_jobs["77"] == {
+        "state": "R",
+        "is_completed": False,
+        "last_check": 0,
+    }
+
+
+class _RerunError(Exception):
+    """Stands in for Streamlit's rerun, which raises to end the script."""
+
+
+@pytest.mark.unit
+def test_removing_a_row_drops_the_job() -> None:
+    st = _row_st({"77": {"state": "R", "is_completed": False}}, remove=True)
+    st.rerun.side_effect = _RerunError
+    with patch.object(streamlit_app, "st", st), pytest.raises(_RerunError):
+        streamlit_app._display_compact_job_row(
+            "77",
+            {"success": True, "state": "R", "is_completed": False, "raw_output": "…"},
+        )
+
+    assert "77" not in st.session_state.monitored_jobs
