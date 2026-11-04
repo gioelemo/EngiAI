@@ -49,6 +49,11 @@ pyright step in `linux-test`, which runs with them installed, catches errors
 like an optional `st.text_input` result. Its version is pinned in both places,
 and `tests/test_scripts/test_pyright_pin.py` keeps the two equal.
 
+`linux-test` also enforces a coverage floor: `fail_under` in
+`[tool.coverage.report]`, which is the fast suite's coverage as CI measures it
+(no `.env`, placeholder keys). New code without tests can push a PR below it.
+Raise the floor when coverage rises; never lower it to get a PR through.
+
 ## Releases
 
 Releases are automatic. On every push to `main` that passes `linux-test`, the
