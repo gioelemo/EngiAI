@@ -48,7 +48,7 @@ jobs:
   # 22 tests, ~21s. Runs alongside the existing checks, so it adds no
   # wall-clock time to a pull request.
   quick:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -81,7 +81,7 @@ jobs:
   # The two that actually earn the marker, ~10min. Scheduled and on demand only.
   expensive:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
