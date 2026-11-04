@@ -787,6 +787,38 @@ def test_dryrun_argv_forces_single_worker(monkeypatch, tmp_path):
     assert "--n-cpu" not in seen["argv"]
 
 
+@pytest.mark.unit
+def test_dryrun_draws_the_image_grid_once(monkeypatch, tmp_path):
+    """``--sample-interval`` must exceed one epoch's batches at ``--batch-size 4``.
+
+    The template draws a 25-design grid whenever ``batches_done %
+    sample_interval == 0``. Batch 0 always qualifies, which is the coverage the
+    dryrun wants; an interval of 1 also redrew it after each of beams2d's 970
+    batches, which was 423 s of a 457 s CPU dryrun and timed the run out on CI.
+    """
+    from types import SimpleNamespace
+
+    from src.tools import training_code_gen as tcg
+
+    script = tmp_path / "cand.py"
+    script.write_text("pass\n")
+    seen: dict[str, list[str]] = {}
+
+    def _fake_run(argv, **_kw):
+        seen["argv"] = list(argv)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(tcg.subprocess, "run", _fake_run)
+    tcg._run_local_dryrun(script, "beams2d", force_single_worker=True)
+    argv = seen["argv"]
+
+    batch_size = int(argv[argv.index("--batch-size") + 1])
+    interval = int(argv[argv.index("--sample-interval") + 1])
+    # More batches than a 10^6-sample epoch has at this batch size; beams2d's
+    # training split is 3,880 samples, photonics2d's smaller.
+    assert interval > 10**6 // batch_size
+
+
 # --- validate_training_script: happy path on the real source-of-truth -------
 
 
