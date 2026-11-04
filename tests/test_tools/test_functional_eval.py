@@ -1126,3 +1126,19 @@ def test_a_candidate_path_that_does_not_exist_is_refused(tmp_path):
         "success": False,
         "error": f"candidate_path does not exist: {missing}",
     }
+
+
+@pytest.mark.unit
+def test_a_built_problem_reaches_the_metrics_with_its_frozen_spec(monkeypatch):
+    """Regression: EngiBench problems carry no problem_id, so the context was
+    built with none, found no spec, and beams2d's volume budget never reached
+    the viol metric."""
+    import engiopt.evaluation.context as ctx_mod
+
+    monkeypatch.setattr(ctx_mod, "EvaluationContext", lambda **kw: kw)
+    problem = fe._build_problem("beams2d", 1)
+
+    ctx = fe._evaluation_context(problem, "gen", "ref", "conds", 10.0)
+
+    assert ctx["problem_id"] == "beams2d"
+    assert ctx["volume_condition"] == "volfrac"

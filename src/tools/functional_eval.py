@@ -108,6 +108,10 @@ def _build_problem(problem_id: str, seed: int):  # type: ignore[no-untyped-def]
     from engibench.utils.all_problems import BUILTIN_PROBLEMS
 
     problem = BUILTIN_PROBLEMS[problem_id]()
+    # EngiBench problems carry no id of their own, and _evaluation_context
+    # loads the problem's frozen spec by it. Without it the spec was never
+    # found, so beams2d's volume budget never reached the viol metric.
+    problem.problem_id = problem_id
     problem.reset(seed=seed)
     th.manual_seed(seed)
     # Seed numpy's legacy global RNG too, so any ``np.random.*`` used by the
