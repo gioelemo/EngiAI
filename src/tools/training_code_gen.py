@@ -208,6 +208,14 @@ _FORWARD_BATCH = 2
 # native CPU due to per-step MPS<->CPU data movement).
 _LOCAL_DRYRUN_TIMEOUT_S = 600
 
+# --sample-interval for the dryrun: far beyond the batches in one epoch, so the
+# B7 image grid fires on the first batch (batches_done == 0 is a multiple of any
+# interval) and never again. It used to be 1, which at --batch-size 4 rendered a
+# 25-design matplotlib grid after every one of beams2d's 970 batches: 423 s of a
+# 457 s CPU dryrun was plotting (34 s without it), and on CI runners the dryrun
+# passed the timeout above.
+_DRYRUN_SAMPLE_INTERVAL = 10**9
+
 
 def _compile_check(src: str, path: Path) -> tuple[bool, str]:
     """Return ``(ok, detail)`` from compiling ``src`` (no execution)."""
@@ -473,8 +481,9 @@ def _run_local_dryrun(
     especially important: it gates the B8 checkpoint + wandb artifact block,
     so without it the dryrun would silently skip the cross-file contract paths
     we otherwise only check statically. Adds fast-iteration overrides on top:
-    ``--n-epochs 1 --batch-size 4 --sample-interval 1`` (the last triggers
-    the B7 image-grid + B6's ``draw_batch`` on the very first batch).
+    ``--n-epochs 1 --batch-size 4 --sample-interval <_DRYRUN_SAMPLE_INTERVAL>``
+    (the last triggers the B7 image-grid + B6's ``draw_batch`` on the very
+    first batch, and only there).
 
     wandb runs in offline mode (no auth needed; ``log_artifact`` still queues
     to a local dir), and the script's outputs are scoped to a tempdir so the
@@ -527,10 +536,10 @@ def _run_local_dryrun(
                 "--batch-size",
                 "4",
                 # fire the B7 image-grid (which calls draw_batch -> B6) on
-                # the very first batch so the sampler is exercised even at
-                # n_epochs=1 / tiny dataset.
+                # the very first batch only, so the sampler is exercised even
+                # at n_epochs=1 without a grid per batch (see the constant).
                 "--sample-interval",
-                "1",
+                str(_DRYRUN_SAMPLE_INTERVAL),
             ]
             # Force single-process data loading so a candidate's idiomatic
             # num_workers=args.n_cpu doesn't crash the DataLoader worker under

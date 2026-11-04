@@ -393,11 +393,14 @@ SKIP_MCP=true SKIP_MMORE=true TESTING=true pytest tests/e2e/ -m e2e
 **`slow-tests.yml` runs the rest, in two jobs.** Between `-m "not slow"` and
 `-m e2e` the `slow`-marked tests that are neither ran in no workflow at all.
 
-The marker hides a 25x spread, which is why there are two jobs. Measured: all 24
-take 587s, and two tests are 565s of it --
+The marker hid a 25x spread when the split was made, which is why there are two
+jobs. Measured then: all 24 took 587s, and two tests were 565s of it --
 `test_validate_local_dryrun_passes_source_of_truth` (456s; it trains an epoch in
 a subprocess) and `test_optimize_design_smoke[photonics2d]` (109s). The other 22
-take 21s.
+took 21s. The dryrun test is now ~52s. 423s of that run was plotting: the
+dryrun drew a 25-design image grid after every one of its 970 batches (see
+`_DRYRUN_SAMPLE_INTERVAL` in `training_code_gen.py`). On CI runners that pushed
+it past its 600s timeout, so `expensive` failed on every run until the fix.
 
 - **`quick`** runs those 22 on every PR. At 21s in a parallel job it adds no
   wall-clock time.
