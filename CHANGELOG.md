@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.4 (2026-11-04)
+
+### Bug Fixes
+
+- **tools**: Draw the dryrun's image grid once, not after every batch
+  ([`9e8db8f`](https://github.com/gioelemo/EngiAI/commit/9e8db8fcb38dc225e51115bc889e0991c2bafef8))
+
+
 ## v2.13.3 (2026-11-03)
 
 ### Bug Fixes
