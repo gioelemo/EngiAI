@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.5 (2026-11-04)
+
+### Bug Fixes
+
+- **ui**: Stop reporting a failed job status check as a finished job
+  ([`e6f8882`](https://github.com/gioelemo/EngiAI/commit/e6f88822fd9031897ac604137f981b9d9ca9f9ff))
+
+
 ## v2.13.4 (2026-11-04)
 
 ### Bug Fixes
