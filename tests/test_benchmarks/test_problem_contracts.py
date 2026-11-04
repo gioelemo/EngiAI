@@ -471,6 +471,13 @@ def test_photonics2d_n_conds_matches_engiopt() -> None:
         f"{PROBLEM_MANIFEST['photonics2d'].n_conds} but engiopt would feed "
         f"{len(scalar_keys)} conditions {scalar_keys}. Update the OVERRIDES entry."
     )
+    # ml_gan_inference takes the first n_conds of conditions_keys as the model's
+    # inputs, to avoid this dataset load; that is only right while engiopt's
+    # scalar keys are that prefix.
+    from src.tools.engiopt import _model_condition_keys
+
+    problem.problem_id = "photonics2d"
+    assert _model_condition_keys(problem) == scalar_keys
 
 
 @pytest.mark.slow

@@ -838,6 +838,19 @@ def _model_n_conds(problem: Any) -> int:
     return len(fields(problem.conditions))
 
 
+def _model_condition_keys(problem: Any) -> list[str]:
+    """The conditions a generator for ``problem`` takes, in the order it takes them.
+
+    The first ``_model_n_conds(problem)`` of ``conditions_keys``. engiopt's
+    ``get_scalar_condition_keys`` keeps the dataset's scalar columns in
+    ``conditions_keys`` order, and every problem lists those before its solver
+    settings -- photonics2d v1: lambda1, lambda2, blur_radius, then num_elems_x,
+    num_elems_y, num_optimization_steps -- so the prefix is the same list without
+    loading the dataset. ``test_photonics2d_n_conds_matches_engiopt`` checks it.
+    """
+    return list(problem.conditions_keys)[: _model_n_conds(problem)]
+
+
 def _checkpoint_n_conds(state_dict: Any) -> int | None:
     """Conditioning width baked into ``state_dict``.
 
@@ -1585,6 +1598,11 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
 
             problem_class = PROBLEM_CLASSES[problem_id]
             problem = problem_class()
+            # EngiBench problems carry no id of their own, and _model_n_conds
+            # finds the registered contract by it. Without it every call fell
+            # back to loading the dataset, and offline to counting every
+            # declared condition: 6 for photonics2d v1, whose models take 3.
+            problem.problem_id = problem_id
 
         except ImportError as e:
             return {
@@ -1603,7 +1621,9 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             # Get default conditions from the problem
             # Note: problem.conditions is a dataclass, need to convert to dict
             default_conditions = asdict(problem.conditions)
-            condition_keys = problem.conditions_keys
+            # Only what the model takes: photonics2d's solver settings are
+            # declared conditions too, and a 6-wide tensor broke a 3-wide model.
+            condition_keys = _model_condition_keys(problem)
 
             logger.info(
                 f"Generating varied conditions from problem defaults: {condition_keys}"
@@ -1661,6 +1681,17 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
                 )
                 logger.info(f"  Design {i}: {cond_str}")
 
+        model_keys = _model_condition_keys(problem)
+        missing = sorted({k for c in conditions for k in model_keys if k not in c})
+        if missing:
+            return {
+                "success": False,
+                "error": (
+                    f"conditions are missing {', '.join(missing)}. A {problem_id} model "
+                    f"is conditioned on: {', '.join(model_keys)}."
+                ),
+            }
+
         # Branch based on algorithm type
         if algorithm == "diffusion_2d_cond":
             # Handle diffusion models
@@ -1672,7 +1703,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
 
             # Prepare conditions tensor for diffusion (different format than GAN)
             conditions_tensor = th.tensor(
-                [list(c.values()) for c in conditions],
+                [[c[k] for k in model_keys] for c in conditions],
                 device=resolved_device,
                 dtype=th.float,
             ).unsqueeze(1)  # Add channel dim
@@ -1750,7 +1781,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
             if is_conditional:
                 conditions_tensor = (
                     th.tensor(
-                        [list(c.values()) for c in conditions],
+                        [[c[k] for k in model_keys] for c in conditions],
                         device=resolved_device,
                         dtype=th.float,
                     )
