@@ -12,7 +12,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/ruff-action@v3
+      # An exact tag, not @v4: from v4 the action publishes immutable releases
+      # with no moving major tag, so Dependabot could never move @v3 onward.
+      - uses: astral-sh/ruff-action@v4.1.0
       - run: ruff check
       - run: ruff format --check
 

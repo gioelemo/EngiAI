@@ -17,7 +17,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      - uses: pre-commit/action@v3.0.1
+      # What pre-commit/action@v3.0.1 did, written out. That action is in
+      # maintenance-only mode, and its bundled actions/cache@v4 targets the
+      # deprecated Node 20, so every run warned. Same install, cache and run.
+      - run: python -m pip install pre-commit
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-3|${{ env.pythonLocation }}|${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: pre-commit run --show-diff-on-failure --color=always --all-files
 
   conventional-commits:
     runs-on: ubuntu-latest
