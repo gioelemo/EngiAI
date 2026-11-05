@@ -295,3 +295,105 @@ def test_a_condition_missing_a_model_input_is_explained(tmp_path):
     assert not result["success"]
     assert result["error"].startswith("conditions are missing ")
     assert "is conditioned on: volfrac," in result["error"]
+
+
+# --- The diffusion path, end to end ------------------------------------------------
+
+
+def _diffusion_checkpoint(tmp_path, *, n_conds=None, schedule="cosine"):
+    """A real diffusion_2d_cond checkpoint, two timesteps and one layer per block.
+
+    The architecture below is _load_diffusion_model's own; it is repeated here
+    on purpose, so a change to it fails this test instead of every checkpoint.
+    """
+    from diffusers import (
+        UNet2DConditionModel,  # pyright: ignore[reportPrivateImportUsage]
+    )
+
+    problem = _problem()
+    model = UNet2DConditionModel(
+        sample_size=problem.design_space.shape,
+        in_channels=1,
+        out_channels=1,
+        cross_attention_dim=64,
+        block_out_channels=(32, 64, 128, 256),
+        down_block_types=(
+            "CrossAttnDownBlock2D",
+            "CrossAttnDownBlock2D",
+            "CrossAttnDownBlock2D",
+            "DownBlock2D",
+        ),
+        up_block_types=(
+            "UpBlock2D",
+            "CrossAttnUpBlock2D",
+            "CrossAttnUpBlock2D",
+            "CrossAttnUpBlock2D",
+        ),
+        layers_per_block=1,
+        transformer_layers_per_block=1,
+        encoder_hid_dim=engiopt._model_n_conds(problem) if n_conds is None else n_conds,
+        only_cross_attention=True,
+    )
+    path = tmp_path / "model.pth"
+    th.save(
+        {
+            "model": model.state_dict(),
+            "config": {
+                "layers_per_block": 1,
+                "num_timesteps": 2,
+                "noise_schedule": schedule,
+            },
+        },
+        path,
+    )
+    return path
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("schedule", ["cosine", "exp", "linear"])
+def test_designs_are_denoised_from_a_real_diffusion_model(tmp_path, schedule):
+    ckpt = _diffusion_checkpoint(tmp_path, schedule=schedule)
+
+    result = _sample(ckpt, tmp_path, algorithm="diffusion_2d_cond", n_samples=1)
+
+    assert result["success"], result.get("error")
+    design = np.load(result["design_files"][0])
+    assert design.shape == _problem().design_space.shape
+    assert design.min() >= 0.0 and design.max() <= 1.0
+
+
+@pytest.mark.unit
+def test_a_diffusion_checkpoint_conditioned_on_other_inputs_is_explained(tmp_path):
+    n_conds = engiopt._model_n_conds(_problem())
+    ckpt = _diffusion_checkpoint(tmp_path, n_conds=n_conds + 1)
+
+    model, sampler, steps, error = engiopt._load_diffusion_model(
+        str(ckpt), "cpu", _problem()
+    )
+
+    assert (model, sampler, steps) == (None, None, 0)
+    assert error is not None
+    assert str(n_conds + 1) in error["error"] and str(n_conds) in error["error"]
+
+
+@pytest.mark.unit
+def test_an_unreadable_diffusion_checkpoint_is_reported(tmp_path):
+    bad = tmp_path / "model.pth"
+    bad.write_bytes(b"not a torch file")
+
+    _, _, _, error = engiopt._load_diffusion_model(str(bad), "cpu", _problem())
+    assert error is not None
+    assert error["error"].startswith("Failed to load diffusion model:")
+
+
+@pytest.mark.unit
+def test_diffusion_without_its_libraries_says_what_to_install(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "diffusers", None)  # makes the import fail
+
+    _, _, _, error = engiopt._load_diffusion_model(
+        str(tmp_path / "x"), "cpu", _problem()
+    )
+    assert error is not None
+    assert "pip install diffusers engiopt" in error["error"]

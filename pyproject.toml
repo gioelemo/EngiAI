@@ -319,7 +319,7 @@ omit = [
 # A floor, not a target: linux-test fails below it. It is the fast suite's
 # coverage as CI measures it (no .env, placeholder keys). Raise it when coverage
 # rises; lowering it to get a PR through defeats the point.
-fail_under = 88
+fail_under = 89
 exclude_lines = [
     "pragma: no cover",
     "def __repr__",
