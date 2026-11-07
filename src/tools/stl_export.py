@@ -72,16 +72,69 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(msg)
 
 
-def extrude_2d(*args: Any, **kwargs: Any) -> Any:
-    """Lazy proxy for :func:`xeltofab.extrude_2d`.
+def extrude_2d(  # noqa: PLR0913
+    field: np.ndarray,
+    thickness: float,
+    *,
+    field_type: Literal["density"] = "density",
+    level: float | None = None,
+    min_component_area: int = 0,
+    smooth_sigma: float = 0.0,
+    fill_holes: bool = False,
+) -> "trimesh.Trimesh":
+    """:func:`xeltofab.extrude_2d`, with the part over whole pixels, row 0 on top.
 
-    A proxy rather than a module-level import so that importing this module does
-    not import xeltofab/skimage, while ``src.tools.stl_export.extrude_2d``
-    remains a patchable module attribute (the tests patch it).
+    xeltofab clips its outline to the pixel centres, so a solid 100x50 design
+    came out 99x49, every border member half a pixel thinner, and upside down:
+    image row 0, the loaded edge of a beams2d design, at y=0. This runs
+    xeltofab's own steps, so smoothing, fill_holes and min_component_area act
+    exactly as they did, but traces the outline against void beyond the grid
+    and clips it to the whole grid. A wall at the border then sits where an
+    interior wall would: image pixel (r, c) spans [c, c+1] x [H-r-1, H-r] at
+    level 0.5.
+
+    Those steps are private to xeltofab, which is safe only while pyproject pins
+    it exactly. Imported here rather than at module level so that importing this
+    module does not import xeltofab/skimage, and a module attribute so the
+    tests can patch it.
     """
-    from xeltofab import extrude_2d as _extrude_2d  # noqa: PLC0415
+    from xeltofab import extrude  # noqa: PLC0415
 
-    return _extrude_2d(*args, **kwargs)
+    # xeltofab's own argument checks, so its errors read as they always have.
+    if field.ndim != 2:  # noqa: PLR2004
+        msg = f"field must be 2D, got shape {field.shape}"
+        raise ValueError(msg)
+    if thickness <= 0:
+        msg = f"thickness must be positive, got {thickness}"
+        raise ValueError(msg)
+    if smooth_sigma < 0:
+        msg = f"smooth_sigma must be non-negative, got {smooth_sigma}"
+        raise ValueError(msg)
+    if min_component_area < 0:
+        msg = f"min_component_area must be non-negative, got {min_component_area}"
+        raise ValueError(msg)
+
+    field = np.flipud(field)
+    binary = extrude._build_binary(
+        field,
+        field_type=field_type,
+        level=level,
+        smooth_sigma=smooth_sigma,
+        fill_holes=fill_holes,
+        min_component_area=min_component_area,
+    )
+    signed = extrude._build_signed_field(
+        field, binary, field_type=field_type, level=level, smooth_sigma=smooth_sigma
+    )
+    # xeltofab pads with min(field) - 1, which puts a border wall a third of a
+    # pixel out at level 0.5; a density-0 pixel reads -level, as inside the grid.
+    void = -(0.5 if level is None else level)
+    padded = np.pad(signed, 1, constant_values=void)
+    # Back from this pad (-1), then from pixel centres onto pixel edges (+0.5).
+    contours = [contour - 0.5 for contour in extrude._trace_contours(padded)]
+    height, width = binary.shape
+    polygons = extrude._polygonize(contours, height=height + 1, width=width + 1)
+    return extrude._build_prism_mesh(polygons, thickness=thickness)
 
 
 # Threshold for considering a cell as non-zero in the connectivity report.
