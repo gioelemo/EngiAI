@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.8 (2026-11-07)
+
+### Bug Fixes
+
+- Open home from /home instead of a page-not-found dialog
+  ([`d85dc1d`](https://github.com/gioelemo/EngiAI/commit/d85dc1dbcac2d4afa21a49f492a60df9955b5c9e))
+
+
 ## v2.13.7 (2026-11-07)
 
 ### Bug Fixes
