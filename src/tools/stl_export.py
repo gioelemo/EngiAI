@@ -231,8 +231,68 @@ def _mesh_3d(
     return tmesh
 
 
+def _prepare_field(data: np.ndarray, problem_type: str, mirror_y: bool) -> np.ndarray:
+    """The field an export meshes: beams2d rounded to 0/1, then mirrored if asked."""
+    # Discrete problems get rounded so the field is strictly 0/1.
+    # Continuous problems are passed through; xeltofab's level=threshold handles the cutoff.
+    if problem_type.lower() == "beams2d":
+        data = np.round(data)
+
+    if mirror_y:
+        if problem_type.lower() == "beams2d":
+            data = _mirror_beam_along_y(data)
+        else:
+            # Axis 1 is x in both a 2D [y, x] and a 3D [y, x, z] design.
+            data = np.concatenate([data, np.flip(data, axis=1)], axis=1)
+    return data
+
+
+def _build_mesh(  # noqa: PLR0913
+    data: np.ndarray,
+    *,
+    threshold: float,
+    scale_xy: float,
+    scale_z: float,
+    smooth_sigma: float,
+    fill_holes: bool,
+    min_component_area: int,
+) -> "trimesh.Trimesh":
+    """Mesh a field from `_prepare_field`, in output units.
+
+    The one place a design becomes geometry, so every export built on it
+    describes the same part as the STL.
+    """
+    if data.ndim == 3:  # noqa: PLR2004
+        tmesh = _mesh_3d(
+            data,
+            threshold=threshold,
+            smooth_sigma=smooth_sigma,
+            fill_holes=fill_holes,
+            min_component_area=min_component_area,
+        )
+        if scale_xy != 1.0:
+            tmesh.apply_scale(scale_xy)
+        return tmesh
+
+    tmesh = extrude_2d(
+        data.astype(np.float32),
+        thickness=scale_z,
+        field_type="density",
+        level=threshold,
+        smooth_sigma=smooth_sigma,
+        fill_holes=fill_holes,
+        min_component_area=min_component_area,
+    )
+
+    # xeltofab generates a mesh in pixel-space XY units (1 unit per pixel).
+    # The legacy backend multiplied each pixel by scale_xy — preserve that dimensional behavior.
+    if scale_xy != 1.0:
+        tmesh.apply_scale([scale_xy, scale_xy, 1.0])
+    return tmesh
+
+
 @tool
-def convert_design_to_stl(  # noqa: PLR0913, PLR0912, PLR0915
+def convert_design_to_stl(  # noqa: PLR0913
     npy_file_path: str,
     stl_file_path: str | None = None,
     scale_xy: float = 1.0,
@@ -369,17 +429,7 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912, PLR0915
             }
         is_3d = data.ndim == 3  # noqa: PLR2004
 
-        # Discrete problems get rounded so the field is strictly 0/1.
-        # Continuous problems are passed through; xeltofab's level=threshold handles the cutoff.
-        if problem_type.lower() == "beams2d":
-            data = np.round(data)
-
-        if mirror_y:
-            if problem_type.lower() == "beams2d":
-                data = _mirror_beam_along_y(data)
-            else:
-                # Axis 1 is x in both a 2D [y, x] and a 3D [y, x, z] design.
-                data = np.concatenate([data, np.flip(data, axis=1)], axis=1)
+        data = _prepare_field(data, problem_type, mirror_y)
 
         non_zero_count = int(np.count_nonzero(data >= threshold))
 
@@ -389,31 +439,15 @@ def convert_design_to_stl(  # noqa: PLR0913, PLR0912, PLR0915
             data, threshold=threshold
         )
 
-        if is_3d:
-            tmesh = _mesh_3d(
-                data,
-                threshold=threshold,
-                smooth_sigma=smooth_sigma,
-                fill_holes=fill_holes,
-                min_component_area=min_component_area,
-            )
-            if scale_xy != 1.0:
-                tmesh.apply_scale(scale_xy)
-        else:
-            tmesh = extrude_2d(
-                data.astype(np.float32),
-                thickness=scale_z,
-                field_type="density",
-                level=threshold,
-                smooth_sigma=smooth_sigma,
-                fill_holes=fill_holes,
-                min_component_area=min_component_area,
-            )
-
-            # xeltofab generates a mesh in pixel-space XY units (1 unit per pixel).
-            # The legacy backend multiplied each pixel by scale_xy — preserve that dimensional behavior.
-            if scale_xy != 1.0:
-                tmesh.apply_scale([scale_xy, scale_xy, 1.0])
+        tmesh = _build_mesh(
+            data,
+            threshold=threshold,
+            scale_xy=scale_xy,
+            scale_z=scale_z,
+            smooth_sigma=smooth_sigma,
+            fill_holes=fill_holes,
+            min_component_area=min_component_area,
+        )
 
         tmesh.export(str(output_path))
 
