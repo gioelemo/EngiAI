@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.7 (2026-11-07)
+
+### Bug Fixes
+
+- Show the confirmations that the rerun after them discarded
+  ([`03fbbcc`](https://github.com/gioelemo/EngiAI/commit/03fbbcc876f892324e9249995755b5b348f808b9))
+
+
 ## v2.13.6 (2026-11-04)
 
 ### Bug Fixes
