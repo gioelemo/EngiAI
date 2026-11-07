@@ -22,7 +22,7 @@ def sample_conversation_id(db_manager):
 class FakeSessionState:
     """Minimal st.session_state substitute.
 
-    Supports attribute access, item access, .get(), .setdefault(),
+    Supports attribute access, item access, .get(), .setdefault(), .pop(),
     __contains__, and __delitem__ — mirroring Streamlit's SessionState API
     (a MutableMapping) without starting a runtime.
     """
@@ -59,6 +59,10 @@ class FakeSessionState:
         # Streamlit's SessionStateProxy is a MutableMapping, so this is part of
         # the real API -- it was simply missing here.
         return object.__getattribute__(self, "_store").setdefault(name, default)
+
+    def pop(self, name, *default):
+        # Also part of the MutableMapping API that the real proxy provides.
+        return object.__getattribute__(self, "_store").pop(name, *default)
 
 
 def make_st(**session_kwargs) -> MagicMock:
