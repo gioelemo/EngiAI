@@ -13,7 +13,7 @@ assert a default value therefore used to depend on execution order: a test that
 toggled streaming, changed the 3D material or sent a message left that state
 behind for whatever ran next. It stayed hidden because tests/conftest.py
 auto-marks the suite `slow`, so the per-PR job deselects it, and
-.github/workflows/e2e.yml is manual-dispatch only.
+.github/workflows/e2e.yml was manual-dispatch only until #456.
 
 `_clean_app_state` closes that: it truncates the app's mutable tables before
 each test, so every test meets stored defaults regardless of what ran before it.

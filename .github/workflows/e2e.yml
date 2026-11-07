@@ -46,8 +46,15 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
+      # No --with-deps. The cache above already makes the browser download free;
+      # what --with-deps added on every run was an apt-get of nine font packages
+      # (CJK, Thai, Cyrillic), because the runner already ships every library
+      # Chromium links against. Those took 1s on a good day and 11 min on a slow
+      # Ubuntu mirror (24.5 kB/s, run 42086439349), and no test here renders
+      # those scripts. If a runner image ever drops a library, Chromium fails at
+      # launch with "Host system is missing dependencies"; put --with-deps back.
       - name: Install Playwright browsers
-        run: python -m playwright install chromium --with-deps
+        run: python -m playwright install chromium
 
       - name: Run e2e tests
         run: pytest tests/e2e/ -m e2e -v --screenshot only-on-failure
