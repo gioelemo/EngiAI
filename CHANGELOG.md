@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.9 (2026-11-07)
+
+### Bug Fixes
+
+- Keep each browser session's SSH login to itself
+  ([`66998f3`](https://github.com/gioelemo/EngiAI/commit/66998f343ed396cf370392cd7ad9fa40ba291e1c))
+
+
 ## v2.13.8 (2026-11-07)
 
 ### Bug Fixes
