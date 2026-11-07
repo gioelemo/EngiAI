@@ -7,6 +7,7 @@ that the benchmark scorer depends on. 3D designs (beams3d) are meshed directly,
 and their tests check the mesh's geometry against the voxels it came from.
 """
 
+import itertools
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -279,6 +280,106 @@ def test_convert_design_custom_scaling(tmp_path, monkeypatch, solid_design):
     assert result["success"] is True
     assert result["scale_xy"] == 2.0
     assert result["scale_z"] == 15.0
+
+
+# ============================================================================
+# 2D geometry: the printed part spans the design grid, the right way up.
+# Unpadded, xeltofab clipped the outline to pixel centres: a solid 100x50
+# design printed 99x49 and every border member half a pixel thinner.
+# ============================================================================
+
+
+def _export_2d(tmp_path, monkeypatch, design, **kwargs):
+    monkeypatch.chdir(tmp_path)
+    np.save(tmp_path / "design.npy", design)
+    result = convert_design_to_stl.invoke(
+        {"npy_file_path": str(tmp_path / "design.npy"), **kwargs}
+    )
+    assert result["success"], result
+    return result, trimesh.load_mesh(result["stl_path"])
+
+
+@pytest.mark.integration
+def test_a_solid_2d_design_spans_the_whole_design_grid(tmp_path, monkeypatch):
+    result, mesh = _export_2d(
+        tmp_path, monkeypatch, np.ones((5, 8)), scale_xy=2.0, scale_z=3.0
+    )
+
+    np.testing.assert_allclose(mesh.bounds, [[0, 0, 0], [16, 10, 3]], atol=1e-9)
+    # Marching squares cuts each convex corner by a quarter-pixel triangle.
+    assert result["volume_mm3"] == pytest.approx((8 * 5 - 4 * 0.125) * 4 * 3)
+    assert result["is_watertight"] is True
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("threshold", "walls"),
+    [
+        # Material grows into the void, but never past the design domain.
+        (0.3, [0.0, 4.2, 4.8, 8.0]),
+        # Material shrinks, at the border exactly as inside.
+        (0.7, [0.2, 3.8, 5.2, 7.8]),
+    ],
+)
+def test_walls_move_with_the_threshold_at_the_border_as_inside(
+    tmp_path, monkeypatch, threshold, walls
+):
+    """At level t a wall sits 1 - t from its solid pixel's centre."""
+    design = np.ones((5, 8))
+    design[:, 4] = 0  # a void column: one interior wall either side of it
+
+    _, mesh = _export_2d(tmp_path, monkeypatch, design, threshold=threshold)
+
+    np.testing.assert_allclose(_walls_at(mesh, y=2.5), walls, atol=1e-6)
+
+
+def _walls_at(mesh, y):
+    """x of every side wall the line at height ``y`` crosses.
+
+    The cut through the caps also has vertices wherever it crosses their
+    triangulation; only its vertical segments are walls.
+    """
+    cut = mesh.section(plane_origin=[0, y, 1], plane_normal=[0, 1, 0])
+    walls = set()
+    for entity in cut.entities:
+        points = cut.vertices[entity.points]
+        for a, b in itertools.pairwise(points):
+            if abs(a[0] - b[0]) < 1e-9 and abs(a[2] - b[2]) > 1e-9:
+                walls.add(round(float(a[0]), 6))
+    return sorted(walls)
+
+
+@pytest.mark.integration
+def test_the_first_image_row_prints_on_top(tmp_path, monkeypatch):
+    """Row 0 is the loaded edge of a beams2d design, so it must end up at max y."""
+    design = np.zeros((5, 8))
+    design[0, :] = 1
+
+    _, mesh = _export_2d(tmp_path, monkeypatch, design)
+
+    np.testing.assert_allclose(mesh.bounds[:, 1], [4, 5], atol=1e-9)
+
+
+@pytest.mark.integration
+def test_a_border_member_keeps_its_full_thickness(tmp_path, monkeypatch):
+    """A 2-pixel top chord used to print 1.5 pixels thick."""
+    design = np.zeros((10, 20))
+    design[0:2, :] = 1
+
+    _, mesh = _export_2d(tmp_path, monkeypatch, design)
+
+    np.testing.assert_allclose(mesh.extents[:2], [20, 2], atol=1e-9)
+
+
+@pytest.mark.integration
+def test_a_mirrored_half_beam_doubles_the_width(tmp_path, monkeypatch):
+    design = np.zeros((10, 20))
+    design[0:2, :] = 1
+    design[:, 0:2] = 1
+
+    _, mesh = _export_2d(tmp_path, monkeypatch, design, mirror_y=True)
+
+    np.testing.assert_allclose(mesh.bounds[:, :2], [[0, 0], [40, 10]], atol=1e-9)
 
 
 # ============================================================================
