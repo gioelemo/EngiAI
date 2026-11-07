@@ -31,6 +31,16 @@ def _st(**session):
     return st
 
 
+@pytest.fixture(autouse=True)
+def flashed(monkeypatch):
+    """What the handlers queued to show after their rerun (``src/ui/notices.py``)."""
+    messages: list[str] = []
+    monkeypatch.setattr(
+        settings, "flash", lambda message, **_: messages.append(message)
+    )
+    return messages
+
+
 def _clicks(st, *labels: str) -> None:
     """Make st.button return True only for the given labels."""
     st.button.side_effect = lambda label, *_a, **_k: label in labels
@@ -102,7 +112,7 @@ def test_the_first_click_only_asks_for_confirmation():
 
 
 @pytest.mark.unit
-def test_confirming_deletes_and_closes_the_prompt(tmp_path):
+def test_confirming_deletes_and_closes_the_prompt(tmp_path, flashed):
     out = tmp_path / "outputs"
     _tree(out)
     st = _st(confirm_clear_output_card=True)
@@ -112,7 +122,7 @@ def test_confirming_deletes_and_closes_the_prompt(tmp_path):
 
     assert list(out.iterdir()) == []
     assert st.session_state.confirm_clear_output_card is False
-    assert st.success.call_args.args[0] == "✅ Deleted 3 file(s)!"
+    assert flashed == ["Deleted 3 file(s)!"]
 
 
 @pytest.mark.unit
@@ -129,7 +139,9 @@ def test_declining_deletes_nothing(tmp_path):
 
 
 @pytest.mark.unit
-def test_a_failed_clear_is_reported_and_closes_the_prompt(tmp_path, monkeypatch):
+def test_a_failed_clear_is_reported_and_closes_the_prompt(
+    tmp_path, monkeypatch, flashed
+):
     def _denied(_path):
         raise PermissionError("read-only volume")
 
@@ -138,7 +150,7 @@ def test_a_failed_clear_is_reported_and_closes_the_prompt(tmp_path, monkeypatch)
     with patch.object(settings, "st", st), pytest.raises(_StreamlitRerunError):
         settings._handle_folder_deletion(tmp_path)
 
-    assert st.error.call_args.args[0] == "❌ Error: read-only volume"
+    assert flashed == ["Error: read-only volume"]
     assert st.session_state.confirm_clear_output_card is False
 
 
@@ -201,7 +213,7 @@ def test_an_empty_artifact_folder_only_warns(monkeypatch, tmp_path):
 
 
 @pytest.mark.unit
-def test_a_failed_artifact_clear_is_reported(monkeypatch, tmp_path):
+def test_a_failed_artifact_clear_is_reported(monkeypatch, tmp_path, flashed):
     _artifacts(monkeypatch, tmp_path)
 
     def _denied(_path):
@@ -213,14 +225,14 @@ def test_a_failed_artifact_clear_is_reported(monkeypatch, tmp_path):
     with patch.object(settings, "st", st), pytest.raises(_StreamlitRerunError):
         settings._render_artifact_folder_clear()
 
-    assert st.error.call_args.args[0] == "❌ Error: busy"
+    assert flashed == ["Error: busy"]
 
 
 # --- Prusa tokens -------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-def test_prusa_tokens_show_their_age_and_can_be_cleared(monkeypatch, tmp_path):
+def test_prusa_tokens_show_their_age_and_can_be_cleared(monkeypatch, tmp_path, flashed):
     monkeypatch.setattr(settings, "project_root", tmp_path)
     tokens = tmp_path / "data" / "prusa_tokens.json"
     tokens.parent.mkdir()
@@ -232,7 +244,7 @@ def test_prusa_tokens_show_their_age_and_can_be_cleared(monkeypatch, tmp_path):
 
     assert st.caption.call_args.args[0].startswith("🔌 Prusa tokens: refreshed ")
     assert not tokens.exists()
-    assert "make prusa-login" in st.success.call_args.args[0]
+    assert flashed == ["Tokens cleared — run `make prusa-login` to re-authenticate."]
 
 
 @pytest.mark.unit

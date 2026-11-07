@@ -54,9 +54,11 @@ class _Page:
         self.hpc.get_remote_directory.return_value = "/cluster/home/lab"
         self.hpc_cls = MagicMock(return_value=self.hpc)
         self.factory = MagicMock(return_value=self.hpc)
+        self.flashed: list[str] = []
         monkeypatch.setenv("HPC_BROKER_URL", broker)
         for name, value in {
             "st": self.st,
+            "flash": lambda message, **_: self.flashed.append(message),
             "set_current_session_id": MagicMock(),
             "get_ssh_credentials": lambda _sid: creds,
             "set_ssh_credentials": self.set_creds,
@@ -131,6 +133,7 @@ def test_saving_stores_the_credentials_and_drops_cached_connections(page):
     # A connection opened with the old login must not be reused with the new one.
     old.close.assert_called_once()
     assert "hpc_connections" not in p.st.session_state
+    assert p.flashed == ["Credentials saved"]
 
 
 @pytest.mark.unit
@@ -192,6 +195,7 @@ def test_stored_credentials_are_shown_and_can_be_cleared(page):
     assert p.render() is True
     assert "lab@euler.ethz.ch" in p.shown("success")[0]
     p.clear_creds.assert_called_once_with("sess-1")
+    assert p.flashed == ["Credentials cleared. Will use SSH config for authentication."]
 
 
 # --- SSH config login -------------------------------------------------------------------

@@ -19,6 +19,7 @@ from src.ui.canvas_bridge import (  # noqa: E402
 from src.ui.chat_management import sync_active_chat_to_session  # noqa: E402
 from src.ui.confirmation_handler import render_print_confirmations  # noqa: E402
 from src.ui.message_processing import display_message  # noqa: E402
+from src.ui.notices import flash  # noqa: E402
 from src.ui.voices import (  # noqa: E402
     PROVIDERS,
     configured_providers,
@@ -63,7 +64,7 @@ def _render_job_monitoring_prompt() -> None:
 
                     add_job_to_monitor(job_id, "SUBMITTED")
                     st.session_state.pending_job_monitor.remove(job_id)
-                    st.success(f"✅ Now monitoring job {job_id}")
+                    flash(f"Now monitoring job {job_id}", icon="✅")
                     st.rerun()
 
             with col2:
@@ -74,7 +75,7 @@ def _render_job_monitoring_prompt() -> None:
                     width="stretch",
                 ):
                     st.session_state.pending_job_monitor.remove(job_id)
-                    st.info("You can still add it manually from the job monitor widget")
+                    flash("You can still add it manually from the job monitor widget")
                     st.rerun()
 
             with col3:

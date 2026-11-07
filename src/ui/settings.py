@@ -37,6 +37,7 @@ from src.ui.chat_export import (  # noqa: E402
     to_pdf,
 )
 from src.ui.database import DatabaseManager  # noqa: E402
+from src.ui.notices import flash  # noqa: E402
 from src.ui.stl_view import render_view_controls  # noqa: E402
 from src.ui.voices import voice_setting_defaults  # noqa: E402
 from src.utils.api_usage import (  # noqa: E402
@@ -393,7 +394,7 @@ def _render_chat_quick_settings() -> None:
         if st.button("🗑️ Clear", width="stretch", type="secondary"):
             st.session_state.messages = []
             st.session_state.agent_state = {"messages": []}
-            st.success("✅ Conversation cleared!")
+            flash("Conversation cleared!", icon="✅")
             st.rerun()
 
 
@@ -636,11 +637,11 @@ def _handle_folder_deletion(output_dir: Path) -> None:
     try:
         deleted_count = _delete_output_folder_contents(output_dir)
         st.session_state.confirm_clear_output_card = False
-        st.success(f"✅ Deleted {deleted_count} file(s)!")
+        flash(f"Deleted {deleted_count} file(s)!", icon="✅")
         st.rerun()
     except Exception as e:
         st.session_state.confirm_clear_output_card = False
-        st.error(f"❌ Error: {e}")
+        flash(f"Error: {e}", icon="❌")
         st.rerun()
 
 
@@ -663,7 +664,7 @@ def _handle_prusa_session_clear(token_path: Path) -> None:
     """Delete the Prusa OAuth token file — user must re-run `make prusa-login`."""
     try:
         token_path.unlink()
-        st.success("✅ Tokens cleared — run `make prusa-login` to re-authenticate.")
+        flash("Tokens cleared — run `make prusa-login` to re-authenticate.", icon="✅")
         st.rerun()
     except Exception as e:
         st.error(f"❌ Error: {e}")
@@ -696,11 +697,11 @@ def _render_artifact_folder_clear() -> None:
                 try:
                     deleted_count = _delete_output_folder_contents(artifact_dir)
                     st.session_state.confirm_clear_artifact_card = False
-                    st.success(f"✅ Deleted {deleted_count} file(s)!")
+                    flash(f"Deleted {deleted_count} file(s)!", icon="✅")
                     st.rerun()
                 except Exception as e:
                     st.session_state.confirm_clear_artifact_card = False
-                    st.error(f"❌ Error: {e}")
+                    flash(f"Error: {e}", icon="❌")
                     st.rerun()
 
         with col2:
@@ -967,7 +968,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
         )
         if st.button("🗑️ Clear Credentials", key="clear_ssh_creds"):
             clear_ssh_credentials(st.session_state.session_id)
-            st.success("Credentials cleared. Will use SSH config for authentication.")
+            flash("Credentials cleared. Will use SSH config for authentication.")
             st.rerun()
     else:
         st.info(
@@ -1055,7 +1056,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                             "hpc_connections", {}
                         ).values():
                             conn.close()
-                        st.success(f"✅ {message}")
+                        flash(message, icon="✅")
                         st.rerun()
                     else:
                         st.error(f"❌ {message}")
