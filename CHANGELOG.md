@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.11 (2026-11-07)
+
+### Bug Fixes
+
+- **stl**: Print 2D designs over whole pixels and the right way up
+  ([`943afa4`](https://github.com/gioelemo/EngiAI/commit/943afa475bf03689ea25e85b84cd4953bfc1b559))
+
+
 ## v2.13.10 (2026-11-07)
 
 ### Bug Fixes
