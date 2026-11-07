@@ -76,7 +76,7 @@ dependencies = [
     "scipy>=1.11",  # stats.false_discovery_control (BH) requires >= 1.11
     "sqlalchemy==2.1.6",
     "st-copy==2.0.0",
-    "streamlit==1.66.1",
+    "streamlit==1.67.0",
     # Pinned to a tag, not a bare URL: the component ships a compiled frontend
     # bundle, and pip caches by version -- an unpinned URL left environments
     # holding 0.1.0 with no signal that a newer build existed. Bump this ref
@@ -95,7 +95,7 @@ dependencies = [
     "trimesh>=4.0.0",
     "xeltofab==0.3.7",
     "wandb==0.31.0",
-    "watchdog==6.0.0",
+    "watchdog==7.0.0",
     "weave==0.54.0",
 ]
 
