@@ -291,12 +291,14 @@ def _transcribe_with_openai(audio_data) -> Any:
 
 
 def _validate_transcription_result(transcription: Any) -> str | None:
-    """Validate and log transcription result."""
-    logger.info(
-        f"Transcription result: '{transcription.text}' (length: {len(transcription.text)})"
-    )
+    """Return the transcript, or None after telling the user no speech was heard.
 
-    if not transcription.text or not transcription.text.strip():
+    Only its length is logged: the text is what the user said, and the logs are
+    readable by everyone with access to the container. The empty check comes
+    first so a missing transcript gets this message, not a TypeError from len().
+    """
+    text = transcription.text
+    if not text or not text.strip():
         logger.warning(
             "Transcription returned empty text - possible causes: "
             "1) No speech in audio, 2) Audio quality too low, "
@@ -311,7 +313,8 @@ def _validate_transcription_result(transcription: Any) -> str | None:
         )
         return None
 
-    return transcription.text
+    logger.info("Transcription received (%d characters)", len(text))
+    return text
 
 
 def _handle_openai_error(e: Exception, operation: str) -> None:
@@ -366,26 +369,7 @@ def transcribe_audio_elevenlabs(audio_data) -> str | None:
             model_id=ELEVENLABS_STT_MODEL,
         )
 
-        # Log the transcription result for debugging
-        logger.info(
-            f"Transcription result: '{transcription.text}' (length: {len(transcription.text)})"
-        )
-
-        # Check if transcription is empty
-        if not transcription.text or not transcription.text.strip():
-            logger.warning(
-                "Transcription returned empty text - possible causes: "
-                "1) No speech in audio, 2) Audio quality too low, "
-                "3) Background noise, 4) Unsupported audio format/codec"
-            )
-            st.warning(
-                "⚠️ No speech detected in audio. Possible issues:\n"
-                "- Audio quality too low or too much background noise\n"
-                "- Microphone not working properly\n"
-                "- Speech was too quiet or unclear\n\n"
-                "Please try again, speak more clearly, or type your message."
-            )
-            return None
+        return _validate_transcription_result(transcription)
 
     except Exception as e:
         # Check for specific API errors
@@ -404,8 +388,6 @@ def transcribe_audio_elevenlabs(audio_data) -> str | None:
                 "⚠️ Voice transcription failed. Please try again or type your message."
             )
         return None
-    else:
-        return transcription.text
 
 
 _STT_FUNCS: dict[str, Callable[[Any], str | None]] = {

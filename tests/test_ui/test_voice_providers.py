@@ -10,6 +10,7 @@ else.
 from __future__ import annotations
 
 import io
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -83,7 +84,7 @@ def test_raw_audio_goes_through_a_temp_wav_that_is_then_removed(audio):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("text", ["", "   "])
+@pytest.mark.parametrize("text", [None, "", "   "])
 def test_an_empty_openai_transcript_says_no_speech_was_heard(text):
     st, _ = _openai_st(text)
     upload = io.BytesIO(b"x")
@@ -131,10 +132,33 @@ def test_elevenlabs_transcribes_with_its_stt_model():
 
 
 @pytest.mark.unit
-def test_an_empty_elevenlabs_transcript_says_no_speech_was_heard():
-    st, _ = _elevenlabs_st("  ")
+@pytest.mark.parametrize("text", [None, "", "  "])
+def test_an_empty_elevenlabs_transcript_says_no_speech_was_heard(text):
+    st, _ = _elevenlabs_st(text)
     assert _run(st, streamlit_app.transcribe_audio_elevenlabs, io.BytesIO(b"x")) is None
     assert "No speech detected" in _shown(st, "warning")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", ["openai", "elevenlabs"])
+def test_what_was_said_is_not_logged(provider, caplog):
+    """Only the length: on a shared machine everyone can read the logs."""
+    said = "my euler password is hunter2"
+    if provider == "openai":
+        st, _ = _openai_st(said)
+        audio = io.BytesIO(b"x")
+        audio.name = "r.wav"
+        fn = streamlit_app.transcribe_audio_openai
+    else:
+        st, _ = _elevenlabs_st(said)
+        audio = io.BytesIO(b"x")
+        fn = streamlit_app.transcribe_audio_elevenlabs
+
+    with caplog.at_level(logging.DEBUG):
+        assert _run(st, fn, audio) == said
+
+    assert "hunter2" not in caplog.text
+    assert f"{len(said)} characters" in caplog.text
 
 
 @pytest.mark.unit
