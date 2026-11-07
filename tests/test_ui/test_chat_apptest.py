@@ -20,14 +20,18 @@ Two things are needed to get a renderable page, and both are easy to get wrong:
 
 from __future__ import annotations
 
+import base64
 import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.ui.file_processing import process_uploaded_images
+
 with contextlib.suppress(ImportError):
     from streamlit.testing.v1 import AppTest
+    from streamlit.testing.v1.errors import AppTestError
 
 if TYPE_CHECKING:
     from streamlit.testing.v1 import AppTest as AppTestType
@@ -98,3 +102,90 @@ def test_chat_page_surfaces_an_unloadable_conversation(
     ]
     assert any("Retry" in (b.label or "") for b in app.button)
     assert not app.chat_input, "an unloadable conversation must not accept input"
+
+
+# --- Attachments ----------------------------------------------------------------------
+#
+# `test_process_user_input.py` covers what a turn does with its files, but hands
+# it stand-ins and stubs `process_uploaded_images`. These send real files through
+# the real widget (AppTest can since Streamlit 1.67) to check the handover: what
+# reaches the turn, and that it reaches it once.
+
+_PNG = b"\x89PNG\r\n\x1a\n-beam"
+_PDF = b"%PDF-1.4 spec"
+
+# Each turn started: its text, and its files as the turn reads them.
+_Sent = list[tuple[str, list[dict[str, Any]]]]
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> _Sent:
+    """Each turn the page starts: its text, and its files as the turn reads them.
+
+    Stands in for `process_user_input`, which `chat.py` imports at call time. It
+    is patched by dotted path, not on a module imported here: test_pure_logic.py
+    drops `src.ui.streamlit_app` from `sys.modules` at collection, so a module
+    bound earlier is no longer the one `chat.py` gets. The real
+    `process_uploaded_images` reads the files.
+    """
+    turns: _Sent = []
+
+    def _record(user_input: Any) -> None:
+        display, _ = process_uploaded_images(list(user_input.files or []))
+        turns.append((user_input.text, display))
+
+    monkeypatch.setattr("src.ui.streamlit_app.process_user_input", _record)
+    return turns
+
+
+def _received(display: list[dict[str, Any]]) -> list[tuple[str, str, bytes]]:
+    return [(f["name"], f["type"], base64.b64decode(f["data"])) for f in display]
+
+
+@pytest.mark.unit
+def test_an_attached_image_reaches_the_turn_with_its_text(
+    chat_app: AppTestType, sent: _Sent
+) -> None:
+    app = chat_app.run()
+    app.chat_input[0].upload("beam.png", _PNG, "image/png").set_value("what is this?")
+    app.run()
+
+    assert not app.exception
+    assert [(text, _received(files)) for text, files in sent] == [
+        ("what is this?", [("beam.png", "image/png", _PNG)])
+    ]
+
+
+@pytest.mark.unit
+def test_a_file_sent_without_text_still_starts_a_turn(
+    chat_app: AppTestType, sent: _Sent
+) -> None:
+    """Dropping a PDF in and pressing enter is a message, with empty text."""
+    app = chat_app.run()
+    app.chat_input[0].upload("spec.pdf", _PDF, "application/pdf").run()
+
+    assert [(text, _received(files)) for text, files in sent] == [
+        ("", [("spec.pdf", "application/pdf", _PDF)])
+    ]
+
+
+@pytest.mark.unit
+def test_the_rerun_after_a_turn_does_not_send_the_files_again(
+    chat_app: AppTestType, sent: _Sent
+) -> None:
+    """Every turn ends in `st.rerun()`; that run must not repeat the upload."""
+    app = chat_app.run()
+    app.chat_input[0].upload("beam.png", _PNG, "image/png").set_value("again?").run()
+    app.run()
+
+    assert len(sent) == 1, sent
+
+
+@pytest.mark.unit
+def test_the_input_refuses_files_that_are_not_images_or_pdfs(
+    chat_app: AppTestType,
+) -> None:
+    app = chat_app.run()
+
+    with pytest.raises(AppTestError):
+        app.chat_input[0].upload("notes.txt", b"plain", "text/plain")
