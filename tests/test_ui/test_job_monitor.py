@@ -249,13 +249,13 @@ def test_one_ssh_connection_is_kept_per_host() -> None:
     """Each refresh reuses the connection instead of opening a new one."""
     from config import config
 
-    st = make_st()
+    st = make_st(session_id="sess-1")
     with (
         patch.object(streamlit_app, "st", st),
         patch.object(config, "hpc_host_alias", "euler"),
         patch(
             "src.tools.hpc.create_hpc_connection",
-            side_effect=lambda alias: f"conn:{alias}",
+            side_effect=lambda alias, **_: f"conn:{alias}",
         ) as create,
     ):
         first = streamlit_app.get_orcreate_hpc_connection()
@@ -265,6 +265,8 @@ def test_one_ssh_connection_is_kept_per_host() -> None:
     assert first is again == "conn:euler"
     assert other == "conn:leonhard"
     assert [c.args[0] for c in create.call_args_list] == ["euler", "leonhard"]
+    # Passed explicitly: the monitor's fragment reruns bind no session.
+    assert {c.kwargs["session_id"] for c in create.call_args_list} == {"sess-1"}
 
 
 # ---------------------------------------------------------------------------

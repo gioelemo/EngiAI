@@ -3,8 +3,8 @@
 ``st`` is a mock whose widgets return what each test types and clicks, and the
 credential store, the connection factory and HPCConnection are replaced, so
 nothing opens a socket. What they pin is what the person sees and what is
-stored: a password is only kept on Save or Test, an error never echoes it, and
-a broker deployment offers no credential fields at all.
+stored: a password is only kept on Save, never by a test, an error never echoes
+it, and a broker deployment offers no credential fields at all.
 """
 
 from __future__ import annotations
@@ -156,6 +156,27 @@ def test_every_field_is_required(page, button):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("fails", [False, True])
+def test_testing_never_stores_the_credentials(page, fails):
+    """A test must not replace a saved login, least of all with one that fails."""
+    p = page(clicks=("🔌 Test Connection",))
+    if fails:
+        p.hpc.get_remote_directory.side_effect = RuntimeError("Authentication failed")
+    p.render()
+
+    p.set_creds.assert_not_called()
+
+
+@pytest.mark.unit
+def test_a_test_with_a_bad_hostname_is_refused_before_connecting(page):
+    p = page(clicks=("🔌 Test Connection",), fields={"ssh_host_input": "bad host!"})
+    p.render()
+
+    p.hpc_cls.assert_not_called()
+    assert p.shown("error") == ["❌ Invalid hostname format: bad host!"]
+
+
+@pytest.mark.unit
 def test_a_successful_test_shows_the_remote_directory(page):
     p = page(clicks=("🔌 Test Connection",))
     p.render()
@@ -190,11 +211,17 @@ def test_a_failed_test_explains_without_echoing_the_error(page, raw, shown):
 @pytest.mark.unit
 def test_stored_credentials_are_shown_and_can_be_cleared(page):
     creds = {"host": "euler.ethz.ch", "user": "lab", "port": 22}
-    p = page(clicks=("🗑️ Clear Credentials",), creds=creds)
+    old = MagicMock()
+    p = page(
+        clicks=("🗑️ Clear Credentials",), creds=creds, hpc_connections={"euler": old}
+    )
 
     assert p.render() is True
     assert "lab@euler.ethz.ch" in p.shown("success")[0]
     p.clear_creds.assert_called_once_with("sess-1")
+    # The job monitor's connection still holds the cleared password.
+    old.close.assert_called_once()
+    assert "hpc_connections" not in p.st.session_state
     assert p.flashed == ["Credentials cleared. Will use SSH config for authentication."]
 
 
@@ -213,6 +240,7 @@ def test_testing_ssh_config_uses_the_alias(page, monkeypatch, fails):
     p.render()
 
     p.hpc_cls.assert_called_once_with(host_alias="euler")
+    p.clear_creds.assert_not_called()  # testing the key must not drop a saved password
     if fails:
         assert p.shown("error") == [
             "❌ Connection failed: Permission denied (publickey)"
