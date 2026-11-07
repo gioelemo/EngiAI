@@ -363,7 +363,7 @@ so they run in the `linux-test` PR job. This is where widget defaults,
 reveal-on-toggle behaviour and page copy belong. `AppTest.from_file` resolves relative paths
 against the *calling* file, so pass an absolute path.
 
-**Playwright** (`tests/e2e/`, 25 tests, ~50s) covers only what AppTest cannot
+**Playwright** (`tests/e2e/`, 26 tests, ~50s) covers only what AppTest cannot
 reach: the whiteboard's custom component in its iframe, the tab title from
 `st.set_page_config`, routing and sidebar chrome, and the chat page. Before adding
 a browser test, check it is not really an AppTest — the download test was the last

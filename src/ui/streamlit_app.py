@@ -1992,8 +1992,18 @@ def main() -> None:
         home.render,
         title="Home",
         icon=":material/home:",
-        url_path="home",
+        url_path="",
         default=True,
+    )
+    # Streamlit serves the default page at "/" only, so a typed or bookmarked
+    # "/home" opened a "Page not found" dialog. This hidden page answers it by
+    # switching to Home, which also sets the address back to "/". Home's own
+    # url_path is "" above because a default page still reserves its pathname.
+    home_alias = st.Page(
+        lambda: st.switch_page(home_page),
+        title="Home",
+        url_path="home",
+        visibility="hidden",
     )
     chat_page = st.Page(
         chat.render,
@@ -2014,7 +2024,7 @@ def main() -> None:
         url_path="settings",
     )
 
-    pages = [home_page, chat_page, wandb_page, settings_page]
+    pages = [home_page, chat_page, wandb_page, settings_page, home_alias]
 
     # Check if we need to switch to chat page
     if st.session_state.get("_switch_to_chat_page", False):
