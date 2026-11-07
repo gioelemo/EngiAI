@@ -124,6 +124,22 @@ def find_stl_files_in_text(text: str) -> list[Path]:
     return list(set(stl_paths))  # Remove duplicates
 
 
+def find_step_files_in_text(text: str) -> list[Path]:
+    """STEP files (``.step``/``.stp``) mentioned in text that exist, in order of mention."""
+    found: list[Path] = []
+    for match in re.findall(r"[\w\-./]+\.(?:step|stp)\b", text, re.IGNORECASE):
+        path = Path(match)
+        if not path.is_absolute():
+            path = project_root / match
+        if (
+            path.exists()
+            and path.suffix.lower() in {".step", ".stp"}
+            and path not in found
+        ):
+            found.append(path)
+    return found
+
+
 def find_log_files_in_text(text: str) -> list[Path]:
     """Find .err and .out log files mentioned in text or associated with downloaded jobs.
 
@@ -267,6 +283,8 @@ def render_download_save_controls(file_path: Path, button_key_prefix: str) -> No
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
         ".stl": "application/sla",
+        ".step": "model/step",
+        ".stp": "model/step",
         ".slurm": "text/plain",
         ".sh": "text/plain",
     }
@@ -325,6 +343,17 @@ def display_image(img_path: Path, button_key_prefix: str) -> None:
         # Only show warning for unexpected errors
         if "MediaFileStorageError" not in str(type(e).__name__):
             st.warning(f"Could not display image {img_path.name}: {e}")
+
+
+def display_step(step_path: Path, button_key_prefix: str) -> None:
+    """Offer a STEP file for download; the chat has no CAD viewer for it."""
+    if not step_path.exists():
+        # Silently skip files from previous sessions, as for STL
+        return
+    size_kb = step_path.stat().st_size / 1024
+    st.markdown(f"**CAD model (STEP):** `{step_path.name}`")
+    st.caption(f"{size_kb:,.0f} kB · opens in SolidWorks, Fusion, Onshape or FreeCAD")
+    render_download_save_controls(step_path, button_key_prefix)
 
 
 def display_stl(stl_path: Path, idx: int, button_key_prefix: str) -> None:
@@ -475,6 +504,10 @@ def display_response_media(response_text: str) -> None:
     stl_files = find_stl_files_in_text(response_text)
     for idx, stl_path in enumerate(stl_files):
         display_stl(stl_path, idx, button_key_prefix="resp_stl")
+
+    # Display STEP files (download only)
+    for step_path in find_step_files_in_text(response_text):
+        display_step(step_path, button_key_prefix="resp_step")
 
     # Display SLURM scripts
     slurm_files = find_slurm_files_in_text(response_text)

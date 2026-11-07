@@ -36,6 +36,8 @@ from src.models.state import MessagesState
 from src.tools.human_input import ask_human_for_clarification
 from src.utils.prompts import (
     EXCALIDRAW_CAPABILITY_BLOCK,
+    STEP_EXPORT_CAPABILITY_LINE,
+    STEP_EXPORT_ROUTING_LINE,
     SUPERVISOR_AGENT_SYSTEM_PROMPT,
     SUPERVISOR_CAPABILITIES_PROMPT,
     _is_eval_mode,
@@ -318,7 +320,20 @@ class SupervisorAgent:
         """
         if self._canvas_available() is None:
             prompt = prompt.replace(EXCALIDRAW_CAPABILITY_BLOCK, "")
+        if not self._step_export_available():
+            for line in (STEP_EXPORT_CAPABILITY_LINE, STEP_EXPORT_ROUTING_LINE):
+                prompt = prompt.replace(line, "")
         return prompt
+
+    def _step_export_available(self) -> bool:
+        """Whether the engineering agent was built with the chat-only STEP export.
+
+        Never in a benchmark run: config.cad_tools_enabled is off under EVAL_MODE.
+        Anything but a real tool table (a stubbed or mocked agent) counts as off.
+        """
+        engineering = getattr(self, "engineering_agent", None)
+        tools = getattr(engineering, "tools_by_name", None)
+        return isinstance(tools, dict) and "export_design_to_step" in tools
 
     def _canvas_available(self) -> ExcalidrawAgent | None:
         """The whiteboard agent, but only if it can actually draw.

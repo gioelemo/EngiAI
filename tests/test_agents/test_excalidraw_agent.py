@@ -238,6 +238,7 @@ class _SupervisorStub:
 
     _strip_disabled_capabilities = SupervisorAgent._strip_disabled_capabilities
     _canvas_available = SupervisorAgent._canvas_available
+    _step_export_available = SupervisorAgent._step_export_available
     _build_routing_prompt = SupervisorAgent._build_routing_prompt
     _supervisor_response_node = SupervisorAgent._supervisor_response_node
 

@@ -14,7 +14,16 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Modules that must not be pulled in just by importing an agent.
-HEAVY = ("engibench", "torch", "seaborn", "trimesh", "scipy", "pandas", "datasets")
+HEAVY = (
+    "engibench",
+    "torch",
+    "seaborn",
+    "trimesh",
+    "scipy",
+    "pandas",
+    "datasets",
+    "OCP",
+)
 
 # The Streamlit entry point reaches pdf_export through src.ui.settings, which is
 # where trimesh and pyplot used to enter the app regardless of what src/tools

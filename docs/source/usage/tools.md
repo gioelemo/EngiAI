@@ -181,6 +181,14 @@ result = convert_design_to_stl.invoke(
 )
 ```
 
+A 2D design spans its whole design grid: one pixel is `scale_xy` by `scale_xy`, and image row 0 (the loaded edge of a beams2d design) prints on top.
+
+### `export_design_to_step`
+
+Export the same part as a STEP solid (AP214, millimetres) that opens in SolidWorks, Fusion, Onshape or FreeCAD. It takes the same arguments as `convert_design_to_stl`; pass the same values and the CAD model and the print are one part. A 2D design exports as the STL's own extrusion, with its coplanar triangles merged into faces. A 3D design exports as a voxel solid at the design's grid, one `scale_xy` cube per voxel at or above `threshold`, with a matching voxel STL written beside it. Each file is read back before success is reported.
+
+The tool is offered in the chat app only, never in benchmark runs, and needs the `cad` extra (`pip install -e ".[cad]"`, included in `make install` and the Docker image). `SKIP_CAD_TOOLS=true` turns it off.
+
 ## CLI Tools
 
 - `execute_cli_command` — Run shell commands locally

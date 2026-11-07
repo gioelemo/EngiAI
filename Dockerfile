@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y \
     git \
     postgresql-client \
     openssh-client \
+    libgl1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy only dependency files first for better layer caching
@@ -20,8 +21,10 @@ COPY pyproject.toml ./
 
 # Install Python dependencies
 # Use pip with pyproject.toml (poetry not required for installation)
+# The cad extra is the STEP export's OpenCascade; it loads libGL.so.1 on import,
+# which is what libgl1 above is for -- without it, `import OCP` fails.
 RUN pip3 install --no-cache-dir --upgrade pip && \
-    pip3 install --no-cache-dir .
+    pip3 install --no-cache-dir ".[cad]"
 
 # Copy the rest of the application
 COPY . .

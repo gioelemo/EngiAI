@@ -36,6 +36,7 @@ Handles structural design and topology optimization using EngiBench problems (be
 - `simulate_design` — Evaluate a design
 - `render_design` — Visualize the design
 - `convert_design_to_stl` — Export to STL for 3D printing
+- `export_design_to_step` — Export the same part as a STEP solid for CAD (chat app only; needs the `cad` extra)
 - `get_problem_details` / `get_dataset_info` — Problem metadata
 - `download_wandb_model` / `load_wandb_model` / `sample_designs_from_model` — Generative model tools
 - `list_available_algorithms` / `generate_training_command` / `evaluate_model` — Algorithm registry, built-in engiopt training scripts and model evaluation

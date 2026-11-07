@@ -10,7 +10,7 @@ EngiAI is an AI-powered multi-agent system for mechanical engineering design, fe
 
 ```bash
 # Install dependencies
-make install              # pip install -e ".[dev,test]"
+make install              # pip install -e ".[dev,test,cad]"
 pip install -e ".[all]"   # dev + test + docs (all = engiai[dev,test,docs])
 # engibench/engiopt are git-commit pins whose version never changes, so after a
 # pin change `make install` silently keeps the OLD code. Force the new commit:
@@ -79,7 +79,7 @@ the next version, run `semantic-release --noop version --print` on `main` with
 
 The system uses a hierarchical supervisor pattern where `SupervisorAgent` routes requests to specialized agents:
 
-- **EngineeringAgent** - Topology optimization via EngiBench/EngiOpt, STL export
+- **EngineeringAgent** - Topology optimization via EngiBench/EngiOpt, STL export, STEP export (chat only)
 - **RAGAgent** - Document Q&A using MMORE multimodal RAG service
 - **ArXivAgent** - Research paper search and analysis
 - **SearchAgent** - Keyless DuckDuckGo web search by default; Tavily optional
@@ -183,6 +183,36 @@ row 0 on top. Two things there are load-bearing:
 
 The private steps are safe only while `xeltofab` stays pinned exactly in
 `pyproject.toml`.
+
+### CAD export (chat only)
+
+`export_design_to_step` (`src/tools/step_export.py`) writes the part as a STEP
+solid. It is offered in the chat app and never in a benchmark run, and four
+things keep it that way or keep it honest:
+
+- **The benchmark's surface is pinned.**
+  `tests/test_agents/test_engineering_tool_surface.py` hashes the engineering
+  agent's tools, schemas and prompts, and the supervisor's routing and
+  capability prompts, under the benchmark's environment. `cad_tools_enabled`
+  (`config.py`) is off whenever `EVAL_MODE` is, which the harness sets. Every
+  prompt line the tool adds is a constant in `prompts.py`, removed whole while
+  the engineering agent lacks the tool, the canvas's pattern. A new chat-only
+  tool must follow it, or the hashes fail.
+- **No tool result may contain "watertight".** `output_quality_scorer` takes
+  the last tool message containing it as the STL export's.
+- **2D is the STL's own mesh, 3D is not.** 2D goes through `_prepare_field` and
+  `_build_mesh`, never re-meshed. A 3D design's smooth mesh has 40-70 thousand
+  triangles, which as STEP took 22-38 s, 2-3 GB and 107-165 MB; it exports as
+  a voxel solid instead, with a matching voxel STL. Voxels touching only along
+  an edge or at a corner are bridged first, or OCC splits the part.
+- **OCP is the `cad` extra**, `cadquery-ocp-novtk` (plain `cadquery-ocp` pins
+  vtk, +140 MB), pinned exactly, with CPython 3.13 wheels only. Import it
+  inside functions: `tests/test_tools/test_import_cost.py` checks it stays
+  lazy. OCP 8 renamed parts of the API (`TopoDS.Shell`, not `TopoDS.Shell_s`;
+  collections in `OCP.OCP.collections`). The slim Docker image needs `libgl1`
+  for the import. `Interface_Static` is process-global, so writes hold
+  `_STEP_LOCK`, and OCCT's default printers are removed or every write prints
+  a banner to stdout.
 
 ### Chat UI
 
@@ -489,6 +519,8 @@ Required environment variables (see `.env.example`):
 Optional feature flags:
 - `SKIP_MCP=true` - Disable **both** MCP integrations (Prusa and the whiteboard canvas)
 - `SKIP_CANVAS=true` - Disable only the whiteboard canvas
+- `SKIP_CAD_TOOLS=true` - Stop offering the chat-only CAD tools (STEP export);
+  `EVAL_MODE=true` turns them off as well
 - `SKIP_MMORE=true` - Disable RAG (graceful degradation)
 - `USE_WEAVE=true` - Enable Weave tracing for benchmarks
 - `ENGIAI_LOG_LEVEL` - Log level for the eval harness (default `INFO`). An

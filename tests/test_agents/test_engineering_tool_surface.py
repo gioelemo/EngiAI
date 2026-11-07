@@ -174,5 +174,113 @@ def test_the_benchmark_sees_the_same_schemas_and_prompts(
     )
 
 
+# --- The chat app's surface: the same, plus the chat-only tools ------------------------------
+
+
+def _chat_app(monkeypatch: pytest.MonkeyPatch, **env: str) -> EngineeringAgent:
+    for name, value in {"EVAL_MODE": "false", "SKIP_MCP": "true", **env}.items():
+        monkeypatch.setenv(name, value)
+    return _engineering_agent()
+
+
+@pytest.mark.unit
+def test_the_chat_app_adds_step_export_after_the_stl_export(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "src.agents.engineering_agent.step_export_available", lambda: True
+    )
+
+    names = [t.name for t in _chat_app(monkeypatch).tools]
+
+    stl = _TOOLS.index("convert_design_to_stl")
+    assert names == [*_TOOLS[: stl + 1], "export_design_to_step", *_TOOLS[stl + 1 :]]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("env", "installed"),
+    [({"SKIP_CAD_TOOLS": "true"}, True), ({}, False)],
+    ids=["switched off", "OCP not installed"],
+)
+def test_without_the_tool_the_chat_app_sees_the_benchmark_surface(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], installed: bool
+) -> None:
+    monkeypatch.setattr(
+        "src.agents.engineering_agent.step_export_available", lambda: installed
+    )
+    agent = _chat_app(monkeypatch, **env)
+    supervisor = _supervisor(agent)
+
+    assert [t.name for t in agent.tools] == _TOOLS
+    assert (
+        _sha(strip_suggested_prompts(agent._get_system_prompt()))
+        == _HASHES["engineering_prompt"]
+    )
+    # The chat app does not set SKIP_ARXIV/SKIP_SEARCH, which is the normal run.
+    monkeypatch.setenv("SKIP_ARXIV", "false")
+    monkeypatch.setenv("SKIP_SEARCH", "false")
+    assert _sha(supervisor._build_routing_prompt()) == _HASHES["routing_prompt"]
+
+
+@pytest.mark.unit
+def test_with_the_tool_its_prompt_lines_are_the_only_difference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.utils.prompts import (
+        STEP_EXPORT_CAPABILITY_LINE,
+        STEP_EXPORT_GUIDELINE,
+        STEP_EXPORT_ROUTING_LINE,
+        STEP_EXPORT_TOOL_LINE,
+    )
+
+    monkeypatch.setattr(
+        "src.agents.engineering_agent.step_export_available", lambda: True
+    )
+    agent = _chat_app(monkeypatch, SKIP_ARXIV="false", SKIP_SEARCH="false")
+    supervisor = _supervisor(agent)
+
+    prompt = strip_suggested_prompts(agent._get_system_prompt())
+    routing = supervisor._build_routing_prompt()
+    capabilities = strip_suggested_prompts(
+        supervisor._strip_disabled_capabilities(SUPERVISOR_CAPABILITIES_PROMPT)
+    )
+
+    for text, lines, pinned in [
+        (prompt, (STEP_EXPORT_TOOL_LINE, STEP_EXPORT_GUIDELINE), "engineering_prompt"),
+        (
+            routing,
+            (STEP_EXPORT_CAPABILITY_LINE, STEP_EXPORT_ROUTING_LINE),
+            "routing_prompt",
+        ),
+        (capabilities, (STEP_EXPORT_CAPABILITY_LINE,), "capabilities_prompt"),
+    ]:
+        without = text
+        for line in lines:
+            assert line in text, (pinned, line)
+            without = without.replace(line, "")
+        assert _sha(without) == _HASHES[pinned], pinned
+
+
+@pytest.mark.unit
+def test_the_benchmark_harness_switches_the_cad_tools_off() -> None:
+    """Importing evaluate_agent sets EVAL_MODE, which must turn the tools off.
+
+    In a subprocess, because the import also sets EVAL_MODE in this process.
+    """
+    import subprocess
+    import sys
+
+    probe = (
+        "import benchmarks.evaluations.evaluate_agent\n"
+        "from config import config\n"
+        "print('CAD', config.cad_tools_enabled)"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=False
+    )
+    assert "CAD False" in out.stdout, out.stderr[-2000:]
+
+
 if __name__ == "__main__":
     print(json.dumps(_surface(), indent=1))

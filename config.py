@@ -334,6 +334,22 @@ class Config:
         return os.getenv("CANVAS_MCP_URL", "http://localhost:8766").rstrip("/")
 
     @property
+    def cad_tools_enabled(self) -> bool:
+        """Whether the engineering agent offers its chat-only CAD tools.
+
+        EVAL_MODE counts as a master switch on top of SKIP_CAD_TOOLS: the
+        benchmark harness sets it, and the benchmark must see the tools and
+        prompts the paper's runs saw (tests/test_agents/
+        test_engineering_tool_surface.py). Read on every access, as
+        ``canvas_enabled`` is, because harnesses set the environment after
+        this singleton is built.
+        """
+        return not (
+            os.getenv("EVAL_MODE", "false").lower() == "true"
+            or os.getenv("SKIP_CAD_TOOLS", "false").lower() == "true"
+        )
+
+    @property
     def canvas_enabled(self) -> bool:
         """Whether the whiteboard canvas agent should be wired up.
 

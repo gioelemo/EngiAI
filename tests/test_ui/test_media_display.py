@@ -8,6 +8,7 @@ from src.ui.media_display import (
     find_images_in_text,
     find_log_files_in_text,
     find_slurm_files_in_text,
+    find_step_files_in_text,
     find_stl_files_in_text,
     save_file_to_server,
 )
@@ -112,6 +113,38 @@ class TestFindImagesInText:
         images = find_images_in_text(text)
 
         assert len(images) == 0
+
+
+class TestFindStepFilesInText:
+    """STEP files an answer mentions, found like STL files but kept in order."""
+
+    def test_finds_existing_step_and_stp_files_in_order_once(self, tmp_path):
+        with patch("src.ui.media_display.project_root", tmp_path):
+            (tmp_path / "outputs").mkdir()
+            for name in ("b.step", "a.STP"):
+                (tmp_path / "outputs" / name).touch()
+
+            found = find_step_files_in_text(
+                "Saved outputs/b.step and outputs/a.STP; again outputs/b.step"
+            )
+
+        assert [p.name for p in found] == ["b.step", "a.STP"]
+
+    def test_skips_missing_files_and_other_formats(self, tmp_path):
+        with patch("src.ui.media_display.project_root", tmp_path):
+            (tmp_path / "outputs").mkdir()
+            (tmp_path / "outputs" / "model.stl").touch()
+
+            assert (
+                find_step_files_in_text("outputs/gone.step and outputs/model.stl") == []
+            )
+
+    def test_the_stl_finder_ignores_step_files(self, tmp_path):
+        with patch("src.ui.media_display.project_root", tmp_path):
+            (tmp_path / "outputs").mkdir()
+            (tmp_path / "outputs" / "model.step").touch()
+
+            assert find_stl_files_in_text("outputs/model.step") == []
 
 
 class TestFindStlFilesInText:

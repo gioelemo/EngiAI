@@ -107,13 +107,32 @@ def _get_problem_examples_text(problems: list[str]) -> str:
 # ============================================================================
 
 
-def _build_engineering_agent_prompt() -> str:
-    """Build the engineering agent system prompt dynamically from supported problems."""
+STEP_EXPORT_TOOL_LINE = (
+    "- **export_design_to_step**: Export the same part as a STEP solid that opens in "
+    "CAD (SolidWorks, Fusion, Onshape, FreeCAD)\n"
+)
+STEP_EXPORT_GUIDELINE = (
+    "- **STEP export**: `export_design_to_step` takes the same arguments as "
+    "`convert_design_to_stl`; pass the same values so the CAD model and the print are "
+    "one part. A 3D design exports as a voxel solid, with a matching voxel STL.\n"
+)
+
+
+def _build_engineering_agent_prompt(*, step_export: bool = False) -> str:
+    """Build the engineering agent system prompt dynamically from supported problems.
+
+    ``step_export`` adds the STEP tool, which only the chat app offers. Off, the
+    prompt is the one the benchmark has always seen
+    (tests/test_agents/test_engineering_tool_surface.py).
+    """
     problems_list = _get_problem_examples_text(DESIGN_PROBLEMS)
     ml_problems_list = _get_problem_examples_text(SUPPORTED_PROBLEMS)
+    step_tool = STEP_EXPORT_TOOL_LINE if step_export else ""
+    step_guideline = STEP_EXPORT_GUIDELINE if step_export else ""
+    step_next = ', "Export to CAD (STEP)"' if step_export else ""
 
     suggested = _build_suggested_prompts_section(
-        '- After optimization → "Simulate design", "Visualize the optimized design", "Export to STL"\n'
+        f'- After optimization → "Simulate design", "Visualize the optimized design", "Export to STL"{step_next}\n'
         '- After visualization → "Optimize the design", "Adjust parameters", "Export design"\n'
         '- After problem creation → "Run optimization", "Simulate random design", "View problem details"\n'
         '- After model download → "Generate designs from model", "Sample with different conditions"'
@@ -156,7 +175,7 @@ You have access to two complementary libraries:
 
 ### Post-Processing
 - **convert_design_to_stl**: Convert .npy design to 3D-printable STL file
-
+{step_tool}
 ### Clarification
 - **ask_human_for_clarification**: Ask the user for missing design parameters
 
@@ -175,7 +194,7 @@ You have access to two complementary libraries:
 - **thermoelastic2d** and **thermoelastic3d**: `weight` trades structural compliance (1.0) against thermal compliance (0.0). Supports, loads and heat sinks come from `boundary_conditions`: "default" (EngiBench's layout) unless the user names a dataset sample, given as "<split>:<index>" (e.g. "test:12"). Do not ask for it. Pass the same `boundary_conditions` to `optimize_design` and `simulate_design`.
 - **beams3d**: a 16x16x16 block clamped at its four bottom corners, loaded vertically on its top face at (`forcedist_x`, `forcedist_y`), fractions of the width and depth. Its design is already 3D, so `convert_design_to_stl` (with `problem_type="beams3d"`) meshes it directly instead of extruding: `scale_xy` sets the size of one voxel and `scale_z` does not apply. The same holds for thermoelastic3d, whose optimization takes about a minute.
 
-- Show metrics with units and interpret practically ("20% stiffer", "35% less material").
+{step_guideline}- Show metrics with units and interpret practically ("20% stiffer", "35% less material").
 - Be proactive: render after optimization, suggest next steps.
 {suggested}"""
 
@@ -217,6 +236,18 @@ You are a research assistant that finds current information on the web.
 # Agent Capabilities — shared by Supervisor routing and capability responses
 # ============================================================================
 
+# Chat-only engineering capabilities. Each sits on a line of its own, and the
+# supervisor removes it whole while the engineering agent lacks the tool, so the
+# benchmark's prompts stay byte-identical.
+STEP_EXPORT_CAPABILITY_LINE = (
+    "- **CAD export:** the same part as a STEP solid for SolidWorks, Fusion, Onshape "
+    "or FreeCAD (`export_design_to_step`)\n"
+)
+STEP_EXPORT_ROUTING_LINE = (
+    "   - Exporting a design to CAD as a STEP file (`export_design_to_step`) "
+    "→ engineering_agent\n"
+)
+
 EXCALIDRAW_CAPABILITY_BLOCK = """\
 ### excalidraw_agent
 **Capabilities:**
@@ -240,7 +271,7 @@ AGENT_CAPABILITIES = f"""## Available Agents
   - Pre-trained models (GANs, Diffusion) that generate designs without optimization
   - Model training script generation for **built-in engiopt algorithms** (`generate_training_command`). For *custom* GAN training scripts authored on the fly (the `training_code_*` benchmarks), route to **hpc_agent** instead.
 - **Post-processing:** STL export, visualization, rendering
-
+{STEP_EXPORT_CAPABILITY_LINE}
 **Use for:** design optimization, topology optimization, generating designs from ML models, physics simulations, STL conversion, training script generation. Does NOT have document search — use rag_agent first to look up parameters, then route to engineering_agent for the design task.
 
 ### hpc_agent
@@ -353,7 +384,7 @@ Analyze the user's query carefully and select the most appropriate agent to hand
 
 6. **3D Printing**:
    - Generating an STL *file* from a design (`convert_design_to_stl`) → engineering_agent
-   - Anything that talks to a printer or turns an STL into g-code → prusa_agent:
+{STEP_EXPORT_ROUTING_LINE}   - Anything that talks to a printer or turns an STL into g-code → prusa_agent:
      slicing, uploading g-code, starting or stopping a print, listing printers,
      jobs, files or storages
    - "Slice it", "print it", "send it to the printer" → prusa_agent, **never

@@ -254,6 +254,7 @@ them per run; set them here only to disable a route permanently.
 | `SKIP_ARXIV` | `false` | Disables the ArXiv route. Unlike `SKIP_SEARCH` the agent is still constructed; `_arxiv_node` returns an "unavailable" message and the routing prompt redirects paper lookups to RAG (`SupervisorAgent._arxiv_node`). |
 | `SKIP_MCP` | `false` | Master switch over **both** MCP integrations — the Prusa printer and the whiteboard canvas. `true` disables the canvas regardless of `SKIP_CANVAS`, which is what keeps the eval harness and CI unchanged. Note `docker-compose.yml` sets this to `false` for the chatbot regardless of `.env`. |
 | `SKIP_CANVAS` | `false` | Disables the whiteboard agent on its own, leaving the printer integration alone. `.env.example` ships `True`, since a fresh checkout has no canvas server running. |
+| `SKIP_CAD_TOOLS` | `false` | Stops the engineering agent offering its chat-only CAD tools (STEP export). `EVAL_MODE=true`, which the benchmark harness sets, also turns them off, so benchmark runs never see them. |
 | `CANVAS_MCP_URL` | `http://localhost:8766` | Where the agent reaches the canvas server. Docker sets `http://excalidraw-mcp-server:8766`. Do not append `/sse` — the client adds it. |
 | `CANVAS_MCP_HOST` / `CANVAS_MCP_PORT` | `0.0.0.0` / `8766` | Bind address and port for the standalone canvas server. |
 | `CANVAS_MCP_ALLOWED_HOSTS` | see [Whiteboard Canvas](usage/canvas.md) | Host-header allowlist for the canvas SSE transport. The un-namespaced `MCP_ALLOWED_HOSTS` is deliberately not read by that server. |
