@@ -84,6 +84,23 @@ class TestStreamlitUI:
 
     # ── home page ──────────────────────────────────────────────────────────────
 
+    def test_the_home_address_opens_home(
+        self, page: Page, streamlit_server: str, _clean_app_state: None
+    ) -> None:
+        """`/home` must open Home at `/`, without a "Page not found" dialog.
+
+        Streamlit serves the default page at the root only, so `/home` reaches
+        Home through a hidden page that switches to it (`streamlit_app.main`).
+        """
+        page.goto(f"{streamlit_server}/home")
+        wait_for_app_idle(page)
+
+        expect(
+            page.get_by_role("heading", name=re.compile("Getting started"))
+        ).to_be_visible()
+        expect(page).to_have_url(f"{streamlit_server}/")
+        expect(page.get_by_role("dialog")).to_have_count(0)
+
     def test_home_example_click_sends_it_in_the_chat(self, live_page: Page) -> None:
         """Clicking an example must land on the chat page with the prompt sent.
 
