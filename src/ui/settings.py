@@ -28,6 +28,7 @@ from src.tools.hpc import (  # noqa: E402
     get_ssh_credentials,
     set_current_session_id,
     set_ssh_credentials,
+    ssh_target_error,
 )
 from src.ui.answer_ratings import render_answer_ratings  # noqa: E402
 from src.ui.chat_export import (  # noqa: E402
@@ -917,6 +918,12 @@ def _render_tavily_usage() -> None:
     )
 
 
+def _drop_cached_connections() -> None:
+    """Close the job monitor's connections, which still hold the old login."""
+    for conn in st.session_state.pop("hpc_connections", {}).values():
+        conn.close()
+
+
 def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
     """Render SSH/HPC credentials section."""
     st.markdown("## 🔐 HPC Connection")
@@ -968,6 +975,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
         )
         if st.button("🗑️ Clear Credentials", key="clear_ssh_creds"):
             clear_ssh_credentials(st.session_state.session_id)
+            _drop_cached_connections()
             flash("Credentials cleared. Will use SSH config for authentication.")
             st.rerun()
     else:
@@ -1052,10 +1060,7 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                         session_id=st.session_state.session_id,
                     )
                     if success:
-                        for conn in st.session_state.pop(
-                            "hpc_connections", {}
-                        ).values():
-                            conn.close()
+                        _drop_cached_connections()
                         flash(message, icon="✅")
                         st.rerun()
                     else:
@@ -1068,17 +1073,12 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
                 if ssh_host and ssh_user and ssh_password:
                     with st.spinner("Testing connection..."):
                         try:
-                            # Validate and set credentials for test
-                            success, message = set_ssh_credentials(
-                                host=ssh_host,
-                                user=ssh_user,
-                                password=ssh_password,
-                                port=int(ssh_port),
-                                session_id=st.session_state.session_id,
-                            )
+                            # Validate only: a test must not replace saved
+                            # credentials, least of all with ones that fail.
+                            error = ssh_target_error(ssh_host, ssh_user, int(ssh_port))
 
-                            if not success:
-                                st.error(f"❌ {message}")
+                            if error:
+                                st.error(f"❌ {error}")
                             else:
                                 # Try to connect
                                 hpc = HPCConnection(
@@ -1134,9 +1134,6 @@ def _render_ssh_credentials_section() -> None:  # noqa: PLR0912, PLR0915
         if st.button("🔌 Test SSH Config Connection", width="stretch"):
             with st.spinner("Testing connection..."):
                 try:
-                    # Clear any password credentials to use SSH config
-                    clear_ssh_credentials()
-
                     hpc = HPCConnection(host_alias=config.hpc_host_alias)
                     result = hpc.get_remote_directory()
                     st.success(

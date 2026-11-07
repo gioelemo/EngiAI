@@ -5,6 +5,7 @@ This module provides tools for interacting with HPC clusters via SSH,
 including job submission, status monitoring, cancellation, and output retrieval.
 """
 
+import contextvars
 import logging
 import os
 import re
@@ -27,8 +28,15 @@ logger = logging.getLogger(__name__)
 # Session credentials storage - keyed by session_id for multi-user isolation
 _session_credentials_store: dict[str, dict[str, Any]] = {}
 
-# Current session ID - set by Streamlit before tool invocation
-_current_session_id: str | None = None
+# The browser session whose typed SSH login applies. A ContextVar, not a global:
+# Streamlit serves every session from one process, and with a global the session
+# that ran last decided whose login every other session's HPC tools used. The UI
+# binds it at the top of each script run, and agent tools read it on that thread
+# or in LangGraph's workers, which copy the context. A fragment rerun skips that
+# binding and starts unbound, so UI code that can run in one passes session_id.
+_ssh_session_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "hpc_ssh_session", default=None
+)
 
 # Progress callback - set by Streamlit UI to receive progress updates
 _progress_callback: Any | None = None
@@ -39,7 +47,7 @@ _progress_callback: Any | None = None
 # full-run submits keyed by session id (the eval harness sets a unique session id
 # per trial); the local 1-epoch dryrun and the cluster ``dryrun_*`` job never count.
 # The session id is engibench's harness-set contextvar (get_current_session_id), NOT
-# the local _current_session_id below (SSH-credential isolation for the Streamlit UI).
+# the local _ssh_session_var above (SSH-credential isolation for the Streamlit UI).
 # ``_submit_job_ids`` records the job ids of those full-run submits (same keying) so
 # the harness can scancel a dead trial's in-flight jobs at teardown -- see
 # ``cancel_session_jobs`` (a trial that hits the agent recursion limit must not leave
@@ -83,13 +91,13 @@ def set_current_session_id(session_id: str | None) -> None:
     """
     Set the current session ID for credential isolation.
 
-    This should be called by Streamlit before invoking any HPC tools.
+    This should be called by Streamlit before invoking any HPC tools. It binds
+    the calling context only: other sessions' script runs are unaffected.
 
     Args:
         session_id: Unique session identifier
     """
-    global _current_session_id  # noqa: PLW0603
-    _current_session_id = session_id
+    _ssh_session_var.set(session_id)
 
 
 def set_submit_budget(k: int | None) -> None:
@@ -207,6 +215,17 @@ def validate_username(username: str) -> bool:
     )
 
 
+def ssh_target_error(host: str, user: str, port: int) -> str | None:
+    """Why ``user@host:port`` cannot be used for a login, or ``None`` if it can."""
+    if not validate_hostname(host):
+        return f"Invalid hostname format: {host}"
+    if not validate_username(user):
+        return f"Invalid username format: {user}"
+    if not (1 <= port <= MAX_PORT):
+        return f"Invalid port number: {port}"
+    return None
+
+
 def set_ssh_credentials(
     host: str | None = None,
     user: str | None = None,
@@ -227,7 +246,7 @@ def set_ssh_credentials(
     Returns:
         Tuple of (success, message)
     """
-    sid = session_id or _current_session_id
+    sid = session_id or _ssh_session_var.get()
     if not sid:
         return False, "No session ID available"
 
@@ -238,15 +257,9 @@ def set_ssh_credentials(
             logger.info(f"Cleared SSH credentials for session {sid[:8]}...")
         return True, "Credentials cleared"
 
-    # Validate inputs
-    if not validate_hostname(host):
-        return False, f"Invalid hostname format: {host}"
-
-    if not validate_username(user):
-        return False, f"Invalid username format: {user}"
-
-    if not (1 <= port <= MAX_PORT):
-        return False, f"Invalid port number: {port}"
+    error = ssh_target_error(host, user, port)
+    if error:
+        return False, error
 
     # Store credentials with expiration (password encrypted for security)
     _session_credentials_store[sid] = {
@@ -274,7 +287,7 @@ def clear_ssh_credentials(session_id: str | None = None) -> None:
     Args:
         session_id: Session ID (uses current if not provided)
     """
-    sid = session_id or _current_session_id
+    sid = session_id or _ssh_session_var.get()
     if sid and sid in _session_credentials_store:
         del _session_credentials_store[sid]
         logger.info(f"Cleared SSH credentials for session {sid[:8]}...")
@@ -290,7 +303,7 @@ def get_ssh_credentials(session_id: str | None = None) -> dict[str, Any] | None:
     Returns:
         Credentials dict or None if not set/expired
     """
-    sid = session_id or _current_session_id
+    sid = session_id or _ssh_session_var.get()
     if not sid:
         return None
 
@@ -378,12 +391,16 @@ def _broker_token() -> str:
     return os.getenv("HPC_BROKER_TOKEN", "").strip()
 
 
-def create_hpc_connection(host_alias: str) -> HPCConnectionLike:
+def create_hpc_connection(
+    host_alias: str, session_id: str | None = None
+) -> HPCConnectionLike:
     """
     Create an HPC connection using session credentials or SSH config.
 
     Args:
         host_alias: Host alias for SSH config fallback
+        session_id: Session whose password login to use (uses current if not
+            provided)
 
     Returns:
         Direct SSH or managed-broker connection instance
@@ -414,10 +431,11 @@ def create_hpc_connection(host_alias: str) -> HPCConnectionLike:
         )
 
     # Use secure context manager to ensure password is cleared after use
-    with get_ssh_credentials_secure() as creds:
+    sid = session_id or _ssh_session_var.get()
+    with get_ssh_credentials_secure(sid) as creds:
         if creds:
             # Use password authentication
-            sid = _current_session_id or "unknown"
+            sid = sid or "unknown"
             logger.info(
                 f"Creating HPC connection with password auth (session {sid[:8]}...)"
             )

@@ -1423,7 +1423,12 @@ def get_orcreate_hpc_connection(host_alias: str | None = None):
     # Create connection if it doesn't exist for this host
     if host_alias not in st.session_state.hpc_connections:
         logger.info(f"Creating persistent HPC connection for {host_alias}")
-        st.session_state.hpc_connections[host_alias] = create_hpc_connection(host_alias)
+        # The session is passed, not left to set_current_session_id: the job
+        # monitor calls this from a fragment, and a fragment rerun does not run
+        # main(), so nothing is bound there.
+        st.session_state.hpc_connections[host_alias] = create_hpc_connection(
+            host_alias, session_id=st.session_state.get("session_id")
+        )
     else:
         logger.debug(f"Reusing existing HPC connection for {host_alias}")
 
