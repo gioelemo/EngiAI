@@ -274,6 +274,8 @@ def test_clearing_the_conversation_disables_the_exports(
 
     assert not app.download_button
     assert all(b.disabled for b in app.button if "Export" in b.label)
+    # Queued, not drawn: the rerun would discard it. `main` shows it as a toast.
+    assert app.session_state["_flash_messages"] == [("Conversation cleared!", "✅")]
 
 
 @pytest.mark.unit

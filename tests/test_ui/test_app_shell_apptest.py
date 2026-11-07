@@ -97,6 +97,24 @@ def test_each_conversation_gets_its_own_menu(app_shell: AppTestType) -> None:
     assert [o.split()[-1] for o in menu.options] == ["Pin", "Rename", "Export"]
 
 
+@pytest.mark.unit
+def test_a_queued_confirmation_is_toasted_on_the_next_run(
+    app_shell: AppTestType,
+) -> None:
+    """`main` must show what a handler queued before its rerun, on any page.
+
+    The handlers queue rather than draw because the rerun right after them
+    discards what they draw (`src/ui/notices.py`). Unless the entry point drains
+    the queue, the confirmation is lost just the same.
+    """
+    app_shell.session_state["_flash_messages"] = [("Conversation cleared!", "✅")]
+    app = app_shell.run()
+
+    assert not app.exception
+    assert [t.value for t in app.toast] == ["Conversation cleared!"]
+    assert "_flash_messages" not in app.session_state
+
+
 def _seed(tmp_path: Path, *names: str, pinned: str | None = None) -> dict[str, str]:
     """Conversations with one message each, as the sidebar lists them: title -> id."""
     db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")

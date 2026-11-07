@@ -84,6 +84,7 @@ from src.ui.job_badges import job_state_badge  # noqa: E402
 from src.ui.message_processing import (  # noqa: E402
     format_and_display_messages,
 )
+from src.ui.notices import show_flashed  # noqa: E402
 from src.ui.voices import (  # noqa: E402
     ELEVENLABS_STT_MODEL,
     ELEVENLABS_TTS_MODEL,
@@ -1952,6 +1953,9 @@ def main() -> None:
 
     # Initialize session state
     initialize_session_state()
+
+    # Confirmations queued by a handler that reran straight after.
+    show_flashed()
 
     # Warn if the configured LLM provider needs a key and none is set.
     # Keyless providers (e.g. Ollama) don't trigger this warning.
