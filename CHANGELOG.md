@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.13.10 (2026-11-07)
+
+### Bug Fixes
+
+- Stop logging voice transcripts, and auto-save SLURM scripts once
+  ([`51cfb19`](https://github.com/gioelemo/EngiAI/commit/51cfb19dd170f1d634a8c9480e305abe36238e09))
+
+
 ## v2.13.9 (2026-11-07)
 
 ### Bug Fixes
