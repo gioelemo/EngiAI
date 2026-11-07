@@ -453,11 +453,8 @@ def display_slurm_file(slurm_path: Path, button_key_prefix: str) -> None:
         else:
             st.info("SLURM script is empty")
 
-        # Download and save controls
+        # Download and save controls, which also auto-save
         render_download_save_controls(slurm_path, button_key_prefix)
-
-        # Auto-save if enabled
-        auto_save_if_enabled(slurm_path)
 
     except Exception as e:
         st.warning(f"Could not display SLURM script {slurm_path.name}: {e}")

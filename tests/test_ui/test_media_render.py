@@ -261,6 +261,35 @@ def test_a_slurm_script_is_shown_as_bash_with_its_controls(st, tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
+    ("name", "show"),
+    [
+        ("plot.png", lambda p: media_display.display_image(p, "msg")),
+        ("train.slurm", lambda p: media_display.display_slurm_file(p, "msg")),
+        ("engiopt_t_7.err", lambda p: media_display.display_log_file(p, "msg")),
+    ],
+)
+def test_each_shown_file_is_auto_saved_once(st, tmp_path, monkeypatch, name, show):
+    """SLURM scripts were saved twice per rerun: once by the controls, once more."""
+    path = tmp_path / name
+    if name.endswith(".png"):
+        Image.new("RGB", (2, 2)).save(path)
+    else:
+        path.write_text("line\n")
+    st.session_state.media_auto_save = True
+    saved: list[str] = []
+    monkeypatch.setattr(
+        media_display,
+        "save_file_to_server",
+        lambda file_path, _dir: saved.append(file_path.name) or True,
+    )
+
+    show(path)
+
+    assert saved == [name]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
     ("make", "phrase"),
     [
         (lambda p: p.write_text(""), "SLURM script is empty"),

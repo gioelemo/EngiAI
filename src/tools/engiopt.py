@@ -411,10 +411,8 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
                         for k, v in config_data.items()
                         if k != "_wandb"
                     }
-                elif hasattr(run.config, "items"):
+                elif hasattr(run.config, "items"):  # a dict, or W&B's Config
                     run_config = dict(run.config)
-                elif isinstance(run.config, dict):
-                    run_config = run.config
                 else:
                     # Try to convert to dict
                     try:
