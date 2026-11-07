@@ -167,6 +167,23 @@ are load-bearing:
   and in Docker. Its default `morph_radius=1` is off too: the opening erases
   members under three voxels thick, most of a 16^3 design.
 
+A 2D design goes through this module's own `extrude_2d`, not xeltofab's.
+xeltofab clips the outline to the pixel centres: a solid 100x50 design printed
+99x49, every border member half a pixel thinner, and upside down. Ours runs
+xeltofab's private steps in order, so `fill_holes`, smoothing and
+`min_component_area` are untouched. It traces the outline against void beyond
+the grid and clips at the grid's edge, so the part spans the design grid with
+row 0 on top. Two things there are load-bearing:
+
+- **Padding happens after the cleanup, not before.** Padding the field with
+  void before `fill_holes`'s opening erases the members on the image border,
+  which the image edge otherwise protects; a mirrored half beam then vanishes.
+- **The pad value is a void pixel's, `-level`.** xeltofab's own pad,
+  `min - 1`, puts a border wall a third of a pixel out at level 0.5.
+
+The private steps are safe only while `xeltofab` stays pinned exactly in
+`pyproject.toml`.
+
 ### Chat UI
 
 The chat (`src/ui/`) keeps more per answer than its text. Things to know before
