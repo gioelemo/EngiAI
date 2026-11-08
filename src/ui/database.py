@@ -21,6 +21,7 @@ from sqlalchemy import (
     Row,
     String,
     Text,
+    UniqueConstraint,
     create_engine,
     func,
     inspect,
@@ -221,6 +222,100 @@ class Settings(Base):  # type: ignore[valid-type,misc]
     key = Column(String, unique=True, nullable=False)
     value = Column(JSON, nullable=False)  # Store any type of value as JSON
     updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
+
+
+# --- Parametric parts (src/cad/store.py reads and writes these) -----------------------------
+
+
+class CadPart(Base):  # type: ignore[valid-type,misc]
+    """A parametric part made in a conversation; its versions hold the specs."""
+
+    __tablename__ = "cad_parts"
+
+    id = Column(String, primary_key=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    name = Column(String, nullable=False)
+    current_version = Column(Integer, nullable=False)
+    created_by = Column(String, nullable=False)  # "user" or "agent"
+    # The last event the agent has been told about: user edits after it are news.
+    agent_synced_event_id = Column(Integer, nullable=True)
+    source = Column(JSON, nullable=True)  # reserved for parts made from a design
+    created_at = Column(DateTime, default=_utc_now)
+    updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
+
+
+class CadPartVersion(Base):  # type: ignore[valid-type,misc]
+    """One state of a part. Never changed: an undo or a restore adds a version."""
+
+    __tablename__ = "cad_part_versions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    part_id = Column(String, nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    origin = Column(String, nullable=False)  # create, edit, undo, restore or accept
+    parent_version = Column(Integer, nullable=True)  # the version it was made from
+    restores_version = Column(Integer, nullable=True)  # an undo's or restore's source
+    spec = Column(JSON, nullable=False)
+    spec_hash = Column(String(64), nullable=False)
+    geometry_key = Column(String(64), nullable=False)
+    metrics = Column(JSON, nullable=False)
+    actor = Column(String, nullable=False)  # who wrote the spec: "user" or "agent"
+    approved_by = Column(String, nullable=True)  # "user" for an accepted proposal
+    created_at = Column(DateTime, default=_utc_now)
+
+    __table_args__ = (
+        UniqueConstraint("part_id", "version", name="uq_cad_part_versions_version"),
+    )
+
+
+class CadPartEvent(Base):  # type: ignore[valid-type,misc]
+    """Append-only log of everything done to parts, for the part card and studies."""
+
+    __tablename__ = "cad_part_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    part_id = Column(String, nullable=True, index=True)  # None for a failed create
+    kind = Column(String, nullable=False)
+    actor = Column(String, nullable=False)  # "user", "agent" or "system"
+    version = Column(Integer, nullable=True)  # the version it made, if any
+    base_version = Column(Integer, nullable=True)  # the version it was made from
+    proposal_id = Column(Integer, nullable=True)
+    changes = Column(JSON, nullable=True)  # the edit operations, as given
+    diff = Column(JSON, nullable=True)  # what changed, one line each
+    summary = Column(Text, nullable=True)
+    error = Column(JSON, nullable=True)
+    mode = Column(String, nullable=True)  # the edit mode in force: apply or propose
+    model = Column(String(200), nullable=True)
+    message_id = Column(Integer, nullable=True)
+    client_session = Column(String, nullable=True)
+    elapsed_ms = Column(Integer, nullable=True)
+    spec_hash = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=_utc_now)
+
+
+class CadProposal(Base):  # type: ignore[valid-type,misc]
+    """A change the agent proposed, waiting for the user to accept or reject it."""
+
+    __tablename__ = "cad_proposals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    part_id = Column(String, nullable=False, index=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    base_version = Column(Integer, nullable=False)
+    spec = Column(JSON, nullable=False)
+    spec_hash = Column(String(64), nullable=False)
+    geometry_key = Column(String(64), nullable=False)
+    metrics = Column(JSON, nullable=False)
+    changes = Column(JSON, nullable=True)
+    diff = Column(JSON, nullable=True)
+    summary = Column(Text, nullable=True)
+    # pending, accepted, rejected, superseded (by a newer one) or stale (the part moved on)
+    status = Column(String, nullable=False)
+    model = Column(String(200), nullable=True)
+    resolved_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=_utc_now)
+    resolved_at = Column(DateTime, nullable=True)
 
 
 def canvas_scene_key(conversation_id: str) -> str:
@@ -758,7 +853,26 @@ class DatabaseManager:
                 key=canvas_scene_key(conversation_id)
             ).delete()
 
+            # Parts, which have no foreign keys to cascade along either.
+            part_rows: list[Any] = (
+                session.query(CadPart.id)
+                .filter_by(conversation_id=conversation_id)
+                .all()
+            )
+            part_ids = [str(row.id) for row in part_rows]
+            if part_ids:
+                session.query(CadPartVersion).filter(
+                    CadPartVersion.part_id.in_(part_ids)
+                ).delete(synchronize_session=False)
+            for table in (CadProposal, CadPartEvent, CadPart):
+                session.query(table).filter_by(conversation_id=conversation_id).delete()
+
             session.commit()
+
+        if part_ids:
+            from src.cad.files import remove_part_files  # noqa: PLC0415
+
+            remove_part_files(part_ids)
 
     def update_conversation_name(self, conversation_id: str, name: str) -> None:
         """Update a conversation's name.

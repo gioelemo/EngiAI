@@ -261,6 +261,18 @@ pinned exactly; it accepts only OCP 8.0.x, so bump the two together.
 - **`metrics` rounds volumes to 4 decimals.** Golden tests compare each
   volume with its closed form, never the difference of two metrics, which
   amplifies the rounding past 1e-6.
+- **Parts are stored by `store.py` in four tables defined in `database.py`**,
+  on its `Base`, so `create_all` makes them, even in an existing database.
+  Nothing cascades: `delete_conversation` deletes their rows and folders by
+  hand. The e2e reset (`_MUTABLE_TABLES`) must list every table, which
+  `test_database.py` checks.
+- **Every change names the version it was based on** and raises
+  `VersionConflict` if the part has moved on. This is what forces the agent to
+  re-read a part the user edited. Versions are never changed: an undo or
+  restore adds one, and undoing an undo goes further back.
+- **Files are a cache** in `outputs/cad/<part id>/`, named by geometry key and
+  rebuilt from the stored spec when missing. The spec in the database is the
+  part.
 
 ### Chat UI
 

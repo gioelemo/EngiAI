@@ -802,3 +802,25 @@ def test_ensuring_indexes_twice_is_harmless(tmp_path):
     conv_id = db.create_conversation("Still working")
     db.add_message(conv_id, "user", "hello")
     assert len(db.get_messages(conv_id)) == 1
+
+
+@pytest.mark.unit
+def test_the_e2e_suite_resets_every_table():
+    """A table the e2e reset misses carries one test's rows into the next.
+
+    Read from the source, since importing tests/e2e/conftest.py needs Playwright.
+    """
+    import ast
+    from pathlib import Path
+
+    from src.ui.database import Base
+
+    conftest = Path(__file__).parents[1] / "e2e" / "conftest.py"
+    [assignment] = [
+        node
+        for node in ast.parse(conftest.read_text()).body
+        if isinstance(node, ast.Assign)
+        and any(getattr(t, "id", None) == "_MUTABLE_TABLES" for t in node.targets)
+    ]
+
+    assert set(ast.literal_eval(assignment.value)) == set(Base.metadata.tables)

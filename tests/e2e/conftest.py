@@ -58,8 +58,17 @@ _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 # Everything the running app writes, children before parents so the delete holds
 # whether or not SQLite is enforcing foreign keys. Anything not in this list
-# leaks between tests, so keep it in step with database.py's models.
-_MUTABLE_TABLES = ("messages", "conversation_states", "conversations", "settings")
+# leaks between tests; tests/test_ui/test_database.py checks it names every model.
+_MUTABLE_TABLES = (
+    "cad_part_events",
+    "cad_proposals",
+    "cad_part_versions",
+    "cad_parts",
+    "messages",
+    "conversation_states",
+    "conversations",
+    "settings",
+)
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
