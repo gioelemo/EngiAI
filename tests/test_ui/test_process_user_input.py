@@ -77,6 +77,11 @@ class _Turn:
             "get_db": lambda: self.db,
             "get_selected_model": lambda: "openai:gpt-4.1",
             "convergence_charts": lambda _msgs: [],
+            # The part log is read from the chat's database, which a test never has.
+            "turn_mark": lambda _chat: None,
+            "turn_parts": lambda _chat, _mark: ([], []),
+            "attach_turn_events": MagicMock(),
+            "user_changes_note": lambda _chat: None,
             "configured_providers": frozenset,
             "show_confirmation_prompt": MagicMock(),
             "handle_confirmation_response": MagicMock(),
@@ -168,6 +173,30 @@ def test_a_plain_turn_records_both_sides_and_reruns(turn):
     assert shown.kwargs == {"use_streaming": False}
     assert t.hpc_callbacks[-1] is None
     t.patched["save_active_chat_to_storage"].assert_called_once()
+
+
+@pytest.mark.unit
+def test_the_users_part_changes_reach_the_agent_and_not_the_transcript(
+    turn, monkeypatch
+):
+    t = turn(active_chat_id="c1")
+    monkeypatch.setattr(
+        streamlit_app, "user_changes_note", lambda chat: f"[CAD update] in {chat}"
+    )
+
+    assert t.send("Make it thicker") is True
+
+    (state, _), _ = t.agent.invoke.call_args
+    assert [m.content for m in state["messages"]] == [
+        "[CAD update] in c1",
+        "Make it thicker",
+    ]
+    assert [m["content"] for m in t.session.messages] == [
+        "Make it thicker",
+        "The answer.",
+    ]
+    shown = t.patched["format_and_display_messages"].call_args
+    assert [m.content for m in shown.args[0]] == ["The answer."]
 
 
 @pytest.mark.unit

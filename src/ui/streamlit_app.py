@@ -42,7 +42,12 @@ from src.tools.print_confirmation import (  # noqa: E402
 )
 from src.ui import chat, home, settings, wandb_report  # noqa: E402
 from src.ui.activity import ActivityTracker  # noqa: E402
-from src.ui.cad_card import attach_turn_events, turn_mark, turn_parts  # noqa: E402
+from src.ui.cad_card import (  # noqa: E402
+    attach_turn_events,
+    turn_mark,
+    turn_parts,
+    user_changes_note,
+)
 from src.ui.canvas_sync import (  # noqa: E402
     pull_canvas_after_turn as _pull_canvas_after_turn,
 )
@@ -928,6 +933,12 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
     else:
         human_message = HumanMessage(content=text_content)
 
+    # What the user changed in a part card since the agent last looked: for the
+    # agent's history only, ahead of the message it may well be about.
+    cad_note = user_changes_note(st.session_state.active_chat_id)
+    if cad_note:
+        st.session_state.agent_state["messages"].append(HumanMessage(content=cad_note))
+
     # Add user message to agent state (PDFs will be added via text extraction later)
     st.session_state.agent_state["messages"].append(human_message)
 
@@ -1189,6 +1200,8 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                 else:
                     # Store messages_before for use after confirmation
                     st.session_state.messages_before_confirmation = messages_before
+                    # And the part log's position, for the parts the resumed run changes.
+                    st.session_state.cad_mark_before_confirmation = cad_mark
                     activity.finish(waiting=True)
                     # Show confirmation prompt and wait for user response
                     show_confirmation_prompt(user_request)

@@ -297,6 +297,15 @@ is the canvas's pattern again, plus one more pinned surface:
   `turn_mark` before the run and `turn_parts` after it give the part cards
   (`messages.cad`). The agent's events then get the answer's id and browser
   session.
+- **Each part has one live card**, on the latest answer that shows it
+  (`_live_messages` in `src/ui/cad_card.py`), and older answers get snapshots.
+  The live card is a fragment, and its Apply, Undo and Restore act in
+  `on_click` callbacks rather than rerunning: `st.rerun(scope="fragment")`
+  raises during a full-app run, and every AppTest click is one.
+- **The user's edits reach the agent as a note.** `user_changes_note` puts a
+  `[CAD update, not typed by the user]` message in the agent's history before
+  the next user message, never in the transcript. Both the card and the tools
+  change parts through `src/cad/service.py`.
 
 ### Chat UI
 
@@ -528,6 +537,10 @@ release and after any Streamlit bump:
 python -m playwright install chromium
 SKIP_MCP=true SKIP_MMORE=true TESTING=true pytest tests/e2e/ -m e2e
 ```
+
+The suite starts its own app on port 8502 (`E2E_PORT` moves it), and fails at
+once if something is already listening there. Before that check it ran its
+tests against whatever answered, a developer's own app included.
 
 **`slow-tests.yml` runs the rest, in two jobs.** Between `-m "not slow"` and
 `-m e2e` the `slow`-marked tests that are neither ran in no workflow at all.

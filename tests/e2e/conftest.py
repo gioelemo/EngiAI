@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import socket
 import sqlite3
 import subprocess
 import time
@@ -50,7 +51,8 @@ with contextlib.suppress(ImportError):
 
 # ── constants ──────────────────────────────────────────────────────────────────
 
-_PORT = 8502
+# E2E_PORT moves it, for when something else is already listening on 8502.
+_PORT = int(os.environ.get("E2E_PORT", "8502"))
 _BASE_URL = f"http://localhost:{_PORT}"
 _HEALTH_URL = f"{_BASE_URL}/_stcore/health"
 _STARTUP_TIMEOUT = 60  # seconds — Streamlit cold-start can be slow
@@ -193,6 +195,17 @@ def streamlit_server(e2e_db_path: Path):
         "USE_WEAVE": "false",
         "LANGCHAIN_TRACING_V2": "false",
     }
+
+    # Streamlit only logs "Port 8502 is not available" and exits, and the health
+    # check below then finds whatever IS listening there: the suite ran against a
+    # developer's own app once, with its database and its code.
+    with contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as probe:
+        if probe.connect_ex(("localhost", _PORT)) == 0:
+            pytest.fail(
+                f"port {_PORT} is already in use, so the e2e app cannot start there "
+                "and the tests would run against whatever is listening. Stop it, or "
+                "set E2E_PORT to a free port."
+            )
 
     log_path = _PROJECT_ROOT / "streamlit_e2e.log"
     log_file = log_path.open("w")
