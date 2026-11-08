@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.14.0 (2026-11-08)
+
+### Features
+
+- **cad**: Export designs as STEP solids for CAD
+  ([`d89aa41`](https://github.com/gioelemo/EngiAI/commit/d89aa41bdf248a6363ab8b7fe33ce63f2197f4b7))
+
+
 ## v2.13.11 (2026-11-07)
 
 ### Bug Fixes

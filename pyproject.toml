@@ -1,6 +1,6 @@
 [project]
 name = "engiai"
-version = "2.13.11"
+version = "2.14.0"
 description = "AI Assistant for Mechanical Engineering Design"
 authors = [
     {name = "Gioele Molinari", email = "gioelemo@ethz.ch"}
