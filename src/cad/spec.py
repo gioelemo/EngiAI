@@ -488,7 +488,13 @@ def _structure_issues(error: ValidationError, data: dict[str, Any]) -> list[Spec
         path = _path(loc, data)
         message = str(e["msg"]).removeprefix("Value error, ")
         hint = None
-        if e["type"] == "extra_forbidden":
+        pair = _pair_loc(loc, e["type"])
+        if pair is not None:
+            loc, coordinates = pair
+            path = _path(loc, data)
+            message = f"must be {coordinates}, a list of numbers or expressions"
+            hint = "for example [0, 12.5]" if coordinates == "[u, v]" else None
+        elif e["type"] == "extra_forbidden":
             known = _known_fields(loc[:-1], data)
             close = difflib.get_close_matches(str(loc[-1]), known, n=1)
             message = f"unknown field '{loc[-1]}'"
@@ -506,8 +512,35 @@ def _structure_issues(error: ValidationError, data: dict[str, Any]) -> list[Spec
             message = f"'{tag}' is not one of {expected}"
         elif e["type"] == "string_pattern_mismatch":
             message = _pattern_message(loc, e.get("input"))
-        issues.append(SpecIssue(path or "spec", message, hint))
+        issue = SpecIssue(path or "spec", message, hint)
+        if issue not in issues:  # a malformed point can fail once per coordinate
+            issues.append(issue)
     return issues
+
+
+_PAIR_FIELDS = {
+    "points": "[u, v]",
+    "at": "[u, v]",
+    "center": "[u, v]",
+    "origin": "[x, y, z]",
+}
+
+
+def _pair_loc(loc: list[Any], kind: str) -> tuple[list[Any], str] | None:
+    """(location of the point, its form) when a coordinate list is malformed."""
+    if kind not in ("tuple_type", "too_short", "too_long", "missing"):
+        return None
+    for end in range(len(loc), 0, -1):
+        field_name = loc[end - 1]
+        if field_name in _PAIR_FIELDS:
+            # A point within a list of points, else the coordinate list itself.
+            stop = end + 1 if field_name == "points" and len(loc) > end else end
+            if all(isinstance(part, int) for part in loc[stop:]) and all(
+                isinstance(part, int) for part in loc[end:stop]
+            ):
+                return loc[:stop], _PAIR_FIELDS[str(field_name)]
+            return None
+    return None
 
 
 def _path(loc: list[Any], data: dict[str, Any]) -> str:
@@ -690,6 +723,14 @@ def _check_reference(  # noqa: PLR0911
                 f"{where}.{path}",
                 f"refers to '{ref}', which is not an earlier feature",
                 hint,
+            )
+        ]
+    if path == "edges.of" and seen[ref] not in BODY_TYPES:
+        return [
+            SpecIssue(
+                f"{where}.{path}",
+                f"refers to '{ref}', a {seen[ref]}; 'of' takes a body or 'part'",
+                f'for the edges the {seen[ref]} made, use {{"kind": "feature", "feature": "{ref}"}}',
             )
         ]
     if path in ("on", "edges.face", "edges.features") and seen[ref] not in BODY_TYPES:
