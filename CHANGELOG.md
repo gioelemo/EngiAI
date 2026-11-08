@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.18.0 (2026-11-08)
+
+### Features
+
+- **cad**: Let the agent's part changes wait for your approval
+  ([`01990c5`](https://github.com/gioelemo/EngiAI/commit/01990c5cd0bc144807fbd99c6fdb3339f98a22d6))
+
+
 ## v2.17.0 (2026-11-08)
 
 ### Features
