@@ -154,3 +154,20 @@ def test_the_settings_section_shows_a_hint_until_something_is_rated():
     assert not filled.exception
     assert len(filled.dataframe) == 2
     assert filled.caption[0].value == "1 rated answer"
+
+
+@pytest.mark.unit
+def test_a_reopened_answer_keeps_every_column_added_to_messages():
+    """A column the reload drops shows nothing once the chat is reopened.
+
+    That happened to the part cards (``cad``): stored with the answer, drawn in
+    the session that made them, and gone after a reload.
+    """
+    from src.ui.database import _ADDED_MESSAGE_COLUMNS
+
+    stored = {"id": 7, "role": "assistant", "content": "x"}
+    values = {column: [{"from": column}] for column in _ADDED_MESSAGE_COLUMNS}
+
+    shown = _to_display_message({**stored, **values})
+
+    assert {column: shown.get(column) for column in values} == values
