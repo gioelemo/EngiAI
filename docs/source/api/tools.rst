@@ -114,6 +114,16 @@ STL Export
    :special-members: __init__
 
 
+CAD Tools
+---------
+
+.. automodule:: src.tools.cad_tools
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :special-members: __init__
+
+
 Job Monitor
 -----------
 

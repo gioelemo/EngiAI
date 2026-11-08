@@ -84,6 +84,16 @@ Excalidraw Agent
    :special-members: __init__
 
 
+CAD Agent
+---------
+
+.. automodule:: src.agents.cad_agent
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :special-members: __init__
+
+
 Search Agent
 ------------
 

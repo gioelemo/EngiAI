@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agents.excalidraw_agent import ExcalidrawAgent
 from src.agents.supervisor_agent import SupervisorAgent
+from tests.test_agents.conftest import patched_agents
 
 
 @pytest.fixture(autouse=True)
@@ -238,12 +239,14 @@ class _SupervisorStub:
 
     _strip_disabled_capabilities = SupervisorAgent._strip_disabled_capabilities
     _canvas_available = SupervisorAgent._canvas_available
+    _cad_available = SupervisorAgent._cad_available
     _engineering_offers = SupervisorAgent._engineering_offers
     _build_routing_prompt = SupervisorAgent._build_routing_prompt
     _supervisor_response_node = SupervisorAgent._supervisor_response_node
 
     def __init__(self, canvas_agent):
         self.excalidraw_agent = canvas_agent
+        self.cad_agent = None
         self.model_name = "openai:test"
         self.llm = MagicMock()
         self.llm.invoke.return_value = AIMessage(content="here is what I can do")
@@ -336,18 +339,7 @@ def test_an_agent_with_no_tools_is_not_offered(monkeypatch):
     toolless = MagicMock()
     toolless.tools = []
 
-    with (
-        patch.object(sup_mod, "ExcalidrawAgent", return_value=toolless),
-        patch.object(sup_mod, "EngineeringAgent"),
-        patch.object(sup_mod, "HPCAgent"),
-        patch.object(sup_mod, "SearchAgent"),
-        patch.object(sup_mod, "RAGAgent"),
-        patch.object(sup_mod, "ArXivAgent"),
-        patch.object(sup_mod, "PrusaAgent"),
-        patch.object(sup_mod, "CLIAgent"),
-        patch.object(sup_mod, "init_chat_model"),
-        patch.object(sup_mod, "get_checkpointer", return_value=None),
-    ):
+    with patched_agents(ExcalidrawAgent=toolless):
         supervisor = sup_mod.SupervisorAgent()
 
     assert supervisor.excalidraw_agent is None
@@ -363,18 +355,7 @@ def test_an_agent_with_tools_is_offered(monkeypatch):
     working = MagicMock()
     working.tools = [MagicMock()]
 
-    with (
-        patch.object(sup_mod, "ExcalidrawAgent", return_value=working),
-        patch.object(sup_mod, "EngineeringAgent"),
-        patch.object(sup_mod, "HPCAgent"),
-        patch.object(sup_mod, "SearchAgent"),
-        patch.object(sup_mod, "RAGAgent"),
-        patch.object(sup_mod, "ArXivAgent"),
-        patch.object(sup_mod, "PrusaAgent"),
-        patch.object(sup_mod, "CLIAgent"),
-        patch.object(sup_mod, "init_chat_model"),
-        patch.object(sup_mod, "get_checkpointer", return_value=None),
-    ):
+    with patched_agents(ExcalidrawAgent=working):
         supervisor = sup_mod.SupervisorAgent()
 
     assert supervisor.excalidraw_agent is working

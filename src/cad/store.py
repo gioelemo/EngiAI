@@ -439,7 +439,50 @@ class PartStore:
             )
             session.commit()
 
+    def attach_message(
+        self,
+        event_ids: list[int],
+        *,
+        message_id: int | None,
+        client_session: str | None = None,
+    ) -> None:
+        """Link events to the answer that reports them, once that answer is saved."""
+        if not event_ids:
+            return
+        with self._session() as session:
+            session.execute(
+                update(CadPartEvent)
+                .where(CadPartEvent.id.in_(event_ids))
+                .values(message_id=message_id, client_session=client_session)
+            )
+            session.commit()
+
     # --- Reading
+
+    def last_event_id(self, conversation_id: str) -> int:
+        """The newest event's id in the conversation, 0 if there is none."""
+        with self._session() as session:
+            row = (
+                session.query(CadPartEvent.id)
+                .filter_by(conversation_id=conversation_id)
+                .order_by(CadPartEvent.id.desc())
+                .first()
+            )
+            return int(row[0]) if row else 0
+
+    def events_after(self, conversation_id: str, event_id: int) -> list[Event]:
+        """The conversation's events newer than ``event_id``, oldest first."""
+        with self._session() as session:
+            rows = (
+                session.query(CadPartEvent)
+                .filter(
+                    CadPartEvent.conversation_id == conversation_id,
+                    CadPartEvent.id > event_id,  # type: ignore[arg-type]
+                )
+                .order_by(CadPartEvent.id)
+                .all()
+            )
+            return [_view(Event, row) for row in rows]
 
     def part(self, part_id: str) -> Part | None:
         with self._session() as session:

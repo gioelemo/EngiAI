@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from st_copy import copy_button
 
 from src.ui.activity import render_activity
+from src.ui.cad_card import render_cad_cards
 from src.ui.charts import render_charts
 from src.ui.chat_management import get_db
 from src.ui.media_display import (
@@ -567,6 +568,10 @@ def display_message(message: dict, message_idx: int = 0) -> None:
         # Convergence of any optimization behind the answer
         if message["role"] == "assistant":
             render_charts(message.get("charts"))
+
+        # The parts the answer made or changed
+        if message["role"] == "assistant":
+            render_cad_cards(message.get("cad"), message_idx)
 
         # Copy and rate buttons after content for assistant messages
         if message["role"] == "assistant":

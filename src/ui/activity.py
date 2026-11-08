@@ -39,6 +39,7 @@ AGENT_LABELS = {
     "arxiv_agent": "ArXiv agent",
     "prusa_agent": "Prusa agent",
     "excalidraw_agent": "Whiteboard agent",
+    "cad_agent": "CAD agent",
     "cli_agent": "CLI agent",
 }
 

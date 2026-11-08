@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from src.cad import expressions
 from src.cad.errors import SpecError, SpecIssue
+from src.cad.materials import MaterialName
 from src.cad.spec import (
     _FIELD_KINDS,
     FACE_REF_PATTERN,
@@ -83,6 +84,11 @@ class Rename(_Op):
     name: str
 
 
+class SetMaterial(_Op):
+    op: Literal["set_material"]
+    material: MaterialName
+
+
 class Replace(_Op):
     """Replace the whole spec, for a redesign rather than an edit."""
 
@@ -98,6 +104,7 @@ Change = Annotated[
     | UpdateFeature
     | RemoveFeature
     | Rename
+    | SetMaterial
     | Replace,
     Field(discriminator="op"),
 ]
@@ -252,6 +259,9 @@ def _apply(data: dict[str, Any], operation: Any) -> dict[str, Any]:  # noqa: PLR
         return data
     if isinstance(operation, Rename):
         data["name"] = operation.name
+        return data
+    if isinstance(operation, SetMaterial):
+        data["material"] = operation.material
         return data
     if isinstance(operation, Replace):
         return copy.deepcopy(operation.spec)
