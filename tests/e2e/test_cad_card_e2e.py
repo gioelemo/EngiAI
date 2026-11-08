@@ -20,6 +20,8 @@ with contextlib.suppress(ImportError):
 
 from tests.e2e.conftest import wait_for_app_idle
 
+_BUILD_TIMEOUT = 30_000  # ms
+
 
 @pytest.fixture
 def part_chat(_clean_app_state: None, e2e_db_path: Path):
@@ -54,13 +56,14 @@ def test_changing_a_dimension_in_the_card_makes_the_users_version(
     sidebar.get_by_role("button", name="Bracket study", exact=True).click()
     wait_for_app_idle(live_page)
     card = live_page.locator(f".st-key-cad_part_{part_chat['part']}")
-    expect(card.get_by_text("L-bracket · v1")).to_be_visible()
+    # The first card imports build123d and meshes the part: seconds on a runner.
+    expect(card.get_by_text("L-bracket · v1")).to_be_visible(timeout=_BUILD_TIMEOUT)
 
     card.get_by_label("Width (mm)").fill("90")
     card.get_by_role("button", name="Apply").click()
     wait_for_app_idle(live_page)
 
-    expect(card.get_by_text("L-bracket · v2")).to_be_visible()
+    expect(card.get_by_text("L-bracket · v2")).to_be_visible(timeout=_BUILD_TIMEOUT)
     expect(card.get_by_text(re.compile(r"^By you · 90 × 50 × 43 mm"))).to_be_visible()  # noqa: RUF001
     version = part_chat["store"].version(part_chat["part"])
     assert (version.version, version.actor) == (2, "user")
