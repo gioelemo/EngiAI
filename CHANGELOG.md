@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.17.0 (2026-11-08)
+
+### Features
+
+- **cad**: Change a part's dimensions in its card, with undo and history
+  ([`443dad8`](https://github.com/gioelemo/EngiAI/commit/443dad8345607c1405fecc1f6d3ceaec7e1da029))
+
+
 ## v2.16.1 (2026-11-08)
 
 ### Bug Fixes
