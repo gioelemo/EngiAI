@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.19.0 (2026-11-08)
+
+### Features
+
+- **cad**: Export the part log as CSV for studies
+  ([`c98a227`](https://github.com/gioelemo/EngiAI/commit/c98a227453000d576bd4b6ebcb1ea5dc64d88036))
+
+
 ## v2.18.0 (2026-11-08)
 
 ### Features
