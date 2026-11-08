@@ -140,7 +140,8 @@ _MOUNTING_PLATE = {
     **_PLATE,
     "length": Option(120, "Length", 5, 1000),
     "width": Option(80, "Width", 5, 1000),
-    "thickness": Option(6, "Thickness", 0.5, 100),
+    # An M6 counterbore is 6.4 mm deep: thinner, and its seat goes straight through.
+    "thickness": Option(10, "Thickness", 0.5, 100),
     "corner_radius": Option(5, "Corner radius", 0, 200),
     "hole_size": Option("M6", "Hole size (M2-M12)", kind="size"),
     "inset": Option(15, "Hole distance from the edge", 1, 500),

@@ -249,6 +249,29 @@ def test_every_structural_problem_is_reported_at_once():
             ),
             "refers to 'nope'",
         ),
+        (
+            lambda d: d["features"].append(
+                {
+                    "id": "x",
+                    "type": "chamfer",
+                    "edges": {"kind": "feature", "feature": "bend"},
+                    "distance": 1,
+                }
+            ),
+            "refers to 'bend', a fillet, whose edges cannot be selected",
+        ),
+        (
+            lambda d: d["features"][4].update(
+                edges={"kind": "between", "features": ["base", "base"]}
+            ),
+            "needs two different features, got 'base' twice",
+        ),
+        (
+            lambda d: d["features"][4].update(
+                edges={"kind": "between", "features": ["base", "part"]}
+            ),
+            "'part' is the whole part, not one feature",
+        ),
         (lambda d: d["parameters"].update(pi={"value": 3}), "'pi' is reserved"),
         (lambda d: d["features"][4].update(id="part"), "'part' is reserved"),
     ],
