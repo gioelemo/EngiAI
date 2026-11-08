@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.15.0 (2026-11-08)
+
+### Features
+
+- **fea**: Check a thresholded design's stiffness independently
+  ([`f497ef0`](https://github.com/gioelemo/EngiAI/commit/f497ef00af9e3decdc8157b4abc2dd722da4127d))
+
+
 ## v2.14.0 (2026-11-08)
 
 ### Features
