@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.16.0 (2026-11-08)
+
+### Features
+
+- **cad**: Design and edit parametric parts in the chat
+  ([`76fd2e2`](https://github.com/gioelemo/EngiAI/commit/76fd2e278bb7b348c1cd23e30cf889247348762d))
+
+
 ## v2.15.0 (2026-11-08)
 
 ### Features
