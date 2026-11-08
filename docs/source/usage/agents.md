@@ -37,6 +37,7 @@ Handles structural design and topology optimization using EngiBench problems (be
 - `render_design` — Visualize the design
 - `convert_design_to_stl` — Export to STL for 3D printing
 - `export_design_to_step` — Export the same part as a STEP solid for CAD (chat app only; needs the `cad` extra)
+- `check_design_stiffness` — Re-check the thresholded part's stiffness and load path with an independent FE solver (chat app only; beams2d, beams3d)
 - `get_problem_details` / `get_dataset_info` — Problem metadata
 - `download_wandb_model` / `load_wandb_model` / `sample_designs_from_model` — Generative model tools
 - `list_available_algorithms` / `generate_training_command` / `evaluate_model` — Algorithm registry, built-in engiopt training scripts and model evaluation

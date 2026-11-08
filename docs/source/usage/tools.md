@@ -189,6 +189,18 @@ Export the same part as a STEP solid (AP214, millimetres) that opens in SolidWor
 
 The tool is offered in the chat app only, never in benchmark runs, and needs the `cad` extra (`pip install -e ".[cad]"`, included in `make install` and the Docker image). `SKIP_CAD_TOOLS=true` turns it off.
 
+### `check_design_stiffness`
+
+Check how stiff an optimized beams2d or beams3d design still is once thresholded to solid and void, which is the part that gets exported and printed. It solves that part again with an independent finite-element solver ([scikit-fem](https://scikit-fem.readthedocs.io)) under the same supports and load, and reports:
+
+- the optimizer's compliance for the grey design and the thresholded part's, and how much stiffer or softer the part is;
+- whether solid material still carries the load to the supports, through shared faces (corner-only contacts act as hinges and do not count);
+- with `youngs_modulus_mpa` and `load_n`, the deflection at the load in millimetres.
+
+Every call first checks that the independent solver reproduces EngiBench's own compliance for the grey design (to 1e-6; it agrees to about 1e-11). If it does not, no number is reported for the thresholded part. The load position comes from the conditions `optimize_design` saved beside the design (`<design>.conditions.json`), or from `forcedist` (beams2d) or `forcedist_x`/`forcedist_y` (beams3d).
+
+What it models: for beams2d, the design grid in plane stress, which is the exported outline at threshold 0.5 without smoothing; for beams3d, the exported voxel solid. The thermoelastic problems (a coupled heat solve) and photonics2d are not covered. Chat app only, like the STEP export.
+
 ## CLI Tools
 
 - `execute_cli_command` — Run shell commands locally
