@@ -252,6 +252,13 @@ class BetweenEdges(_Strict):
     kind: Literal["between"]
     features: tuple[Name, Name]
 
+    @model_validator(mode="after")
+    def _two(self) -> BetweenEdges:
+        if self.features[0] == self.features[1]:
+            msg = f"needs two different features, got '{self.features[0]}' twice"
+            raise ValueError(msg)
+        return self
+
 
 EdgeSelector = Annotated[
     ParallelEdges | LoopEdges | FeatureEdges | BetweenEdges, Field(discriminator="kind")
@@ -655,9 +662,16 @@ def _references(feature: Any) -> list[tuple[str, str]]:
     return refs
 
 
-def _check_reference(
+def _check_reference(  # noqa: PLR0911
     ref: str, path: str, where: str, seen: dict[str, str]
 ) -> list[SpecIssue]:
+    if ref == "part" and path in ("edges.feature", "edges.features"):
+        return [
+            SpecIssue(
+                f"{where}.{path}",
+                "'part' is the whole part, not one feature; name a feature here",
+            )
+        ]
     if ref == "part":
         if not seen:
             return [
@@ -683,6 +697,14 @@ def _check_reference(
             SpecIssue(
                 f"{where}.{path}",
                 f"refers to '{ref}', a {seen[ref]}, which has no faces of its own; use a body or 'part'",
+            )
+        ]
+    if path == "edges.feature" and seen[ref] in ("fillet", "chamfer"):
+        return [
+            SpecIssue(
+                f"{where}.{path}",
+                f"refers to '{ref}', a {seen[ref]}, whose edges cannot be selected; "
+                "select them on the body, cut or hole it rounded",
             )
         ]
     return []

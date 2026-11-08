@@ -9,3 +9,12 @@ writes is ever executed, and every dimension is something a person can edit.
 This package imports nothing heavy at module level: build123d pulls in
 IPython, sklearn and more, and is imported inside the builder's functions.
 """
+
+from __future__ import annotations
+
+from importlib.util import find_spec
+
+
+def cad_modeling_available() -> bool:
+    """Whether build123d and OpenCascade (the ``cad`` extra) are installed to build parts."""
+    return find_spec("build123d") is not None and find_spec("OCP") is not None

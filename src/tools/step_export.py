@@ -343,16 +343,8 @@ def _write_step(shape: Any, path: Path, product: str) -> None:
 
 def _read_step(path: Path) -> dict[str, Any]:
     """What a CAD program will find in the file: solids, faces, validity, size."""
-    from OCP.Bnd import Bnd_Box  # noqa: PLC0415
-    from OCP.BRep import BRep_Tool  # noqa: PLC0415
-    from OCP.BRepBndLib import BRepBndLib  # noqa: PLC0415
-    from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: PLC0415
-    from OCP.BRepGProp import BRepGProp  # noqa: PLC0415
-    from OCP.GProp import GProp_GProps  # noqa: PLC0415
     from OCP.IFSelect import IFSelect_RetDone  # noqa: PLC0415
     from OCP.STEPControl import STEPControl_Reader  # noqa: PLC0415
-    from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID  # noqa: PLC0415
-    from OCP.TopExp import TopExp_Explorer  # noqa: PLC0415
 
     with _STEP_LOCK:
         _quiet_occt()
@@ -362,6 +354,19 @@ def _read_step(path: Path) -> dict[str, Any]:
             raise ValueError(msg)
         reader.TransferRoots()
         shape = reader.OneShape()
+    return _shape_properties(shape)
+
+
+def _shape_properties(shape: Any) -> dict[str, Any]:
+    """Solids, faces, validity, closed shells, volume, area and bounds of a shape."""
+    from OCP.Bnd import Bnd_Box  # noqa: PLC0415
+    from OCP.BRep import BRep_Tool  # noqa: PLC0415
+    from OCP.BRepBndLib import BRepBndLib  # noqa: PLC0415
+    from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: PLC0415
+    from OCP.BRepGProp import BRepGProp  # noqa: PLC0415
+    from OCP.GProp import GProp_GProps  # noqa: PLC0415
+    from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID  # noqa: PLC0415
+    from OCP.TopExp import TopExp_Explorer  # noqa: PLC0415
 
     def members(kind: Any) -> list[Any]:
         found, explorer = [], TopExp_Explorer(shape, kind)
@@ -387,19 +392,25 @@ def _read_step(path: Path) -> dict[str, Any]:
     }
 
 
-def _readback_problems(back: dict[str, Any], part: _Part, text: str) -> list[str]:
+def _readback_problems(  # noqa: PLR0913
+    back: dict[str, Any],
+    *,
+    solids: int,
+    volume: float,
+    area: float,
+    bounds: Any,
+    text: str,
+) -> list[str]:
     """Every way the file read back disagrees with the part that was written."""
-    diagonal = float(np.linalg.norm(np.ptp(part.bounds, axis=0)))
-    bounds_error = float(np.max(np.abs(np.array(back["bounds"]) - part.bounds)))
+    bounds = np.asarray(bounds, dtype=float)
+    diagonal = float(np.linalg.norm(np.ptp(bounds, axis=0)))
+    bounds_error = float(np.max(np.abs(np.array(back["bounds"]) - bounds)))
     checks = {
-        f"{back['solids']} solids, expected {len(part.bodies)}": back["solids"]
-        == len(part.bodies),
+        f"{back['solids']} solids, expected {solids}": back["solids"] == solids,
         "invalid solid": back["valid"],
         "open shell": back["closed"],
-        "volume differs": abs(back["volume"] - part.volume)
-        <= _READBACK_TOLERANCE * part.volume,
-        "area differs": abs(back["area"] - part.area)
-        <= _READBACK_TOLERANCE * part.area,
+        "volume differs": abs(back["volume"] - volume) <= _READBACK_TOLERANCE * volume,
+        "area differs": abs(back["area"] - area) <= _READBACK_TOLERANCE * area,
         "bounding box differs": bounds_error <= _READBACK_TOLERANCE * diagonal,
         "units are not millimetres": "SI_UNIT(.MILLI.,.METRE.)" in text,
     }
@@ -507,7 +518,12 @@ def export_design_to_step(  # noqa: PLR0911, PLR0913
         _write_step(shape, output_path, f"EngiAI {problem_type} design")
         back = _read_step(output_path)
         problems = _readback_problems(
-            back, part, output_path.read_text(errors="replace")
+            back,
+            solids=len(part.bodies),
+            volume=part.volume,
+            area=part.area,
+            bounds=part.bounds,
+            text=output_path.read_text(errors="replace"),
         )
         if problems:
             return {

@@ -26,6 +26,10 @@ jobs:
     # Unknown there and nothing that uses them is checked. Here they are
     # installed. Keep the version in step with .pre-commit-config.yaml.
     - name: Type-check with dependencies installed (pyright)
+      # It outgrew Node's default heap here when build123d's typed sources
+      # joined the analysis: about 3.0 GB resident before, 3.1 GB after.
+      env:
+        NODE_OPTIONS: --max-old-space-size=4096
       run: npx --yes pyright@1.1.347 --project pyproject.toml --pythonpath "$(which python)"
     - name: Full Python tests
       env:

@@ -24,6 +24,8 @@ HEAVY = (
     "datasets",
     "OCP",
     "skfem",
+    # Pulls in IPython and sklearn: ~1.8 s on a Mac.
+    "build123d",
 )
 
 # The Streamlit entry point reaches pdf_export through src.ui.settings, which is
@@ -92,6 +94,8 @@ def _heavy_after_importing(module: str, heavy: tuple[str, ...] = HEAVY) -> set[s
         "src.tools",
         "src.tools.problems",
         "src.utils.prompts",
+        # The builder imports build123d and OCP inside its functions only.
+        "src.cad.builder",
     ],
 )
 def test_import_does_not_pull_heavy_dependencies(module: str) -> None:

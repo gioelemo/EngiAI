@@ -237,6 +237,31 @@ things keep it that way or keep them honest:
   runs write no extra files. Without that record the check asks for
   `forcedist` rather than assume one.
 
+### Parametric parts (`src/cad/`)
+
+A part is a spec (`spec.py`): named parameters and an ordered list of
+features, checked in three passes and built by `builder.py` on build123d.
+Nothing a model writes is executed. build123d 0.13 is in the `cad` extra,
+pinned exactly; it accepts only OCP 8.0.x, so bump the two together.
+
+- **Imports stay lazy.** build123d pulls in IPython and sklearn (~1.8 s), and
+  `test_import_cost.py` checks that `src.cad.builder` imports neither it nor OCP.
+- **A face's frame comes from its feature's own bounding box**, on global
+  axes (the table in `selectors.py`), so later features never move it. The
+  `XZ` plane is right-handed and extrudes toward -y.
+- **Only kernel errors become "could not be built".** `_kernel_errors()` is
+  `ValueError`, `RuntimeError` and `Standard_Failure`; anything else is a bug
+  and must surface, which `test_builder_fuzz.py` relies on to find bugs.
+- **Never `list()` an OCP `List_TopoDS_Shape`**: it costs ~6 ms per element.
+  Read it with `First()`, `Last()` and `Size()`. Iterating it made a single
+  fillet's edge scan take 0.2 s.
+- **Builds and exports hold `_BUILD_LOCK`, then `step_export._STEP_LOCK`**,
+  never the other way round. STL meshing stores triangles on the shape, so it
+  holds the lock too.
+- **`metrics` rounds volumes to 4 decimals.** Golden tests compare each
+  volume with its closed form, never the difference of two metrics, which
+  amplifies the rounding past 1e-6.
+
 ### Chat UI
 
 The chat (`src/ui/`) keeps more per answer than its text. Things to know before

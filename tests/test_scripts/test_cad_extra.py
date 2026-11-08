@@ -1,7 +1,8 @@
-"""The STEP export's OpenCascade must reach every place that runs it.
+"""The `cad` extra's OpenCascade and build123d must reach every place that runs them.
 
-It is an optional extra (`cad`), so nothing fails loudly when a place forgets
-it: the engineering agent quietly stops offering the tool, and its tests skip.
+It is an optional extra, so nothing fails loudly when a place forgets it: the
+engineering agent quietly stops offering the STEP export, and the tests of it
+and of the part builder skip.
 These pin the three places that must install it, and the one system library
 its import needs on the slim image.
 """
@@ -26,9 +27,14 @@ def _pyproject() -> dict:
 
 @pytest.mark.unit
 def test_the_extra_pins_the_build_without_vtk() -> None:
-    """Plain cadquery-ocp pins vtk and adds ~140 MB; OCP's API moves between releases."""
+    """Plain cadquery-ocp pins vtk and adds ~140 MB; OCP's API moves between releases.
+
+    build123d 0.13 accepts only OCP 8.0.x, so a bump of either needs the other's
+    range checked, and the builder's geometry tests rerun.
+    """
     assert _pyproject()["project"]["optional-dependencies"]["cad"] == [
-        "cadquery-ocp-novtk==8.0.1.1.0"
+        "cadquery-ocp-novtk==8.0.1.1.0",
+        "build123d==0.13.0",
     ]
 
 
@@ -62,3 +68,10 @@ def test_opencascade_imports_in_ci() -> None:
     """
     assert find_spec("OCP") is not None
     importlib.import_module("OCP.STEPControl")
+
+
+@pytest.mark.unit
+@pytest.mark.skipif(os.getenv("CI") != "true", reason="checks the CI install")
+def test_build123d_imports_in_ci() -> None:
+    """Without it the part builder's tests skip, and nothing else would notice."""
+    importlib.import_module("build123d")
