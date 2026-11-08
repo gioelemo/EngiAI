@@ -51,6 +51,7 @@ Quick Links
    usage/tools
    usage/prusa
    usage/canvas
+   usage/cad
    usage/hpc
    usage/ui
 
