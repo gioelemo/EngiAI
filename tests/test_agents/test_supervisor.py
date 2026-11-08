@@ -19,6 +19,7 @@ from config import config
 from src.agents.supervisor_agent import RouteDecision, SupervisorAgent, SupervisorState
 from src.ui.message_processing import format_and_display_messages
 from src.utils.response_recovery import is_answer_failure
+from tests.test_agents.conftest import patched_agents
 
 # NOTE: this module used to stub engibench into ``sys.modules`` here ("mock heavy
 # dependencies"). It never did anything -- the import above has already pulled in
@@ -58,34 +59,11 @@ def create_mock_routing_llm(agent_name, reasoning="Test reasoning"):
 @pytest.fixture
 def _mock_agents():
     """Fixture to mock all agent dependencies."""
-    with (
-        patch("src.agents.supervisor_agent.EngineeringAgent") as mock_eng,
-        patch("src.agents.supervisor_agent.HPCAgent") as mock_hpc,
-        patch("src.agents.supervisor_agent.SearchAgent") as mock_search,
-        patch("src.agents.supervisor_agent.RAGAgent") as mock_rag,
-        patch("src.agents.supervisor_agent.ArXivAgent") as mock_arxiv,
-        patch("src.agents.supervisor_agent.PrusaAgent") as mock_prusa,
-        patch("src.agents.supervisor_agent.ExcalidrawAgent") as mock_excalidraw,
-        patch("src.agents.supervisor_agent.CLIAgent") as mock_cli,
-        patch("src.agents.supervisor_agent.init_chat_model") as mock_llm,
-        patch("src.agents.supervisor_agent.get_checkpointer") as mock_cp,
-    ):
-        mock_llm_instance = MagicMock()
-        mock_llm_instance.with_structured_output.return_value = MagicMock()
-        mock_llm.return_value = mock_llm_instance
-        mock_cp.return_value = None
-
-        yield {
-            "engineering": mock_eng,
-            "hpc": mock_hpc,
-            "search": mock_search,
-            "rag": mock_rag,
-            "arxiv": mock_arxiv,
-            "prusa": mock_prusa,
-            "excalidraw": mock_excalidraw,
-            "cli": mock_cli,
-            "init_chat_model": mock_llm,
-        }
+    with patched_agents() as mocks:
+        mocks[
+            "init_chat_model"
+        ].return_value.with_structured_output.return_value = MagicMock()
+        yield mocks
 
 
 # ============================================================================

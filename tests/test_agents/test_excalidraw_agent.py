@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from src.agents.excalidraw_agent import ExcalidrawAgent
 from src.agents.supervisor_agent import SupervisorAgent
+from tests.test_agents.conftest import patched_agents
 
 
 @pytest.fixture(autouse=True)
@@ -336,18 +337,7 @@ def test_an_agent_with_no_tools_is_not_offered(monkeypatch):
     toolless = MagicMock()
     toolless.tools = []
 
-    with (
-        patch.object(sup_mod, "ExcalidrawAgent", return_value=toolless),
-        patch.object(sup_mod, "EngineeringAgent"),
-        patch.object(sup_mod, "HPCAgent"),
-        patch.object(sup_mod, "SearchAgent"),
-        patch.object(sup_mod, "RAGAgent"),
-        patch.object(sup_mod, "ArXivAgent"),
-        patch.object(sup_mod, "PrusaAgent"),
-        patch.object(sup_mod, "CLIAgent"),
-        patch.object(sup_mod, "init_chat_model"),
-        patch.object(sup_mod, "get_checkpointer", return_value=None),
-    ):
+    with patched_agents(ExcalidrawAgent=toolless):
         supervisor = sup_mod.SupervisorAgent()
 
     assert supervisor.excalidraw_agent is None
@@ -363,18 +353,7 @@ def test_an_agent_with_tools_is_offered(monkeypatch):
     working = MagicMock()
     working.tools = [MagicMock()]
 
-    with (
-        patch.object(sup_mod, "ExcalidrawAgent", return_value=working),
-        patch.object(sup_mod, "EngineeringAgent"),
-        patch.object(sup_mod, "HPCAgent"),
-        patch.object(sup_mod, "SearchAgent"),
-        patch.object(sup_mod, "RAGAgent"),
-        patch.object(sup_mod, "ArXivAgent"),
-        patch.object(sup_mod, "PrusaAgent"),
-        patch.object(sup_mod, "CLIAgent"),
-        patch.object(sup_mod, "init_chat_model"),
-        patch.object(sup_mod, "get_checkpointer", return_value=None),
-    ):
+    with patched_agents(ExcalidrawAgent=working):
         supervisor = sup_mod.SupervisorAgent()
 
     assert supervisor.excalidraw_agent is working

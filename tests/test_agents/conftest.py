@@ -1,8 +1,9 @@
 """Shared fixtures for agent tests."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from langchain_core.documents import Document
@@ -15,6 +16,46 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from src.agents.cli_agent import CLIAgent
 from src.agents.hpc_agent import HPCAgent
+
+# Every agent class the supervisor builds. A new agent is added here, and every
+# test that constructs a supervisor patches it with the others.
+SUPERVISOR_AGENT_CLASSES = (
+    "EngineeringAgent",
+    "HPCAgent",
+    "SearchAgent",
+    "RAGAgent",
+    "ArXivAgent",
+    "PrusaAgent",
+    "ExcalidrawAgent",
+    "CLIAgent",
+)
+
+
+@contextmanager
+def patched_agents(**returns: Any) -> Iterator[dict[str, MagicMock]]:
+    """Patch every agent class, the model factory and the checkpointer.
+
+    Enough to construct a ``SupervisorAgent`` with no model, server or
+    database. ``returns`` sets what a class builds (``ExcalidrawAgent=agent``);
+    the rest build MagicMocks. Yields the patches by name, ``init_chat_model``
+    included, whose ``return_value`` is a MagicMock model.
+    """
+    with ExitStack() as stack:
+        mocks: dict[str, MagicMock] = {}
+        for name in SUPERVISOR_AGENT_CLASSES:
+            kwargs = {"return_value": returns.pop(name)} if name in returns else {}
+            mocks[name] = stack.enter_context(
+                patch(f"src.agents.supervisor_agent.{name}", **kwargs)
+            )
+        assert not returns, f"not an agent the supervisor builds: {sorted(returns)}"
+        mocks["init_chat_model"] = stack.enter_context(
+            patch("src.agents.supervisor_agent.init_chat_model")
+        )
+        mocks["init_chat_model"].return_value = MagicMock()
+        stack.enter_context(
+            patch("src.agents.supervisor_agent.get_checkpointer", return_value=None)
+        )
+        yield mocks
 
 
 class FakeLLMWithTools(BaseChatModel):

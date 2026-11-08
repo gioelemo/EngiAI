@@ -12,7 +12,7 @@ mock.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
@@ -21,7 +21,11 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
 
 from src.agents.supervisor_agent import ROUTE_EVENT, RouteDecision, SupervisorAgent
-from tests.test_agents.conftest import FakeLLMWithTools, make_cli_agent
+from tests.test_agents.conftest import (
+    FakeLLMWithTools,
+    make_cli_agent,
+    patched_agents,
+)
 
 
 class _Recorder(BaseCallbackHandler):
@@ -90,19 +94,7 @@ def supervisor() -> SupervisorAgent:
     The router is mocked to delegate to engineering once and stop; tests that
     need another sequence set ``routing_llm.invoke.side_effect``.
     """
-    with (
-        patch("src.agents.supervisor_agent.EngineeringAgent"),
-        patch("src.agents.supervisor_agent.HPCAgent"),
-        patch("src.agents.supervisor_agent.SearchAgent"),
-        patch("src.agents.supervisor_agent.RAGAgent"),
-        patch("src.agents.supervisor_agent.ArXivAgent"),
-        patch("src.agents.supervisor_agent.PrusaAgent"),
-        patch("src.agents.supervisor_agent.ExcalidrawAgent"),
-        patch("src.agents.supervisor_agent.CLIAgent"),
-        patch("src.agents.supervisor_agent.init_chat_model") as mock_init,
-        patch("src.agents.supervisor_agent.get_checkpointer", return_value=None),
-    ):
-        mock_init.return_value = MagicMock()
+    with patched_agents():
         sup = SupervisorAgent()
 
     sup.routing_llm = MagicMock()

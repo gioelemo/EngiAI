@@ -21,13 +21,14 @@ from __future__ import annotations
 import hashlib
 import json
 from typing import Any
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 from src.agents.engineering_agent import EngineeringAgent
 from src.agents.supervisor_agent import SupervisorAgent
 from src.utils.prompts import SUPERVISOR_CAPABILITIES_PROMPT, strip_suggested_prompts
+from tests.test_agents.conftest import patched_agents
 
 _TOOLS = [
     "create_problem",
@@ -51,6 +52,7 @@ _HASHES = {
     "engineering_prompt": "fd70142e66024af22bbf22c7def2ce24936d06892073e6fd410be36e402c4c66",
     "routing_prompt": "41133f500d19b41d854cf2defdd30171d8e3de787a016889f60a60a6e5e2f958",
     "routing_prompt_rag_eval": "65da8a8ff482ad2f60a9bde2ef20dd1e0f49de6663ef87d739c72a3260defde0",
+    "router_schema": "ebc8ac56dbd77cef99db6e0674f803e14ba657b3c7ee43c43c4c9b5ac863198b",
     "capabilities_prompt": "7f55e35af63f255736961ccb0c3910f94e68f30560ae64990b656f73075a3919",
 }
 
@@ -73,30 +75,20 @@ def _engineering_agent() -> EngineeringAgent:
 
 def _supervisor(engineering: EngineeringAgent) -> SupervisorAgent:
     """A supervisor whose prompts are built around a real engineering agent."""
-    agent_classes = [
-        "EngineeringAgent",
-        "HPCAgent",
-        "SearchAgent",
-        "RAGAgent",
-        "ArXivAgent",
-        "PrusaAgent",
-        "ExcalidrawAgent",
-        "CLIAgent",
-    ]
-    patches = [patch(f"src.agents.supervisor_agent.{name}") for name in agent_classes]
-    with (
-        patch("src.agents.supervisor_agent.init_chat_model", return_value=MagicMock()),
-        patch("src.agents.supervisor_agent.get_checkpointer", return_value=None),
-    ):
-        for p in patches:
-            p.start()
-        try:
-            supervisor = SupervisorAgent()
-        finally:
-            for p in patches:
-                p.stop()
+    with patched_agents():
+        supervisor = SupervisorAgent()
     supervisor.engineering_agent = engineering
     return supervisor
+
+
+def _router_schema(supervisor: SupervisorAgent) -> str:
+    """The routing schema, read from the call that handed it to the router model.
+
+    Its title, docstring and every field's description and enum reach the router
+    on every turn, so they are as much part of the benchmark as the prompts.
+    """
+    bound = supervisor.llm.with_structured_output.call_args.args[0]  # type: ignore[attr-defined]
+    return json.dumps(bound.model_json_schema(), sort_keys=True)
 
 
 def _tool_schemas(agent: EngineeringAgent) -> str:
@@ -141,6 +133,7 @@ def _surface(monkeypatch: pytest.MonkeyPatch | None = None) -> dict[str, Any]:
             strip_suggested_prompts(engineering._get_system_prompt())
         ),
         "routing_prompt": _sha(supervisor._build_routing_prompt()),
+        "router_schema": _sha(_router_schema(supervisor)),
         "capabilities_prompt": _sha(
             strip_suggested_prompts(
                 supervisor._strip_disabled_capabilities(SUPERVISOR_CAPABILITIES_PROMPT)
