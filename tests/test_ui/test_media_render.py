@@ -41,6 +41,29 @@ def _shown(st, level):
     return [c.args[0] for c in getattr(st, level).call_args_list]
 
 
+# --- STEP files -------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_a_step_file_is_offered_for_download_with_its_size(st, tmp_path):
+    path = tmp_path / "beam.step"
+    path.write_bytes(b"x" * 2048)
+
+    media_display.display_step(path, "msg")
+
+    assert "`beam.step`" in st.markdown.call_args.args[0]
+    assert st.caption.call_args.args[0].startswith("2 kB")
+    assert st.download_button.call_args.kwargs["mime"] == "model/step"
+
+
+@pytest.mark.unit
+def test_a_missing_step_file_from_an_old_session_is_skipped(st, tmp_path):
+    media_display.display_step(tmp_path / "gone.step", "msg")
+
+    st.markdown.assert_not_called()
+    st.download_button.assert_not_called()
+
+
 # --- Download, save, auto-save ----------------------------------------------------------
 
 
@@ -51,6 +74,8 @@ def _shown(st, level):
         ("plot.png", "image/png"),
         ("photo.JPG", "image/jpeg"),
         ("beam.stl", "application/sla"),
+        ("beam.step", "model/step"),
+        ("beam.STP", "model/step"),
         ("train.slurm", "text/plain"),
         ("design.npy", "application/octet-stream"),
     ],
@@ -325,7 +350,7 @@ def test_an_answer_shows_each_kind_of_file_it_mentions(tmp_path, monkeypatch):
     """Tools report files as outputs/<name>, found relative to the project root."""
     monkeypatch.setattr(media_display, "project_root", tmp_path)
     calls: list[tuple[str, str]] = []
-    for kind in ("image", "stl", "slurm_file", "log_file"):
+    for kind in ("image", "stl", "step", "slurm_file", "log_file"):
         monkeypatch.setattr(
             media_display,
             f"display_{kind}",
@@ -333,7 +358,7 @@ def test_an_answer_shows_each_kind_of_file_it_mentions(tmp_path, monkeypatch):
                 (kind, k.get("button_key_prefix", a[-1]))
             ),
         )
-    names = ("plot.png", "beam.stl", "train.slurm", "engiopt_t_7.err")
+    names = ("plot.png", "beam.stl", "beam.step", "train.slurm", "engiopt_t_7.err")
     (tmp_path / "outputs").mkdir()
     for name in names:
         (tmp_path / "outputs" / name).write_text("x")
@@ -343,6 +368,7 @@ def test_an_answer_shows_each_kind_of_file_it_mentions(tmp_path, monkeypatch):
     assert calls == [
         ("image", "resp_img"),
         ("stl", "resp_stl"),
+        ("step", "resp_step"),
         ("slurm_file", "resp_slurm"),
         ("log_file", "resp_log"),
     ]

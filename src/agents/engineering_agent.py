@@ -7,6 +7,7 @@ problems using the EngiBench library.
 
 import logging
 
+from config import config
 from src.agents.base_agent import BaseAgent
 from src.tools.engibench import (
     create_problem,
@@ -25,6 +26,7 @@ from src.tools.engiopt import (
     sample_designs_from_model,
 )
 from src.tools.human_input import ask_human_for_clarification
+from src.tools.step_export import export_design_to_step, step_export_available
 from src.tools.stl_export import convert_design_to_stl
 from src.utils.prompts import _build_engineering_agent_prompt
 
@@ -65,6 +67,7 @@ class EngineeringAgent(BaseAgent):
             get_dataset_info,
             # Export tools
             convert_design_to_stl,
+            *self._cad_tools(),
             # Clarification tool
             ask_human_for_clarification,
             # WandB model download tools
@@ -78,10 +81,23 @@ class EngineeringAgent(BaseAgent):
             evaluate_model,
         ]
 
+    @staticmethod
+    def _cad_tools() -> list:
+        """The chat-only CAD tools, when enabled and installed.
+
+        Never offered in benchmark runs (``config.cad_tools_enabled``), so the
+        benchmark's tools and prompts stay what the paper's runs saw.
+        """
+        if not config.cad_tools_enabled:
+            return []
+        return [export_design_to_step] if step_export_available() else []
+
     def _get_system_prompt(self) -> str:
         """Get the system prompt for the engineering agent.
 
         Returns:
             System prompt string
         """
-        return _build_engineering_agent_prompt()
+        return _build_engineering_agent_prompt(
+            step_export="export_design_to_step" in self.tools_by_name
+        )

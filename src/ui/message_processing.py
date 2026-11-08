@@ -19,10 +19,12 @@ from src.ui.media_display import (
     display_log_file,
     display_response_media,
     display_slurm_file,
+    display_step,
     display_stl,
     find_images_in_text,
     find_log_files_in_text,
     find_slurm_files_in_text,
+    find_step_files_in_text,
     find_stl_files_in_text,
 )
 from src.ui.streaming import stream_text
@@ -375,6 +377,10 @@ def _display_media_files(message: dict, message_idx: int) -> None:
     stl_files = find_stl_files_in_text(message["content"])
     for idx, stl_path in enumerate(stl_files):
         display_stl(stl_path, idx, button_key_prefix=f"msg_{message_idx}_stl")
+
+    # Display STEP files (download only)
+    for step_path in find_step_files_in_text(message["content"]):
+        display_step(step_path, button_key_prefix=f"msg_{message_idx}_step")
 
     # Display SLURM scripts
     slurm_files = find_slurm_files_in_text(message["content"])

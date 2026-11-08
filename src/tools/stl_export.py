@@ -284,6 +284,30 @@ def _mesh_3d(
     return tmesh
 
 
+def _export_path(requested: str | None, problem_type: str, suffix: str) -> Path:
+    """Where an export is written: in outputs/, timestamped, with ``suffix``.
+
+    Only the parent and suffix of ``requested`` count; `_build_versioned_path`
+    names every export ``{problem_type}_design_exported_<timestamp>``.
+    """
+    output_dir = Path("outputs")
+    output_dir.mkdir(exist_ok=True)
+
+    if requested is None:
+        base_path = output_dir / f"{problem_type}_design{suffix}"
+    else:
+        requested_path = Path(requested)
+        if requested_path.parent.name != "outputs":
+            base_path = output_dir / requested_path.name
+        else:
+            base_path = requested_path
+
+    if base_path.suffix != suffix:
+        base_path = base_path.with_suffix(suffix)
+
+    return _build_versioned_path(base_path, problem_type, "_exported")
+
+
 def _prepare_field(data: np.ndarray, problem_type: str, mirror_y: bool) -> np.ndarray:
     """The field an export meshes: beams2d rounded to 0/1, then mirrored if asked."""
     # Discrete problems get rounded so the field is strictly 0/1.
@@ -458,22 +482,7 @@ def convert_design_to_stl(  # noqa: PLR0913
 
         data = np.load(input_path)
 
-        output_dir = Path("outputs")
-        output_dir.mkdir(exist_ok=True)
-
-        if stl_file_path is None:
-            base_path = output_dir / f"{problem_type}_design.stl"
-        else:
-            stl_path_obj = Path(stl_file_path)
-            if stl_path_obj.parent.name != "outputs":
-                base_path = output_dir / stl_path_obj.name
-            else:
-                base_path = Path(stl_file_path)
-
-        if base_path.suffix != ".stl":
-            base_path = base_path.with_suffix(".stl")
-
-        output_path = _build_versioned_path(base_path, problem_type, "_exported")
+        output_path = _export_path(stl_file_path, problem_type, ".stl")
 
         if data.ndim not in (2, 3):
             return {
