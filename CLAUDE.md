@@ -87,6 +87,7 @@ The system uses a hierarchical supervisor pattern where `SupervisorAgent` routes
 - **CLIAgent** - Local command execution (requires confirmation)
 - **PrusaAgent** - 3D printer control via Prusa MCP server
 - **ExcalidrawAgent** - Draws on the chat whiteboard via the canvas MCP server
+- **CADAgent** - Designs and edits parametric parts (chat only; see Parametric parts)
 
 ### Core Components
 
@@ -274,6 +275,26 @@ pinned exactly; it accepts only OCP 8.0.x, so bump the two together.
   rebuilt from the stored spec when missing. The spec in the database is the
   part.
 
+The CAD agent (`src/agents/cad_agent.py`, tools in `src/tools/cad_tools.py`)
+is the canvas's pattern again, plus one more pinned surface:
+
+- **The router schema is pinned too** (`router_schema` in
+  `test_engineering_tool_surface.py`). With the agent on, the supervisor binds
+  `route_decision_model(cad=True)`, a subclass named `RouteDecision` that only
+  adds "cad_agent" to the enum. It binds the router after building the agents,
+  because the schema lists only the agents that work.
+- **`_cad_available()` wants a real tool list.** Tests stand MagicMocks in for
+  every agent (`patched_agents()`), and a mock's `tools` is truthy. Its prompt
+  pieces, `CAD_AGENT_CAPABILITY_BLOCK` and `CAD_AGENT_ROUTING_LINE`, are
+  removed whole while it is off, which is always the case under `EVAL_MODE`.
+- **Tools see one conversation.** `_cad_node` sets the agent's
+  `conversation_id` from the thread_id before each delegation, and a part from
+  another conversation reads as unknown.
+- **A turn's parts come from the event log**, not from parsing tool messages.
+  `turn_mark` before the run and `turn_parts` after it give the part cards
+  (`messages.cad`). The agent's events then get the answer's id and browser
+  session.
+
 ### Chat UI
 
 The chat (`src/ui/`) keeps more per answer than its text. Things to know before
@@ -431,9 +452,12 @@ def test_something():
 
 Patch the symbol where it is *defined*, not on the agent under test. Of the
 agents, only `base_agent` and `supervisor_agent` import `init_chat_model`
-(`src/ui/chat_management.py` also does, for chat titles); all eight agent
+(`src/ui/chat_management.py` also does, for chat titles); all nine agent
 modules inherit it through `BaseAgent`, so
 `patch("src.agents.<any>_agent.init_chat_model", ...)` raises `AttributeError`.
+A test that builds a `SupervisorAgent` patches every agent class with
+`patched_agents()` from `tests/test_agents/conftest.py`. A new agent is added
+to `SUPERVISOR_AGENT_CLASSES` there, not to each test.
 `prusa_agent` was the exception until it moved onto `BaseAgent` too — every
 agent now shares one graph (`llm_call` → `tool_node` → `clarification_response`,
 plus `force_end`) and one `_should_continue` returning `"tool_node"` /

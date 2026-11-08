@@ -42,6 +42,7 @@ from src.tools.print_confirmation import (  # noqa: E402
 )
 from src.ui import chat, home, settings, wandb_report  # noqa: E402
 from src.ui.activity import ActivityTracker  # noqa: E402
+from src.ui.cad_card import attach_turn_events, turn_mark, turn_parts  # noqa: E402
 from src.ui.canvas_sync import (  # noqa: E402
     pull_canvas_after_turn as _pull_canvas_after_turn,
 )
@@ -1141,6 +1142,8 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
             # in practice this fires only after "Send to Chat" or a server
             # restart, and costs nothing otherwise.
             _push_canvas_before_turn()
+            # The part log's position, so the parts this turn changes are its own.
+            cad_mark = turn_mark(st.session_state.active_chat_id)
 
             try:
                 # Invoke the agent
@@ -1239,6 +1242,9 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                                 "voice": voice_name,
                             }
 
+                cad_parts, cad_events = turn_parts(
+                    st.session_state.active_chat_id, cad_mark
+                )
                 # Save to display history
                 assistant_msg: dict[str, Any] = {
                     "role": "assistant",
@@ -1248,6 +1254,8 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                     "model": get_selected_model(),
                     # The optimizations this turn ran, drawn under the answer.
                     "charts": convergence_charts(new_messages),
+                    # The parts it made or changed, each shown as a part card.
+                    "cad": cad_parts,
                 }
                 if assistant_audio:
                     assistant_msg["audio"] = assistant_audio
@@ -1270,6 +1278,12 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                         activity=activity_record,
                         model=assistant_msg["model"],
                         charts=assistant_msg["charts"] or None,
+                        cad=assistant_msg["cad"] or None,
+                    )
+                    attach_turn_events(
+                        cad_events,
+                        assistant_msg["id"],
+                        st.session_state.get("session_id"),
                     )
             else:
                 st.info("Agent is processing... (no response yet)")

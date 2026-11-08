@@ -46,15 +46,26 @@ def geometry_key(spec: dict[str, Any]) -> str:
     return cad_geometry_key(resolve(load_spec(spec)))
 
 
-def ensure_stl(part_id: str, spec: dict[str, Any], root: Path | None = None) -> Path:
-    """The preview mesh of ``spec``, built only if it is not on disk already."""
+def ensure_stl(
+    part_id: str,
+    spec: dict[str, Any],
+    root: Path | None = None,
+    solid: Any = None,
+) -> Path:
+    """The preview mesh of ``spec``, built only if it is not on disk already.
+
+    ``solid`` is the spec's solid when the caller has just built it, which saves
+    building it again.
+    """
     from src.cad.builder import build_part, write_stl  # noqa: PLC0415
 
     return _ensure(
         part_id,
         spec,
         ".stl",
-        lambda path: write_stl(build_part(spec).solid, path),
+        lambda path: write_stl(
+            solid if solid is not None else build_part(spec).solid, path
+        ),
         root,
     )
 

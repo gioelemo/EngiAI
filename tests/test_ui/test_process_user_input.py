@@ -155,6 +155,7 @@ def test_a_plain_turn_records_both_sides_and_reruns(turn):
         "activity": {"summary": "1 step"},
         "model": "openai:gpt-4.1",
         "charts": [],
+        "cad": [],
     }
     # The agent saw the message, with the live activity panel in its config.
     (state, config), _ = t.agent.invoke.call_args

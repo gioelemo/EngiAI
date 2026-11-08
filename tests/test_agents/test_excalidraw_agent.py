@@ -239,12 +239,14 @@ class _SupervisorStub:
 
     _strip_disabled_capabilities = SupervisorAgent._strip_disabled_capabilities
     _canvas_available = SupervisorAgent._canvas_available
+    _cad_available = SupervisorAgent._cad_available
     _engineering_offers = SupervisorAgent._engineering_offers
     _build_routing_prompt = SupervisorAgent._build_routing_prompt
     _supervisor_response_node = SupervisorAgent._supervisor_response_node
 
     def __init__(self, canvas_agent):
         self.excalidraw_agent = canvas_agent
+        self.cad_agent = None
         self.model_name = "openai:test"
         self.llm = MagicMock()
         self.llm.invoke.return_value = AIMessage(content="here is what I can do")

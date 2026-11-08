@@ -51,6 +51,7 @@ _ADDED_MESSAGE_COLUMNS = {
     "feedback": "INTEGER",
     "model": "VARCHAR(200)",
     "charts": "JSON",
+    "cad": "JSON",
 }
 _columns_ensured: set[str] = set()
 
@@ -190,6 +191,9 @@ class Message(Base):  # type: ignore[valid-type,misc]
     feedback = Column(Integer, nullable=True)
     model = Column(String(200), nullable=True)  # The model that wrote the answer
     charts = Column(JSON, nullable=True)  # Convergence charts (src/ui/charts.py)
+    cad = Column(
+        JSON, nullable=True
+    )  # Parts the answer made or changed (src/ui/cad_card.py)
     created_at = Column(DateTime, default=_utc_now)
 
     # get_messages filters on conversation_id and orders by created_at, so the
@@ -592,6 +596,7 @@ class DatabaseManager:
         activity: dict[str, Any] | None = None,
         model: str | None = None,
         charts: list[dict[str, Any]] | None = None,
+        cad: list[dict[str, Any]] | None = None,
     ) -> int:
         """Add a message to a conversation and return its id.
 
@@ -608,6 +613,8 @@ class DatabaseManager:
                    can be told apart from other models'
             charts: Charts drawn under an assistant message, as built by
                     ``src.ui.charts.convergence_charts``
+            cad: The parts the answer made or changed, as ``src.ui.cad_card``
+                 records them
         """
         # Extract images and audio from attachments dict
         images = attachments.get("images") if attachments else None
@@ -624,6 +631,7 @@ class DatabaseManager:
                 activity=activity,
                 model=model,
                 charts=charts,
+                cad=cad,
             )
             session.add(message)
 
@@ -725,6 +733,7 @@ class DatabaseManager:
                     "feedback": msg.feedback,
                     "model": msg.model,
                     "charts": msg.charts,
+                    "cad": msg.cad,
                 }
                 for msg in messages
             ]

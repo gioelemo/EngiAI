@@ -9,7 +9,7 @@ import contextlib
 import logging
 import os
 import uuid
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, cast, get_args
 
 from langchain.chat_models import init_chat_model
 from langchain_core.callbacks import dispatch_custom_event
@@ -18,12 +18,13 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 from typing_extensions import TypedDict
 
 from config import config
 from src.agents.arxiv_agent import ArXivAgent
 from src.agents.base_agent import FORCED_STOP_MARKER, BaseAgent
+from src.agents.cad_agent import CADAgent
 from src.agents.cli_agent import CLIAgent
 from src.agents.engineering_agent import EngineeringAgent
 from src.agents.excalidraw_agent import ExcalidrawAgent
@@ -31,10 +32,13 @@ from src.agents.hpc_agent import HPCAgent
 from src.agents.prusa_agent import PrusaAgent
 from src.agents.rag_agent import RAGAgent
 from src.agents.search_agent import SearchAgent
+from src.cad import cad_agent_enabled
 from src.checkpoint import get_checkpointer
 from src.models.state import MessagesState
 from src.tools.human_input import ask_human_for_clarification
 from src.utils.prompts import (
+    CAD_AGENT_CAPABILITY_BLOCK,
+    CAD_AGENT_ROUTING_LINE,
     EXCALIDRAW_CAPABILITY_BLOCK,
     STEP_EXPORT_CAPABILITY_LINE,
     STEP_EXPORT_ROUTING_LINE,
@@ -125,6 +129,33 @@ class RouteDecision(BaseModel):
             "any file paths or key results) and offer next steps. Leave empty in "
             "all other cases (when routing to a sub-agent, or when FINISH follows "
             "a sub-agent that already replied)."
+        ),
+    )
+
+
+def route_decision_model(*, cad: bool) -> type[RouteDecision]:
+    """The routing schema the router is given: ``RouteDecision``, or it with cad_agent.
+
+    The benchmark gets ``RouteDecision`` itself, so its schema is the one it
+    always had (pinned in test_engineering_tool_surface.py). The chat's variant
+    keeps the title, which becomes the tool's name, the docstring and every
+    field, and only adds "cad_agent" to the enum, before cli_agent; it is a
+    subclass, so ``isinstance(decision, RouteDecision)`` still holds.
+    """
+    if not cad:
+        return RouteDecision
+    field = RouteDecision.model_fields["agent"]
+    names = list(get_args(field.annotation))
+    names.insert(names.index("cli_agent"), "cad_agent")
+    # Subscripted by call: a Literal of a computed tuple is valid at runtime only.
+    agents: Any = Literal.__getitem__(tuple(names))
+    return cast(
+        "type[RouteDecision]",
+        create_model(
+            "RouteDecision",
+            __base__=RouteDecision,
+            __doc__=RouteDecision.__doc__,
+            agent=(agents, Field(description=field.description)),
         ),
     )
 
@@ -220,9 +251,6 @@ class SupervisorAgent:
                 self.router_model_name,
                 **routing_kwargs,
             )
-        self.routing_llm = routing_model.with_structured_output(
-            RouteDecision, method="function_calling"
-        )
 
         # Initialize specialized sub-agents
         self.engineering_agent = EngineeringAgent(
@@ -292,12 +320,29 @@ class SupervisorAgent:
                 config.canvas_mcp_url,
             )
             self.excalidraw_agent = None
+        # Parametric parts, in the chat only: cad_agent_enabled() is off under
+        # EVAL_MODE, so the benchmark's prompts and router schema never see it.
+        self.cad_agent: CADAgent | None = (
+            CADAgent(
+                model_name=self.model_name,
+                temperature=self.temperature,
+                seed=self.seed,
+            )
+            if cad_agent_enabled()
+            else None
+        )
         # CLI confirmation is handled by supervisor-level interrupt, not internally
         self.cli_agent = CLIAgent(
             model_name=self.model_name,
             require_confirmation=False,
             temperature=self.temperature,
             seed=self.seed,
+        )
+
+        # Bound after the agents, because the schema names only those that work.
+        self.routing_llm = routing_model.with_structured_output(
+            route_decision_model(cad=self._cad_available() is not None),
+            method="function_calling",
         )
 
         # Loop detection state (reset per invoke)
@@ -332,6 +377,9 @@ class SupervisorAgent:
         """
         if self._canvas_available() is None:
             prompt = prompt.replace(EXCALIDRAW_CAPABILITY_BLOCK, "")
+        if self._cad_available() is None:
+            prompt = prompt.replace(CAD_AGENT_CAPABILITY_BLOCK, "")
+            prompt = prompt.replace(CAD_AGENT_ROUTING_LINE, "")
         for tool_name, lines in _CHAT_ONLY_ENGINEERING_LINES.items():
             if not self._engineering_offers(tool_name):
                 for line in lines:
@@ -370,6 +418,17 @@ class SupervisorAgent:
         if self.excalidraw_agent is None or not self.excalidraw_agent.tools:
             return None
         return self.excalidraw_agent
+
+    def _cad_available(self) -> CADAgent | None:
+        """The CAD agent, if it was built with its tools.
+
+        A real tool list, not just a truthy one: tests stand MagicMocks in for
+        every agent, and a mock's ``tools`` is truthy, which would put the CAD
+        lines in prompts pinned to the benchmark's.
+        """
+        agent = getattr(self, "cad_agent", None)
+        tools = getattr(agent, "tools", None)
+        return agent if isinstance(tools, list) and tools else None
 
     def _build_routing_prompt(self) -> str:
         """Get the routing system prompt for the supervisor.
@@ -812,6 +871,37 @@ class SupervisorAgent:
         )
         return self._extract_agent_result(state, result)
 
+    def _cad_node(self, state: SupervisorState, config: RunnableConfig | None = None):
+        """Delegate to the CAD agent, in this conversation.
+
+        The thread_id is the conversation's id, set on the agent before each
+        delegation so its tools see that conversation's parts only. As in
+        ``_excalidraw_node``, the injected ``config`` shadows the module's.
+        """
+        cad_agent = self._cad_available()
+        if cad_agent is None:
+            # System bypass, not an idle agent -- mark productive so the
+            # supervisor re-routes rather than ending.
+            self._last_delegation_had_tools = True
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "Designing parts is not available in this context. "
+                            "Describe the part in words instead."
+                        )
+                    )
+                ],
+                "next": "",
+            }
+
+        cad_agent.conversation_id = ((config or {}).get("configurable") or {}).get(
+            "thread_id"
+        )
+        agent_state = cast(MessagesState, {"messages": state["messages"]})
+        result = self._invoke_with_salvage(cad_agent, agent_state, "cad")
+        return self._extract_agent_result(state, result)
+
     def _cli_node(self, state: SupervisorState):
         """Delegate to CLI agent."""
         logger.info("[SUPERVISOR] _cli_node invoked - delegating to CLI agent")
@@ -871,6 +961,7 @@ class SupervisorAgent:
         workflow.add_node("arxiv_agent", self._arxiv_node)
         workflow.add_node("prusa_agent", self._prusa_node)
         workflow.add_node("excalidraw_agent", self._excalidraw_node)
+        workflow.add_node("cad_agent", self._cad_node)
         workflow.add_node("cli_agent", self._cli_node)
 
         # Add edges - start with supervisor
@@ -886,6 +977,7 @@ class SupervisorAgent:
             "arxiv_agent": "arxiv_agent",
             "prusa_agent": "prusa_agent",
             "excalidraw_agent": "excalidraw_agent",
+            "cad_agent": "cad_agent",
             "cli_agent": "cli_agent",
             "FINISH": END,
         }
@@ -909,6 +1001,7 @@ class SupervisorAgent:
             "arxiv_agent",
             "prusa_agent",
             "excalidraw_agent",
+            "cad_agent",
             "cli_agent",
         ]
         after_agent_map = {"supervisor": "supervisor", END: END}

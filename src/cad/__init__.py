@@ -18,3 +18,10 @@ from importlib.util import find_spec
 def cad_modeling_available() -> bool:
     """Whether build123d and OpenCascade (the ``cad`` extra) are installed to build parts."""
     return find_spec("build123d") is not None and find_spec("OCP") is not None
+
+
+def cad_agent_enabled() -> bool:
+    """Whether the chat offers the CAD agent: never in a benchmark run (EVAL_MODE)."""
+    from config import config  # noqa: PLC0415
+
+    return config.cad_tools_enabled and cad_modeling_available()

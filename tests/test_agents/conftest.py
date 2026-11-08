@@ -27,6 +27,7 @@ SUPERVISOR_AGENT_CLASSES = (
     "ArXivAgent",
     "PrusaAgent",
     "ExcalidrawAgent",
+    "CADAgent",
     "CLIAgent",
 )
 

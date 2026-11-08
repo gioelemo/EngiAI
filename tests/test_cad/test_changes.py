@@ -32,11 +32,13 @@ def test_several_edits_apply_together_and_read_as_a_diff(bracket):
             {"op": "add_parameter", "name": "leg", "parameter": {"expr": "width/2"}},
             {"op": "remove_feature", "id": "inside_corner"},
             {"op": "rename", "name": "Wide L"},
+            {"op": "set_material", "material": "Al6061"},
         ],
     )
 
     assert diff_specs(bracket, edited) == [
         "name: 'L-bracket' → 'Wide L'",
+        "material: PLA → Al6061",
         "width: 80 → 90",
         "+ parameter 'leg': = width/2",
         "- fillet 'inside_corner'",
