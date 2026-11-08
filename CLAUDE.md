@@ -593,7 +593,10 @@ plus a job on `macos-26`, the Apple-silicon label `macos-app.yml` already uses.
 Use `wait_for_app_idle` from `tests/e2e/conftest.py`, never
 `wait_for_load_state("networkidle")`: Streamlit reruns over an already-open
 websocket, so the network goes quiet while the script is still executing and a
-test that waits on it resumes mid-rerun.
+test that waits on it resumes mid-rerun. Its own network-idle wait is capped at
+5 s, because the idle event can fail to return after a component's iframe is
+replaced. The e2e app also runs with Streamlit's usage telemetry off: its
+beacon is an outside request on every run.
 
 ## Configuration
 

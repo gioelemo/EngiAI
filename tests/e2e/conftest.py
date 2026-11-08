@@ -48,6 +48,7 @@ import requests
 
 with contextlib.suppress(ImportError):
     from playwright.sync_api import Page
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 # ── constants ──────────────────────────────────────────────────────────────────
 
@@ -56,6 +57,7 @@ _PORT = int(os.environ.get("E2E_PORT", "8502"))
 _BASE_URL = f"http://localhost:{_PORT}"
 _HEALTH_URL = f"{_BASE_URL}/_stcore/health"
 _STARTUP_TIMEOUT = 60  # seconds — Streamlit cold-start can be slow
+_SETTLE_TIMEOUT_MS = 5000  # how long wait_for_app_idle lets the network settle
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 # Everything the running app writes, children before parents so the delete holds
@@ -111,8 +113,14 @@ def wait_for_app_idle(page: Page, *, timeout: int = 30_000) -> None:
     Streamlit sets ``data-test-script-state`` to ``running`` or ``notRunning``;
     this waits for the latter, after letting the network settle first so a real
     page navigation is not mistaken for an idle app.
+
+    The settling is capped. Playwright's network-idle event can fail to come back
+    after a component's iframe is replaced, as the 3D viewer's is when a part
+    changes, with no request left in flight. Uncapped, that hung the part card's
+    test for the full 30 s about one run in three.
     """
-    page.wait_for_load_state("networkidle")
+    with contextlib.suppress(PlaywrightTimeoutError):
+        page.wait_for_load_state("networkidle", timeout=_SETTLE_TIMEOUT_MS)
     page.wait_for_selector("[data-test-script-state='notRunning']", timeout=timeout)
 
 
@@ -218,6 +226,10 @@ def streamlit_server(e2e_db_path: Path):
             "--server.headless=true",
             "--server.runOnSave=false",
             "--global.developmentMode=false",
+            # Streamlit's usage beacon is a request to an outside server on every
+            # run. wait_for_app_idle waits for network idle, so a slow or blocked
+            # connection to it timed tests out with nothing wrong in the app.
+            "--browser.gatherUsageStats=false",
         ],
         env=env,
         cwd=str(_PROJECT_ROOT),
