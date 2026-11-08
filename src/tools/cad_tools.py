@@ -26,7 +26,14 @@ from typing import Any, Protocol
 from langchain_core.tools import BaseTool, tool
 
 from src.cad.errors import SpecError
-from src.cad.service import edit_part, undo_part, write_preview
+from src.cad.service import (
+    Outcome,
+    edit_part,
+    propose_edit,
+    propose_undo,
+    undo_part,
+    write_preview,
+)
 from src.cad.store import Built, By, Part, PartStore
 from src.cad.templates import template_spec
 
@@ -102,6 +109,25 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
             [f"there is no part {part_id!r} in this conversation"]
             + ([f"its parts are {', '.join(known)}"] if known else []),
             "get_cad_part",
+        )
+
+    def proposed(part: Part, outcome: Outcome) -> str:
+        """A change waiting for the user, said so that it is not reported as made."""
+        assert outcome.proposal is not None
+        return _result(
+            {
+                "success": True,
+                "proposed": True,
+                "applied": False,
+                "part_id": part.id,
+                "version": part.current_version,
+                "proposed_changes": outcome.diff,
+                "next": (
+                    "PROPOSED, not applied: the user is asked first, in the part "
+                    "card, and accepts or rejects it there. Say what you proposed. "
+                    "Do not say the change was made, and do not propose it again."
+                ),
+            }
         )
 
     def conflict(part: Part, base_version: int) -> str:
@@ -264,7 +290,8 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
         part = own_part(part_id)
         if part is None:
             return unknown(part_id)
-        outcome = edit_part(
+        change = propose_edit if agent.edit_mode == "propose" else edit_part
+        outcome = change(
             agent.store, part.id, base_version, changes, by(), summary=summary
         )
         if outcome.conflict is not None:
@@ -277,6 +304,8 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
             return _failure(
                 ["these changes leave the part exactly as it is"], "edit_cad_part"
             )
+        if outcome.proposal is not None:
+            return proposed(part, outcome)
         assert outcome.version is not None
         return _result(
             {
@@ -305,7 +334,8 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
         part = own_part(part_id)
         if part is None:
             return unknown(part_id)
-        outcome = undo_part(agent.store, part.id, base_version, by())
+        undo = propose_undo if agent.edit_mode == "propose" else undo_part
+        outcome = undo(agent.store, part.id, base_version, by())
         if outcome.conflict is not None:
             return conflict(part, base_version)
         if outcome.nothing_to_undo:
@@ -313,6 +343,8 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
                 [f"'{part.name}' is at its first version; there is nothing to undo"],
                 "get_cad_part",
             )
+        if outcome.proposal is not None:
+            return proposed(part, outcome)
         assert outcome.version is not None
         return _result(
             {

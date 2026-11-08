@@ -18,6 +18,12 @@ if str(project_root) not in sys.path:
 from config import config  # noqa: E402
 from scripts.import_local_papers import LocalPaperImporter  # noqa: E402
 from src import __version__  # noqa: E402
+from src.cad import (  # noqa: E402
+    EDIT_MODE_SETTING,
+    cad_agent_enabled,
+    cad_setting_defaults,
+    edit_mode,
+)
 from src.tools.connection import HPCConnection  # noqa: E402
 from src.tools.hpc import (  # noqa: E402
     CREDENTIAL_EXPIRATION_SECONDS,
@@ -154,6 +160,7 @@ def _load_settings_from_db() -> None:
         # drift -- this copy used to omit voice_provider entirely and hardcode
         # an ElevenLabs voice name as the default.
         **voice_setting_defaults(),
+        **cad_setting_defaults(),
     }
 
     # Load settings from database or use defaults
@@ -402,6 +409,28 @@ def _render_chat_quick_settings() -> None:
 def _render_stl_quick_settings() -> None:
     """Render compact 3D viewer settings for card layout."""
     render_view_controls("settings_stl")
+
+
+_EDIT_MODE_LABELS = {"apply": "Apply, with undo", "propose": "Ask me first"}
+
+
+def _render_cad_settings() -> None:
+    """How the CAD agent's changes to a part land: at once, or after you accept them."""
+    mode = st.segmented_control(
+        "When the agent changes a part",
+        options=list(_EDIT_MODE_LABELS),
+        format_func=_EDIT_MODE_LABELS.__getitem__,
+        default=edit_mode(st.session_state.get(EDIT_MODE_SETTING)),
+        required=True,
+        key="cad_edit_mode_widget",
+    )
+    if mode and mode != st.session_state.get(EDIT_MODE_SETTING):
+        _save_setting_to_db(EDIT_MODE_SETTING, mode)
+    st.caption(
+        "Apply: the change is made at once, and the part's card offers Undo. "
+        "Ask me first: the card shows what the agent would change, and nothing "
+        "changes until you accept it."
+    )
 
 
 def _render_voice_provider_controls() -> None:
@@ -1326,6 +1355,14 @@ def render() -> None:
             '<div class="card-title">🎨 3D Viewer</div>', unsafe_allow_html=True
         )
         _render_stl_quick_settings()
+
+        if cad_agent_enabled():
+            with st.container():
+                st.markdown(
+                    '<div class="card-title">📐 CAD Agent</div>',
+                    unsafe_allow_html=True,
+                )
+                _render_cad_settings()
 
     st.markdown("")  # Spacing
 

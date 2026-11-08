@@ -144,3 +144,20 @@ def test_without_the_agent_the_node_says_so_instead_of_routing():
 
     assert supervisor.cad_agent is None
     assert "not available" in result["messages"][0].content
+
+
+@pytest.mark.parametrize(
+    ("stored", "mode"),
+    [
+        (None, "apply"),
+        ("propose", "propose"),
+        ("apply", "apply"),
+        ("sometimes", "apply"),
+    ],
+)
+def test_the_agent_follows_the_users_edit_mode_setting(store, stored, mode):
+    agent = _agent([AIMessage(content="ok")], store)
+    if stored is not None:
+        store.db.set_setting("cad_edit_mode", stored)
+
+    assert agent.edit_mode == mode

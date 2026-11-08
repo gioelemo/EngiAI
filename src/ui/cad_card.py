@@ -13,8 +13,11 @@ what the agent changed, next to the Undo. It runs as a fragment, so applying
 a change reruns the card and not the chat. Older answers keep a small
 **snapshot** of the version they made.
 
-Every change made here is logged as the user's, from this browser session,
-and ``user_changes_note`` tells the agent about them before its next turn.
+In "Ask me first" mode the agent's edits arrive as a proposal in the live
+card, with what would change and Accept or Reject; nothing changes until the
+user accepts. Every change made here is logged as the user's, from this
+browser session, and ``user_changes_note`` tells the agent about them before
+its next turn.
 Files are a cache, rebuilt from the stored spec when missing (``src.cad.files``).
 """
 
@@ -33,7 +36,7 @@ from src.ui.stl_view import render_view_controls
 
 if TYPE_CHECKING:
     from src.cad.service import Outcome
-    from src.cad.store import By, Event, Part, PartStore, Version
+    from src.cad.store import By, Event, Part, PartStore, Proposal, Version
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +53,14 @@ def _store() -> PartStore:
 
 def _user() -> By:
     """The person at this browser, as the log records them."""
+    from src.cad import EDIT_MODE_SETTING, edit_mode  # noqa: PLC0415
     from src.cad.store import By  # noqa: PLC0415
 
-    return By("user", mode="apply", client_session=st.session_state.get("session_id"))
+    return By(
+        "user",
+        mode=edit_mode(st.session_state.get(EDIT_MODE_SETTING)),
+        client_session=st.session_state.get("session_id"),
+    )
 
 
 # --- A turn's parts, and what the agent is told ---------------------------------------------
@@ -125,7 +133,7 @@ def user_changes_note(conversation_id: str | None) -> str | None:
             news = store.unsynced_user_changes(part.id)
             if not news:
                 continue
-            changes = "; ".join(line for e in news for line in (e.diff or [e.kind]))
+            changes = "; ".join(line for e in news for line in _told(e))
             since = news[0].base_version or news[0].version
             lines.append(f"'{part.name}' v{since} → v{part.current_version}: {changes}")
             store.mark_agent_synced(part.id, store.events(part_id=part.id)[-1].id)
@@ -139,6 +147,14 @@ def user_changes_note(conversation_id: str | None) -> str | None:
         + "; ".join(lines)
         + ". Call get_cad_part before editing."
     )
+
+
+def _told(event: Event) -> list[str]:
+    if event.kind == "accept":
+        return [f"accepted your proposal ({'; '.join(event.diff or [])})"]
+    if event.kind == "reject":
+        return ["rejected your proposal"]
+    return list(event.diff or [event.kind])
 
 
 # --- Cards ----------------------------------------------------------------------------------
@@ -188,7 +204,7 @@ def _snapshot(store: PartStore, ref: dict[str, Any], key: str) -> None:
             preview = st.toggle("Preview", key=f"{key}_preview")
             _downloads(part, version, key)
         if preview:
-            _preview(part, version, key)
+            _preview(part.id, version.spec, key)
         with st.expander("Dimensions", icon=":material/straighten:"):
             st.markdown(_dimensions(version.spec))
 
@@ -211,7 +227,10 @@ def _live_card(part_id: str) -> None:
         agent_edit = _agent_edit(events, version)
         if agent_edit is not None:
             _banner(store, version, agent_edit, key)
-        _preview(part, version, key)
+        proposal = store.pending_proposal(part_id)
+        if proposal is not None:
+            _proposal(part, proposal, key)
+        _preview(part.id, version.spec, key)
         _editor(version, key)
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
             if agent_edit is None:
@@ -244,6 +263,43 @@ def _banner(store: PartStore, version: Version, event: Event, key: str) -> None:
             + ("; ".join(event.diff) if event.diff else "the part")
         )
         _undo_button(store, version, key)
+
+
+def _proposal(part: Part, proposal: Proposal, key: str) -> None:
+    """A change the agent asks to make: what it would change, and Accept or Reject."""
+    from src.cad.materials import MATERIALS  # noqa: PLC0415
+
+    with st.container(border=True, key=f"{key}_proposal"):
+        st.markdown(
+            ":material/pending: **The agent proposes:** "
+            + ("; ".join(proposal.diff) if proposal.diff else "a change")
+        )
+        metrics = proposal.metrics
+        size = " × ".join(f"{x:g}" for x in metrics["size_mm"])  # noqa: RUF001 -- shown
+        st.caption(
+            f"It would be {size} mm · {metrics['volume_mm3'] / 1000:.1f} cm³ · "
+            f"{metrics['mass_g']:.0f} g of {MATERIALS[metrics['material']].label}. "
+            "Nothing changes until you accept it."
+        )
+        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+            st.button(
+                "Accept",
+                key=f"{key}_accept",
+                icon=":material/check:",
+                type="primary",
+                on_click=_accept,
+                args=(proposal.id, key),
+            )
+            st.button(
+                "Reject",
+                key=f"{key}_reject",
+                icon=":material/close:",
+                on_click=_reject,
+                args=(proposal.id, key),
+            )
+            preview = st.toggle("Preview it", key=f"{key}_proposal_preview")
+        if preview:
+            _preview(part.id, proposal.spec, f"{key}_proposal")
 
 
 def _undo_button(store: PartStore, version: Version, key: str) -> None:
@@ -343,10 +399,45 @@ def _apply(part_id: str, base_version: int, key: str) -> None:
     if not changes:
         _notice(key, "info", ["No dimension has changed."])
         return
-    _settle(
-        edit_part(store, part_id, base_version, changes, _user(), summary=_CARD_EDIT),
-        key,
+    pending = store.pending_proposal(part_id)
+    outcome = edit_part(
+        store, part_id, base_version, changes, _user(), summary=_CARD_EDIT
     )
+    _settle(outcome, key)
+    if outcome.version is not None and pending is not None:
+        _notice(
+            key,
+            "info",
+            [
+                "The agent's pending proposal was for the version you changed, so "
+                "it was set aside."
+            ],
+        )
+
+
+def _accept(proposal_id: int, key: str) -> None:
+    from src.cad.service import accept_proposal  # noqa: PLC0415
+
+    outcome = accept_proposal(_store(), proposal_id, _user())
+    if outcome.closed:
+        _notice(
+            key,
+            "warning",
+            [
+                "The part changed after the agent proposed this, so it no longer "
+                "applies. Ask the agent again."
+                if outcome.closed == "stale"
+                else f"That proposal was already {outcome.closed}."
+            ],
+        )
+
+
+def _reject(proposal_id: int, key: str) -> None:
+    from src.cad.service import reject_proposal  # noqa: PLC0415
+
+    outcome = reject_proposal(_store(), proposal_id, _user())
+    if outcome.closed:
+        _notice(key, "info", [f"That proposal was already {outcome.closed}."])
 
 
 def _undo(part_id: str, base_version: int, key: str) -> None:
@@ -477,14 +568,14 @@ def _when(created_at: datetime) -> str:
     return created_at.strftime("%d %b %Y")
 
 
-def _preview(part: Part, version: Version, key: str) -> None:
+def _preview(part_id: str, spec: dict[str, Any], key: str) -> None:
     """The STL in the chat's viewer, with the user's look and the View popover."""
     from src.cad.files import ensure_stl  # noqa: PLC0415
 
     with st.popover("View", icon=":material/tune:"):
         render_view_controls(f"{key}_view")
     stl_from_file(
-        file_path=str(ensure_stl(part.id, version.spec)),
+        file_path=str(ensure_stl(part_id, spec)),
         color=st.session_state.stl_color,
         material=st.session_state.stl_material,
         auto_rotate=st.session_state.stl_auto_rotate,

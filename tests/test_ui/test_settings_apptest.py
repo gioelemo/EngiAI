@@ -539,3 +539,38 @@ def test_settings_fields_carry_their_validation(settings_app: AppTestType) -> No
         assert proto.ignore_rerun is (not reruns), key
         type_enum = proto.DESCRIPTOR.fields_by_name["type"].enum_type
         assert type_enum.values_by_number[proto.type].name.lower() == kind, key
+
+
+# --- CAD agent ------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_the_cad_edit_mode_starts_on_apply_and_saves_ask_me_first(
+    settings_app: AppTestType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("build123d")
+    from src.ui.database import DatabaseManager
+
+    monkeypatch.setenv("EVAL_MODE", "false")
+    monkeypatch.delenv("SKIP_CAD_TOOLS", raising=False)
+    app = settings_app.run()
+    switch = app.button_group(key="cad_edit_mode_widget")
+
+    assert switch.value == "apply"
+    switch.set_value("propose").run()
+
+    assert not app.exception
+    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'settings.db'}")
+    assert db.get_setting("cad_edit_mode") == "propose"
+
+
+@pytest.mark.unit
+def test_the_cad_card_is_hidden_while_the_agent_is_off(
+    settings_app: AppTestType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SKIP_CAD_TOOLS", "true")
+
+    app = settings_app.run()
+
+    assert not app.exception
+    assert "cad_edit_mode_widget" not in [g.key for g in app.button_group]

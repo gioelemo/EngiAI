@@ -306,6 +306,12 @@ is the canvas's pattern again, plus one more pinned surface:
   `[CAD update, not typed by the user]` message in the agent's history before
   the next user message, never in the transcript. Both the card and the tools
   change parts through `src/cad/service.py`.
+- **"Ask me first" is the `cad_edit_mode` setting** (`src/cad/__init__.py`;
+  "apply" by default, chosen on Settings). In "propose" mode the agent's edits
+  and undos are built as usual and stored as a proposal (`propose_edit`,
+  `propose_undo`), which the live card offers to accept or reject; creating a
+  part is never proposed. The agent reads the setting from the database on
+  every call, and each logged event records the mode in force.
 
 ### Chat UI
 

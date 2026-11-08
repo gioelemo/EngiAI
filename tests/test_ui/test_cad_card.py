@@ -301,3 +301,90 @@ def test_with_no_user_change_there_is_no_note(store):
 
     assert cad_card.user_changes_note("chat-1") is None
     assert cad_card.user_changes_note(None) is None
+
+
+# --- "Ask me first" ------------------------------------------------------------------------
+
+
+def _proposed(store, part_id, length=130):
+    from src.cad.service import propose_edit
+
+    changes = [{"op": "set", "parameter": "length", "value": length}]
+    proposal = propose_edit(
+        store, part_id, 1, changes, By("agent", mode="propose")
+    ).proposal
+    assert proposal is not None
+    return proposal
+
+
+def test_a_proposal_shows_what_would_change_and_waits(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    _proposed(store, part.id)
+
+    app = _open(_answer(part.id, 1))
+
+    assert not app.exception
+    assert ":material/pending: **The agent proposes:** length: 100 → 130" in [
+        m.value for m in app.markdown
+    ]
+    assert any(
+        c.value.startswith("It would be 130 × 60 × 5 mm")  # noqa: RUF001
+        and c.value.endswith("Nothing changes until you accept it.")
+        for c in app.caption
+    )
+    assert store.part(part.id).current_version == 1
+
+
+def test_accepting_makes_the_agents_version_with_the_users_approval(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    _proposed(store, part.id)
+    app = _open(_answer(part.id, 1))
+
+    app.button(key=f"cad_part_{part.id}_accept").click().run()
+
+    assert not app.exception
+    version = store.version(part.id)
+    assert (version.version, version.actor, version.approved_by) == (2, "agent", "user")
+    assert app.caption[0].value.startswith("By the agent, accepted by you")
+    assert not [m for m in app.markdown if "The agent proposes" in m.value]
+
+
+def test_rejecting_leaves_the_part_as_it_was(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    proposal = _proposed(store, part.id)
+    app = _open(_answer(part.id, 1))
+
+    app.button(key=f"cad_part_{part.id}_reject").click().run()
+
+    assert store.proposal(proposal.id).status == "rejected"
+    assert store.part(part.id).current_version == 1
+    assert not [m for m in app.markdown if "The agent proposes" in m.value]
+
+
+def test_editing_the_part_sets_a_pending_proposal_aside_and_says_so(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    proposal = _proposed(store, part.id)
+    app = _open(_answer(part.id, 1))
+
+    app.number_input(key=f"cad_part_{part.id}_width").set_value(40.0)
+    app.button(key=f"cad_part_{part.id}_apply").click().run()
+
+    assert store.proposal(proposal.id).status == "stale"
+    assert app.info[0].value.startswith(
+        "The agent's pending proposal was for the version"
+    )
+
+
+def test_the_agent_is_told_how_its_proposals_went(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    from src.cad.service import accept_proposal, reject_proposal
+
+    accept_proposal(store, _proposed(store, part.id).id, By("user"))
+    rejected = store.propose(part.id, 2, _plate(length=160), By("agent"))
+    reject_proposal(store, rejected.id, By("user"))
+
+    assert cad_card.user_changes_note("chat-1") == (
+        "[CAD update, not typed by the user] Since your last turn the user changed "
+        "'Plate' v1 → v2: accepted your proposal (length: 100 → 130); rejected your "
+        "proposal. Call get_cad_part before editing."
+    )

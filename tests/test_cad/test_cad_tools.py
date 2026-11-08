@@ -294,3 +294,33 @@ def test_without_a_conversation_the_tools_refuse_to_guess(tools, agent):
 
     with pytest.raises(RuntimeError, match="no conversation"):
         tools["get_cad_part"].invoke({})
+
+
+# --- "Ask me first" ----------------------------------------------------------------------
+
+
+def test_in_propose_mode_an_edit_is_proposed_and_not_reported_as_made(tools, agent):
+    part_id = _plate(tools)["part_id"]
+    agent.edit_mode = "propose"
+
+    result = _set_length(tools, part_id, 1, 150)
+
+    assert (result["proposed"], result["applied"]) == (True, False)
+    assert result["proposed_changes"] == ["length: 100 → 150"]
+    assert result["next"].startswith("PROPOSED, not applied")
+    assert agent.store.part(part_id).current_version == 1
+    pending = _call(tools, "get_cad_part", part_id=part_id)["pending_proposal"]
+    assert pending == {"base_version": 1, "changes": ["length: 100 → 150"]}
+    assert agent.store.events(part_id=part_id)[-1].mode == "propose"
+
+
+def test_in_propose_mode_an_undo_is_proposed_too(tools, agent):
+    part_id = _plate(tools)["part_id"]
+    _set_length(tools, part_id, 1, 150)
+    agent.edit_mode = "propose"
+
+    result = _call(tools, "undo_cad_part_change", part_id=part_id, base_version=2)
+
+    assert result["proposed"]
+    assert result["proposed_changes"] == ["length: 150 → 100"]
+    assert agent.store.part(part_id).current_version == 2
