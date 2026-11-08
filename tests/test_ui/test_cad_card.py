@@ -388,3 +388,11 @@ def test_the_agent_is_told_how_its_proposals_went(store):
         "'Plate' v1 → v2: accepted your proposal (length: 100 → 130); rejected your "
         "proposal. Call get_cad_part before editing."
     )
+
+
+def test_only_a_chat_with_part_events_offers_its_cad_log(store):
+    store.create("chat-1", _plate(), By("agent"))
+
+    assert cad_card.cad_log_exists("chat-1")
+    assert not cad_card.cad_log_exists("chat-2")
+    assert cad_card.cad_log_csv("chat-1").splitlines()[1].split(",")[4] == "create"

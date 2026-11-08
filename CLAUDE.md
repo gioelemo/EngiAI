@@ -312,6 +312,11 @@ is the canvas's pattern again, plus one more pinned surface:
   `propose_undo`), which the live card offers to accept or reject; creating a
   part is never proposed. The agent reads the setting from the database on
   every call, and each logged event records the mode in force.
+- **The CAD log export has fixed columns** (`COLUMNS` in
+  `src/cad/study_export.py`), so files from different sessions concatenate. It
+  is used by the Export dialog's "CAD log" and by `scripts/export_cad_log.py`,
+  and the columns are documented in `docs/source/usage/cad.md`. A new event
+  field needs adding to all three.
 
 ### Chat UI
 

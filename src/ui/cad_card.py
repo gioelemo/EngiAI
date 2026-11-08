@@ -117,6 +117,22 @@ def attach_turn_events(
         )
 
 
+def cad_log_exists(conversation_id: str) -> bool:
+    """Whether the conversation has a part log to export."""
+    try:
+        return _store().last_event_id(conversation_id) > 0
+    except Exception:
+        logger.warning("Could not read the part log", exc_info=True)
+        return False
+
+
+def cad_log_csv(conversation_id: str) -> str:
+    """The conversation's part log as CSV (``src.cad.study_export``)."""
+    from src.cad.study_export import events_csv  # noqa: PLC0415
+
+    return events_csv(_store(), conversation_id)
+
+
 def user_changes_note(conversation_id: str | None) -> str | None:
     """A note for the agent on what the user changed since it last looked, if anything.
 

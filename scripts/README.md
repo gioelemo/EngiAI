@@ -109,6 +109,9 @@ none is wired to a make target, so they are run by hand):
 - `portability_probe.py` — runs each harvested script twice, a control pass on
   its source problem and a real pass on a target problem, and classifies the
   outcome. Backs the cross-problem portability counts in the appendix
+- `export_cad_log.py` — the CAD part log as CSV, one row per event, for one
+  conversation (`--conversation <id>`) or all (`--all`); columns in
+  [docs/source/usage/cad.md](../docs/source/usage/cad.md)
 - `fix_message_counts.py` — one-off, idempotent database repair that recomputes
   `conversation.message_count` for rows written before the counting bug was
   fixed. Supports `--dry-run`; historical, not part of any workflow
