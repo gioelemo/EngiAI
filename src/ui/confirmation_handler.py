@@ -14,6 +14,7 @@ from src.agents.cli_agent import CLIAgent
 from src.models.state import MessagesState
 from src.tools import print_confirmation
 from src.ui.activity import ActivityTracker
+from src.ui.cad_card import turn_parts
 from src.ui.canvas_sync import pull_canvas_after_turn
 from src.ui.message_processing import format_and_display_messages
 
@@ -289,6 +290,10 @@ def handle_confirmation_response(user_input: str) -> None:
                 full_response, suggested_prompts = format_and_display_messages(
                     new_messages
                 )
+                cad_parts, _ = turn_parts(
+                    st.session_state.get("active_chat_id"),
+                    st.session_state.pop("cad_mark_before_confirmation", None),
+                )
                 if full_response:
                     st.session_state.messages.append(
                         {
@@ -296,6 +301,7 @@ def handle_confirmation_response(user_input: str) -> None:
                             "content": full_response,
                             "suggested_prompts": suggested_prompts,
                             "activity": activity_record,
+                            "cad": cad_parts,
                         }
                     )
             except Exception as e:

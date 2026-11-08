@@ -21,25 +21,14 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
 
 from langchain_core.tools import BaseTool, tool
 
-from src.cad.changes import apply_changes, diff_specs
 from src.cad.errors import SpecError
-from src.cad.spec import load_spec
-from src.cad.store import (
-    Built,
-    By,
-    NothingToUndo,
-    Part,
-    PartStore,
-    VersionConflict,
-)
+from src.cad.service import edit_part, undo_part, write_preview
+from src.cad.store import Built, By, Part, PartStore
 from src.cad.templates import template_spec
-
-if TYPE_CHECKING:
-    from src.cad.builder import BuildResult
 
 logger = logging.getLogger(__name__)
 
@@ -115,17 +104,6 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
             "get_cad_part",
         )
 
-    def preview(part_id: str, spec: dict[str, Any], built: BuildResult | None) -> None:
-        """Write the STL the part card shows; a failure only costs the preview."""
-        from src.cad.files import ensure_stl  # noqa: PLC0415
-
-        try:
-            ensure_stl(part_id, spec, solid=built.solid if built else None)
-        except (SpecError, ValueError, OSError):
-            logger.warning(
-                "Could not write the preview of part %s", part_id, exc_info=True
-            )
-
     def conflict(part: Part, base_version: int) -> str:
         """Why an edit of an old version was refused, with what changed since."""
         changed = [
@@ -194,7 +172,7 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
         part, version = agent.store.create(
             conversation(), built, by(), summary=summary, elapsed_ms=_ms(started)
         )
-        preview(part.id, built.spec, result)
+        write_preview(part.id, built.spec, result.solid)
         return _result(
             {
                 "success": True,
@@ -283,61 +261,32 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
             changes: The operations, as the system prompt describes.
             summary: One sentence on what the change does, for the part's history.
         """
-        from src.cad.builder import build_part  # noqa: PLC0415
-
-        started = time.perf_counter()
         part = own_part(part_id)
         if part is None:
             return unknown(part_id)
-        if part.current_version != base_version:
-            return conflict(part, base_version)
-        current = agent.store.version(part.id)
-        assert current is not None
-        try:
-            edited = apply_changes(load_spec(current.spec), changes)
-            result = build_part(edited)
-        except SpecError as e:
-            agent.store.log(
-                conversation(),
-                "build_failed",
-                by(),
-                part_id=part.id,
-                base_version=base_version,
-                changes=changes,
-                summary=summary,
-                error=e.as_list(),
-                elapsed_ms=_ms(started),
-            )
-            return _failure(e.as_list(), "edit_cad_part")
-        built = Built.of(result)
-        if built.spec_hash == current.spec_hash:
-            return _failure(
-                ["these changes leave the part exactly as it is"], "edit_cad_part"
-            )
-        try:
-            version = agent.store.change(
-                part.id,
-                base_version,
-                built,
-                by(),
-                changes=changes,
-                summary=summary,
-                elapsed_ms=_ms(started),
-            )
-        except VersionConflict:  # the user saved an edit while this one was building
+        outcome = edit_part(
+            agent.store, part.id, base_version, changes, by(), summary=summary
+        )
+        if outcome.conflict is not None:
             fresh = own_part(part.id)
             assert fresh is not None
             return conflict(fresh, base_version)
-        preview(part.id, built.spec, result)
+        if outcome.errors:
+            return _failure(outcome.errors, "edit_cad_part")
+        if outcome.unchanged:
+            return _failure(
+                ["these changes leave the part exactly as it is"], "edit_cad_part"
+            )
+        assert outcome.version is not None
         return _result(
             {
                 "success": True,
                 "part_id": part.id,
-                "name": built.spec["name"],
-                "version": version.version,
-                "changed": diff_specs(load_spec(current.spec), edited),
-                **_numbers(result.metrics),
-                "warnings": result.warnings,
+                "name": outcome.version.spec["name"],
+                "version": outcome.version.version,
+                "changed": outcome.diff,
+                **_numbers(outcome.metrics),
+                "warnings": outcome.warnings,
                 "next": (
                     "Done: the user sees the new version, and can undo it. Say what "
                     "changed in a sentence."
@@ -356,25 +305,23 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
         part = own_part(part_id)
         if part is None:
             return unknown(part_id)
-        try:
-            version = agent.store.undo(part.id, base_version, by())
-        except VersionConflict:
+        outcome = undo_part(agent.store, part.id, base_version, by())
+        if outcome.conflict is not None:
             return conflict(part, base_version)
-        except NothingToUndo:
+        if outcome.nothing_to_undo:
             return _failure(
                 [f"'{part.name}' is at its first version; there is nothing to undo"],
                 "get_cad_part",
             )
-        preview(part.id, version.spec, None)
-        diff = agent.store.events(part_id=part.id)[-1].diff
+        assert outcome.version is not None
         return _result(
             {
                 "success": True,
                 "part_id": part.id,
-                "version": version.version,
-                "restores_version": version.restores_version,
-                "changed": diff,
-                **_numbers(version.metrics),
+                "version": outcome.version.version,
+                "restores_version": outcome.version.restores_version,
+                "changed": outcome.diff,
+                **_numbers(outcome.metrics),
             }
         )
 

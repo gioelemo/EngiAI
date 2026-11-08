@@ -134,3 +134,170 @@ def test_a_card_for_a_deleted_part_says_so():
 
     assert not app.exception
     assert app.caption[0].value == "This part has been deleted."
+
+
+# --- The live card ---------------------------------------------------------------------------
+
+
+def _chat():
+    import streamlit as st
+
+    from src.ui.cad_card import render_cad_cards
+
+    for setting, default in {
+        "stl_color": "#0069B4",
+        "stl_material": "material",
+        "stl_auto_rotate": False,
+        "stl_height": 300,
+        "stl_opacity": 1.0,
+        "stl_shininess": 30,
+    }.items():
+        st.session_state.setdefault(setting, default)
+    for index, message in enumerate(st.session_state["messages"]):
+        render_cad_cards(message.get("cad"), index)
+
+
+def _answer(part_id, version):
+    return {
+        "role": "assistant",
+        "content": "x",
+        "cad": [{"part_id": part_id, "version": version}],
+    }
+
+
+def _open(*messages):
+    app = AppTest.from_function(_chat, default_timeout=60)
+    app.session_state["messages"] = list(messages)
+    app.session_state["session_id"] = "tab-3"
+    return app.run()
+
+
+def _length(store, part_id):
+    return store.version(part_id).spec["parameters"]["length"]["value"]
+
+
+def test_only_the_latest_answer_that_shows_a_part_gets_its_live_card(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    store.change(part.id, 1, _plate(length=120), By("agent"))
+
+    app = _open(_answer(part.id, 1), _answer(part.id, 2))
+
+    assert not app.exception
+    assert [m.value for m in app.markdown if m.value.startswith("**Plate**")] == [
+        "**Plate** · v1",
+        "**Plate** · v2",
+    ]
+    assert app.caption[0].value.endswith("· now at v2")
+    assert [b.label for b in app.button if b.label == "Apply"] == ["Apply"]
+
+
+def test_applying_a_dimension_stores_the_users_version(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    app = _open(_answer(part.id, 1))
+
+    app.number_input(key=f"cad_part_{part.id}_length").set_value(120.0)
+    app.button(key=f"cad_part_{part.id}_apply").click().run()
+
+    assert not app.exception
+    version = store.version(part.id)
+    assert (version.version, version.actor, _length(store, part.id)) == (2, "user", 120)
+    event = store.events(part_id=part.id)[-1]
+    assert (event.kind, event.actor, event.client_session, event.diff) == (
+        "edit",
+        "user",
+        "tab-3",
+        ["length: 100 → 120"],
+    )
+    assert "**Plate** · v2" in [m.value for m in app.markdown]
+    assert app.caption[0].value.startswith("By you")
+    assert app.number_input(key=f"cad_part_{part.id}_length").value == 120.0
+
+
+def test_a_failed_change_says_why_and_keeps_what_was_typed(store):
+    built = Built.of(build_part(template_spec("mounting_plate")))
+    part, _ = store.create("chat-1", built, By("agent"))
+    app = _open(_answer(part.id, 1))
+
+    app.number_input(key=f"cad_part_{part.id}_thickness").set_value(6.0)
+    app.button(key=f"cad_part_{part.id}_apply").click().run()
+
+    assert not app.exception
+    assert "goes through the part" in app.error[0].value
+    assert store.part(part.id).current_version == 1
+    assert app.number_input(key=f"cad_part_{part.id}_thickness").value == 6.0
+    event = store.events(part_id=part.id)[-1]
+    assert (event.kind, event.actor) == ("build_failed", "user")
+
+
+def test_applying_nothing_says_so(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    app = _open(_answer(part.id, 1))
+
+    app.button(key=f"cad_part_{part.id}_apply").click().run()
+
+    assert app.info[0].value == "No dimension has changed."
+    assert store.part(part.id).current_version == 1
+
+
+def test_the_agents_edit_is_named_beside_its_undo(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    store.change(part.id, 1, _plate(length=120), By("agent"))
+    app = _open(_answer(part.id, 2))
+
+    assert ":material/smart_toy: The agent changed length: 100 → 120" in [
+        m.value for m in app.markdown
+    ]
+    app.button(key=f"cad_part_{part.id}_undo").click().run()
+
+    assert not app.exception
+    version = store.version(part.id)
+    assert (version.version, version.actor, version.origin) == (3, "user", "undo")
+    assert _length(store, part.id) == 100
+    assert not [m for m in app.markdown if "The agent changed" in m.value]
+
+
+def test_history_restores_an_earlier_version(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    store.change(part.id, 1, _plate(length=120), By("user"))
+    store.change(part.id, 2, _plate(length=140), By("user"))
+    app = _open(_answer(part.id, 1))
+
+    app.toggle(key=f"cad_part_{part.id}_history").set_value(True).run()
+    rows = [c.value for c in app.caption if c.value.startswith("**v")]
+    app.button(key=f"cad_part_{part.id}_restore_1").click().run()
+
+    assert rows[0].startswith("**v3** · you · just now · length: 120 → 140")
+    assert rows[-1].startswith("**v1** · the agent · just now · created")
+    version = store.version(part.id)
+    assert (version.version, version.origin, version.restores_version) == (
+        4,
+        "restore",
+        1,
+    )
+    assert _length(store, part.id) == 100
+
+
+# --- What the agent is told ---------------------------------------------------------------
+
+
+def test_the_agent_is_told_each_user_change_once(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+    store.change(part.id, 1, _plate(length=120), By("user"))
+    store.change(part.id, 2, _plate(length=120, width=40), By("agent"))
+    store.change(part.id, 3, _plate(length=150, width=40), By("user"))
+
+    note = cad_card.user_changes_note("chat-1")
+
+    assert note == (
+        "[CAD update, not typed by the user] Since your last turn the user changed "
+        "'Plate' v1 → v4: length: 100 → 120; length: 120 → 150. "
+        "Call get_cad_part before editing."
+    )
+    assert cad_card.user_changes_note("chat-1") is None
+
+
+def test_with_no_user_change_there_is_no_note(store):
+    store.create("chat-1", _plate(), By("agent"))
+
+    assert cad_card.user_changes_note("chat-1") is None
+    assert cad_card.user_changes_note(None) is None

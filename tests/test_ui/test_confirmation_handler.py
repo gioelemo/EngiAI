@@ -319,6 +319,7 @@ def test_confirming_resumes_the_run_and_records_the_answer(answer):
             "content": "Done.",
             "suggested_prompts": ["Next?"],
             "activity": {"summary": "1 step"},
+            "cad": [],
         }
     ]
 
