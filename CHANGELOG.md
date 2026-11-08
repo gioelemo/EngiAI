@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.16.1 (2026-11-08)
+
+### Bug Fixes
+
+- **cad**: Show part cards again when a conversation is reopened
+  ([`6f87630`](https://github.com/gioelemo/EngiAI/commit/6f876300af397621acdf6bdd2a349003798b5927))
+
+
 ## v2.16.0 (2026-11-08)
 
 ### Features
