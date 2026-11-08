@@ -42,6 +42,7 @@ The supervisor routes requests to specialized agents:
 - **ArXiv** — scientific paper search and analysis
 - **Prusa** — 3D printer control via MCP (optional)
 - **Whiteboard** — an Excalidraw canvas the assistant can draw on and read back (optional)
+- **CAD** — parametric parts with named dimensions, edited in the chat or in their card, with STEP/STL downloads
 - **HPC** — SLURM job management over SSH
 - **CLI** — local shell with human-in-the-loop confirmation
 
@@ -61,6 +62,7 @@ Full documentation is hosted at <https://engiai.gioelemolinari.ch>, and its sour
 | HPC integration (SLURM / SSH) | [usage/hpc.md](docs/source/usage/hpc.md) |
 | 3D printer (Prusa) | [usage/prusa.md](docs/source/usage/prusa.md) |
 | Whiteboard canvas | [usage/canvas.md](docs/source/usage/canvas.md) |
+| Parametric CAD | [usage/cad.md](docs/source/usage/cad.md) |
 | Web UI | [usage/ui.md](docs/source/usage/ui.md) |
 | Benchmarking with Weave | [weave_integration.md](docs/source/weave_integration.md) |
 | Deployment | [deployment.md](docs/source/deployment.md) |

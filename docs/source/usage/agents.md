@@ -142,6 +142,26 @@ disabled the agent's capability block is removed from the routing prompt
 entirely, so the supervisor never considers it. See
 [services/excalidraw_mcp_server/README.md](https://github.com/gioelemo/EngiAI/blob/main/services/excalidraw_mcp_server/README.md).
 
+### CAD Agent
+
+Designs mechanical parts with real dimensions, and changes them, as parametric
+specs that EngiAI's builder turns into solids. The agent never writes code.
+Each part is shown under the answer that made it, as a card with a 3D preview,
+its dimensions, and STEP and STL downloads.
+
+**Tools:** `create_cad_part` (from a template or a spec), `get_cad_part`,
+`edit_cad_part`, `undo_cad_part_change`, `export_cad_part`.
+
+**Example queries:**
+```
+"Design an 80 mm L-bracket with two M6 holes per leg and 3 mm fillets"
+"Make the holes M8"
+"Export it as STEP"
+```
+
+Chat only: `EVAL_MODE` and `SKIP_CAD_TOOLS=true` turn it off, and benchmark
+runs never see it. See the [Parametric CAD guide](cad.md).
+
 ### CLI Agent
 
 Executes command-line tools on the local system. Supports human-in-the-loop confirmation for safety.

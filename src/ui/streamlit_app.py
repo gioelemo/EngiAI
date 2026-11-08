@@ -45,6 +45,8 @@ from src.ui import chat, home, settings, wandb_report  # noqa: E402
 from src.ui.activity import ActivityTracker  # noqa: E402
 from src.ui.cad_card import (  # noqa: E402
     attach_turn_events,
+    cad_log_csv,
+    cad_log_exists,
     turn_mark,
     turn_parts,
     user_changes_note,
@@ -1801,6 +1803,17 @@ def _export_chat_dialog(chat_id: str) -> None:
             icon=":material/picture_as_pdf:",
             on_click="ignore",
         )
+        # The part log, for analysing a study: only for a chat that has one.
+        if cad_log_exists(chat_id):
+            st.download_button(
+                "CAD log",
+                lambda: cad_log_csv(chat_id),
+                f"{stem} CAD log.csv",
+                mime="text/csv",
+                icon=":material/table:",
+                on_click="ignore",
+                help="Every change to this chat's parts, one row each, as CSV",
+            )
 
 
 @st.dialog("Delete chat?", icon=":material/delete:")
