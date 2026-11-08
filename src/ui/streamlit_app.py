@@ -31,6 +31,7 @@ if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
 from config import config  # noqa: E402
+from src.cad import cad_setting_defaults  # noqa: E402
 from src.tools import MMOREClient  # noqa: E402
 from src.tools.hpc import (  # noqa: E402
     set_current_session_id,
@@ -164,6 +165,7 @@ def _initialize_stl_settings() -> None:
         # Voice interaction settings. Shared with settings._load_settings_from_db
         # so the two loaders cannot drift apart.
         **voice_setting_defaults(),
+        **cad_setting_defaults(),
     }
 
     # Load from database or use defaults

@@ -12,6 +12,7 @@ import logging
 import threading
 
 from src.agents.base_agent import BaseAgent
+from src.cad import EDIT_MODE_SETTING, edit_mode
 from src.cad.store import PartStore
 from src.tools.cad_tools import create_cad_tools
 from src.tools.human_input import ask_human_for_clarification
@@ -62,8 +63,12 @@ class CADAgent(BaseAgent):
 
     @property
     def edit_mode(self) -> str:
-        """How the agent's edits land; "propose" arrives with the Settings switch."""
-        return "apply"
+        """How the agent's edits land, "apply" or "propose": the user's setting.
+
+        Read from the database on every edit, so a change on Settings applies to
+        the agent's next call without rebuilding it.
+        """
+        return edit_mode(self.store.db.get_setting(EDIT_MODE_SETTING, "apply"))
 
     def _create_tools(self) -> list:
         return [*create_cad_tools(self), ask_human_for_clarification]

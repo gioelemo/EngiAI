@@ -25,3 +25,21 @@ def cad_agent_enabled() -> bool:
     from config import config  # noqa: PLC0415
 
     return config.cad_tools_enabled and cad_modeling_available()
+
+
+# How the agent's edits land, a setting the user changes on Settings: "apply"
+# makes them at once, with undo, and "propose" leaves them for the user to
+# accept or reject in the part card. Every logged change records the mode in
+# force, so the two can be compared as study conditions.
+EDIT_MODE_SETTING = "cad_edit_mode"
+EDIT_MODES = ("apply", "propose")
+
+
+def cad_setting_defaults() -> dict[str, str]:
+    """The CAD settings and their defaults, for both of the app's setting loaders."""
+    return {EDIT_MODE_SETTING: "apply"}
+
+
+def edit_mode(value: object) -> str:
+    """A stored edit mode, or "apply" for anything that is not one."""
+    return value if isinstance(value, str) and value in EDIT_MODES else "apply"

@@ -198,6 +198,7 @@ class PartStore:
     """Reads and writes parts through a ``DatabaseManager``'s sessions."""
 
     def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
         self._session = db.get_session
 
     # --- Writing
@@ -547,12 +548,15 @@ class PartStore:
             return _view(Proposal, rows[0]) if rows else None
 
     def can_undo(self, part_id: str) -> bool:
+        return self.undo_target(part_id) is not None
+
+    def undo_target(self, part_id: str) -> int | None:
+        """The version an undo of the current one brings back, if there is one."""
         with self._session() as session:
             part = session.get(CadPart, part_id)
-            return part is not None and (
-                self._undo_target(session, part_id, int(part.current_version))
-                is not None
-            )
+            if part is None:
+                return None
+            return self._undo_target(session, part_id, int(part.current_version))
 
     def unsynced_user_changes(self, part_id: str) -> list[Event]:
         """What the user did to the part since the agent was last told."""

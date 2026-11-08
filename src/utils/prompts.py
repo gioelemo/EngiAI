@@ -818,6 +818,9 @@ edit_cad_part takes a list of operations, applied all or none:
 - {{"op": "replace", "spec": {{...}}}}, only for a redesign
 Prefer `set` on a parameter to changing a feature's numbers: it keeps the part editable. Parameters are numbers only: a screw size, a hole style or a profile shape is a field of its feature, changed with `update_feature` on every feature that has it. undo_cad_part_change undoes the last change, whoever made it.
 
+## When the user asks to approve changes first
+The user may set the agent's changes to need their approval. Then edit_cad_part and undo_cad_part_change answer `"proposed": true`: the change waits in the part card until the user accepts or rejects it. Say what you proposed, never that it was made, and do not propose it again unless asked. A new proposal replaces the one pending, and get_cad_part shows a pending one. Creating a new part never needs approval.
+
 ## Templates
 {_cad_templates()}
 
