@@ -199,6 +199,12 @@ def test_an_unknown_feature_type_lists_the_types():
         (lambda d: d["parameters"]["t"].update(expr="width"), "exactly one of 'value'"),
         (lambda d: d["parameters"]["t"].update(min=5, max=2), "min 5 above max 2"),
         (lambda d: d.update(units="inch"), "units: Input should be 'mm'"),
+        (
+            lambda d: d["features"][2]["positions"].update(points=[{"u": 0, "v": 0}]),
+            "positions.points[0]: must be [u, v], a list of numbers or expressions "
+            "(for example [0, 12.5])",
+        ),
+        (lambda d: d["features"][1].update(at=[5]), "at: must be [u, v]"),
     ],
 )
 def test_structural_mistakes_are_located(change, expected):
@@ -271,6 +277,18 @@ def test_every_structural_problem_is_reported_at_once():
                 edges={"kind": "between", "features": ["base", "part"]}
             ),
             "'part' is the whole part, not one feature",
+        ),
+        (
+            lambda d: d["features"].append(
+                {
+                    "id": "x",
+                    "type": "fillet",
+                    "edges": {"kind": "parallel", "axis": "z", "of": "base_holes"},
+                    "radius": 1,
+                }
+            ),
+            "refers to 'base_holes', a hole; 'of' takes a body or 'part' (for the edges "
+            'the hole made, use {"kind": "feature", "feature": "base_holes"})',
         ),
         (lambda d: d["parameters"].update(pi={"value": 3}), "'pi' is reserved"),
         (lambda d: d["features"][4].update(id="part"), "'part' is reserved"),

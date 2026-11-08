@@ -84,11 +84,13 @@ def _selector(rng: random.Random, bodies: list[str], features: list[str]) -> dic
         ["parallel", "loop", "feature", "between"][: 3 + (len(bodies) > 1)]
     )
     if kind == "parallel":
-        return {
-            "kind": "parallel",
-            "axis": rng.choice("xyz"),
-            "of": rng.choice([*bodies, "part"]),
-        }
+        # Sometimes a cut or a hole, which the spec must refuse rather than crash on.
+        of = (
+            rng.choice([*bodies, "part"])
+            if rng.random() < 0.8
+            else rng.choice(features)
+        )
+        return {"kind": "parallel", "axis": rng.choice("xyz"), "of": of}
     if kind == "loop":
         return {
             "kind": "loop",
