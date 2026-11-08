@@ -119,7 +119,10 @@ src/
   table, so a new nullable column on `messages` also goes in
   `_ADDED_MESSAGE_COLUMNS` in `src/ui/database.py`. Otherwise every message
   query on an existing database fails. `_ensure_columns` never raises: a raise
-  there would send `DatabaseManager` to its SQLite fallback.
+  there would send `DatabaseManager` to its SQLite fallback. The column must
+  also be copied by `_to_display_message` in `chat_management.py`, or a
+  reopened chat silently loses it, as the part cards did in v2.16.0;
+  `test_answer_ratings.py` checks every added column.
 
 ### EngiBench Problems
 
