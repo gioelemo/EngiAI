@@ -28,6 +28,10 @@ from src.tools.engiopt import (
 from src.tools.human_input import ask_human_for_clarification
 from src.tools.step_export import export_design_to_step, step_export_available
 from src.tools.stl_export import convert_design_to_stl
+from src.tools.structural_check import (
+    check_design_stiffness,
+    structural_check_available,
+)
 from src.utils.prompts import _build_engineering_agent_prompt
 
 logger = logging.getLogger(__name__)
@@ -83,14 +87,17 @@ class EngineeringAgent(BaseAgent):
 
     @staticmethod
     def _cad_tools() -> list:
-        """The chat-only CAD tools, when enabled and installed.
+        """The chat-only CAD tools (STEP export, stiffness check), when enabled and installed.
 
         Never offered in benchmark runs (``config.cad_tools_enabled``), so the
         benchmark's tools and prompts stay what the paper's runs saw.
         """
         if not config.cad_tools_enabled:
             return []
-        return [export_design_to_step] if step_export_available() else []
+        return [
+            *([export_design_to_step] if step_export_available() else []),
+            *([check_design_stiffness] if structural_check_available() else []),
+        ]
 
     def _get_system_prompt(self) -> str:
         """Get the system prompt for the engineering agent.
@@ -99,5 +106,6 @@ class EngineeringAgent(BaseAgent):
             System prompt string
         """
         return _build_engineering_agent_prompt(
-            step_export="export_design_to_step" in self.tools_by_name
+            step_export="export_design_to_step" in self.tools_by_name,
+            stiffness_check="check_design_stiffness" in self.tools_by_name,
         )

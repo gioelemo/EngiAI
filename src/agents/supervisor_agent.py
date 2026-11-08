@@ -38,6 +38,8 @@ from src.utils.prompts import (
     EXCALIDRAW_CAPABILITY_BLOCK,
     STEP_EXPORT_CAPABILITY_LINE,
     STEP_EXPORT_ROUTING_LINE,
+    STIFFNESS_CHECK_CAPABILITY_LINE,
+    STIFFNESS_CHECK_ROUTING_LINE,
     SUPERVISOR_AGENT_SYSTEM_PROMPT,
     SUPERVISOR_CAPABILITIES_PROMPT,
     _is_eval_mode,
@@ -46,6 +48,16 @@ from src.utils.prompts import (
 from src.utils.response_recovery import recover_local_response
 
 logger = logging.getLogger(__name__)
+
+# The supervisor's prompt lines for each chat-only engineering tool, removed
+# whole while the engineering agent lacks the tool.
+_CHAT_ONLY_ENGINEERING_LINES = {
+    "export_design_to_step": (STEP_EXPORT_CAPABILITY_LINE, STEP_EXPORT_ROUTING_LINE),
+    "check_design_stiffness": (
+        STIFFNESS_CHECK_CAPABILITY_LINE,
+        STIFFNESS_CHECK_ROUTING_LINE,
+    ),
+}
 
 # A delegated agent that calls this has asked the user something and stopped
 # (BaseAgent routes the call to clarification_response, then END).
@@ -320,20 +332,21 @@ class SupervisorAgent:
         """
         if self._canvas_available() is None:
             prompt = prompt.replace(EXCALIDRAW_CAPABILITY_BLOCK, "")
-        if not self._step_export_available():
-            for line in (STEP_EXPORT_CAPABILITY_LINE, STEP_EXPORT_ROUTING_LINE):
-                prompt = prompt.replace(line, "")
+        for tool_name, lines in _CHAT_ONLY_ENGINEERING_LINES.items():
+            if not self._engineering_offers(tool_name):
+                for line in lines:
+                    prompt = prompt.replace(line, "")
         return prompt
 
-    def _step_export_available(self) -> bool:
-        """Whether the engineering agent was built with the chat-only STEP export.
+    def _engineering_offers(self, tool_name: str) -> bool:
+        """Whether the engineering agent was built with this chat-only tool.
 
         Never in a benchmark run: config.cad_tools_enabled is off under EVAL_MODE.
         Anything but a real tool table (a stubbed or mocked agent) counts as off.
         """
         engineering = getattr(self, "engineering_agent", None)
         tools = getattr(engineering, "tools_by_name", None)
-        return isinstance(tools, dict) and "export_design_to_step" in tools
+        return isinstance(tools, dict) and tool_name in tools
 
     def _canvas_available(self) -> ExcalidrawAgent | None:
         """The whiteboard agent, but only if it can actually draw.

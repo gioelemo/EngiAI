@@ -23,6 +23,7 @@ HEAVY = (
     "pandas",
     "datasets",
     "OCP",
+    "skfem",
 )
 
 # The Streamlit entry point reaches pdf_export through src.ui.settings, which is

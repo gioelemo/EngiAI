@@ -93,6 +93,9 @@ dependencies = [
     "torch==2.8.0",
     "torchvision==0.23.0",
     "trimesh>=4.0.0",
+    # The stiffness check's independent finite-element solver (src/tools/
+    # structural_check.py). Pure Python on numpy and scipy, so a main dependency.
+    "scikit-fem>=12",
     "xeltofab==0.3.7",
     "wandb==0.31.0",
     "watchdog==7.0.0",
@@ -446,6 +449,8 @@ module = [
   "scipy.*",
   "seaborn",
   "seaborn.*",
+  "skfem",
+  "skfem.*",
   "sqlalchemy",
   "sqlalchemy.*",
   "streamlit_excalidraw",

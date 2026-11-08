@@ -79,7 +79,7 @@ the next version, run `semantic-release --noop version --print` on `main` with
 
 The system uses a hierarchical supervisor pattern where `SupervisorAgent` routes requests to specialized agents:
 
-- **EngineeringAgent** - Topology optimization via EngiBench/EngiOpt, STL export, STEP export (chat only)
+- **EngineeringAgent** - Topology optimization via EngiBench/EngiOpt, STL export; STEP export and a stiffness check (chat only)
 - **RAGAgent** - Document Q&A using MMORE multimodal RAG service
 - **ArXivAgent** - Research paper search and analysis
 - **SearchAgent** - Keyless DuckDuckGo web search by default; Tavily optional
@@ -184,11 +184,12 @@ row 0 on top. Two things there are load-bearing:
 The private steps are safe only while `xeltofab` stays pinned exactly in
 `pyproject.toml`.
 
-### CAD export (chat only)
+### CAD export and stiffness check (chat only)
 
 `export_design_to_step` (`src/tools/step_export.py`) writes the part as a STEP
-solid. It is offered in the chat app and never in a benchmark run, and four
-things keep it that way or keep it honest:
+solid; `check_design_stiffness` (`src/tools/structural_check.py`) re-solves
+it. Both are offered in the chat app and never in a benchmark run, and these
+things keep it that way or keep them honest:
 
 - **The benchmark's surface is pinned.**
   `tests/test_agents/test_engineering_tool_surface.py` hashes the engineering
@@ -213,6 +214,28 @@ things keep it that way or keep it honest:
   for the import. `Interface_Static` is process-global, so writes hold
   `_STEP_LOCK`, and OCCT's default printers are removed or every write prints
   a banner to stdout.
+- **The stiffness check is only as good as its self-check.** Every call first
+  solves the grey design with scikit-fem and must match EngiBench's `simulate`
+  to 1e-6 (it agrees to ~1e-11 2D, ~1e-13 3D), or no thresholded number is
+  reported. That match holds only because EngiBench's quirks are copied on
+  purpose: beams2d's load index `int(1 + 2*forcedist*nelx*(nely+1))` (float
+  truncation makes forcedist 0.29/0.57/0.58 a horizontal load, and a
+  non-integer `forcedist*nelx` an interior one), beams3d's banker's rounding
+  and clipping of the load node, `x**3` in the design's float32, beams3d's
+  missing Emin (void is 1e-3, never 0, or AMG can hang). EngiBench builds its
+  state on an instance's first `simulate` and ignores later configs, so each
+  comparison uses a fresh instance. `tests/test_tools/test_structural_check.py`
+  pins all of it against EngiBench's own `State` and masks.
+- **A disconnected part is answered by its load path, not a number.** Its
+  compliance is set by the void stiffness (~1e9), where neither solve is
+  well conditioned and the self-check cannot hold; it is reported as not
+  applying there. Connectivity counts shared faces only: corner contacts are
+  hinges.
+- **The load position is never defaulted.** `optimize_design` saves the
+  conditions beside the design (`src/tools/design_conditions.py`,
+  `<design>.conditions.json`), only while `cad_tools_enabled`, so benchmark
+  runs write no extra files. Without that record the check asks for
+  `forcedist` rather than assume one.
 
 ### Chat UI
 
@@ -519,7 +542,7 @@ Required environment variables (see `.env.example`):
 Optional feature flags:
 - `SKIP_MCP=true` - Disable **both** MCP integrations (Prusa and the whiteboard canvas)
 - `SKIP_CANVAS=true` - Disable only the whiteboard canvas
-- `SKIP_CAD_TOOLS=true` - Stop offering the chat-only CAD tools (STEP export);
+- `SKIP_CAD_TOOLS=true` - Stop offering the chat-only CAD tools (STEP export, stiffness check);
   `EVAL_MODE=true` turns them off as well
 - `SKIP_MMORE=true` - Disable RAG (graceful degradation)
 - `USE_WEAVE=true` - Enable Weave tracing for benchmarks

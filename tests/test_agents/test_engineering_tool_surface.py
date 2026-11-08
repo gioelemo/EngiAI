@@ -176,89 +176,119 @@ def test_the_benchmark_sees_the_same_schemas_and_prompts(
 
 # --- The chat app's surface: the same, plus the chat-only tools ------------------------------
 
+_CHAT_ONLY = ["export_design_to_step", "check_design_stiffness"]
 
-def _chat_app(monkeypatch: pytest.MonkeyPatch, **env: str) -> EngineeringAgent:
+
+def _chat_app(
+    monkeypatch: pytest.MonkeyPatch,
+    installed: tuple[bool, bool] = (True, True),
+    **env: str,
+) -> EngineeringAgent:
+    """An engineering agent as the chat app builds it; ``installed`` is (OCP, scikit-fem)."""
     for name, value in {"EVAL_MODE": "false", "SKIP_MCP": "true", **env}.items():
         monkeypatch.setenv(name, value)
+    step, check = installed
+    monkeypatch.setattr(
+        "src.agents.engineering_agent.step_export_available", lambda: step
+    )
+    monkeypatch.setattr(
+        "src.agents.engineering_agent.structural_check_available", lambda: check
+    )
     return _engineering_agent()
 
 
+def _prompt_lines() -> dict[str, dict[str, tuple[str, ...]]]:
+    """Each chat-only tool's lines, by the pinned prompt they are added to."""
+    from src.utils import prompts
+
+    return {
+        "export_design_to_step": {
+            "engineering_prompt": (
+                prompts.STEP_EXPORT_TOOL_LINE,
+                prompts.STEP_EXPORT_GUIDELINE,
+            ),
+            "routing_prompt": (
+                prompts.STEP_EXPORT_CAPABILITY_LINE,
+                prompts.STEP_EXPORT_ROUTING_LINE,
+            ),
+            "capabilities_prompt": (prompts.STEP_EXPORT_CAPABILITY_LINE,),
+        },
+        "check_design_stiffness": {
+            "engineering_prompt": (
+                prompts.STIFFNESS_CHECK_TOOL_LINE,
+                prompts.STIFFNESS_CHECK_GUIDELINE,
+            ),
+            "routing_prompt": (
+                prompts.STIFFNESS_CHECK_CAPABILITY_LINE,
+                prompts.STIFFNESS_CHECK_ROUTING_LINE,
+            ),
+            "capabilities_prompt": (prompts.STIFFNESS_CHECK_CAPABILITY_LINE,),
+        },
+    }
+
+
+def _prompts(agent: EngineeringAgent) -> dict[str, str]:
+    supervisor = _supervisor(agent)
+    return {
+        "engineering_prompt": strip_suggested_prompts(agent._get_system_prompt()),
+        "routing_prompt": supervisor._build_routing_prompt(),
+        "capabilities_prompt": strip_suggested_prompts(
+            supervisor._strip_disabled_capabilities(SUPERVISOR_CAPABILITIES_PROMPT)
+        ),
+    }
+
+
 @pytest.mark.unit
-def test_the_chat_app_adds_step_export_after_the_stl_export(
+def test_the_chat_app_adds_its_tools_after_the_stl_export(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        "src.agents.engineering_agent.step_export_available", lambda: True
-    )
-
     names = [t.name for t in _chat_app(monkeypatch).tools]
 
     stl = _TOOLS.index("convert_design_to_stl")
-    assert names == [*_TOOLS[: stl + 1], "export_design_to_step", *_TOOLS[stl + 1 :]]
+    assert names == [*_TOOLS[: stl + 1], *_CHAT_ONLY, *_TOOLS[stl + 1 :]]
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ("env", "installed"),
-    [({"SKIP_CAD_TOOLS": "true"}, True), ({}, False)],
-    ids=["switched off", "OCP not installed"],
+    [({"SKIP_CAD_TOOLS": "true"}, (True, True)), ({}, (False, False))],
+    ids=["switched off", "nothing installed"],
 )
-def test_without_the_tool_the_chat_app_sees_the_benchmark_surface(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], installed: bool
+def test_without_the_tools_the_chat_app_sees_the_benchmark_surface(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], installed: tuple[bool, bool]
 ) -> None:
-    monkeypatch.setattr(
-        "src.agents.engineering_agent.step_export_available", lambda: installed
+    agent = _chat_app(
+        monkeypatch, installed, SKIP_ARXIV="false", SKIP_SEARCH="false", **env
     )
-    agent = _chat_app(monkeypatch, **env)
-    supervisor = _supervisor(agent)
 
     assert [t.name for t in agent.tools] == _TOOLS
-    assert (
-        _sha(strip_suggested_prompts(agent._get_system_prompt()))
-        == _HASHES["engineering_prompt"]
-    )
-    # The chat app does not set SKIP_ARXIV/SKIP_SEARCH, which is the normal run.
-    monkeypatch.setenv("SKIP_ARXIV", "false")
-    monkeypatch.setenv("SKIP_SEARCH", "false")
-    assert _sha(supervisor._build_routing_prompt()) == _HASHES["routing_prompt"]
+    for name, text in _prompts(agent).items():
+        assert _sha(text) == _HASHES[name], name
 
 
 @pytest.mark.unit
-def test_with_the_tool_its_prompt_lines_are_the_only_difference(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "installed",
+    [(True, True), (True, False), (False, True)],
+    ids=["both", "only STEP", "only the check"],
+)
+def test_each_tool_adds_its_own_prompt_lines_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch, installed: tuple[bool, bool]
 ) -> None:
-    from src.utils.prompts import (
-        STEP_EXPORT_CAPABILITY_LINE,
-        STEP_EXPORT_GUIDELINE,
-        STEP_EXPORT_ROUTING_LINE,
-        STEP_EXPORT_TOOL_LINE,
-    )
+    agent = _chat_app(monkeypatch, installed, SKIP_ARXIV="false", SKIP_SEARCH="false")
+    offered = [name for name, on in zip(_CHAT_ONLY, installed, strict=True) if on]
+    absent = [name for name in _CHAT_ONLY if name not in offered]
+    lines = _prompt_lines()
 
-    monkeypatch.setattr(
-        "src.agents.engineering_agent.step_export_available", lambda: True
-    )
-    agent = _chat_app(monkeypatch, SKIP_ARXIV="false", SKIP_SEARCH="false")
-    supervisor = _supervisor(agent)
-
-    prompt = strip_suggested_prompts(agent._get_system_prompt())
-    routing = supervisor._build_routing_prompt()
-    capabilities = strip_suggested_prompts(
-        supervisor._strip_disabled_capabilities(SUPERVISOR_CAPABILITIES_PROMPT)
-    )
-
-    for text, lines, pinned in [
-        (prompt, (STEP_EXPORT_TOOL_LINE, STEP_EXPORT_GUIDELINE), "engineering_prompt"),
-        (
-            routing,
-            (STEP_EXPORT_CAPABILITY_LINE, STEP_EXPORT_ROUTING_LINE),
-            "routing_prompt",
-        ),
-        (capabilities, (STEP_EXPORT_CAPABILITY_LINE,), "capabilities_prompt"),
-    ]:
+    for pinned, text in _prompts(agent).items():
         without = text
-        for line in lines:
-            assert line in text, (pinned, line)
-            without = without.replace(line, "")
+        for tool_name in offered:
+            for line in lines[tool_name][pinned]:
+                assert line in text, (pinned, line)
+                without = without.replace(line, "")
+        for tool_name in absent:
+            for line in lines[tool_name][pinned]:
+                assert line not in text, (pinned, line)
         assert _sha(without) == _HASHES[pinned], pinned
 
 
