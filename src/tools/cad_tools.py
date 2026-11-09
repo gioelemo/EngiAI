@@ -1,5 +1,8 @@
 """The CAD agent's tools: create, read, edit, undo and export parametric parts.
 
+``import_design`` makes an optimized 2D design available as a part's body, and
+says where the design is held and loaded, so mounting holes go where they belong.
+
 A tool never raises out to the agent and never builds what it cannot store:
 a spec that fails is logged as ``build_failed`` and comes back as the list of
 problems to fix, and nothing else changes. Results are JSON, compact, and say
@@ -20,9 +23,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
+from pathlib import Path
 from typing import Any, Protocol
 
+import numpy as np
 from langchain_core.tools import BaseTool, tool
 
 from src.cad.errors import SpecError
@@ -41,6 +47,8 @@ logger = logging.getLogger(__name__)
 
 # How far back a part's history goes in get_cad_part.
 _HISTORY = 6
+# How near an anchor, as a fraction of the part's length, its room is measured.
+_ANCHOR_REACH = 0.1
 
 
 class CADContext(Protocol):
@@ -214,6 +222,31 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
                     "values you chose; do not paste the spec or file paths."
                 ),
             }
+        )
+
+    @tool
+    def import_design(
+        design_path: str,
+        length: float,
+        threshold: float = 0.5,
+        mirror: bool | None = None,
+        hole_size: str | None = None,
+    ) -> str:
+        """Make an optimized 2D design a part's body, and say where it is held and loaded.
+
+        Call this before adding holes, bosses or other features to a design from
+        optimize_design. It returns the body to start the spec with, and the
+        design's anchors (its supports and load) with the room for a hole near each.
+
+        Args:
+            design_path: The design's .npy file in outputs/, as optimize_design gave it.
+            length: The part's length along x in mm; its height follows the design.
+            threshold: The density above which the design is solid.
+            mirror: For beams2d, mirror the half beam into the whole beam (the default).
+            hole_size: A screw size (M2 to M12) to find the nearest spot for at each anchor.
+        """
+        return _import_design(
+            agent, conversation(), design_path, length, threshold, mirror, hole_size
         )
 
     @tool
@@ -415,11 +448,170 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
 
     return [
         create_cad_part,
+        import_design,
         get_cad_part,
         edit_cad_part,
         undo_cad_part_change,
         export_cad_part,
     ]
+
+
+def _import_design(  # noqa: PLR0913
+    agent: CADContext,
+    conversation_id: str,
+    design_path: str,
+    length: float,
+    threshold: float,
+    mirror: bool | None,
+    hole_size: str | None,
+) -> str:
+    """import_design's work: store the design, build its body, and place its anchors."""
+    from src.cad.anchors import design_anchors  # noqa: PLC0415
+    from src.cad.builder import build_part  # noqa: PLC0415
+    from src.cad.designs import clearance, design_layout, room_for  # noqa: PLC0415
+    from src.cad.fasteners import SIZES, hole_diameter  # noqa: PLC0415
+    from src.tools.design_conditions import load_conditions  # noqa: PLC0415
+
+    path = Path(design_path)
+    if path.suffix != ".npy" or not path.resolve().is_relative_to(
+        Path("outputs").resolve()
+    ):
+        return _failure(
+            [
+                f"{design_path!r} is not a design in outputs/: give the .npy path "
+                "optimize_design returned"
+            ],
+            "import_design",
+        )
+    if not path.is_file():
+        return _failure([f"there is no design at {design_path!r}"], "import_design")
+    if hole_size is not None and hole_size not in SIZES:
+        return _failure(
+            [f"hole_size {hole_size!r} is not one of {', '.join(SIZES)}"],
+            "import_design",
+        )
+    record = load_conditions(path) or {}
+    problem = record.get("problem_type") or path.name.split("_design")[0]
+    try:
+        array = np.load(path, allow_pickle=False)
+        design_id = agent.store.add_design(
+            conversation_id,
+            array,
+            problem,
+            conditions=record.get("conditions"),
+            source_path=str(path),
+        )
+    except ValueError as e:
+        return _failure([str(e)], "import_design")
+    mirror = problem == "beams2d" if mirror is None else mirror
+    parameters: dict[str, Any] = {"length": {"value": length}}
+    # A beams2d design is rounded to 0 and 1 before it is traced, so its threshold
+    # only moves a wall within a pixel: it is not worth a dimension on the card.
+    if problem != "beams2d":
+        parameters["threshold"] = {
+            "value": threshold,
+            "min": 0.1,
+            "max": 0.9,
+            "kind": "ratio",
+            "label": "Density threshold",
+        }
+    body = {
+        "id": "design",
+        "type": "design",
+        "design": design_id,
+        "length": "length",
+        "thickness": "thickness",
+        "threshold": "threshold" if "threshold" in parameters else threshold,
+        "mirror": mirror,
+    }
+    probe = {
+        "schema_version": 1,
+        "name": "design",
+        "parameters": {**parameters, "thickness": {"value": 1.0}},
+        "features": [body],
+    }
+    design = agent.store.design(design_id)
+    assert design is not None
+    try:
+        built = build_part(probe, agent.store)
+        layout = design_layout(
+            design, length=length, threshold=threshold, mirror=mirror
+        )
+        room = clearance(design, length=length, threshold=threshold, mirror=mirror)
+    except SpecError as e:
+        return _failure(e.as_list(), "import_design")
+    anchors, notes = design_anchors(design, mirror=mirror)
+    half_size = (built.metrics["size_mm"][0] / 2, built.metrics["size_mm"][1] / 2)
+    reach = _ANCHOR_REACH * length
+    places = []
+    for anchor in anchors:
+        x, y = layout.to_part(anchor.x, anchor.y)
+        place: dict[str, Any] = {
+            "name": anchor.name,
+            "kind": anchor.kind,
+            "at": _position(x, y, length),
+            "at_mm": [round(x, 1), round(y, 1)],
+            "pad_at": _position(x, y, length, half_size, layout.pixel),
+            "largest_hole_mm": round(room.most_room(x, y, reach), 1),
+        }
+        if hole_size is not None:
+            spots = room.spots(x, y, room_for(hole_diameter(hole_size, "normal")))
+            spot_x, spot_y = spots[0] if len(spots) else (math.inf, math.inf)
+            gap = math.dist((spot_x, spot_y), (x, y))
+            place[hole_size] = (
+                {
+                    "at": _position(spot_x, spot_y, length),
+                    "at_mm": [round(spot_x, 1), round(spot_y, 1)],
+                    "from_anchor_mm": round(gap, 1),
+                }
+                if gap <= reach
+                else None
+            )
+        places.append(place)
+    grid_rows, grid_cols = design.array.shape
+    grid_area = length * length * grid_rows / (grid_cols * (2 if mirror else 1))
+    return _result(
+        {
+            "success": True,
+            "design": design_id,
+            "problem": problem,
+            "size_mm": built.metrics["size_mm"][:2],
+            "solid_fraction": round(built.metrics["volume_mm3"] / grid_area, 3),
+            "parameters": parameters,
+            "body": body,
+            "face": "design.top",
+            "anchors": places,
+            "notes": notes + built.warnings,
+            "next": (
+                "Start the spec with these parameters, plus a thickness, and with "
+                "`body` as its first feature; put holes and bosses on 'design.top'. "
+                "Write positions as the expressions given, which follow the design "
+                "when its length changes. Where an anchor's hole_size entry is not "
+                "null, the hole fits there as it is: no pad."
+            ),
+        }
+    )
+
+
+def _position(
+    x: float,
+    y: float,
+    length: float,
+    half_size: tuple[float, float] | None = None,
+    tolerance: float = 0.0,
+) -> list[str]:
+    """A point as expressions of ``length``, so it follows the design when scaled.
+
+    With the part's ``half_size``, a coordinate on the part's edge moves in by
+    ``pad/2``, so a pad of diameter ``pad`` centred there stays inside it.
+    """
+    position = []
+    for value, half in zip((x, y), half_size or (None, None), strict=True):
+        text = f"{value / length:.5f} * length"
+        if half is not None and abs(abs(value) - half) <= tolerance:
+            text += " + pad/2" if value < 0 else " - pad/2"
+        position.append(text)
+    return position
 
 
 def _ms(started: float) -> int:

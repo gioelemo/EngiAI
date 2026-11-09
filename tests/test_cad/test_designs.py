@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("build123d")
 
 from src.cad.builder import build_part, cad_geometry_key
+from src.cad.designs import clearance
 from src.cad.errors import SpecError
 from src.cad.files import ensure_step
 from src.cad.service import edit_part
@@ -89,12 +90,23 @@ def test_a_void_in_the_design_is_a_hole_through_the_plate(store):
 
 def test_image_row_0_is_at_plus_y(store):
     field = np.zeros((10, 20))
-    field[0, :] = 1
+    field[0, :] = 1  # the top row, whole
+    field[1, :5] = 1  # and a stub under its left end
 
     result = _build(store, field)
 
-    (_, y_min, _), (_, y_max, _) = result.metrics["bounds_mm"]
-    assert (y_min, y_max) == (10.0 - PIXEL, 10.0)
+    assert result.solid.center().Y > 0
+
+
+def test_its_bounding_box_is_centred_like_any_first_body(store):
+    field = np.zeros((10, 20))
+    field[2:5, 3:9] = 1  # off-centre in its grid
+
+    result = _build(store, field)
+
+    (x0, y0, _), (x1, y1, _) = result.metrics["bounds_mm"]
+    assert (x0 + x1, y0 + y1) == pytest.approx((0, 0), abs=1e-9)
+    assert result.metrics["size_mm"] == [6 * PIXEL, 3 * PIXEL, T]
 
 
 def test_a_half_design_mirrored_spans_the_whole_length(store):
@@ -193,6 +205,76 @@ def test_a_boss_stands_on_the_design(store):
     assert result.metrics["volume_mm3"] == pytest.approx(
         BLOCK + math.pi * 16 * 6, rel=1e-6
     )
+
+
+# --- Room for holes ----------------------------------------------------------------------
+
+
+def test_room_is_the_distance_to_the_nearest_edge(store):
+    design = store.design(store.add_design("chat-1", _block(), "thermoelastic2d"))
+
+    room = clearance(design, length=40, threshold=0.5, mirror=False)
+
+    # Five pixels in from the long edges at most, the last half of one to its wall.
+    assert room.room.max() == pytest.approx(4.5 * PIXEL)
+    assert room.room[0, 0] == pytest.approx(0.5 * PIXEL)
+    # The pixel centres, row 0 at +y, the block centred on the origin.
+    assert (room.xs[0], room.ys[0]) == (-19.0, 9.0)
+    nearest = room.spots(0.0, 0.0, 4.5 * PIXEL)[0]
+    assert np.hypot(*nearest) == pytest.approx(np.hypot(1.0, 1.0))
+
+
+def test_a_dropped_speck_has_no_room(store):
+    field = np.zeros((10, 20))
+    field[:, :15] = 1
+    field[5, 18] = 1
+    design = store.design(store.add_design("chat-1", field, "thermoelastic2d"))
+
+    room = clearance(design, length=40, threshold=0.5, mirror=False)
+
+    assert room.room[5, 18] == 0
+    assert room.room[5, 7] > 0
+
+
+def _missed(store, field, points, size="M3"):
+    hole = {
+        "id": "bolt",
+        "type": "hole",
+        "on": "design.top",
+        "size": size,
+        "positions": {"points": points},
+    }
+    with pytest.raises(SpecError) as error:
+        _build(store, field, hole)
+    [message] = error.value.as_list()
+    return message, hole
+
+
+def test_a_hole_that_misses_the_design_is_told_the_nearest_spot_that_fits(store):
+    field = _block()
+    field[3:7, 8:12] = 0  # an 8 mm square void at the centre
+
+    message, hole = _missed(store, field, [[0, 0]])
+
+    assert "the nearest spot where it fits, with a wall as thick as its radius" in (
+        message
+    )
+    spot = re.search(r'= \["([^"]+)", "([^"]+)"\]', message)
+    assert spot is not None
+    hole["positions"] = {"points": [list(spot.groups())]}
+    built = build_part(
+        _spec(store.add_design("chat-1", field, "thermoelastic2d"), hole), store
+    )
+    assert built.metrics["volume_mm3"] < BLOCK  # the hole went in
+
+
+def test_where_no_spot_holds_the_hole_it_says_so(store):
+    field = np.zeros((10, 20))
+    field[4:6, :] = 1  # a 4 mm strip
+
+    message, _ = _missed(store, field, [[0, 6]])
+
+    assert "no spot on the design holds a 3.4 mm hole" in message
 
 
 # --- Storage -----------------------------------------------------------------------------

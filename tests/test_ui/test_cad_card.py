@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 
 pytest.importorskip("build123d")
@@ -128,6 +129,32 @@ def test_an_older_answer_shows_its_own_version_and_what_is_current(store):
     assert "| Length | 100 mm |" in app.expander[0].markdown[0].value
 
 
+def test_a_part_made_from_an_optimized_design_says_which(store):
+    design = store.add_design(
+        "chat-1",
+        np.ones((10, 20)),
+        "beams2d",
+        source_path="outputs/beams2d_design_optimized_20261109_120000_000_0.npy",
+    )
+    body = {
+        "id": "design",
+        "type": "design",
+        "design": design,
+        "length": 80,
+        "thickness": 5,
+        "mirror": True,
+    }
+    spec = {"schema_version": 1, "name": "Beam", "features": [body]}
+    part, _ = store.create("chat-1", Built.of(build_part(spec, store)), By("agent"))
+
+    app = _render([{"part_id": part.id, "version": 1}])
+
+    assert not app.exception
+    assert app.caption[1].value == (
+        "From beams2d_design_optimized_20261109_120000_000_0.npy, mirrored"
+    )
+
+
 @pytest.mark.usefixtures("db")
 def test_a_card_for_a_deleted_part_says_so():
     app = _render([{"part_id": "0" * 32, "version": 1}])
@@ -211,6 +238,45 @@ def test_applying_a_dimension_stores_the_users_version(store):
     assert "**Plate** · v2" in [m.value for m in app.markdown]
     assert app.caption[0].value.startswith("By you")
     assert app.number_input(key=f"cad_part_{part.id}_length").value == 120.0
+
+
+def test_a_change_that_builds_with_warnings_shows_them(store):
+    tab = {
+        "id": "tab",
+        "type": "box",
+        "at": [55, 0],
+        "length": 10,
+        "width": 10,
+        "height": 5,
+    }
+    spec = {
+        "schema_version": 1,
+        "name": "Plate",
+        "parameters": {"length": {"value": 100}},
+        "features": [
+            {
+                "id": "plate",
+                "type": "box",
+                "length": "length",
+                "width": 60,
+                "height": 5,
+            },
+            tab,
+        ],
+    }
+    part, _ = store.create("chat-1", Built.of(build_part(spec)), By("agent"))
+    app = _open(_answer(part.id, 1))
+
+    # 130 mm long, the plate swallows the tab that stood off its end.
+    app.number_input(key=f"cad_part_{part.id}_length").set_value(130.0)
+    app.button(key=f"cad_part_{part.id}_apply").click().run()
+
+    assert not app.exception
+    assert store.version(part.id).version == 2
+    assert [w.value for w in app.warning] == [
+        "features[1] (box 'tab'): adds nothing at these dimensions, as it lies "
+        "inside the part"
+    ]
 
 
 def test_a_failed_change_says_why_and_keeps_what_was_typed(store):
