@@ -64,6 +64,7 @@ _PROJECT_ROOT = Path(__file__).parent.parent.parent
 # whether or not SQLite is enforcing foreign keys. Anything not in this list
 # leaks between tests; tests/test_ui/test_database.py checks it names every model.
 _MUTABLE_TABLES = (
+    "cad_designs",
     "cad_part_events",
     "cad_proposals",
     "cad_part_versions",

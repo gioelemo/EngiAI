@@ -25,9 +25,9 @@ def _counting_builds(monkeypatch):
     calls: list[int] = []
     real = builder.build_part
 
-    def build(spec):
+    def build(spec, designs=None):
         calls.append(1)
-        return real(spec)
+        return real(spec, designs)
 
     monkeypatch.setattr(builder, "build_part", build)
     return calls

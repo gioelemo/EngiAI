@@ -18,6 +18,7 @@ from sqlalchemy import (
     DateTime,
     Index,
     Integer,
+    LargeBinary,
     Row,
     String,
     Text,
@@ -320,6 +321,29 @@ class CadProposal(Base):  # type: ignore[valid-type,misc]
     resolved_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=_utc_now)
     resolved_at = Column(DateTime, nullable=True)
+
+
+class CadDesign(Base):  # type: ignore[valid-type,misc]
+    """An optimized design a part is built from, copied in from its .npy file.
+
+    Copied so a part never depends on a file: outputs/ can be cleared from
+    Settings. ``design_id`` is a hash of the array, which specs refer to.
+    """
+
+    __tablename__ = "cad_designs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    design_id = Column(String(16), nullable=False, index=True)
+    problem = Column(String, nullable=False)
+    data = Column(LargeBinary, nullable=False)  # the array, as np.save writes it
+    conditions = Column(JSON, nullable=True)  # what it was optimized under
+    source_path = Column(String, nullable=True)
+    created_at = Column(DateTime, default=_utc_now)
+
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "design_id", name="uq_cad_designs_design"),
+    )
 
 
 def canvas_scene_key(conversation_id: str) -> str:
@@ -873,7 +897,7 @@ class DatabaseManager:
                 session.query(CadPartVersion).filter(
                     CadPartVersion.part_id.in_(part_ids)
                 ).delete(synchronize_session=False)
-            for table in (CadProposal, CadPartEvent, CadPart):
+            for table in (CadProposal, CadPartEvent, CadPart, CadDesign):
                 session.query(table).filter_by(conversation_id=conversation_id).delete()
 
             session.commit()

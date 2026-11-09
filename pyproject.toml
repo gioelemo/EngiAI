@@ -454,6 +454,8 @@ module = [
   "scipy.*",
   "seaborn",
   "seaborn.*",
+  "shapely",
+  "shapely.*",
   "skfem",
   "skfem.*",
   "sqlalchemy",

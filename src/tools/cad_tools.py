@@ -181,7 +181,7 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
             data = (
                 template_spec(template, template_parameters or {}) if template else spec
             )
-            result = build_part(data)  # type: ignore[arg-type]
+            result = build_part(data, agent.store)  # type: ignore[arg-type]
         except SpecError as e:
             errors = e.as_list()
             agent.store.log(
@@ -198,7 +198,7 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
         part, version = agent.store.create(
             conversation(), built, by(), summary=summary, elapsed_ms=_ms(started)
         )
-        write_preview(part.id, built.spec, result.solid)
+        write_preview(part.id, built.spec, result.solid, agent.store)
         return _result(
             {
                 "success": True,
@@ -387,7 +387,7 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
             files = {
                 fmt: str(
                     (ensure_step if fmt == "step" else ensure_stl)(
-                        part.id, version.spec
+                        part.id, version.spec, designs=agent.store
                     )
                 )
                 for fmt in dict.fromkeys(wanted)

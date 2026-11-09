@@ -31,7 +31,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -60,6 +60,9 @@ from src.cad.spec import (
     load_spec,
     resolve,
 )
+
+if TYPE_CHECKING:
+    from src.cad.designs import DesignSource
 
 # Bump when the same spec would build different geometry: it keys cached files.
 BUILDER_VERSION = 1
@@ -94,13 +97,19 @@ def cad_geometry_key(resolved: Resolved) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def build_part(spec: PartSpec | dict[str, Any]) -> BuildResult:
-    """The part's solid, or SpecError naming the feature that cannot be built."""
+def build_part(
+    spec: PartSpec | dict[str, Any], designs: DesignSource | None = None
+) -> BuildResult:
+    """The part's solid, or SpecError naming the feature that cannot be built.
+
+    ``designs`` provides the optimized designs a ``design`` feature refers to:
+    the part store, usually.
+    """
     checked = load_spec(spec)
     resolved = resolve(checked)
     started = time.perf_counter()
     with _BUILD_LOCK:
-        builder = _Builder(resolved)
+        builder = _Builder(resolved, designs)
         solid = builder.run()
         metrics = part_metrics(solid, checked.material)
     return BuildResult(
@@ -181,8 +190,9 @@ def _where(index: int, feature: ResolvedFeature) -> str:
 
 
 class _Builder:
-    def __init__(self, resolved: Resolved) -> None:
+    def __init__(self, resolved: Resolved, designs: DesignSource | None = None) -> None:
         self.resolved = resolved
+        self.designs = designs
         self.solid: Any = None
         self.shapes: dict[str, FeatureShape] = {}
         self.warnings: list[str] = []
@@ -210,6 +220,8 @@ class _Builder:
             self._add_body(feature, self._cylinder(values), where)
         elif feature.type == "extrude":
             self._add_body(feature, self._extrude(feature, where), where)
+        elif feature.type == "design":
+            self._add_body(feature, self._design(values, where), where)
         elif feature.type == "cut":
             self._remove(feature, self._cut_tools(feature, where), where)
         elif feature.type == "hole":
@@ -288,6 +300,27 @@ class _Builder:
             for point in feature.instances
         ]
         return _fuse(pieces)
+
+    def _design(self, values: dict[str, Any], where: str) -> Any:
+        from src.cad.designs import design_solid  # noqa: PLC0415
+
+        design = self.designs.design(values["design"]) if self.designs else None
+        if design is None:
+            raise SpecError.single(
+                f"{where}.design",
+                f"design '{values['design']}' is not stored",
+                "import it with import_design first",
+            )
+        solid, warnings = design_solid(
+            design,
+            length=values["length"],
+            thickness=values["thickness"],
+            threshold=values["threshold"],
+            mirror=values["mirror"],
+            where=where,
+        )
+        self.warnings.extend(warnings)
+        return solid
 
     def _add_body(self, feature: ResolvedFeature, body: Any, where: str) -> None:
         self.shapes[feature.id] = FeatureShape(feature.type, body=body)

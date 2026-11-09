@@ -6,6 +6,7 @@ xeltofab: 2D designs through its extruder, 3D designs through its
 marching-cubes pipeline. Suitable for 3D printing or CAD.
 """
 
+import functools
 import math
 from importlib.util import find_spec
 from pathlib import Path
@@ -84,6 +85,44 @@ def extrude_2d(  # noqa: PLR0913
 ) -> "trimesh.Trimesh":
     """:func:`xeltofab.extrude_2d`, with the part over whole pixels, row 0 on top.
 
+    The outline is :func:`outline_2d`'s, extruded by ``thickness``. Imported
+    here rather than at module level so that importing this module does not
+    import xeltofab/skimage, and a module attribute so the tests can patch it.
+    """
+    from xeltofab import extrude  # noqa: PLC0415
+
+    if field.ndim != 2:  # noqa: PLR2004
+        msg = f"field must be 2D, got shape {field.shape}"
+        raise ValueError(msg)
+    if thickness <= 0:
+        msg = f"thickness must be positive, got {thickness}"
+        raise ValueError(msg)
+    polygons = outline_2d(
+        field,
+        field_type=field_type,
+        level=level,
+        min_component_area=min_component_area,
+        smooth_sigma=smooth_sigma,
+        fill_holes=fill_holes,
+    )
+    return extrude._build_prism_mesh(polygons, thickness=thickness)
+
+
+def outline_2d(  # noqa: PLR0913
+    field: np.ndarray,
+    *,
+    field_type: Literal["density"] = "density",
+    level: float | None = None,
+    min_component_area: int = 0,
+    smooth_sigma: float = 0.0,
+    fill_holes: bool = False,
+) -> Any:
+    """A 2D design's solid region as a shapely MultiPolygon, in pixel units.
+
+    The outline every 2D export starts from: the STL's prism mesh, and the
+    parametric CAD part's solid (``src/cad/designs.py``), so the CAD part and
+    the printed part are the same shape.
+
     xeltofab clips its outline to the pixel centres, so a solid 100x50 design
     came out 99x49, every border member half a pixel thinner, and upside down:
     image row 0, the loaded edge of a beams2d design, at y=0. This runs
@@ -91,21 +130,17 @@ def extrude_2d(  # noqa: PLR0913
     exactly as they did, but traces the outline against void beyond the grid
     and clips it to the whole grid. A wall at the border then sits where an
     interior wall would: image pixel (r, c) spans [c, c+1] x [H-r-1, H-r] at
-    level 0.5.
+    level 0.5. Which side of the outline is solid it works out itself too
+    (``_enclosed_region``).
 
     Those steps are private to xeltofab, which is safe only while pyproject pins
-    it exactly. Imported here rather than at module level so that importing this
-    module does not import xeltofab/skimage, and a module attribute so the
-    tests can patch it.
+    it exactly.
     """
     from xeltofab import extrude  # noqa: PLC0415
 
     # xeltofab's own argument checks, so its errors read as they always have.
     if field.ndim != 2:  # noqa: PLR2004
         msg = f"field must be 2D, got shape {field.shape}"
-        raise ValueError(msg)
-    if thickness <= 0:
-        msg = f"thickness must be positive, got {thickness}"
         raise ValueError(msg)
     if smooth_sigma < 0:
         msg = f"smooth_sigma must be non-negative, got {smooth_sigma}"
@@ -133,8 +168,38 @@ def extrude_2d(  # noqa: PLR0913
     # Back from this pad (-1), then from pixel centres onto pixel edges (+0.5).
     contours = [contour - 0.5 for contour in extrude._trace_contours(padded)]
     height, width = binary.shape
-    polygons = extrude._polygonize(contours, height=height + 1, width=width + 1)
-    return extrude._build_prism_mesh(polygons, thickness=thickness)
+    return _enclosed_region(contours, height=height + 1, width=width + 1)
+
+
+def _enclosed_region(contours: list[np.ndarray], *, height: int, width: int) -> Any:
+    """The region the traced contours enclose, clipped to the grid.
+
+    This replaces xeltofab's ``_polygonize``, which pairs each hole with the
+    smallest shell containing one point of it. That point can fall in an island
+    inside the hole, which then gets the hole while the void around it is
+    filled; and on a checkerboard, whose rings touch at saddle points, it can
+    be a shell the hole only touches, where the union raises a GEOSException.
+    Traced rings never cross, so the solid is where an odd number of them
+    enclose a point, whichever ring is a hole of which. Everywhere else the two
+    give the same shape.
+    """
+    from shapely.geometry import MultiPolygon, Polygon, box  # noqa: PLC0415
+    from shapely.validation import make_valid  # noqa: PLC0415
+    from xeltofab import extrude  # noqa: PLC0415
+
+    traced = [contour for contour in contours if len(contour) >= 4]  # noqa: PLR2004
+    rings = [make_valid(Polygon(contour)) for contour in traced]
+    if not rings:
+        msg = "no valid shell polygons after contour tracing"
+        raise ValueError(msg)
+    # shapely's symmetric_difference_all is deprecated as wrong; pairwise is not.
+    region = functools.reduce(lambda a, b: a.symmetric_difference(b), rings)
+    snapped = region.buffer(0).intersection(box(0, 0, width - 1, height - 1))
+    polygons = extrude._collect_polygons(snapped)
+    if not polygons:
+        msg = "snapped geometry empty — no extrudable region"
+        raise ValueError(msg)
+    return MultiPolygon([extrude._orient_polygon(polygon) for polygon in polygons])
 
 
 # Threshold for considering a cell as non-zero in the connectivity report.
