@@ -14,12 +14,15 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import trimesh
+from shapely.geometry import Point
+from xeltofab import extrude
 
 from src.tools.stl_export import (
     _check_design_connectivity,
     _get_versioned_filename,
     _mirror_beam_along_y,
     convert_design_to_stl,
+    outline_2d,
 )
 
 # ============================================================================
@@ -380,6 +383,79 @@ def test_a_mirrored_half_beam_doubles_the_width(tmp_path, monkeypatch):
     _, mesh = _export_2d(tmp_path, monkeypatch, design, mirror_y=True)
 
     np.testing.assert_allclose(mesh.bounds[:, :2], [[0, 0], [40, 10]], atol=1e-9)
+
+
+# A crop of a checkerboarded beams2d design. Its rings touch at saddle points,
+# where xeltofab's own polygonize gave a hole to a shell it only touches, and
+# its union raised a GEOSException: the export crashed.
+CHECKERBOARD = np.array(
+    [
+        [1, 1, 1, 1, 0, 1],
+        [1, 1, 1, 1, 1, 0],
+        [1, 1, 1, 0, 1, 1],
+        [1, 1, 0, 1, 0, 1],
+        [0, 1, 1, 0, 1, 1],
+        [1, 0, 1, 1, 1, 1],
+    ],
+    dtype=float,
+)
+
+
+def _pixels_inside(outline, shape):
+    """Which pixels' centres the outline covers, as an image (row 0 on top)."""
+    rows, cols = shape
+    return np.array(
+        [
+            [outline.contains(Point(c + 0.5, rows - r - 0.5)) for c in range(cols)]
+            for r in range(rows)
+        ]
+    )
+
+
+@pytest.mark.integration
+def test_a_checkerboarded_design_exports_as_its_pixels(tmp_path, monkeypatch):
+    outline = outline_2d(CHECKERBOARD)
+    result, mesh = _export_2d(tmp_path, monkeypatch, CHECKERBOARD, scale_z=1.0)
+
+    assert outline.is_valid
+    np.testing.assert_array_equal(
+        _pixels_inside(outline, CHECKERBOARD.shape), CHECKERBOARD == 1
+    )
+    assert result["is_watertight"] is True
+    assert mesh.volume == pytest.approx(outline.area)
+
+
+@pytest.mark.integration
+def test_an_island_in_a_void_leaves_the_void_open(tmp_path, monkeypatch):
+    """xeltofab gave the void to the island, and the void printed solid."""
+    design = np.ones((12, 12))
+    design[3:9, 3:9] = 0
+    design[5:7, 5:7] = 1
+
+    result, _ = _export_2d(tmp_path, monkeypatch, design, scale_z=1.0)
+
+    # The block and the island lose their corners; the void gains its back.
+    assert result["volume_mm3"] == pytest.approx(144 - 36 + 4 - 4 * 0.125)
+    np.testing.assert_array_equal(
+        _pixels_inside(outline_2d(design), (12, 12)), design == 1
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("level", [0.5, 0.3])
+def test_the_outline_is_xeltofabs_where_xeltofab_is_right(level):
+    design = np.ones((12, 16))
+    design[3:9, 3:7] = 0
+    design[4:8, 10:13] = 0
+    design[0, :] = 0.4  # solid only at the lower level
+
+    ours = outline_2d(design, level=level)
+    with patch(
+        "src.tools.stl_export._enclosed_region", side_effect=extrude._polygonize
+    ):
+        theirs = outline_2d(design, level=level)
+
+    assert ours.symmetric_difference(theirs).area < 1e-9
 
 
 # ============================================================================
