@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.20.0 (2026-11-09)
+
+### Features
+
+- **cad**: Add holes, pads and bosses to optimized 2D designs
+  ([`5e2b4e3`](https://github.com/gioelemo/EngiAI/commit/5e2b4e3ab3c48c4e69c66d264d22e27019a05050))
+
+
 ## v2.19.1 (2026-11-09)
 
 ### Bug Fixes
