@@ -29,6 +29,7 @@ from src.cad.store import Built, NothingToUndo, ProposalClosed, VersionConflict
 
 if TYPE_CHECKING:
     from src.cad.builder import BuildResult
+    from src.cad.designs import DesignSource
     from src.cad.store import By, PartStore, Proposal, Version
 
 
@@ -51,12 +52,17 @@ class Outcome:
     warnings: list[str] = field(default_factory=list)
 
 
-def write_preview(part_id: str, spec: dict[str, Any], solid: Any = None) -> None:
+def write_preview(
+    part_id: str,
+    spec: dict[str, Any],
+    solid: Any = None,
+    designs: DesignSource | None = None,
+) -> None:
     """The STL a part card shows; a failure costs only the preview, which is rebuilt later."""
     from src.cad.files import ensure_stl  # noqa: PLC0415
 
     try:
-        ensure_stl(part_id, spec, solid=solid)
+        ensure_stl(part_id, spec, solid=solid, designs=designs)
     except (SpecError, ValueError, OSError):
         logger.warning("Could not write the preview of part %s", part_id, exc_info=True)
 
@@ -160,7 +166,7 @@ def _build_edit(  # noqa: PLR0913
     assert current is not None
     try:
         edited = apply_changes(load_spec(current.spec), changes)
-        result = build_part(edited)
+        result = build_part(edited, store)
     except SpecError as e:
         store.log(
             part.conversation_id,
@@ -188,7 +194,7 @@ def undo_part(store: PartStore, part_id: str, base_version: int, by: By) -> Outc
         return Outcome(conflict=conflict)
     except NothingToUndo:
         return Outcome(nothing_to_undo=True)
-    write_preview(part_id, version.spec)
+    write_preview(part_id, version.spec, designs=store)
     return Outcome(
         version=version,
         diff=_diff_of(store, part_id, version.version),
@@ -204,7 +210,7 @@ def restore_part(
         restored = store.restore(part_id, base_version, version, by)
     except VersionConflict as conflict:
         return Outcome(conflict=conflict)
-    write_preview(part_id, restored.spec)
+    write_preview(part_id, restored.spec, designs=store)
     return Outcome(
         version=restored,
         diff=_diff_of(store, part_id, restored.version),
@@ -253,7 +259,7 @@ def accept_proposal(store: PartStore, proposal_id: int, by: By) -> Outcome:
         return Outcome(closed=closed.status)
     except VersionConflict as conflict:  # the part moved on: it is stale now
         return Outcome(conflict=conflict, closed="stale")
-    write_preview(proposal.part_id, version.spec)
+    write_preview(proposal.part_id, version.spec, designs=store)
     return Outcome(
         version=version,
         diff=_diff_of(store, proposal.part_id, version.version),

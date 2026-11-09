@@ -32,6 +32,7 @@ from sqlalchemy.exc import IntegrityError
 from src.cad.changes import diff_specs
 from src.cad.spec import load_spec, spec_hash
 from src.ui.database import (
+    CadDesign,
     CadPart,
     CadPartEvent,
     CadPartVersion,
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from src.cad.builder import BuildResult
+    from src.cad.designs import Design
     from src.ui.database import DatabaseManager
 
 # Events that change what the part is, as the agent must be told when a user did them.
@@ -439,6 +441,60 @@ class PartStore:
                 .values(agent_synced_event_id=event_id)
             )
             session.commit()
+
+    def add_design(
+        self,
+        conversation_id: str,
+        array: Any,
+        problem: str,
+        *,
+        conditions: dict[str, Any] | None = None,
+        source_path: str | None = None,
+    ) -> str:
+        """Keep a copy of an optimized design for parts to be built from; its id.
+
+        ValueError if it is not a design a part can be made of. Storing the
+        same design again in a conversation returns the same id.
+        """
+        from src.cad.designs import check_design, design_id, encode  # noqa: PLC0415
+
+        checked = check_design(array, problem)
+        key = design_id(checked)
+        with self._session() as session:
+            exists = (
+                session.query(CadDesign.id)
+                .filter_by(conversation_id=conversation_id, design_id=key)
+                .first()
+            )
+            if exists is None:
+                session.add(
+                    CadDesign(
+                        conversation_id=conversation_id,
+                        design_id=key,
+                        problem=problem,
+                        data=encode(checked),
+                        conditions=conditions,
+                        source_path=source_path,
+                    )
+                )
+                session.commit()
+        return key
+
+    def design(self, design_id: str) -> Design | None:
+        """A stored design by its id, from whichever conversation stored it."""
+        from src.cad.designs import Design, decode  # noqa: PLC0415
+
+        with self._session() as session:
+            row = session.query(CadDesign).filter_by(design_id=design_id).first()
+            if row is None:
+                return None
+            return Design(
+                str(row.design_id),
+                str(row.problem),
+                decode(row.data),  # type: ignore[arg-type]
+                row.conditions,  # type: ignore[arg-type]
+                row.source_path,  # type: ignore[arg-type]
+            )
 
     def attach_message(
         self,

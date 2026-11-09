@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
+    from src.cad.designs import DesignSource
+
 logger = logging.getLogger(__name__)
 
 CAD_DIR = Path("outputs") / "cad"
@@ -51,11 +53,13 @@ def ensure_stl(
     spec: dict[str, Any],
     root: Path | None = None,
     solid: Any = None,
+    designs: DesignSource | None = None,
 ) -> Path:
     """The preview mesh of ``spec``, built only if it is not on disk already.
 
     ``solid`` is the spec's solid when the caller has just built it, which saves
-    building it again.
+    building it again; ``designs`` are what a rebuild of a part made from an
+    optimized design needs (the part store).
     """
     from src.cad.builder import build_part, write_stl  # noqa: PLC0415
 
@@ -64,13 +68,18 @@ def ensure_stl(
         spec,
         ".stl",
         lambda path: write_stl(
-            solid if solid is not None else build_part(spec).solid, path
+            solid if solid is not None else build_part(spec, designs).solid, path
         ),
         root,
     )
 
 
-def ensure_step(part_id: str, spec: dict[str, Any], root: Path | None = None) -> Path:
+def ensure_step(
+    part_id: str,
+    spec: dict[str, Any],
+    root: Path | None = None,
+    designs: DesignSource | None = None,
+) -> Path:
     """The STEP of ``spec``, read back before it is kept, built only if it is missing."""
     from src.cad.builder import build_part, write_step  # noqa: PLC0415
 
@@ -78,7 +87,9 @@ def ensure_step(part_id: str, spec: dict[str, Any], root: Path | None = None) ->
         part_id,
         spec,
         ".step",
-        lambda path: write_step(build_part(spec).solid, path, str(spec["name"])),
+        lambda path: write_step(
+            build_part(spec, designs).solid, path, str(spec["name"])
+        ),
         root,
     )
 

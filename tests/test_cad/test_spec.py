@@ -175,8 +175,8 @@ def test_an_unknown_feature_type_lists_the_types():
     )
 
     assert issues == [
-        "features[5] (hol 'x'): 'hol' is not one of 'box', 'cylinder', 'extrude', 'cut', "
-        "'hole', 'fillet', 'chamfer'"
+        "features[5] (hol 'x'): 'hol' is not one of 'box', 'cylinder', 'extrude', "
+        "'design', 'cut', 'hole', 'fillet', 'chamfer'"
     ]
 
 

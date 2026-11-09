@@ -57,7 +57,7 @@ MAX_ANGLE_DEG = 3600.0
 MIN_SIDES, MAX_SIDES = 3, 12  # a regular polygon's
 MIN_CSK_ANGLE, MAX_CSK_ANGLE = 60.0, 120.0
 
-BODY_TYPES = frozenset({"box", "cylinder", "extrude"})
+BODY_TYPES = frozenset({"box", "cylinder", "extrude", "design"})
 
 
 # --- Values ----------------------------------------------------------------------------
@@ -309,6 +309,17 @@ class ExtrudeFeature(_Feature):
         return self
 
 
+class DesignFeature(_Feature):
+    """An optimized design as a plate: its outline extruded, centred on the origin."""
+
+    type: Literal["design"]
+    design: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{16}$")]
+    length: Expr  # mm along x, the design's long side once mirrored
+    thickness: Expr  # mm, along z
+    threshold: Expr = 0.5  # density from which a pixel is solid
+    mirror: bool = False  # a half design, such as beams2d's, made whole
+
+
 class CutFeature(_Feature):
     type: Literal["cut"]
     on: FaceRef
@@ -378,6 +389,7 @@ Feature = Annotated[
     BoxFeature
     | CylinderFeature
     | ExtrudeFeature
+    | DesignFeature
     | CutFeature
     | HoleFeature
     | FilletFeature
@@ -400,6 +412,7 @@ _MODELS_BY_TAG: dict[str, type[BaseModel]] = {
     "box": BoxFeature,
     "cylinder": CylinderFeature,
     "extrude": ExtrudeFeature,
+    "design": DesignFeature,
     "cut": CutFeature,
     "hole": HoleFeature,
     "fillet": FilletFeature,
@@ -665,7 +678,8 @@ def _reference_issues(spec: PartSpec) -> list[SpecIssue]:
         if index == 0 and feature.type not in BODY_TYPES:
             issues.append(
                 SpecIssue(
-                    where, "the first feature must be a body (box, cylinder or extrude)"
+                    where,
+                    "the first feature must be a body (box, cylinder, extrude or design)",
                 )
             )
         elif index == 0 and getattr(feature, "on", None) is not None:
@@ -768,9 +782,11 @@ _FIELD_KINDS: dict[str, str] = {
             "cbore_diameter",
             "cbore_depth",
             "csk_diameter",
+            "thickness",
         ),
         "length",
     ),
+    "threshold": "fraction",
     **dict.fromkeys(("corner_radius", "pitch_u", "pitch_v"), "nonnegative"),
     **dict.fromkeys(("rotation", "start_angle", "csk_angle"), "angle"),
     **dict.fromkeys(("count_u", "count_v", "count", "sides"), "count"),
@@ -985,6 +1001,8 @@ def _evaluate(
         issues.append(
             SpecIssue(path, f"{shown} mm is beyond the {MAX_LENGTH_MM:g} mm limit")
         )
+    elif kind == "fraction" and not 0 < number < 1:
+        issues.append(SpecIssue(path, f"{shown} must be between 0 and 1"))
     elif kind == "angle" and abs(number) > MAX_ANGLE_DEG:
         issues.append(SpecIssue(path, f"{shown} degrees is beyond ±{MAX_ANGLE_DEG:g}"))
     elif kind == "count" and (not number.is_integer() or not 1 <= number <= MAX_COUNT):

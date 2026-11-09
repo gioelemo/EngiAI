@@ -591,7 +591,7 @@ def _preview(part_id: str, spec: dict[str, Any], key: str) -> None:
     with st.popover("View", icon=":material/tune:"):
         render_view_controls(f"{key}_view")
     stl_from_file(
-        file_path=str(ensure_stl(part_id, spec)),
+        file_path=str(ensure_stl(part_id, spec, designs=_store())),
         color=st.session_state.stl_color,
         material=st.session_state.stl_material,
         auto_rotate=st.session_state.stl_auto_rotate,
@@ -609,7 +609,7 @@ def _downloads(part: Part, version: Version, key: str) -> None:
     stem = _file_stem(f"{version.spec['name']} v{version.version}")
     st.download_button(
         "STEP",
-        data=lambda: ensure_step(part.id, version.spec).read_bytes(),
+        data=lambda: ensure_step(part.id, version.spec, designs=_store()).read_bytes(),
         file_name=f"{stem}.step",
         mime="model/step",
         icon=":material/download:",
@@ -618,7 +618,7 @@ def _downloads(part: Part, version: Version, key: str) -> None:
     )
     st.download_button(
         "STL",
-        data=lambda: ensure_stl(part.id, version.spec).read_bytes(),
+        data=lambda: ensure_stl(part.id, version.spec, designs=_store()).read_bytes(),
         file_name=f"{stem}.stl",
         mime="model/stl",
         icon=":material/download:",

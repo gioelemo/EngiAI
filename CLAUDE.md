@@ -177,13 +177,19 @@ xeltofab clips the outline to the pixel centres: a solid 100x50 design printed
 xeltofab's private steps in order, so `fill_holes`, smoothing and
 `min_component_area` are untouched. It traces the outline against void beyond
 the grid and clips at the grid's edge, so the part spans the design grid with
-row 0 on top. Two things there are load-bearing:
+row 0 on top. The outline is `outline_2d`, which the CAD agent's design body
+extrudes too (see Parametric parts). Three things there are load-bearing:
 
 - **Padding happens after the cleanup, not before.** Padding the field with
   void before `fill_holes`'s opening erases the members on the image border,
   which the image edge otherwise protects; a mirrored half beam then vanishes.
 - **The pad value is a void pixel's, `-level`.** xeltofab's own pad,
   `min - 1`, puts a border wall a third of a pixel out at level 0.5.
+- **Which side is solid is decided by `_enclosed_region`, not xeltofab.** It
+  counts the solid where an odd number of traced rings enclose a point.
+  xeltofab's `_polygonize` gives each hole to the smallest shell containing one
+  point of it, so a void with an island in it printed solid, and a
+  checkerboard, whose rings touch at saddle points, crashed the export.
 
 The private steps are safe only while `xeltofab` stays pinned exactly in
 `pyproject.toml`.
@@ -265,7 +271,16 @@ pinned exactly; it accepts only OCP 8.0.x, so bump the two together.
 - **`metrics` rounds volumes to 4 decimals.** Golden tests compare each
   volume with its closed form, never the difference of two metrics, which
   amplifies the rounding past 1e-6.
-- **Parts are stored by `store.py` in four tables defined in `database.py`**,
+- **A `design` body is a stored copy of an optimized 2D design**
+  (`designs.py`; beams2d and thermoelastic2d only), kept in `cad_designs` under
+  a hash of its array, so a part never depends on a file in `outputs/`. The
+  builder reads it from a `DesignSource`, the store: every `build_part`,
+  `write_preview`, `ensure_stl` and `ensure_step` call must be given one, or
+  the part reads as "not stored". `store.design` takes a copy from any
+  conversation, since one id is one array. The solid is the STL's
+  `outline_2d`, extruded and simplified, keeping only its largest piece with a
+  warning.
+- **Parts are stored by `store.py` in five tables defined in `database.py`**,
   on its `Base`, so `create_all` makes them, even in an existing database.
   Nothing cascades: `delete_conversation` deletes their rows and folders by
   hand. The e2e reset (`_MUTABLE_TABLES`) must list every table, which
