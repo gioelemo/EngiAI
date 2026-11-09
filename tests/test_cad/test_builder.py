@@ -515,11 +515,16 @@ def test_a_body_off_the_part_is_refused():
     )
 
 
-def test_a_body_inside_the_part_adds_nothing():
+def test_a_body_inside_the_part_adds_nothing_and_says_so():
     inside = {"id": "inside", "type": "box", "length": 10, "width": 10, "height": 2}
 
-    assert _refusal(_plate(), inside) == [
-        "features[1] (box 'inside'): adds nothing: it lies inside the part"
+    result = build_part(_spec(_plate(), inside))
+
+    # A warning, not a refusal: a pad a short part needs lies inside a long one.
+    assert result.metrics["volume_mm3"] == pytest.approx(L * W * T, rel=1e-6)
+    assert result.warnings == [
+        "features[1] (box 'inside'): adds nothing at these dimensions, as it lies "
+        "inside the part"
     ]
 
 

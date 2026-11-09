@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import streamlit as st
@@ -216,6 +217,7 @@ def _snapshot(store: PartStore, ref: dict[str, Any], key: str) -> None:
     with st.container(border=True):
         st.markdown(f"**{version.spec['name']}** · v{version.version}")
         st.caption(_summary(part, version))
+        _source(store, version.spec)
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
             preview = st.toggle("Preview", key=f"{key}_preview")
             _downloads(part, version, key)
@@ -239,6 +241,7 @@ def _live_card(part_id: str) -> None:
     with st.container(border=True, key=key):
         st.markdown(f"**{version.spec['name']}** · v{version.version}")
         st.caption(_summary(part, version))
+        _source(store, version.spec)
         _show_notice(key)
         agent_edit = _agent_edit(events, version)
         if agent_edit is not None:
@@ -469,8 +472,10 @@ def _restore(part_id: str, base_version: int, version: int, key: str) -> None:
 
 
 def _settle(outcome: Outcome, key: str) -> None:
-    """Leave a notice for whatever did not become a new version."""
+    """Leave a notice for whatever did not become a new version, or came with warnings."""
     if outcome.version is not None:
+        if outcome.warnings:
+            _notice(key, "warning", outcome.warnings)
         return
     if outcome.conflict is not None:
         _notice(
@@ -520,6 +525,25 @@ def _summary(part: Part, version: Version) -> str:
     if part.current_version > version.version:
         text += f" · now at v{part.current_version}"
     return text
+
+
+def _source(store: PartStore, spec: dict[str, Any]) -> None:
+    """Which optimized design the part is made from, when it is made from one."""
+    for feature in spec["features"]:
+        if feature["type"] != "design":
+            continue
+        design = store.design(feature["design"])
+        if design is None:
+            st.caption(f"From design {feature['design']}, which is no longer stored")
+        else:
+            # The file name says which problem; a design stored without one, its id.
+            name = (
+                Path(design.source_path).name
+                if design.source_path
+                else f"{design.problem} design {design.id}"
+            )
+            mirrored = ", mirrored" if feature.get("mirror") else ""
+            st.caption(f"From {name}{mirrored}")
 
 
 def _label(name: str, parameter: dict[str, Any]) -> str:

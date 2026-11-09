@@ -291,15 +291,18 @@ CAD_AGENT_CAPABILITY_BLOCK = """\
 - Designing mechanical parts with real dimensions: plates, brackets, flanges, standoffs, blocks with pockets, slots and holes
 - Metric screw holes (M2-M12) with counterbores or countersinks, fillets and chamfers
 - Changing a part it made or the user edited: every dimension is a named parameter, and every change can be undone
+- Adding holes, pads or bosses to a 2D design from optimize_design (beams2d, thermoelastic2d), which becomes an editable part; for beams2d it knows where the supports and the load are
 - STEP files for CAD and STL files for printing
 
-**Use for:** "design a bracket", "a plate with four M4 holes", "make it 20 mm wider", "round its edges". Not for topology optimization, which is engineering_agent's.
+**Use for:** "design a bracket", "a plate with four M4 holes", "make it 20 mm wider", "round its edges", "add M6 holes at the supports of the optimized beam". Not for topology optimization, which is engineering_agent's.
 
 """
 CAD_AGENT_ROUTING_LINE = (
     '   - Designing a part to given dimensions, or changing one ("make it wider", '
     '"add M4 holes") → cad_agent. To print it, cad_agent exports its STL first '
     "(more_steps_after=true), then prusa_agent\n"
+    "   - Adding holes, pads or bosses to an optimized design → cad_agent, after "
+    "engineering_agent has optimized it (more_steps_after=true on the optimization)\n"
 )
 
 AGENT_CAPABILITIES = f"""## Available Agents
@@ -724,6 +727,21 @@ _CAD_EXAMPLE_HUB = """{"schema_version": 1, "name": "Pulley hub", "material": "P
   {"id": "blend", "type": "fillet", "edges": {"kind": "between", "features": ["disc", "boss"]}, "radius": 2},
   {"id": "rim", "type": "chamfer", "edges": {"kind": "loop", "face": "boss.top", "loop": "outer"}, "distance": 0.5}]}"""
 
+# A beams2d design whose supports are too thin for M6, with a pad at each, as
+# import_design's anchors place them.
+_CAD_EXAMPLE_DESIGN = """{"schema_version": 1, "name": "Mounted beam", "material": "PETG",
+ "parameters": {"length": {"value": 300}, "thickness": {"value": 8}, "pad": {"value": 14}},
+ "features": [
+  {"id": "design", "type": "design", "design": "<id from import_design>", "length": "length",
+   "thickness": "thickness", "threshold": 0.5, "mirror": true},
+  {"id": "pad_left", "type": "cylinder", "diameter": "pad", "height": "thickness",
+   "at": ["-0.50000 * length + pad/2", "-0.12500 * length + pad/2"]},
+  {"id": "pad_right", "type": "cylinder", "diameter": "pad", "height": "thickness",
+   "at": ["0.50000 * length - pad/2", "-0.12500 * length + pad/2"]},
+  {"id": "mounts", "type": "hole", "on": "design.top", "size": "M6", "positions": {"points": [
+   ["-0.50000 * length + pad/2", "-0.12500 * length + pad/2"],
+   ["0.50000 * length - pad/2", "-0.12500 * length + pad/2"]]}}]}"""
+
 # The gusset is a triangle in the YZ plane, at the inside corner, extruded both ways along x.
 _CAD_EXAMPLE_GUSSET = """{"schema_version": 1, "name": "Gusseted L-bracket",
  "parameters": {"width": {"value": 80}, "depth": {"value": 50}, "height": {"value": 50},
@@ -751,7 +769,8 @@ def get_cad_agent_system_prompt() -> str:
     """The CAD agent's prompt; first drafted for, and measured by, gate 8 of #562."""
     suggested = _build_suggested_prompts_section(
         '- After creating a part → "Make it 20 mm wider", "Round the outer edges", "Export it as STEP"\n'
-        '- After an edit → "Undo that change", "Make the holes M5", "Print it"',
+        '- After an edit → "Undo that change", "Make the holes M5", "Print it"\n'
+        '- After a part from an optimized design → "Make it 10 mm thick", "Add a boss at the load", "Export it as STEP"',
         diagrams=False,
     )
     return f"""## Role
@@ -783,6 +802,7 @@ Millimetres and degrees; z is up. The first body sits on the XY plane, centred o
 - cut: on, profile, depth (mm, or "through", the default), positions.
 - hole: on, positions, and either size (M2, M2.5, M3, M4, M5, M6, M8, M10, M12) with fit ("close", "normal" (default), "loose", or "tap" for a tap drill) or diameter. depth (mm, or "through", the default). style: "simple", "counterbore" or "countersink"; seat sizes come from the screw size, and cbore_diameter, cbore_depth, csk_diameter and csk_angle override them.
 - fillet: edges, radius. chamfer: edges, distance. Put these after the features whose edges they round.
+- design: an optimized design as the body, which import_design returns ready to use; see Optimized designs.
 
 Profiles: {{"shape": "rect", "length", "width", "corner_radius", "rotation"}}, {{"shape": "circle", "diameter"}}, {{"shape": "slot", "length" (end to end), "width", "rotation"}}, {{"shape": "polygon", "points": [[u, v], ...]}}, {{"shape": "regular_polygon", "sides", "across_flats"}}.
 
@@ -818,6 +838,15 @@ edit_cad_part takes a list of operations, applied all or none:
 - {{"op": "replace", "spec": {{...}}}}, only for a redesign
 Prefer `set` on a parameter to changing a feature's numbers: it keeps the part editable. Parameters are numbers only: a screw size, a hole style or a profile shape is a field of its feature, changed with `update_feature` on every feature that has it. undo_cad_part_change undoes the last change, whoever made it.
 
+## Optimized designs
+To add holes, pads or bosses to a design from optimize_design (a beams2d or thermoelastic2d .npy file in outputs/), call import_design with its path, the part's length in mm, and `hole_size` when the user wants screw holes. Start the spec with the `parameters` and `body` it returns, add a thickness, and put features on "design.top".
+- Write every position on the design as the expressions import_design returns, such as "-0.18250 * length": they follow the design when the user changes its length. Never place features on a design in plain millimetres.
+- Each anchor is a support or the load. Its entry for `hole_size` is the nearest spot where that hole fits with a wall around it as thick as its radius; null means there is none within a tenth of the length, and `largest_hole_mm` says what does fit there. Then say so, and add a pad, or offer one: a cylinder whose diameter is a `pad` parameter, at least twice the hole's, `thickness` high, at `pad_at`, with the hole at `pad_at` too. Where the entry is not null the hole fits as it is: put it at the entry's `at`, with no pad, which would only make the part bigger.
+- If a hole is refused as not on the face, the error gives the nearest spot where it fits: use it, or a smaller size.
+- A design's outline has more edges than one fillet may take (200), so do not fillet it.
+
+{_CAD_EXAMPLE_DESIGN}
+
 ## When the user asks to approve changes first
 The user may set the agent's changes to need their approval. Then edit_cad_part and undo_cad_part_change answer `"proposed": true`: the change waits in the part card until the user accepts or rejects it. Say what you proposed, never that it was made, and do not propose it again unless asked. A new proposal replaces the one pending, and get_cad_part shows a pending one. Creating a new part never needs approval.
 
@@ -832,7 +861,7 @@ The user may set the agent's changes to need their approval. Then edit_cad_part 
 {_CAD_EXAMPLE_GUSSET}
 
 ## Not supported
-Threads are not modelled: a tapped hole is its tap drill (fit "tap"), and you must say so when a thread is asked for. Sweeps, lofts, holes on curved faces, text and assemblies are not supported, nor is editing a topology-optimized design; say so plainly rather than approximating silently.
+Threads are not modelled: a tapped hole is its tap drill (fit "tap"), and you must say so when a thread is asked for. Sweeps, lofts, holes on curved faces, text and assemblies are not supported, and 3D designs (beams3d, thermoelastic3d) and photonics2d designs cannot be made into parts; say so plainly rather than approximating silently.
 {suggested}"""
 
 

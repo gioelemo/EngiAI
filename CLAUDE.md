@@ -87,7 +87,7 @@ The system uses a hierarchical supervisor pattern where `SupervisorAgent` routes
 - **CLIAgent** - Local command execution (requires confirmation)
 - **PrusaAgent** - 3D printer control via Prusa MCP server
 - **ExcalidrawAgent** - Draws on the chat whiteboard via the canvas MCP server
-- **CADAgent** - Designs and edits parametric parts (chat only; see Parametric parts)
+- **CADAgent** - Designs and edits parametric parts, also on optimized 2D designs (chat only; see Parametric parts)
 
 ### Core Components
 
@@ -262,6 +262,10 @@ pinned exactly; it accepts only OCP 8.0.x, so bump the two together.
 - **Only kernel errors become "could not be built".** `_kernel_errors()` is
   `ValueError`, `RuntimeError` and `Standard_Failure`; anything else is a bug
   and must surface, which `test_builder_fuzz.py` relies on to find bugs.
+- **A body that adds nothing is a warning, not a refusal.** A pad a 300 mm
+  design needs lies wholly inside the same design at 400 mm, and as an error it
+  made the length unchangeable from the card. A cut that removes nothing is
+  still refused. The card shows a successful edit's warnings (`_settle`).
 - **Never `list()` an OCP `List_TopoDS_Shape`**: it costs ~6 ms per element.
   Read it with `First()`, `Last()` and `Size()`. Iterating it made a single
   fillet's edge scan take 0.2 s.
@@ -279,7 +283,13 @@ pinned exactly; it accepts only OCP 8.0.x, so bump the two together.
   the part reads as "not stored". `store.design` takes a copy from any
   conversation, since one id is one array. The solid is the STL's
   `outline_2d`, extruded and simplified, keeping only its largest piece with a
-  warning.
+  warning. Its bounding box is centred on the origin, like any first body, so
+  `design.top`'s (u, v) are x and y: a hole and a pad `at` the same point line
+  up. `Layout` maps the design's pixels there, for the anchors and for
+  `clearance`, the room around each pixel. A hole that misses a design body is
+  refused with the nearest spot where it fits (`_room_hint`), each candidate
+  checked with the builder's own rim test, since earlier holes are not in the
+  design's room.
 - **Parts are stored by `store.py` in five tables defined in `database.py`**,
   on its `Base`, so `create_all` makes them, even in an existing database.
   Nothing cascades: `delete_conversation` deletes their rows and folders by
@@ -327,6 +337,17 @@ is the canvas's pattern again, plus one more pinned surface:
   `propose_undo`), which the live card offers to accept or reject; creating a
   part is never proposed. The agent reads the setting from the database on
   every call, and each logged event records the mode in force.
+- **`import_design` gives positions as fractions of `length`**
+  (`"-0.18250 * length"`), and the prompt forbids plain millimetres on a
+  design, because a hole at fixed mm falls off the part when its length is
+  edited down. Its anchors (`src/cad/anchors.py`) are beams2d's only: supports
+  from the problem, the load from the conditions saved with the design, never
+  assumed. thermoelastic2d has none, because `optimize_design` saves conditions
+  for `STRUCTURAL_PROBLEMS` only. A beams2d design is rounded to 0/1 by
+  `_prepare_field`, so its threshold is not offered as a card dimension.
+- **The prompt's JSON examples are built by a test** (`test_prompt_examples.py`
+  builds every `_CAD_EXAMPLE_*`), so an example the builder refuses fails there,
+  not in front of a model.
 - **The CAD log export has fixed columns** (`COLUMNS` in
   `src/cad/study_export.py`), so files from different sessions concatenate. It
   is used by the Export dialog's "CAD log" and by `scripts/export_cad_log.py`,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+import numpy as np
 import pytest
 
 pytest.importorskip("build123d")
@@ -324,3 +325,189 @@ def test_in_propose_mode_an_undo_is_proposed_too(tools, agent):
     assert result["proposed"]
     assert result["proposed_changes"] == ["length: 150 → 100"]
     assert agent.store.part(part_id).current_version == 2
+
+
+# --- Optimized designs ---------------------------------------------------------------------
+
+
+def _saved_design(tmp_path, array, problem="beams2d", forcedist=0.0):
+    """A design in outputs/ as optimize_design leaves it, with its conditions."""
+    outputs = tmp_path / "outputs"
+    outputs.mkdir(exist_ok=True)
+    path = outputs / f"{problem}_design_optimized_20261109_120000_000_0.npy"
+    np.save(path, array)
+    if forcedist is not None:
+        record = {
+            "schema": 1,
+            "problem_type": problem,
+            "conditions": {"forcedist": forcedist},
+        }
+        path.with_suffix(".conditions.json").write_text(json.dumps(record))
+    return f"outputs/{path.name}"
+
+
+def _thin_beam():
+    """A half beam whose bottom chord and end post are too thin for an M6 at 300 mm."""
+    beam = np.zeros((50, 100))
+    beam[:10, :] = 1  # top chord
+    beam[47:, :] = 1  # bottom chord, 3 pixels
+    beam[:, :10] = 1  # at the symmetry line
+    beam[:, 95:] = 1  # end post, 5 pixels
+    return beam
+
+
+def _import(tools, path, **args):
+    return _call(tools, "import_design", design_path=path, length=300, **args)
+
+
+def _part_spec(result, *features, **parameters):
+    return {
+        "schema_version": 1,
+        "name": "Beam",
+        "parameters": {
+            **result["parameters"],
+            "thickness": {"value": 8},
+            **{name: {"value": value} for name, value in parameters.items()},
+        },
+        "features": [result["body"], *features],
+    }
+
+
+def _supports(result, field):
+    return [a[field] for a in result["anchors"] if a["kind"] == "support"]
+
+
+def test_importing_a_design_gives_its_body_and_where_it_is_held(tools, agent, tmp_path):
+    path = _saved_design(tmp_path, np.ones((50, 100)))
+
+    result = _import(tools, path)
+
+    assert result["success"], result
+    design = agent.store.design(result["design"])
+    assert (design.problem, design.source_path, design.conditions) == (
+        "beams2d",
+        path,
+        {"forcedist": 0.0},
+    )
+    assert result["size_mm"] == [300.0, 75.0]  # mirrored, so 200 by 50 pixels
+    assert result["body"]["mirror"] is True
+    # Rounded to 0 and 1 before it is traced, a beams2d design's threshold is fixed.
+    assert result["parameters"] == {"length": {"value": 300.0}}
+    assert [(a["name"], a["at_mm"]) for a in result["anchors"]] == [
+        ("left support", [-150.0, -37.5]),
+        ("right support", [150.0, -37.5]),
+        ("load", [0.0, 37.5]),
+    ]
+    assert result["anchors"][0]["at"] == ["-0.50000 * length", "-0.12500 * length"]
+
+
+def test_the_spot_found_for_a_hole_size_builds(tools, tmp_path):
+    result = _import(tools, _saved_design(tmp_path, np.ones((50, 100))), hole_size="M6")
+    spots = [spot["at"] for spot in _supports(result, "M6")]
+    hole = {
+        "id": "mounts",
+        "type": "hole",
+        "on": "design.top",
+        "size": "M6",
+        "positions": {"points": spots},
+    }
+
+    part = _call(
+        tools,
+        "create_cad_part",
+        summary="a mounted beam",
+        spec=_part_spec(result, hole),
+    )
+
+    assert part["success"], part
+    assert all(spot["from_anchor_mm"] < 30 for spot in _supports(result, "M6"))
+
+
+def test_positions_are_fractions_of_the_length_so_they_follow_it(tools, tmp_path):
+    path = _saved_design(tmp_path, _thin_beam())
+
+    long = _import(tools, path, hole_size="M3")
+    short = _call(tools, "import_design", design_path=path, length=150, hole_size="M3")
+
+    assert _supports(long, "at") == _supports(short, "at")
+    assert _supports(long, "pad_at") == _supports(short, "pad_at")
+
+
+def test_where_a_hole_does_not_fit_a_pad_at_the_anchor_takes_it(tools, tmp_path):
+    result = _import(tools, _saved_design(tmp_path, _thin_beam()), hole_size="M6")
+    assert _supports(result, "M6") == [None, None]
+    assert all(room < 6.6 for room in _supports(result, "largest_hole_mm"))
+    pads = [
+        {
+            "id": f"pad_{side}",
+            "type": "cylinder",
+            "diameter": "pad",
+            "height": "thickness",
+            "at": at,
+        }
+        for side, at in zip(("left", "right"), _supports(result, "pad_at"), strict=True)
+    ]
+    hole = {
+        "id": "mounts",
+        "type": "hole",
+        "on": "design.top",
+        "size": "M6",
+        "positions": {"points": _supports(result, "pad_at")},
+    }
+
+    part = _call(
+        tools,
+        "create_cad_part",
+        summary="a padded beam",
+        spec=_part_spec(result, *pads, hole, pad=14),
+    )
+
+    assert part["success"], part
+    assert part["size_mm"] == [300.0, 75.0, 8.0]  # the pads stay inside the outline
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["elsewhere.npy", "outputs/../elsewhere.npy", "outputs/design.txt"],
+)
+def test_only_a_design_in_outputs_is_imported(tools, tmp_path, path):
+    np.save(tmp_path / "elsewhere.npy", np.ones((50, 100)))
+
+    result = _import(tools, path)
+
+    assert result["errors"] == [
+        f"{path!r} is not a design in outputs/: give the .npy path optimize_design "
+        "returned"
+    ]
+
+
+def test_a_design_that_cannot_be_a_part_is_refused(tools, tmp_path):
+    path = _saved_design(tmp_path, np.ones((60, 60)), "photonics2d", forcedist=None)
+
+    result = _import(tools, path)
+
+    assert result["errors"] == [
+        "photonics2d designs cannot be made into parts; these can: beams2d, "
+        "thermoelastic2d"
+    ]
+
+
+def test_a_thermoelastic_design_keeps_its_threshold_and_has_no_anchors(tools, tmp_path):
+    path = _saved_design(tmp_path, np.ones((64, 64)), "thermoelastic2d", forcedist=None)
+
+    result = _import(tools, path, hole_size="M4")
+
+    assert result["parameters"]["threshold"]["value"] == 0.5
+    assert result["body"]["threshold"] == "threshold"
+    assert result["body"]["mirror"] is False
+    assert result["anchors"] == []
+    assert result["notes"] == [
+        "where a thermoelastic2d design is held and loaded is not known, so it has no "
+        "anchors"
+    ]
+
+
+def test_an_unknown_screw_size_is_refused(tools, tmp_path):
+    result = _import(tools, _saved_design(tmp_path, np.ones((50, 100))), hole_size="M7")
+
+    assert result["errors"][0].startswith("hole_size 'M7' is not one of M2, M2.5")

@@ -55,6 +55,33 @@ For example, a hole that runs off the edge of its face, a counterbore deeper
 than the plate, or a fillet too large for its edges, which comes with the
 largest radius that does fit.
 
+## Adding features to an optimized design
+
+A 2D design from a topology optimization, beams2d or thermoelastic2d, can
+become a part, with holes, pads and bosses added to it. For example, after
+optimizing a beam: "Make it a 300 mm part, 8 mm thick, with M6 mounting holes
+at the supports."
+
+- **The outline is the design's**, the same one its STL export prints. Its
+  length and thickness are dimensions on the part card like any other, and so
+  is the density threshold of a thermoelastic2d design. A beams2d design is
+  rounded to solid and void before it is traced, so it has no threshold to
+  change.
+- **Features follow the design.** The agent places them as fractions of the
+  length, so they move with the design when you change its length.
+- **It knows where a beams2d design is held and loaded:** at the bottom corners
+  of the whole beam, and at the load position saved with the design. Near each,
+  it finds the nearest spot where the hole you asked for fits, with a wall
+  around it at least as thick as the hole's radius.
+- **Thin supports get a pad.** An optimized design is often too thin for a
+  screw where it is held. The agent then says so and adds a pad, a disc of
+  material at the support, with the hole through it.
+- **A hole that does not fit is refused with the nearest spot where it does**,
+  whether the agent or you placed it.
+
+Only beams2d designs have known supports and loads so far: thermoelastic2d's
+are not saved with its designs, so say where its holes go.
+
 ## The part card
 
 The latest answer that shows a part has its **live** card, which is where you
@@ -97,8 +124,9 @@ Creating a new part never waits for approval.
 - **Threads are not modelled.** A tapped hole is its tap drill, and the agent
   says so.
 - No sweeps, lofts, text, assemblies, or holes on curved faces.
-- It does not edit topology-optimized designs; for those, use the engineering
-  agent's STL and STEP exports.
+- It makes parts from 2D optimized designs only. A beams3d, thermoelastic3d or
+  photonics2d design cannot become a part; use the engineering agent's STL and
+  STEP exports for those.
 
 ## The CAD log, for studies
 
@@ -151,6 +179,9 @@ For developers. The pieces live in `src/cad/`:
   neither you nor the agent can overwrite the other.
 - **Files** (`files.py`): STL and STEP are a cache in `outputs/cad/<part id>/`,
   rebuilt from the stored spec when missing.
+- **Optimized designs** (`designs.py`, `anchors.py`): a design is copied into
+  the chat's database and its outline becomes the part's body. Its supports
+  and load, and the room around each of its pixels, tell where a hole fits.
 
 The agent's tools (`src/tools/cad_tools.py`) and the part card
 (`src/ui/cad_card.py`) both change parts through `service.py`. CLAUDE.md lists

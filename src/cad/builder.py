@@ -62,7 +62,7 @@ from src.cad.spec import (
 )
 
 if TYPE_CHECKING:
-    from src.cad.designs import DesignSource
+    from src.cad.designs import Clearance, Design, DesignSource
 
 # Bump when the same spec would build different geometry: it keys cached files.
 BUILDER_VERSION = 1
@@ -72,6 +72,7 @@ THROUGH_MARGIN = 1.0  # mm a "through" tool reaches past the far side of the par
 RIM_POINTS = 8  # around a hole's widest circle, checked to lie on its face
 OUTLINE_POINTS = 16  # along a cut's outline, of which one must lie on its face
 SHOWN_INSTANCES = 3  # misplaced holes listed before "and n more"
+SPOT_CANDIDATES = 50  # spots tried, nearest first, for a hole that missed a design
 MAX_BISECTIONS = 12
 BISECTION_BUDGET_S = 1.0
 SEAT_PROBE = 0.05  # mm below a counterbore or countersink that must still be material
@@ -196,6 +197,8 @@ class _Builder:
         self.solid: Any = None
         self.shapes: dict[str, FeatureShape] = {}
         self.warnings: list[str] = []
+        # Each design body's design and values, for where a hole that missed fits.
+        self.design_bodies: dict[str, tuple[Design, dict[str, Any]]] = {}
 
     def run(self) -> Any:
         for index, feature in enumerate(self.resolved.features):
@@ -221,7 +224,7 @@ class _Builder:
         elif feature.type == "extrude":
             self._add_body(feature, self._extrude(feature, where), where)
         elif feature.type == "design":
-            self._add_body(feature, self._design(values, where), where)
+            self._add_body(feature, self._design(feature, where), where)
         elif feature.type == "cut":
             self._remove(feature, self._cut_tools(feature, where), where)
         elif feature.type == "hole":
@@ -261,7 +264,8 @@ class _Builder:
             ]
         )
         low, high = corners.min(axis=0), corners.max(axis=0)
-        return Solid.make_box(*(high - low), Plane(origin=tuple(low)))
+        size_x, size_y, size_z = high - low
+        return Solid.make_box(size_x, size_y, size_z, Plane(origin=tuple(low)))
 
     def _cylinder(self, values: dict[str, Any]) -> Any:
         from build123d import Plane, Solid  # noqa: PLC0415
@@ -301,9 +305,10 @@ class _Builder:
         ]
         return _fuse(pieces)
 
-    def _design(self, values: dict[str, Any], where: str) -> Any:
+    def _design(self, feature: ResolvedFeature, where: str) -> Any:
         from src.cad.designs import design_solid  # noqa: PLC0415
 
+        values = feature.values
         design = self.designs.design(values["design"]) if self.designs else None
         if design is None:
             raise SpecError.single(
@@ -320,6 +325,7 @@ class _Builder:
             where=where,
         )
         self.warnings.extend(warnings)
+        self.design_bodies[feature.id] = (design, values)
         return solid
 
     def _add_body(self, feature: ResolvedFeature, body: Any, where: str) -> None:
@@ -343,7 +349,12 @@ class _Builder:
                 "check its 'on', 'at' and 'align'",
             )
         if solids[0].volume <= before * (1 + 1e-9):
-            raise SpecError.single(where, "adds nothing: it lies inside the part")
+            # Not an error: a pad that a short part needs lies inside a longer one,
+            # and editing the length must not make the part unbuildable.
+            self.warnings.append(
+                f"{where}: adds nothing at these dimensions, as it lies inside the part"
+            )
+            return
         self._accept(solids[0], where)
 
     # --- Cuts and holes
@@ -420,19 +431,9 @@ class _Builder:
                 f"{depth:g} mm is no deeper than its {seat[0]} ({seat[1]:.3g} mm)",
             )
 
-        rim = [
-            (
-                math.cos(2 * math.pi * k / RIM_POINTS),
-                math.sin(2 * math.pi * k / RIM_POINTS),
-            )
-            for k in range(RIM_POINTS)
-        ]
         tools, misplaced, unsupported = [], [], []
         for index, (u, v) in enumerate(feature.instances):
-            points = [(u, v)] + [
-                (u + seat_radius * cu, v + seat_radius * cv) for cu, cv in rim
-            ]
-            if not all(on_faces(faces, frame.point(*p)) for p in points):
+            if not _fits(faces, frame, u, v, seat_radius):
                 misplaced.append((index, (u, v)))
             elif seat and not self.solid.is_inside(
                 tuple(
@@ -459,7 +460,8 @@ class _Builder:
                 values["on"],
                 where,
                 f"not fully on the face, {seat_radius * 2:.3g} mm wide: off an edge or into another opening",
-                f"the face spans {frame.extent()}",
+                self._room_hint(values["on"], frame, faces, misplaced, seat_radius)
+                or f"the face spans {frame.extent()}",
             )
         if unsupported and seat:
             raise _misplaced(
@@ -474,6 +476,49 @@ class _Builder:
             )
         self._overlap_warning(feature, seat_radius)
         return tools
+
+    def _room_hint(
+        self,
+        ref: str,
+        frame: Frame,
+        faces: list[Any],
+        misplaced: list[tuple[int, tuple[float, float]]],
+        radius: float,
+    ) -> str | None:
+        """Where on a design body the holes that missed would fit, or None off one."""
+        from src.cad.designs import clearance  # noqa: PLC0415
+
+        name, face = face_ref(ref)
+        if name not in self.design_bodies or face not in ("top", "bottom"):
+            return None
+        design, values = self.design_bodies[name]
+        room = clearance(
+            design,
+            length=values["length"],
+            threshold=values["threshold"],
+            mirror=values["mirror"],
+        )
+        spots = []
+        for _, (u, v) in misplaced[:SHOWN_INSTANCES]:
+            spot = _nearest_spot(room, faces, frame, u, v, radius)
+            if spot is None:
+                return (
+                    f"no spot on the design holds a {2 * radius:.3g} mm hole with a "
+                    "wall as thick as its radius: use a smaller hole or a longer part"
+                )
+            spots.append(spot)
+        scale = self._length_name(name)
+        shown = ", ".join(_spot(u, v, values["length"], scale) for u, v in spots)
+        return (
+            f"the nearest spot{'s' if len(spots) > 1 else ''} where it fits, with a "
+            f"wall as thick as its radius: {shown}"
+        )
+
+    def _length_name(self, feature_id: str) -> str | None:
+        """The parameter a design body's length is, when it is one: positions scale with it."""
+        feature = next(f for f in self.resolved.spec.features if f.id == feature_id)
+        length = getattr(feature, "length", None)
+        return length if isinstance(length, str) and length.isidentifier() else None
 
     def _faces(self, frame: Frame, ref: str, where: str) -> list[Any]:
         faces = faces_in_plane(self.solid, frame)
@@ -676,6 +721,49 @@ def _profile_face(
             f"{where}.profile", "is not one simple outline: its edges cross or touch"
         )
     return faces[0]
+
+
+def _fits(faces: list[Any], frame: Frame, u: float, v: float, radius: float) -> bool:
+    """Whether a circle at (u, v) lies on the faces: its centre and RIM_POINTS around it."""
+    rim = [
+        (
+            u + radius * math.cos(2 * math.pi * k / RIM_POINTS),
+            v + radius * math.sin(2 * math.pi * k / RIM_POINTS),
+        )
+        for k in range(RIM_POINTS)
+    ]
+    return all(on_faces(faces, frame.point(*p)) for p in [(u, v), *rim])
+
+
+def _nearest_spot(  # noqa: PLR0913
+    room: Clearance,
+    faces: list[Any],
+    frame: Frame,
+    u: float,
+    v: float,
+    radius: float,
+) -> tuple[float, float] | None:
+    """The nearest (u, v) to a hole that missed where it fits, with a wall around it."""
+    from src.cad.designs import room_for  # noqa: PLC0415
+
+    target = frame.point(u, v)
+    for x, y in room.spots(target[0], target[1], room_for(2 * radius))[
+        :SPOT_CANDIDATES
+    ]:
+        offset = np.array([x, y, target[2]]) - frame.origin
+        spot_u, spot_v = float(offset @ frame.u), float(offset @ frame.v)
+        # The design's room is per pixel; the part may hold other holes by now.
+        if _fits(faces, frame, spot_u, spot_v, radius):
+            return spot_u, spot_v
+    return None
+
+
+def _spot(u: float, v: float, length: float, scale: str | None) -> str:
+    """A spot in mm, and as positions that follow the design's length when it has one."""
+    text = f"({u:.1f}, {v:.1f})"
+    if scale:
+        text += f' = ["{u / length:.5f} * {scale}", "{v / length:.5f} * {scale}"]'
+    return text
 
 
 def _misplaced(  # noqa: PLR0913
