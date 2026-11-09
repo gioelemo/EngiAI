@@ -88,23 +88,34 @@ _UNIFORM_START_KEY = {
 }
 
 
-def _save_conditions_for_check(
-    npy_path: Path, problem_type: str, problem: Any, seed: int
+def _save_conditions_for_check(  # noqa: PLR0913
+    npy_path: Path,
+    problem_type: str,
+    problem: Any,
+    seed: int,
+    run_config: dict[str, Any] | None = None,
+    preset: str | None = None,
 ) -> None:
-    """Save the conditions beside the design, for ``check_design_stiffness``.
+    """Save the conditions beside the design, for ``check_design_stiffness`` and anchors.
 
     Chat app only: under EVAL_MODE nothing is written, so benchmark runs leave
     the files they always did. A failure is logged, never raised, because the
     optimization itself succeeded.
     """
     from config import config  # noqa: PLC0415
-    from src.tools.design_conditions import save_conditions  # noqa: PLC0415
-    from src.tools.structural_check import STRUCTURAL_PROBLEMS  # noqa: PLC0415
+    from src.tools.design_conditions import PROBLEMS, save_conditions  # noqa: PLC0415
 
-    if not config.cad_tools_enabled or problem_type not in STRUCTURAL_PROBLEMS:
+    if not config.cad_tools_enabled or problem_type not in PROBLEMS:
         return
     try:
-        save_conditions(npy_path, problem_type=problem_type, problem=problem, seed=seed)
+        save_conditions(
+            npy_path,
+            problem_type=problem_type,
+            problem=problem,
+            seed=seed,
+            config=run_config,
+            preset=preset,
+        )
     except Exception:
         logger.warning("Could not save the conditions for %s", npy_path, exc_info=True)
 
@@ -614,7 +625,9 @@ def optimize_design(  # noqa: PLR0913
         base_path = output_dir / f"{problem_type}_design_optimized.npy"
         versioned_path = _build_versioned_path(base_path, problem_type, "_optimized")
         np.save(str(versioned_path), optimized_design)
-        _save_conditions_for_check(versioned_path, problem_type, problem, seed)
+        _save_conditions_for_check(
+            versioned_path, problem_type, problem, seed, config, preset
+        )
 
         # Format results - note: we don't call simulate() here
         # The LLM should call simulate_design tool separately if needed

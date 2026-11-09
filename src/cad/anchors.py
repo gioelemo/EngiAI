@@ -1,14 +1,19 @@
 """Where an optimized design is held and loaded: where its mounting holes belong.
 
-Only beams2d's are known so far. Its supports never change: EngiBench's half
-beam rests on a roller at its bottom-right corner, and its left edge is the
-symmetry line, so the mirrored whole beam rests on both bottom corners. The
-load is at ``forcedist`` along the top, placed as the stiffness check places it
-(``beams2d_load_case``), and read from the conditions saved with the design;
-without them it is unknown, never assumed.
+beams2d's supports never change: EngiBench's half beam rests on a roller at
+its bottom-right corner, and its left edge is the symmetry line, so the
+mirrored whole beam rests on both bottom corners. The load is at
+``forcedist`` along the top, placed as the stiffness check places it
+(``beams2d_load_case``).
 
-thermoelastic2d's supports are node masks that nothing saves with a design
-yet, so it has no anchors.
+thermoelastic2d's supports, loads and heat sinks are 65x65 node masks, and
+each connected group of their nodes is an anchor at the group's centre.
+EngiBench numbers nodes top88-style, so ``mask[r, c]`` is the node at x = r
+and y = c down from the top: the transpose of the design's image, which its
+own plots undo the same way.
+
+Both read the conditions saved with the design (``design_conditions``);
+without them a load, or every thermoelastic anchor, is unknown, never assumed.
 """
 
 from __future__ import annotations
@@ -16,8 +21,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
     from src.cad.designs import Design
+
+# thermoelastic2d's anchors: (name, kind, the masks whose nodes they are).
+_THERMOELASTIC = (
+    ("support", "support", ("fixed_elements",)),
+    ("load", "load", ("force_elements_x", "force_elements_y")),
+    ("heat sink", "heat sink", ("heatsink_elements",)),
+)
 
 
 @dataclass(frozen=True)
@@ -28,13 +42,15 @@ class Anchor:
     """
 
     name: str
-    kind: str  # "support" or "load"
+    kind: str  # "support", "load" or "heat sink"
     x: float
     y: float
 
 
 def design_anchors(design: Design, *, mirror: bool) -> tuple[list[Anchor], list[str]]:
-    """(the design's supports and load, notes on what is not known)."""
+    """(the design's supports and loads, notes on what is not known)."""
+    if design.problem == "thermoelastic2d":
+        return _thermoelastic(design, mirror=mirror)
     if design.problem != "beams2d":
         return [], [
             f"where a {design.problem} design is held and loaded is not known, "
@@ -78,3 +94,35 @@ def design_anchors(design: Design, *, mirror: bool) -> tuple[list[Anchor], list[
     else:
         found.append(Anchor("load", "load", start + node_x, float(node_y)))
     return found, notes
+
+
+def _thermoelastic(design: Design, *, mirror: bool) -> tuple[list[Anchor], list[str]]:
+    from scipy import ndimage  # noqa: PLC0415
+
+    from src.tools.design_conditions import mask  # noqa: PLC0415
+
+    conditions = design.conditions or {}
+    masks = {
+        key: mask(conditions.get(key)) for _, _, keys in _THERMOELASTIC for key in keys
+    }
+    if any(value is None for value in masks.values()):
+        return [], [
+            "where this thermoelastic2d design is held and loaded is not known: no "
+            "conditions were saved with it"
+        ]
+    rows, cols = design.array.shape
+    found = []
+    for name, kind, keys in _THERMOELASTIC:
+        nodes = np.zeros_like(masks[keys[0]], dtype=bool)
+        for key in keys:
+            nodes |= masks[key] == 1
+        groups, count = ndimage.label(nodes, structure=np.ones((3, 3)))
+        for index in range(1, count + 1):
+            node_x, node_down = np.argwhere(groups == index).mean(axis=0)
+            label = name if count == 1 else f"{name} {index}"
+            found.append(Anchor(label, kind, float(node_x), float(rows - node_down)))
+    if mirror:  # the design is the left half, its mirror image the right
+        found += [
+            Anchor(f"mirrored {a.name}", a.kind, 2.0 * cols - a.x, a.y) for a in found
+        ]
+    return found, []

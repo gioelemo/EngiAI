@@ -340,11 +340,18 @@ is the canvas's pattern again, plus one more pinned surface:
 - **`import_design` gives positions as fractions of `length`**
   (`"-0.18250 * length"`), and the prompt forbids plain millimetres on a
   design, because a hole at fixed mm falls off the part when its length is
-  edited down. Its anchors (`src/cad/anchors.py`) are beams2d's only: supports
-  from the problem, the load from the conditions saved with the design, never
-  assumed. thermoelastic2d has none, because `optimize_design` saves conditions
-  for `STRUCTURAL_PROBLEMS` only. A beams2d design is rounded to 0/1 by
-  `_prepare_field`, so its threshold is not offered as a card dimension.
+  edited down. Its anchors (`src/cad/anchors.py`) come from the conditions
+  saved with the design, never assumed: beams2d's supports from the problem and
+  its load from `forcedist`; thermoelastic2d's from its masks, one anchor per
+  group of nodes. `mask[r, c]` is the node at x = r, y = c down from the top,
+  the transpose of the design image. The record is built from the config the
+  optimization ran with, not `problem.conditions`, which for thermoelastic2d
+  are only EngiBench's defaults, and keeps masks as their nodes plus the
+  preset: a sample preset resolves only with the 3.9 GB dataset. A beams2d
+  design is rounded to 0/1 by `_prepare_field`, so its threshold is not
+  offered as a card dimension. `length` is the design grid's, and a design that
+  does not fill its grid (thermoelastic2d's often do not) makes a shorter part:
+  `import_design` notes it, with the length that gives the part asked for.
 - **The prompt's JSON examples are built by a test** (`test_prompt_examples.py`
   builds every `_CAD_EXAMPLE_*`), so an example the builder refuses fails there,
   not in front of a model.

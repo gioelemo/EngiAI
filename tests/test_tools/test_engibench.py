@@ -449,6 +449,53 @@ def test_thermoelastic_simulates_on_the_layout_it_was_optimized_for():
 
 @pytest.mark.unit
 @pytest.mark.usefixtures("thermoelastic")
+@pytest.mark.parametrize(
+    ("preset", "recorded"), [("test:0", "test:0"), (None, "default")]
+)
+def test_thermoelastic_saves_the_layout_it_was_optimized_on(
+    monkeypatch, preset, recorded
+):
+    """Its masks come in the run's config: problem.conditions are only EngiBench's defaults."""
+    from engibench.problems.thermoelastic2d.utils import (
+        get_res_bounds,
+        indices_to_binary_matrix,
+    )
+    from engibench.problems.thermoelastic2d.v0 import ThermoElastic2D
+
+    from src.tools.design_conditions import conditions_path, load_conditions, mask
+
+    monkeypatch.setenv("EVAL_MODE", "false")
+    monkeypatch.delenv("SKIP_CAD_TOOLS", raising=False)
+    args = {"problem_type": "thermoelastic2d", "volume_fraction": 0.25}
+
+    res = _quiet(
+        optimize_design, args | ({"boundary_conditions": preset} if preset else {})
+    )
+
+    assert res["success"] is True, res
+    record = load_conditions(res["design_path"])
+    assert record is not None
+    conditions = record["conditions"]
+    assert (record["boundary_conditions"], conditions["volume_fraction_target"]) == (
+        recorded,
+        0.25,
+    )
+    defaults = ThermoElastic2D.Conditions()
+    load = (
+        indices_to_binary_matrix([get_res_bounds(65, 65)[3][10]], 65, 65)
+        if preset
+        else defaults.force_elements_y
+    )
+    np.testing.assert_array_equal(mask(conditions["force_elements_y"]), load)
+    np.testing.assert_array_equal(
+        mask(conditions["fixed_elements"]), defaults.fixed_elements
+    )
+    # As the nodes they set: four 65x65 masks in full are 17k numbers.
+    assert conditions_path(res["design_path"]).stat().st_size < 3000
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("thermoelastic")
 def test_thermoelastic_create_problem_shows_the_requested_conditions():
     """ThermoElastic2D takes no config when built; its defaults must not show."""
     res = create_problem.invoke(

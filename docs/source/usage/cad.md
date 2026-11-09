@@ -69,9 +69,10 @@ at the supports."
   change.
 - **Features follow the design.** The agent places them as fractions of the
   length, so they move with the design when you change its length.
-- **It knows where a beams2d design is held and loaded:** at the bottom corners
-  of the whole beam, and at the load position saved with the design. Near each,
-  it finds the nearest spot where the hole you asked for fits, with a wall
+- **It knows where the design is held and loaded.** A beams2d beam rests on
+  its bottom corners, and a thermoelastic2d design on the supports it was
+  optimized with, which also give its loads and heat sinks. Near each, the
+  agent finds the nearest spot where the hole you asked for fits, with a wall
   around it at least as thick as the hole's radius.
 - **Thin supports get a pad.** An optimized design is often too thin for a
   screw where it is held. The agent then says so and adds a pad, a disc of
@@ -79,8 +80,10 @@ at the supports."
 - **A hole that does not fit is refused with the nearest spot where it does**,
   whether the agent or you placed it.
 
-Only beams2d designs have known supports and loads so far: thermoelastic2d's
-are not saved with its designs, so say where its holes go.
+The load positions, and all of a thermoelastic2d design's anchors, come from
+the conditions saved beside a design when it is optimized in the chat. A design
+from a benchmark run has none, nor does a thermoelastic2d design optimized
+before v2.21.0: say where their holes go.
 
 ## The part card
 
