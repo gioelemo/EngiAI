@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.19.1 (2026-11-09)
+
+### Bug Fixes
+
+- **stl**: Stop filling a void that holds an island
+  ([`2fc4685`](https://github.com/gioelemo/EngiAI/commit/2fc468588fd1057651437970dd553f7456766eef))
+
+
 ## v2.19.0 (2026-11-08)
 
 ### Features
