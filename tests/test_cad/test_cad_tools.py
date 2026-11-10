@@ -492,18 +492,49 @@ def test_a_design_that_cannot_be_a_part_is_refused(tools, tmp_path):
     ]
 
 
-def test_a_thermoelastic_design_keeps_its_threshold_and_has_no_anchors(tools, tmp_path):
+def test_a_thermoelastic_design_keeps_its_threshold_and_its_anchors(tools, tmp_path):
     path = _saved_design(tmp_path, np.ones((64, 64)), "thermoelastic2d", forcedist=None)
+    masks = (
+        "fixed_elements",
+        "force_elements_x",
+        "force_elements_y",
+        "heatsink_elements",
+    )
+    record = {
+        "schema": 1,
+        "problem_type": "thermoelastic2d",
+        "conditions": {
+            "volume_fraction_target": 0.3,
+            **{key: {"shape": [65, 65], "nodes": []} for key in masks},
+            "fixed_elements": {"shape": [65, 65], "nodes": [[0, 30], [0, 31], [0, 32]]},
+            "force_elements_y": {"shape": [65, 65], "nodes": [[64, 64]]},
+        },
+    }
+    (tmp_path / path).with_suffix(".conditions.json").write_text(json.dumps(record))
 
     result = _import(tools, path, hole_size="M4")
 
     assert result["parameters"]["threshold"]["value"] == 0.5
     assert result["body"]["threshold"] == "threshold"
     assert result["body"]["mirror"] is False
+    # 300 mm across 64 pixels: the support is the left edge's middle.
+    assert [(a["name"], a["at_mm"]) for a in result["anchors"]] == [
+        ("support", [-150.0, 4.7]),
+        ("load", [150.0, -150.0]),
+    ]
+    assert all(a["M4"] is not None for a in result["anchors"])
+    assert result["notes"] == []
+
+
+def test_a_thermoelastic_design_without_saved_conditions_says_so(tools, tmp_path):
+    path = _saved_design(tmp_path, np.ones((64, 64)), "thermoelastic2d", forcedist=None)
+
+    result = _import(tools, path)
+
     assert result["anchors"] == []
     assert result["notes"] == [
-        "where a thermoelastic2d design is held and loaded is not known, so it has no "
-        "anchors"
+        "where this thermoelastic2d design is held and loaded is not known: no "
+        "conditions were saved with it"
     ]
 
 
@@ -511,3 +542,19 @@ def test_an_unknown_screw_size_is_refused(tools, tmp_path):
     result = _import(tools, _saved_design(tmp_path, np.ones((50, 100))), hole_size="M7")
 
     assert result["errors"][0].startswith("hole_size 'M7' is not one of M2, M2.5")
+
+
+def test_a_design_that_does_not_fill_its_grid_says_how_long_the_part_is(
+    tools, tmp_path
+):
+    half = np.zeros((64, 64))
+    half[:, :32] = 1  # material in the left half of the grid only
+    path = _saved_design(tmp_path, half, "thermoelastic2d", forcedist=None)
+
+    result = _import(tools, path)
+
+    assert result["size_mm"] == [150.0, 300.0]
+    assert (
+        "the design's material spans 50% of its grid along x, so the part is 150 mm "
+        "long; for a part 300 mm long, set length to 600"
+    ) in result["notes"]

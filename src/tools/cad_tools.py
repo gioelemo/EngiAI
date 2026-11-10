@@ -49,6 +49,8 @@ logger = logging.getLogger(__name__)
 _HISTORY = 6
 # How near an anchor, as a fraction of the part's length, its room is measured.
 _ANCHOR_REACH = 0.1
+# Below this share of its grid's length, a design's part is said to be shorter.
+_FILLS_ITS_GRID = 0.98
 
 
 class CADContext(Protocol):
@@ -240,7 +242,7 @@ def create_cad_tools(agent: CADContext) -> list[BaseTool]:  # noqa: PLR0915 -- o
 
         Args:
             design_path: The design's .npy file in outputs/, as optimize_design gave it.
-            length: The part's length along x in mm; its height follows the design.
+            length: The design grid's length along x in mm; its height follows.
             threshold: The density above which the design is solid.
             mirror: For beams2d, mirror the half beam into the whole beam (the default).
             hole_size: A screw size (M2 to M12) to find the nearest spot for at each anchor.
@@ -542,6 +544,14 @@ def _import_design(  # noqa: PLR0913
         return _failure(e.as_list(), "import_design")
     anchors, notes = design_anchors(design, mirror=mirror)
     half_size = (built.metrics["size_mm"][0] / 2, built.metrics["size_mm"][1] / 2)
+    # `length` is the design grid's, and a design need not fill its grid.
+    spans = built.metrics["size_mm"][0] / length
+    if spans < _FILLS_ITS_GRID:
+        notes.append(
+            f"the design's material spans {spans:.0%} of its grid along x, so the "
+            f"part is {built.metrics['size_mm'][0]:g} mm long; for a part "
+            f"{length:g} mm long, set length to {length / spans:.4g}"
+        )
     reach = _ANCHOR_REACH * length
     places = []
     for anchor in anchors:

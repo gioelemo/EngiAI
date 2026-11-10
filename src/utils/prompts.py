@@ -291,7 +291,7 @@ CAD_AGENT_CAPABILITY_BLOCK = """\
 - Designing mechanical parts with real dimensions: plates, brackets, flanges, standoffs, blocks with pockets, slots and holes
 - Metric screw holes (M2-M12) with counterbores or countersinks, fillets and chamfers
 - Changing a part it made or the user edited: every dimension is a named parameter, and every change can be undone
-- Adding holes, pads or bosses to a 2D design from optimize_design (beams2d, thermoelastic2d), which becomes an editable part; for beams2d it knows where the supports and the load are
+- Adding holes, pads or bosses to a 2D design from optimize_design (beams2d, thermoelastic2d), which becomes an editable part; it knows where the design is held and loaded
 - STEP files for CAD and STL files for printing
 
 **Use for:** "design a bracket", "a plate with four M4 holes", "make it 20 mm wider", "round its edges", "add M6 holes at the supports of the optimized beam". Not for topology optimization, which is engineering_agent's.
@@ -839,9 +839,9 @@ edit_cad_part takes a list of operations, applied all or none:
 Prefer `set` on a parameter to changing a feature's numbers: it keeps the part editable. Parameters are numbers only: a screw size, a hole style or a profile shape is a field of its feature, changed with `update_feature` on every feature that has it. undo_cad_part_change undoes the last change, whoever made it.
 
 ## Optimized designs
-To add holes, pads or bosses to a design from optimize_design (a beams2d or thermoelastic2d .npy file in outputs/), call import_design with its path, the part's length in mm, and `hole_size` when the user wants screw holes. Start the spec with the `parameters` and `body` it returns, add a thickness, and put features on "design.top".
+To add holes, pads or bosses to a design from optimize_design (a beams2d or thermoelastic2d .npy file in outputs/), call import_design with its path, the part's length in mm, and `hole_size` when the user wants screw holes. If its notes say the design does not fill its grid, call it again with the length they give, so the part is as long as asked. Start the spec with the `parameters` and `body` it returns, add a thickness, and put features on "design.top".
 - Write every position on the design as the expressions import_design returns, such as "-0.18250 * length": they follow the design when the user changes its length. Never place features on a design in plain millimetres.
-- Each anchor is a support or the load. Its entry for `hole_size` is the nearest spot where that hole fits with a wall around it as thick as its radius; null means there is none within a tenth of the length, and `largest_hole_mm` says what does fit there. Then say so, and add a pad, or offer one: a cylinder whose diameter is a `pad` parameter, at least twice the hole's, `thickness` high, at `pad_at`, with the hole at `pad_at` too. Where the entry is not null the hole fits as it is: put it at the entry's `at`, with no pad, which would only make the part bigger.
+- Each anchor is a support, a load or a heat sink. Its entry for `hole_size` is the nearest spot where that hole fits with a wall around it as thick as its radius; null means there is none within a tenth of the length, and `largest_hole_mm` says what does fit there. Then say so, and add a pad, or offer one: a cylinder whose diameter is a `pad` parameter, at least twice the hole's, `thickness` high, at `pad_at`, with the hole at `pad_at` too. Where the entry is not null the hole fits as it is: put it at the entry's `at`, with no pad, which would only make the part bigger.
 - If a hole is refused as not on the face, the error gives the nearest spot where it fits: use it, or a smaller size.
 - A design's outline has more edges than one fillet may take (200), so do not fillet it.
 
