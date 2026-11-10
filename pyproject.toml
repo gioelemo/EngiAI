@@ -98,7 +98,7 @@ dependencies = [
     "scikit-fem>=12",
     "xeltofab==0.3.7",
     "wandb==0.31.0",
-    "watchdog==7.0.0",
+    "watchdog==7.1.0",
     "weave==0.54.1",
 ]
 
