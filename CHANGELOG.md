@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.21.1 (2026-11-10)
+
+### Bug Fixes
+
+- **engineering**: Say where beams2d's forcedist puts the load
+  ([`f2b22e3`](https://github.com/gioelemo/EngiAI/commit/f2b22e39d89e872880b3a62c3a7aa35a860a6567))
+
+
 ## v2.21.0 (2026-11-10)
 
 ### Features
