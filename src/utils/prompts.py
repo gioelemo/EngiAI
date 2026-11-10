@@ -126,6 +126,19 @@ STIFFNESS_CHECK_GUIDELINE = (
     "offer `check_design_stiffness` with the threshold the export uses. Report its "
     "verdict, and say plainly when the load path is not connected.\n"
 )
+# What forcedist means, which the benchmark's pinned prompt never says: a model
+# read "the load in the middle of the span" as 0.5. It comes with the stiffness
+# check, which takes forcedist too, because a chat-only line must come with a
+# chat-only tool; scikit-fem is a base dependency, so the chat always has both.
+BEAMS2D_LOAD_GUIDELINE = (
+    "- **beams2d's load**: EngiBench optimizes half of a symmetric beam. Its left edge "
+    "is the symmetry line, the middle of the whole span, and it rests on a roller at "
+    "its bottom-right corner; mirror the design for the whole beam. The span is the "
+    "whole beam's, between its two supports: twice the half beam. `forcedist` puts the "
+    "load on the top edge, from the middle of the span (0) to above the support (1): a "
+    "load at mid-span is forcedist 0, and one a quarter of the span from a support is "
+    "0.5.\n"
+)
 
 
 def _build_engineering_agent_prompt(
@@ -143,7 +156,9 @@ def _build_engineering_agent_prompt(
     step_guideline = STEP_EXPORT_GUIDELINE if step_export else ""
     step_next = ', "Export to CAD (STEP)"' if step_export else ""
     check_tool = STIFFNESS_CHECK_TOOL_LINE if stiffness_check else ""
-    check_guideline = STIFFNESS_CHECK_GUIDELINE if stiffness_check else ""
+    check_guideline = (
+        BEAMS2D_LOAD_GUIDELINE + STIFFNESS_CHECK_GUIDELINE if stiffness_check else ""
+    )
     check_next = ', "Check the printed part\'s stiffness"' if stiffness_check else ""
 
     suggested = _build_suggested_prompts_section(
