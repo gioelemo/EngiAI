@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.21.0 (2026-11-10)
+
+### Features
+
+- **cad**: Anchor thermoelastic2d designs at their supports and loads
+  ([`f2ac325`](https://github.com/gioelemo/EngiAI/commit/f2ac3252b63b7c7510434ad88576136c5324aa42))
+
+
 ## v2.20.0 (2026-11-09)
 
 ### Features
