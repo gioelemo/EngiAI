@@ -74,7 +74,7 @@ dependencies = [
     "python-dotenv==1.2.4",
     "requests==2.34.2",
     "scipy>=1.11",  # stats.false_discovery_control (BH) requires >= 1.11
-    "sqlalchemy==2.1.6",
+    "sqlalchemy==2.1.8",
     "st-copy==2.0.0",
     "streamlit==1.67.0",
     # Pinned to a tag, not a bare URL: the component ships a compiled frontend
