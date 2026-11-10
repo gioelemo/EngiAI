@@ -98,6 +98,22 @@ def test_the_beams2d_load_case_is_engibenchs_dof_for_dof():
     _assert_load_case_matches_engibench([0.0, 0.25, 0.29, 0.333, 0.5, 0.57, 0.58, 1.0])
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("forcedist", "share_of_span"), [(0.0, 0.0), (0.5, 0.25), (1.0, 0.5)]
+)
+def test_forcedist_runs_from_mid_span_to_above_the_support(forcedist, share_of_span):
+    """What the chat tells the model (prompts.BEAMS2D_LOAD_GUIDELINE), checked here.
+
+    The half beam's left edge is the middle of a whole beam twice its length,
+    so a load forcedist along it is that share of half the span from the middle.
+    """
+    case = beams2d_load_case(100, 50, forcedist)
+
+    assert case.node == (share_of_span * 200, 50)  # on the top edge
+    assert case.fixed[-1] == ((100, 0), 1)  # the roller, under forcedist 1
+
+
 @pytest.mark.slow
 def test_the_beams2d_load_case_is_engibenchs_at_every_hundredth():
     """Every forcedist k/100: the float truncation that moves the load is irregular."""

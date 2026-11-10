@@ -140,6 +140,17 @@ Parameters reach EngiBench through `src/tools/problem_conditions.py`:
   else comes back as `ignored_parameters` with a warning in the message, not an
   error. A golden test pins the beams2d/photonics2d mappings, because the
   paper's benchmarks scored those exact arguments.
+- **beams2d is half a beam, and `forcedist` is measured along it**: from its
+  left edge, the symmetry line and so the middle of the whole span (0), to
+  above the roller at its bottom-right corner (1). The pinned benchmark prompt
+  never says so, and a model read "the load in the middle of the span" as 0.5.
+  The chat adds `BEAMS2D_LOAD_GUIDELINE`, with the stiffness check as every
+  chat-only line comes with a chat-only tool. It defines the span as the whole
+  beam's: without that, gemini-3-flash read "a quarter of the span" as a
+  quarter of the half beam (0.75), even given the formula. The benchmark's natural-style
+  prompts name forcedist's bins "bottom left", "middle region" or "uniformly
+  distributed" (`describe_force_distribution`), which do not describe EngiBench's
+  load, a point on the top edge.
 - **A flat argument missing from the signature never reaches the tool**:
   LangChain drops it silently. Any name a model may pass flat must be a real
   parameter.

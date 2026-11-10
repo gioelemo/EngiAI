@@ -398,7 +398,9 @@ def check_design_stiffness(  # noqa: PLR0911, PLR0913, PLR0912, PLR0915
         fill_holes: As used for the export (beams2d)
         min_component_area: As used for the export
         problem_config: Problem conditions, as for optimize_design
-        forcedist: beams2d load position (fraction of the length)
+        forcedist: beams2d load position on the top edge, as for optimize_design:
+            0 at the middle of the whole span (the half beam's symmetry edge),
+            1 above the support
         force_distance: Alias of forcedist
         forcedist_x: beams3d load position along x (fraction of the width)
         forcedist_y: beams3d load position along y (fraction of the depth)

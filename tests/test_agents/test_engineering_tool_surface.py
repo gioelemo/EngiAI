@@ -229,6 +229,7 @@ def _prompt_lines() -> dict[str, dict[str, tuple[str, ...]]]:
         "check_design_stiffness": {
             "engineering_prompt": (
                 prompts.STIFFNESS_CHECK_TOOL_LINE,
+                prompts.BEAMS2D_LOAD_GUIDELINE,
                 prompts.STIFFNESS_CHECK_GUIDELINE,
             ),
             "routing_prompt": (
