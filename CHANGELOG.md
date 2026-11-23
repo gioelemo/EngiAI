@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.21.3 (2026-11-23)
+
+### Bug Fixes
+
+- **chat**: Say when the model declined to answer or was cut off
+  ([`f5e4aa6`](https://github.com/gioelemo/EngiAI/commit/f5e4aa60a6c0428a23d857ab1182917a9038b42c))
+
+
 ## v2.21.2 (2026-11-23)
 
 ### Bug Fixes
