@@ -2,10 +2,11 @@
 # See services/mmore/README.md for the pin, the bump procedure, and the
 # container facts behind the entrypoint override and the mount choices.
 x-mmore-common: &mmore-common
-  # A two-line derived image over the pinned upstream release. It exists only
-  # to pin transformers==4.51.3, without which `mmore live-retrieval` cannot
-  # start at all on v2.0.0 -- see services/mmore/Dockerfile for the crash and
-  # the bisect. Everything else comes from upstream unchanged.
+  # A small derived image over the pinned upstream release. It adds a CA
+  # bundle, NLTK's punkt data and lazy processor loading, without which
+  # `mmore live-retrieval` cannot start on a cold cache or process a PDF --
+  # see services/mmore/Dockerfile for each crash. Everything else comes from
+  # upstream unchanged.
   #
   # NEVER point MMORE_BASE_IMAGE at an `edge-*` tag: they move on every
   # upstream push to main. Pin a sha-* tag and record the digest in
@@ -16,7 +17,7 @@ x-mmore-common: &mmore-common
     context: ./services/mmore
     dockerfile: Dockerfile
     args:
-      MMORE_BASE_IMAGE: ${MMORE_IMAGE:-ghcr.io/epflight/mmore:sha-0048cc6-cpu}
+      MMORE_BASE_IMAGE: ${MMORE_IMAGE:-ghcr.io/epflight/mmore:sha-349ef06-cpu}
   # The image ENTRYPOINT is ["/bin/bash"] with no CMD, so a bare `command:`
   # would be passed to bash as arguments. Override it.
   entrypoint: ["mmore"]

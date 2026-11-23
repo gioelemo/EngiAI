@@ -1,10 +1,12 @@
-"""Guards that the MMORE upstream pin moves in lockstep across all four places.
+"""Guards that the MMORE upstream pin moves in lockstep across all six places.
 
 Upstream publishes ``sha-<commit>-cpu`` and ``sha-<commit>-gpu`` as separate
 tags, and this repo pins them independently: the CPU base in
 ``docker-compose.yml``, the GPU base in ``docker-compose.gpu.yml``, and both
 again as ``MMORE_IMAGE`` / ``MMORE_IMAGE_GPU`` defaults in ``.env.example``.
-Four edit points, one bump.
+The CPU base is a default twice more, in the Dockerfile's ``ARG`` (used by a
+plain ``docker build``) and in ``make mmore-image-info``, which a bump runs to
+check the digest. Six edit points, one bump.
 
 Miss one and the failure is silent. The CPU service moves to the new upstream
 build while the GPU service stays on the old one, or vice versa; both start
@@ -49,6 +51,13 @@ _PINS = [
     ),
     (".env.example MMORE_IMAGE", ".env.example", "MMORE_IMAGE=", "cpu"),
     (".env.example MMORE_IMAGE_GPU", ".env.example", "MMORE_IMAGE_GPU=", "gpu"),
+    (
+        "services/mmore/Dockerfile ARG MMORE_BASE_IMAGE",
+        "services/mmore/Dockerfile",
+        "ARG MMORE_BASE_IMAGE=",
+        "cpu",
+    ),
+    ("Makefile mmore-image-info", "Makefile", "MMORE_IMAGE:-", "cpu"),
 ]
 
 
@@ -75,13 +84,13 @@ def _extract(filename: str, needle: str) -> str:
 
 
 @pytest.mark.unit
-def test_all_four_pins_share_one_sha() -> None:
+def test_all_pins_share_one_sha() -> None:
     """A bump must move every pin, or the CPU and GPU paths diverge silently."""
     found = {label: _extract(f, needle) for label, f, needle, _ in _PINS}
     shas = {label: tag.rsplit("-", 1)[0] for label, tag in found.items()}
 
     assert len(set(shas.values())) == 1, (
-        "MMORE pins disagree; a bump missed at least one of the four edit points:\n"
+        "MMORE pins disagree; a bump missed at least one of the edit points:\n"
         + "\n".join(f"  {label}: {tag}" for label, tag in found.items())
         + "\nSee 'Bumping the pin' in services/mmore/README.md."
     )

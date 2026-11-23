@@ -160,7 +160,7 @@ mmore-index-verify:  ## Assert the eval-critical documents are indexed and answe
 	python scripts/build_mmore_index.py --verify-only
 
 mmore-image-info:  ## Show the pinned MMORE image's digest and architectures
-	docker buildx imagetools inspect $${MMORE_IMAGE:-ghcr.io/epflight/mmore:sha-0048cc6-cpu}
+	docker buildx imagetools inspect $${MMORE_IMAGE:-ghcr.io/epflight/mmore:sha-349ef06-cpu}
 
 test-mmore-live:  ## Run the live MMORE contract test (requires a running service)
 	MMORE_LIVE_TESTS=true pytest tests/integration/test_mmore_live.py -v

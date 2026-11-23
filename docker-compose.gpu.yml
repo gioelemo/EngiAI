@@ -54,7 +54,7 @@ services:
         # this pinned to the SAME sha as MMORE_IMAGE in .env.example, and never
         # point it at an `edge-*` tag -- those move on every push to upstream
         # main. See services/mmore/README.md for the bump procedure.
-        MMORE_BASE_IMAGE: ${MMORE_IMAGE_GPU:-ghcr.io/epflight/mmore:sha-0048cc6-gpu}
+        MMORE_BASE_IMAGE: ${MMORE_IMAGE_GPU:-ghcr.io/epflight/mmore:sha-349ef06-gpu}
     deploy:
       resources:
         reservations:
