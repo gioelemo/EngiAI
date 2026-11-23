@@ -542,6 +542,10 @@ def generate_speech_elevenlabs(text: str, voice_id: str) -> tuple[bytes, str] | 
         return audio_bytes, "mp3"
 
 
+# Gemini's speech generation is served only on v1beta (see _get_google_client).
+GEMINI_SPEECH_API_VERSION = "v1beta"
+
+
 def _get_google_client() -> Any | None:
     """Return the cached google-genai client, creating it on first use.
 
@@ -553,6 +557,10 @@ def _get_google_client() -> Any | None:
     google-genai reads both GOOGLE_API_KEY and GEMINI_API_KEY and warns when
     both are set, and ``config._set_env_vars()`` writes GOOGLE_API_KEY
     unconditionally, including as an empty string.
+
+    The API version is pinned to ``v1beta``. google-genai 3 defaults to the
+    stable ``v1``, which serves no speech: it rejects ``speechConfig`` and has
+    no TTS model, so every reply read aloud would fail with a 400.
     """
     client = st.session_state.get("google_client")
     if client is not None:
@@ -561,8 +569,12 @@ def _get_google_client() -> Any | None:
         return None
 
     from google import genai  # noqa: PLC0415
+    from google.genai import types  # noqa: PLC0415
 
-    client = genai.Client(api_key=config.google_api_key)
+    client = genai.Client(
+        api_key=config.google_api_key,
+        http_options=types.HttpOptions(api_version=GEMINI_SPEECH_API_VERSION),
+    )
     st.session_state.google_client = client
     return client
 
