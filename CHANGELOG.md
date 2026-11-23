@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.21.2 (2026-11-23)
+
+### Bug Fixes
+
+- **voice**: Keep Gemini text-to-speech on the v1beta API
+  ([`78bf8a9`](https://github.com/gioelemo/EngiAI/commit/78bf8a905942306f3d3a44b73425b8732e239c23))
+
+
 ## v2.21.1 (2026-11-10)
 
 ### Bug Fixes
