@@ -397,6 +397,16 @@ changing it:
 - **The sidebar menu's dialogs** (rename, export, delete) can only be clicked
   through in Playwright: AppTest reruns the whole script, and a dialog opened by
   a menu's one-shot value is gone by then.
+- **A refused or cut-off answer gets a note** (`answer_refusal`,
+  `answer_cut_off` in `src/utils/response_text.py`). A refusal often has no
+  text, so `_extract_messages_from_list` takes an empty `AIMessage` as the
+  answer when it carries one; before that, a Gemini safety stop showed
+  nothing. Refusals are read from langchain-core's `refusal` content block
+  (1.7.5 and later), OpenAI's raw `refusal` field and a normalized finish
+  reason of `refusal`, so they work on either side of 1.7.5. Gemini and OpenAI
+  both report a truncated answer as `normalized_finish_reason: "length"`;
+  langchain-ollama sets no finish reason yet. The note is saved with the
+  answer, while the model's history keeps its message as sent.
 - **Gemini runs on the `v1beta` API, set in two places.** google-genai 3
   defaults to the stable `v1`, which serves no preview model and no speech:
   `gemini-3-flash-preview` answers 404 and TTS rejects `speechConfig` with a

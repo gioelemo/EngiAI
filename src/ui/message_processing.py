@@ -30,7 +30,14 @@ from src.ui.media_display import (
 )
 from src.ui.streaming import stream_text
 from src.utils.response_recovery import is_answer_failure
-from src.utils.response_text import extract_suggested_prompts, response_text
+from src.utils.response_text import (
+    CUT_OFF_NOTE,
+    answer_cut_off,
+    answer_refusal,
+    extract_suggested_prompts,
+    refusal_note,
+    response_text,
+)
 
 # Constants
 MIN_AI_RESPONSE_LENGTH = 100  # Minimum AI response length before showing CLI output
@@ -90,7 +97,10 @@ def _extract_messages_from_list(
         elif isinstance(message, AIMessage):
             has_content = message.content and str(message.content).strip()
             has_tool_calls = hasattr(message, "tool_calls") and message.tool_calls
-            if has_content and not has_tool_calls:
+            # A refusal often has no text at all, and is still the answer: skipped,
+            # the turn showed nothing.
+            is_answer = has_content or answer_refusal(message) is not None
+            if is_answer and not has_tool_calls:
                 final_message = message
 
     return final_message, tool_outputs
@@ -161,7 +171,14 @@ def _process_ai_response(
     cleaned_response, suggested_prompts = extract_suggested_prompts(full_response)
     cleaned_response = extract_and_display_validation_warnings(cleaned_response)
 
-    response_parts = [cleaned_response]
+    response_parts = [cleaned_response] if cleaned_response else []
+    # Say why an answer is missing or ends early, instead of an empty or
+    # silently truncated reply.
+    refusal = answer_refusal(final_message)
+    if refusal is not None:
+        response_parts.append(refusal_note(refusal))
+    elif answer_cut_off(final_message):
+        response_parts.append(CUT_OFF_NOTE)
 
     # Add CLI outputs if AI response is too short
     if cli_outputs and (

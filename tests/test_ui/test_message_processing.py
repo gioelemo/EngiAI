@@ -14,6 +14,7 @@ from src.ui.message_processing import (
     extract_suggested_prompts,
     fix_latex_delimiters,
 )
+from src.utils.response_text import CUT_OFF_NOTE, refusal_note
 
 # ============================================================================
 # LATEX DELIMITER TESTS
@@ -326,6 +327,102 @@ def test_format_and_display_messages_with_ai_response():
 
     assert "Here is my response" in result
     mock_st.markdown.assert_called()
+
+
+# --- Answers the model did not finish normally --------------------------------------
+# Each message is built as the provider's LangChain adapter returns it, so the
+# tests hold on langchain-core before 1.7.5 (no refusal blocks) and after.
+
+
+def _shown(messages):
+    from src.ui.message_processing import format_and_display_messages
+
+    with (
+        patch("src.ui.message_processing.st", MagicMock()),
+        patch("src.ui.message_processing.display_response_media"),
+    ):
+        return format_and_display_messages(messages)[0]
+
+
+@pytest.mark.unit
+def test_an_openai_refusal_with_no_text_is_shown_with_its_reason():
+    refused = AIMessage(
+        content="",
+        additional_kwargs={"refusal": "I can't help with that."},
+        response_metadata={"model_provider": "openai", "finish_reason": "stop"},
+    )
+
+    assert (
+        _shown([refused]) == "_The model declined to answer: I can't help with that._"
+    )
+
+
+@pytest.mark.unit
+def test_a_gemini_safety_stop_is_shown_as_a_refusal():
+    blocked = AIMessage(
+        content="",
+        response_metadata={
+            "model_provider": "google_genai",
+            "finish_reason": "SAFETY",
+            "normalized_finish_reason": "refusal",
+        },
+    )
+
+    assert _shown([blocked]) == refusal_note("")
+
+
+@pytest.mark.unit
+def test_the_providers_reason_for_a_safety_stop_is_kept():
+    blocked = AIMessage(
+        content="",
+        response_metadata={
+            "model_provider": "google_genai",
+            "finish_reason": "PROHIBITED_CONTENT",
+            "normalized_finish_reason": "refusal",
+            "finish_message": "Blocked by the safety filter.",
+        },
+    )
+
+    assert (
+        _shown([blocked])
+        == "_The model declined to answer: Blocked by the safety filter._"
+    )
+
+
+@pytest.mark.unit
+def test_a_refusal_after_a_tool_call_is_the_turns_answer():
+    call = AIMessage(content="", tool_calls=[{"id": "1", "name": "search", "args": {}}])
+    found = ToolMessage("found it", tool_call_id="1", name="search")
+    refused = AIMessage(content="", additional_kwargs={"refusal": "No."})
+
+    assert _shown([call, found, refused]) == "_The model declined to answer: No._"
+
+
+@pytest.mark.unit
+def test_an_answer_cut_off_at_the_length_limit_says_so():
+    cut = AIMessage(
+        content="Topology optimization is",
+        response_metadata={
+            "finish_reason": "MAX_TOKENS",
+            "normalized_finish_reason": "length",
+        },
+    )
+
+    assert _shown([cut]) == f"Topology optimization is\n\n{CUT_OFF_NOTE}"
+
+
+@pytest.mark.unit
+def test_a_finished_answer_gets_no_note():
+    done = AIMessage(
+        content="All done.", response_metadata={"normalized_finish_reason": "stop"}
+    )
+
+    assert _shown([done]) == "All done."
+
+
+@pytest.mark.unit
+def test_an_empty_message_without_a_refusal_is_still_no_answer():
+    assert _shown([AIMessage(content="")]) == ""
 
 
 @pytest.mark.unit

@@ -148,3 +148,57 @@ def response_text(content: Any) -> str:
 def visible_response_text(content: Any) -> str:
     """Apply the same suggestion removal used to render a chat response."""
     return extract_suggested_prompts(response_text(content))[0].strip()
+
+
+# --- Answers the model did not finish normally -------------------------------------
+#
+# The chat adds one of these notes under such an answer. A note is part of the
+# saved text, so a reopened chat still shows it; the model's own history keeps
+# its message as the provider sent it.
+
+CUT_OFF_NOTE = (
+    "_This answer stopped at the model's length limit, so it may be incomplete. "
+    "Ask it to continue._"
+)
+
+
+def refusal_note(reason: str) -> str:
+    """The note shown when the model declined to answer, with its reason if it gave one."""
+    if reason:
+        return f"_The model declined to answer: {reason}_"
+    return (
+        "_The model declined to answer this request and gave no reason. "
+        "Rephrasing it may help._"
+    )
+
+
+def answer_refusal(message: Any) -> str | None:
+    """Why the model declined to answer: its reason, "" when it gave none, or None.
+
+    langchain-core 1.7.5 reports a provider's refusal as a standard ``refusal``
+    content block: OpenAI's refusal text, or a Gemini safety stop with the
+    provider's ``finish_message``. An older core has neither, so OpenAI's raw
+    ``refusal`` field and a normalized finish reason of ``refusal`` count too.
+    """
+    try:
+        blocks = message.content_blocks
+    except Exception:  # a content shape core cannot translate
+        blocks = []
+    for block in blocks:
+        if isinstance(block, dict) and block.get("type") == "refusal":
+            return str(block.get("refusal") or "")
+    if raw := message.additional_kwargs.get("refusal"):
+        return str(raw)
+    metadata = message.response_metadata or {}
+    if metadata.get("normalized_finish_reason") == "refusal":
+        return str(metadata.get("finish_message") or "")
+    return None
+
+
+def answer_cut_off(message: Any) -> bool:
+    """Whether the provider stopped the answer at its length limit.
+
+    Gemini and OpenAI both report this as a normalized finish reason of
+    ``length`` (Gemini's raw ``MAX_TOKENS``, OpenAI's ``length``).
+    """
+    return (message.response_metadata or {}).get("normalized_finish_reason") == "length"
