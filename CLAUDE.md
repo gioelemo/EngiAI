@@ -397,6 +397,16 @@ changing it:
 - **The sidebar menu's dialogs** (rename, export, delete) can only be clicked
   through in Playwright: AppTest reruns the whole script, and a dialog opened by
   a menu's one-shot value is gone by then.
+- **Gemini runs on the `v1beta` API, set in two places.** google-genai 3
+  defaults to the stable `v1`, which serves no preview model and no speech:
+  `gemini-3-flash-preview` answers 404 and TTS rejects `speechConfig` with a
+  400. Chat goes through langchain-google-genai, which defaults to `v1beta`
+  itself from 4.5 (langchain-google #2120); the TTS client pins it
+  (`GEMINI_SPEECH_API_VERSION` in `streamlit_app.py`). CI cannot see a
+  regression, because its tests use fake models: before bumping google-genai
+  or langchain-google-genai, call Gemini for real (chat, a tool call with its
+  follow-up, structured output, TTS). A green Dependabot PR for google-genai
+  3.x alone was exactly that trap.
 
 ### External Services
 

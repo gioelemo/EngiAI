@@ -262,8 +262,10 @@ def test_no_google_client_without_a_real_key():
 
 
 @pytest.mark.unit
-def test_the_google_client_is_built_once_with_the_explicit_key():
+def test_the_google_client_is_built_once_with_the_explicit_key_on_v1beta():
+    """google-genai 3 defaults to v1, which rejects speechConfig: TTS needs v1beta."""
     from google import genai
+    from google.genai import types
 
     st = make_st(google_client=None)
     with (
@@ -273,4 +275,7 @@ def test_the_google_client_is_built_once_with_the_explicit_key():
         assert _run(st, streamlit_app._get_google_client) == "client"
         assert _run(st, streamlit_app._get_google_client) == "client"
 
-    client_cls.assert_called_once_with(api_key="AIza-real-looking-key")
+    client_cls.assert_called_once_with(
+        api_key="AIza-real-looking-key",
+        http_options=types.HttpOptions(api_version="v1beta"),
+    )
