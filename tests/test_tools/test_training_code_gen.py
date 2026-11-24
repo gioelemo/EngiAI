@@ -22,8 +22,10 @@ Two local-testable workflow tools:
 
 from __future__ import annotations
 
+import json
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -785,6 +787,76 @@ def test_dryrun_argv_forces_single_worker(monkeypatch, tmp_path):
 
     tcg._run_local_dryrun(script, "beams2d", force_single_worker=False)
     assert "--n-cpu" not in seen["argv"]
+
+
+@pytest.mark.unit
+def test_dryrun_keeps_wandb_data_in_its_tempdir(monkeypatch, tmp_path):
+    """``WANDB_DATA_DIR`` points inside the dryrun's tempdir, whatever the user set.
+
+    wandb stages every ``log_artifact`` file under ``<data dir>/artifacts/staging``
+    and an offline run never uploads it, so a data dir outside the tempdir kept
+    every dryrun's checkpoints forever.
+    """
+    from types import SimpleNamespace
+
+    from src.tools import training_code_gen as tcg
+
+    script = tmp_path / "cand.py"
+    script.write_text("pass\n")
+    monkeypatch.setenv("WANDB_DATA_DIR", str(tmp_path / "users-own-data-dir"))
+    seen: dict[str, Any] = {}
+
+    def _fake_run(_argv, **kw):
+        seen.update(kw)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(tcg.subprocess, "run", _fake_run)
+    tcg._run_local_dryrun(script, "beams2d")
+
+    data_dir = Path(seen["env"]["WANDB_DATA_DIR"])
+    assert data_dir.is_relative_to(seen["cwd"])
+    assert seen["env"]["WANDB_MODE"] == "offline"
+
+
+@pytest.mark.slow
+def test_offline_artifacts_are_staged_inside_the_dryrun(monkeypatch, tmp_path):
+    """A real offline ``log_artifact`` stages into the dryrun's tempdir, then goes.
+
+    Runs wandb for real, so it checks the variable wandb actually reads rather
+    than the name this module sets.
+    """
+    from src.tools import training_code_gen as tcg
+
+    users_data_dir = tmp_path / "users-own-data-dir"
+    report = tmp_path / "report.json"
+    monkeypatch.setenv("WANDB_DATA_DIR", str(users_data_dir))
+    monkeypatch.setenv("ENGIAI_TEST_REPORT", str(report))
+    script = tmp_path / "logs_an_artifact.py"
+    script.write_text(
+        "import json, os, pathlib\n"
+        "import wandb\n"
+        "from wandb.sdk.artifacts.staging import get_staging_dir\n"
+        "run = wandb.init(project='engiai-dryrun-staging-test')\n"
+        "pathlib.Path('model.pth').write_bytes(b'0' * 1024)\n"
+        "artifact = wandb.Artifact('model', type='model')\n"
+        "artifact.add_file('model.pth')\n"
+        "run.log_artifact(artifact)\n"
+        "staging = get_staging_dir()\n"
+        "pathlib.Path(os.environ['ENGIAI_TEST_REPORT']).write_text(\n"
+        "    json.dumps({'staging': staging, 'staged': os.listdir(staging)}))\n"
+        "run.finish()\n"
+    )
+
+    result = tcg._run_local_dryrun(script, "beams2d")
+
+    assert result["ok"], result["detail"]
+    seen = json.loads(report.read_text())
+    assert seen["staged"], "the script staged nothing, so the test proves nothing"
+    staging = Path(seen["staging"])
+    assert staging.name == "staging"
+    assert "engiai_local_dryrun_" in str(staging)
+    assert not staging.exists(), "the tempdir, and the staged copy, outlived the dryrun"
+    assert not (users_data_dir / "artifacts" / "staging").exists()
 
 
 @pytest.mark.unit

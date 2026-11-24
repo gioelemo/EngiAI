@@ -487,20 +487,27 @@ def _run_local_dryrun(
 
     wandb runs in offline mode (no auth needed; ``log_artifact`` still queues
     to a local dir), and the script's outputs are scoped to a tempdir so the
-    dryrun can't pollute the caller's cwd or leak wandb runs.
+    dryrun can't pollute the caller's cwd or leak wandb runs. That includes
+    wandb's data dir: ``log_artifact`` copies each file into
+    ``<data dir>/artifacts/staging``, and an offline run never uploads it, so
+    with the default data dir every dryrun left its checkpoints there for good
+    (22 GB of them on one Mac).
     """
     # Absolute path so the subprocess can find the script after we chdir into
     # the tempdir below.
     abs_script = str(script_path.resolve())
     with tempfile.TemporaryDirectory(prefix="engiai_local_dryrun_") as cwd:
-        # WANDB_MODE / WANDB_SILENT are forced -- they're dryrun semantics: the
-        # subprocess must not require wandb auth or pollute the user's wandb
-        # account, even if the user has those vars set differently for their
-        # own work.
+        # WANDB_MODE / WANDB_SILENT / WANDB_DATA_DIR are forced -- they're
+        # dryrun semantics: the subprocess must not require wandb auth or
+        # pollute the user's wandb account or data dir, even if the user has
+        # those vars set differently for their own work. The data dir is
+        # where log_artifact stages its copies, so it goes inside the tempdir
+        # and is deleted with it.
         env = {
             **os.environ,
             "WANDB_MODE": "offline",
             "WANDB_SILENT": "true",
+            "WANDB_DATA_DIR": str(Path(cwd) / "wandb-data"),
         }
         # The reference NetG uses transforms.Resize (bilinear interpolation);
         # its backward isn't implemented on Apple MPS, so we want the CPU
