@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.21.4 (2026-11-24)
+
+### Bug Fixes
+
+- **training-code**: Keep the dryrun's wandb staging inside its tempdir
+  ([`89c3fba`](https://github.com/gioelemo/EngiAI/commit/89c3fba9c3d74220c666d0ac5347b37422e0eaeb))
+
+
 ## v2.21.3 (2026-11-23)
 
 ### Bug Fixes
