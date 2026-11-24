@@ -526,9 +526,10 @@ class MMOREClient:
         """List all files stored in the mmore index.
 
         Args:
-            collection_name: Name of the Milvus collection (defaults to 'my_docs')
-            limit: Optional cap on how many entries to return (MMORE defaults
-                to 16000, and rejects anything above 100000)
+            collection_name: Name of the Milvus collection (defaults to 'my_docs').
+                A collection that does not exist lists as empty.
+            limit: Optional cap on how many files to return, keeping the
+                lowest file ids. MMORE returns every file without one.
 
         Returns:
             List of file IDs
@@ -541,7 +542,9 @@ class MMOREClient:
             logger.debug("MMORE_EMPTY_RAG=true: returning empty file list")
             return []
 
-        params: dict[str, Any] = {"collection_name": collection_name}
+        # MMORE renamed this from collection_name at 349ef06, and ignores the
+        # old name, listing the configured collection instead.
+        params: dict[str, Any] = {"collectionName": collection_name}
         if limit is not None:
             params["limit"] = limit
 

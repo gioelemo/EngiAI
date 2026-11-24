@@ -422,10 +422,10 @@ changing it:
 
 - **MMORE**: Multimodal RAG service at `MMORE_RAG_URL` (default: localhost:8000).
   Runs from the official upstream image pinned in `docker-compose.yml`, through
-  a thin derived image (`services/mmore/Dockerfile`) carrying four fixes v2.0.0
-  needs before `live-retrieval` will start; nothing to clone by hand. Refresh it
-  with `make mmore-rebuild`, not `pull` — `compose pull` is a no-op against the
-  derived image. Ingestion is **asynchronous** — `POST /v1/files` returns
+  a thin derived image (`services/mmore/Dockerfile`) carrying three fixes
+  `live-retrieval` needs to start on a cold cache and process a PDF; nothing
+  to clone by hand. Refresh it with `make mmore-rebuild`, not `pull` —
+  `compose pull` is a no-op against the derived image. Ingestion is **asynchronous** — `POST /v1/files` returns
   `202` + a job id and `MMOREClient.upload_file` polls `GET /v1/jobs/{id}` to a
   terminal state (`queued`/`processing`/`done`/`failed`). See
   `services/mmore/README.md` for the pin and the bump procedure, and

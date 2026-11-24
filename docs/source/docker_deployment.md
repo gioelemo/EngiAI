@@ -13,7 +13,7 @@ This guide explains how to deploy the EngiAI chatbot using Docker on Windows Ser
 1. **MMORE RAG Service** - Multimodal document retrieval system
    - Runs from the official upstream image, pinned in `docker-compose.yml`,
      through a small local layer (`services/mmore/Dockerfile`) that carries
-     four fixes v2.0.0 needs before it will start. Nothing to clone and no
+     three fixes it needs to start on a cold cache and process a PDF. Nothing to clone and no
      patches to apply: `./docker-compose-wrapper.sh up -d` pulls the base and builds it.
    - Default URL: `http://localhost:8000`; override with `MMORE_RAG_URL` in `.env`
    - Override the image with `MMORE_IMAGE`. See `services/mmore/README.md`

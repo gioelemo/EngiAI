@@ -359,7 +359,7 @@ The service starts fine with an empty index — health says nothing about
 content. Check what is actually indexed:
 
 ```bash
-curl -s "http://localhost:8000/list_files?collection_name=my_docs"
+curl -s "http://localhost:8000/list_files?collectionName=my_docs"
 make mmore-index-verify
 ```
 

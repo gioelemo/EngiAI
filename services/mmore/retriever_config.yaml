@@ -40,6 +40,10 @@ k: 5                        # chunks returned per query
 jobs_per_gpu: 1
 
 # Not set here, but worth knowing they are active:
+#   hybrid_ranker defaults to "weighted", which is what makes
+#   hybrid_search_weight apply. Upstream added "rrf" (reciprocal-rank fusion,
+#   with rrf_k = 60) at 349ef06; switching would change the scores and so what
+#   MMORE_MIN_SIMILARITY lets through.
 #   reranker_model_name defaults to BAAI/bge-reranker-base, so the server
 #   downloads a reranker at startup. Set it to null to disable.
 #   use_web defaults to false.

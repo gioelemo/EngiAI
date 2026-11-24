@@ -7,27 +7,28 @@ hand: `make docker-up` pulls the pinned base, builds the derived layer and
 starts the service.
 
 > **We do not run the upstream image directly.** `services/mmore/Dockerfile`
-> adds four fixes to the pin below, without which `mmore live-retrieval`
-> either cannot start or cannot process a PDF. Each is documented with its
+> adds three fixes to the pin below, without which `mmore live-retrieval`
+> either cannot start on a cold cache or cannot process a PDF. Each is documented with its
 > crash and its evidence in that file, along with the condition for deleting
 > it. Everything else comes from upstream unchanged.
 >
-> The derived layer is four `RUN` lines and takes a few seconds. The slow part
+> The derived layer is three `RUN` lines and takes a few seconds. The slow part
 > of a first start is the base image (~1.4 GB) and the models it downloads at
 > run time, not the build.
 
 | | |
 |---|---|
-| **Base image (pinned)** | `ghcr.io/epflight/mmore:sha-0048cc6-cpu` |
-| **Digest** | `sha256:68c3361c8f4deb8d9aa3d3904c261b35e2dae10361245b45bd40650589bc2ce1` |
-| **Upstream** | `EPFLiGHT/mmore` @ `0048cc6` — release tag `v2`, version 2.0.0, 2026-07-24 |
+| **Base image (pinned)** | `ghcr.io/epflight/mmore:sha-349ef06-cpu` |
+| **Digest** | `sha256:bc6ecb09e735add7e6f4aedefd1ae234eae23a0cb6414f97bf721fb02c1a7986` |
+| **GPU variant** | `sha-349ef06-gpu`, `sha256:640f551abcbdaf39689dbfae7d7bff519e79b94a6b9e13f2d566c78cd649ade2` |
+| **Upstream** | `EPFLiGHT/mmore` @ `349ef06` — `main`, 12 commits past release tag `v2` (`0048cc6`), version 2.0.0, 2026-11-19 |
 | **Architectures** | `linux/amd64`, `linux/arm64` (native on Apple Silicon) |
 | **Override** | `MMORE_IMAGE` in `.env` |
 
 ## Never use the `edge-*` tags
 
 `edge-cpu` and `edge-gpu` move on **every** upstream push to `main`. They
-currently resolve to the same digest as `sha-0048cc6-cpu`, but that will stop
+currently resolve to the same digest as `sha-349ef06-cpu`, but that will stop
 being true the next time upstream merges anything. Pin a `sha-*` tag.
 
 Upstream publishes no `latest` and no semantic-version tags — `sha-<commit>-cpu`
@@ -44,12 +45,14 @@ docker buildx imagetools inspect ghcr.io/epflight/mmore:edge-cpu
 docker buildx imagetools inspect ghcr.io/epflight/mmore:sha-<new>-cpu
 docker buildx imagetools inspect ghcr.io/epflight/mmore:sha-<new>-gpu
 
-# 3. edit the sha in FOUR places, plus the table above
+# 3. edit the sha in SIX places, plus the table above
 #      docker-compose.yml          MMORE_BASE_IMAGE default   (-cpu)
 #      docker-compose.gpu.yml      MMORE_BASE_IMAGE default   (-gpu)
 #      .env.example                MMORE_IMAGE                (-cpu)
 #      .env.example                MMORE_IMAGE_GPU            (-gpu)
-pytest tests/test_scripts/test_mmore_pin_consistency.py   # asserts all four agree
+#      services/mmore/Dockerfile   ARG MMORE_BASE_IMAGE       (-cpu)
+#      Makefile                    mmore-image-info default   (-cpu)
+pytest tests/test_scripts/test_mmore_pin_consistency.py   # asserts all six agree
 
 # 4. rebuild the derived image against the new base, restart, and gate the
 #    bump on the live contract test
@@ -60,11 +63,12 @@ make test-mmore-live
 make mmore-eval-rebuild
 ```
 
-Step 3 has four edit points because the CPU and GPU bases are pinned
-independently. Miss one and the two paths run different upstream builds: the
-GPU service would stay on the old sha while the CPU service moves, and nothing
-at run time reports the divergence. `test_mmore_pin_consistency.py` fails on
-exactly that, so run it rather than eyeballing the four lines.
+Step 3 has six edit points because the CPU and GPU bases are pinned
+independently, and the Dockerfile and `make mmore-image-info` carry their own
+defaults. Miss one and two paths run different upstream builds: the GPU service
+would stay on the old sha while the CPU service moves, and nothing at run time
+reports the divergence. `test_mmore_pin_consistency.py` fails on exactly that,
+so run it rather than eyeballing the six lines.
 
 Step 5 is easy to forget. Both services share the `engiai-mmore:local` image
 but run under separate compose projects, so `make mmore-rebuild` leaves the
@@ -80,11 +84,19 @@ Step 4 is the important one. The rest of the test suite is fully mocked and
 would not notice an upstream API change — that is exactly how the v1→v2 switch
 from a synchronous `201` to an asynchronous `202` could have slipped through.
 
-Also re-check the four fixes in `Dockerfile` after a bump: the `sed` for
+Also re-check the three fixes in `Dockerfile` after a bump: the `sed` for
 `preload=False` fails the build loudly if upstream changes that line, but the
-CA-certificate install, the `transformers` pin and the NLTK download will
-silently keep applying even if they are no longer needed. The condition for
-deleting each is recorded there.
+CA-certificate install and the NLTK download will silently keep applying even
+if they are no longer needed. The condition for deleting each is recorded
+there. A pin can also turn harmful: the `transformers==4.51.3` fix was removed
+at 349ef06 because the new surya-ocr requires 4.56.1 or later.
+
+Read upstream's diff of `run_index_api.py` and `run_retriever.py` too. A
+renamed request field is ignored rather than rejected, and both routers fall
+back to the configured collection, so a rename passes every test that uses the
+default collection. That is how `/list_files` moving from `collection_name` to
+`collectionName` at 349ef06 would have gone unnoticed;
+`test_collection_name_reaches_the_service` in the live test now catches it.
 
 ## Files here
 
@@ -128,14 +140,19 @@ services:
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/` | Health check. **There is no `/health`** — that belongs to the separate `mmore rag` server, which we do not run. |
-| `POST` | `/v1/files` | Upload. Returns **202** + `{jobId, fileId}`; indexing runs on a background queue. `409` if the id exists. |
-| `PUT` | `/v1/files/{fileId}` | Replace in place. Also 202 + `jobId`. |
-| `DELETE` | `/v1/files/{fileId}` | Remove the file and its vectors. |
+| `POST` | `/v1/files` | Upload. Returns **202** + `{jobId, fileId}`; indexing runs on a background queue. `409` if the id exists. A file that fails to process fails its job. |
+| `PUT` | `/v1/files/{fileId}` | Replace in place. Also 202 + `jobId`. `404` unless the file is indexed in the collection. |
+| `DELETE` | `/v1/files/{fileId}` | Remove the file and its vectors. `404` unless the file is indexed in the collection. |
 | `GET` | `/v1/jobs/{jobId}` | Job snapshot. `status` is one of `queued`, `processing`, `done`, `failed`. |
 | `GET` | `/v1/jobs/{jobId}/events` | Server-sent events, one frame per status change. |
-| `POST` | `/v1/retrieve` | `{query, fileIds, maxMatches, minSimilarity}` → ranked chunks. |
+| `POST` | `/v1/retrieve` | `{query, fileIds, maxMatches, minSimilarity, collectionName}` → ranked chunks. |
 | `GET` | `/v1/chunks/{fileId}/{chunkId}` | Fetch one chunk, for resolving citations. |
-| `GET` | `/list_files?collection_name=…` | List indexed file ids. |
+| `GET` | `/list_files?collectionName=…&limit=…` | List indexed files, sorted by id. No `limit` lists them all. |
+
+Every route takes an optional collection (`collectionName`, in the form, body
+or query string) and defaults to `collection_name` in `retriever_config.yaml`.
+Retrieval and listing return `[]` for a collection that does not exist; the
+other routes answer `404`.
 
 Job records live in memory and are evicted after two hours, and are lost on
 restart. The durable answer to "is this document indexed?" is `/list_files`,

@@ -148,6 +148,24 @@ class TestMMORELiveContract:
         client.delete_file(file_id)
         assert file_id not in client.list_files()
 
+    def test_collection_name_reaches_the_service(self, client, sentinel_file, file_id):
+        """A named collection is honoured, not replaced by the default one.
+
+        MMORE ignores a request field it does not know and falls back to the
+        configured collection, which is the one every other test here uses. So
+        a renamed field (``/list_files`` went from ``collection_name`` to
+        ``collectionName`` at 349ef06) passes them all. Asking a collection that
+        does not exist for the default collection's document is what shows it.
+        """
+        client.upload_file(str(sentinel_file), file_id=file_id)
+        assert file_id in client.list_files()
+
+        missing = f"engiai_no_such_{uuid.uuid4().hex[:8]}"
+        assert client.list_files(collection_name=missing) == []
+        assert (
+            client.retrieve(SENTINEL, min_similarity=0.0, collection_name=missing) == []
+        )
+
     def test_empty_rag_hides_a_present_document(
         self, client, sentinel_file, file_id, monkeypatch
     ):

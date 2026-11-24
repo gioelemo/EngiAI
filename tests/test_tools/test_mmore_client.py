@@ -614,10 +614,10 @@ class TestMMOREListFiles:
             mock_get.return_value = mock_response
 
             assert mmore_client.list_files() == ["engibench_paper", "soptx_paper"]
-            assert mock_get.call_args[1]["params"] == {"collection_name": "my_docs"}
+            assert mock_get.call_args[1]["params"] == {"collectionName": "my_docs"}
 
     def test_list_files_passes_collection_and_limit(self, mmore_client):
-        """collection_name and limit reach the query string."""
+        """The collection and limit reach the query string, as MMORE names them."""
         with patch("requests.get") as mock_get:
             mock_response = Mock()
             mock_response.status_code = 200
@@ -627,7 +627,7 @@ class TestMMOREListFiles:
             mmore_client.list_files(collection_name="other_docs", limit=50)
 
             assert mock_get.call_args[1]["params"] == {
-                "collection_name": "other_docs",
+                "collectionName": "other_docs",
                 "limit": 50,
             }
 
