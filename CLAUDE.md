@@ -37,17 +37,24 @@ make docs                 # Build docs (auto-generates API docs)
 make docs-watch           # Live preview with auto-rebuild
 ```
 
-A passing `make lint` does not guarantee CI's mypy job passes: that job installs
-only mypy, numpy, pytest, types-requests and langchain-core. A new import of any
-other third-party package needs its name (bare and `.*`) in the
-`ignore_missing_imports` overrides in `pyproject.toml`, or CI fails with
-`import-not-found`, as `altair` did in #521.
+mypy runs in `linux-test`, after the project's dependencies are installed, so
+CI checks what `make lint` checks: the same packages, at the mypy pinned in the
+`dev` extra. That is why `warn_unused_ignores` is on, and a `# type: ignore`
+that no longer silences anything fails both. Run `make install` after a mypy
+bump, or `make lint` runs the old one. Until #593 mypy had its own job with
+five packages installed, so ignores needed there were unused locally and every
+new import needed an `ignore_missing_imports` entry; `altair` broke CI that way
+in #521. Now only packages without type information go in that list, and mypy
+names them the same way locally and in CI. `tests/test_scripts/test_mypy_ci.py`
+keeps mypy out of any other job.
 
-pyright has the opposite trap. The pre-commit job runs it with no dependencies
-installed, so third-party types are Unknown there and pass unchecked. Only the
-pyright step in `linux-test`, which runs with them installed, catches errors
-like an optional `st.text_input` result. Its version is pinned in both places,
-and `tests/test_scripts/test_pyright_pin.py` keeps the two equal.
+A `# type: ignore` silences pyright as well, so check both before deleting one,
+and suppress an error only pyright reports with `# pyright: ignore[<rule>]`,
+which mypy does not read. pyright runs twice: in pre-commit with no
+dependencies installed, where third-party types are Unknown and pass unchecked,
+and in `linux-test` with them, which alone catches errors like an optional
+`st.text_input` result. Its version is pinned in both places, and
+`tests/test_scripts/test_pyright_pin.py` keeps the two equal.
 
 `linux-test` also enforces a coverage floor: `fail_under` in
 `[tool.coverage.report]`, which is the fast suite's coverage as CI measures it

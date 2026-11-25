@@ -18,20 +18,6 @@ jobs:
       - run: ruff check
       - run: ruff format --check
 
-  mypy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version-file: .python-version
-      # langchain-core is read from pyproject.toml instead of pinned a second
-      # time here. Dependabot bumps pyproject.toml only, so a copy in this file
-      # went stale on every langchain bump and failed test_lint_job_pins. The
-      # lookup fails the job if the exact pin is gone, rather than letting pip
-      # pick a version the app does not ship.
-      - name: Install mypy and the packages it type-checks against
-        run: |
-          langchain_core=$(python -c "import tomllib; print(next(d for d in tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies'] if d.startswith('langchain-core==')))")
-          pip install mypy numpy pytest types-requests "$langchain_core"
-      - run: mypy
+  # mypy is not here. It runs in linux-test (test.yml), after the project's
+  # dependencies are installed, so CI type-checks against the packages the app
+  # ships, the same environment `make lint` sees.
