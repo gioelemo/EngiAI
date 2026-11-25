@@ -96,6 +96,10 @@ differed from it in 181 packages.
 - **uv must be at least `[tool.uv] required-version`** (`uv self update`). CI
   and the image pin one uv, which `tests/test_scripts/test_lockfile.py` keeps
   equal and within that range.
+- **That version is a floor that Dependabot's uv must meet.** Dependabot runs
+  its own uv (0.13.7 on 2026-11-25), and with the floor at 0.13.10 every one of
+  its updates failed with `tool_version_not_supported`, silently: the job is
+  red only under Actions. Raise the floor only past a uv Dependabot ships.
 - **Dependabot uses its `uv` ecosystem**, which updates the lock with
   `pyproject.toml`. Its `pip` ecosystem would bump `pyproject.toml` alone.
 - **`make install` adds and moves packages, never removes them**, so a package
