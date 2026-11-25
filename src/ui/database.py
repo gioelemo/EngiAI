@@ -141,7 +141,7 @@ def _deserialize_messages(messages_data: list[dict[Any, Any]]) -> list[BaseMessa
         if "response_metadata" in msg_dict:
             msg.response_metadata = dict(msg_dict["response_metadata"])
         if "tool_calls" in msg_dict and hasattr(msg, "tool_calls"):
-            msg.tool_calls = msg_dict["tool_calls"]  # type: ignore[assignment]
+            msg.tool_calls = msg_dict["tool_calls"]
         if "name" in msg_dict and hasattr(msg, "name") and msg_dict["name"] is not None:
             msg.name = str(msg_dict["name"])
 
@@ -150,7 +150,7 @@ def _deserialize_messages(messages_data: list[dict[Any, Any]]) -> list[BaseMessa
     return messages
 
 
-class Conversation(Base):  # type: ignore[valid-type,misc]
+class Conversation(Base):
     """Model for storing conversation metadata."""
 
     __tablename__ = "conversations"
@@ -169,7 +169,7 @@ class Conversation(Base):  # type: ignore[valid-type,misc]
     )  # Voice provider: "elevenlabs", "openai" or "google"
 
 
-class Message(Base):  # type: ignore[valid-type,misc]
+class Message(Base):
     """Model for storing individual messages in conversations."""
 
     __tablename__ = "messages"
@@ -206,7 +206,7 @@ class Message(Base):  # type: ignore[valid-type,misc]
     )
 
 
-class ConversationState(Base):  # type: ignore[valid-type,misc]
+class ConversationState(Base):
     """Model for storing agent state as JSON."""
 
     __tablename__ = "conversation_states"
@@ -218,7 +218,7 @@ class ConversationState(Base):  # type: ignore[valid-type,misc]
     updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
 
 
-class Settings(Base):  # type: ignore[valid-type,misc]
+class Settings(Base):
     """Model for storing user settings."""
 
     __tablename__ = "settings"
@@ -232,7 +232,7 @@ class Settings(Base):  # type: ignore[valid-type,misc]
 # --- Parametric parts (src/cad/store.py reads and writes these) -----------------------------
 
 
-class CadPart(Base):  # type: ignore[valid-type,misc]
+class CadPart(Base):
     """A parametric part made in a conversation; its versions hold the specs."""
 
     __tablename__ = "cad_parts"
@@ -249,7 +249,7 @@ class CadPart(Base):  # type: ignore[valid-type,misc]
     updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
 
 
-class CadPartVersion(Base):  # type: ignore[valid-type,misc]
+class CadPartVersion(Base):
     """One state of a part. Never changed: an undo or a restore adds a version."""
 
     __tablename__ = "cad_part_versions"
@@ -273,7 +273,7 @@ class CadPartVersion(Base):  # type: ignore[valid-type,misc]
     )
 
 
-class CadPartEvent(Base):  # type: ignore[valid-type,misc]
+class CadPartEvent(Base):
     """Append-only log of everything done to parts, for the part card and studies."""
 
     __tablename__ = "cad_part_events"
@@ -299,7 +299,7 @@ class CadPartEvent(Base):  # type: ignore[valid-type,misc]
     created_at = Column(DateTime, default=_utc_now)
 
 
-class CadProposal(Base):  # type: ignore[valid-type,misc]
+class CadProposal(Base):
     """A change the agent proposed, waiting for the user to accept or reject it."""
 
     __tablename__ = "cad_proposals"
@@ -323,7 +323,7 @@ class CadProposal(Base):  # type: ignore[valid-type,misc]
     resolved_at = Column(DateTime, nullable=True)
 
 
-class CadDesign(Base):  # type: ignore[valid-type,misc]
+class CadDesign(Base):
     """An optimized design a part is built from, copied in from its .npy file.
 
     Copied so a part never depends on a file: outputs/ can be cleared from
@@ -676,7 +676,7 @@ class DatabaseManager:
                 )
 
             session.commit()
-            return int(message.id)  # type: ignore[arg-type]
+            return int(message.id)
 
     def recount_conversation_messages(self) -> dict[str, tuple[int, int]]:
         """Reset every conversation's message_count to its real message total.
@@ -720,7 +720,7 @@ class DatabaseManager:
                     # modified forces the original value into the statement.
                     previous_updated_at = conv.updated_at
                     conv.message_count = actual  # type: ignore[assignment]
-                    conv.updated_at = previous_updated_at  # type: ignore[assignment]
+                    conv.updated_at = previous_updated_at
                     flag_modified(conv, "updated_at")
 
             session.commit()
@@ -848,7 +848,7 @@ class DatabaseManager:
 
             if state:
                 # Deserialize messages back to LangChain objects
-                agent_state = dict(state.agent_state)  # type: ignore[arg-type]
+                agent_state = dict(state.agent_state)
                 messages_data = agent_state.get("messages")
                 if messages_data:
                     agent_state["messages"] = _deserialize_messages(messages_data)
@@ -971,7 +971,7 @@ class DatabaseManager:
 
             if setting:
                 # Update existing setting
-                setting.value = value  # type: ignore[assignment]
+                setting.value = value
                 setting.updated_at = _utc_now()  # type: ignore[assignment]
             else:
                 # Create new setting

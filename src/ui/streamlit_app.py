@@ -468,7 +468,7 @@ def generate_speech_openai(text: str, voice: str) -> tuple[bytes, str] | None:
         # Generate speech using OpenAI TTS
         response = st.session_state.openai_client.audio.speech.create(
             model=model,
-            voice=voice,  # type: ignore[arg-type]
+            voice=voice,
             input=text,
         )
 
@@ -1206,7 +1206,7 @@ def process_user_input(user_input: str | dict[str, Any] | Any) -> None:  # noqa:
                 # Check if this is an auto-resume (question, not command)
                 if user_request == "__AUTO_RESUME__":
                     # No tool calls detected - auto-resume without confirmation
-                    result = st.session_state.agent.invoke(None, run_config)  # type: ignore[arg-type]
+                    result = st.session_state.agent.invoke(None, run_config)
                     st.session_state.agent_state = result
                     # Pull again: the first pull above only saw the run that was
                     # interrupted. Anything the resumed run drew would otherwise

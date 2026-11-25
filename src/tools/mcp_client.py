@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 # that flag stays the thing the branch keys on.
 nest_asyncio: Any
 try:
-    import nest_asyncio  # type: ignore[import-untyped,no-redef]
+    import nest_asyncio  # type: ignore[no-redef]
 
     NEST_ASYNCIO_AVAILABLE = True
 except ImportError:
@@ -60,11 +60,11 @@ class MCPSSEClient:
 
         # Create SSE client connection
         self._client_context = sse_client(f"{self.server_url}/sse")
-        read, write = await self._client_context.__aenter__()  # type: ignore[attr-defined]
+        read, write = await self._client_context.__aenter__()
 
         # Create client session
         self._session_context = ClientSession(read, write)
-        self.session = await self._session_context.__aenter__()  # type: ignore[attr-defined]
+        self.session = await self._session_context.__aenter__()
 
         # Initialize the session
         await self.session.initialize()
@@ -173,7 +173,7 @@ class MCPSSEClient:
                     )
             except RuntimeError as e:
                 logger.info(f"call_tool_sync: No event loop: {e}")
-                loop = None  # type: ignore[assignment]
+                loop = None
 
             if loop is None:
                 # No event loop, create a new one

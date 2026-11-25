@@ -136,7 +136,7 @@ def test_two_writers_from_the_same_version_cannot_both_win(tmp_path):
 
 def test_views_are_read_only(part):
     with pytest.raises(dataclasses.FrozenInstanceError):
-        part.current_version = 5  # type: ignore[misc]
+        part.current_version = 5
 
 
 # --- Undo and restore ------------------------------------------------------------------------

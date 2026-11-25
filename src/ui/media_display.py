@@ -11,7 +11,7 @@ from pathlib import Path
 
 import streamlit as st
 from PIL import Image
-from streamlit_stl import stl_from_file  # type: ignore[import-untyped]
+from streamlit_stl import stl_from_file
 
 from src.ui.stl_view import render_view_controls
 

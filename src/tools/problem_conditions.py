@@ -91,10 +91,15 @@ def _condition_defaults(problem_class: type) -> dict[str, Any]:
     # thermoelastic3d's Conditions has required mask fields and cannot be built
     # bare; its class-level ``conditions`` holds the defaults instead. beams2d
     # has no class-level instance, only one per problem object.
+    # is_dataclass is true for a dataclass class too, which asdict refuses.
     conditions = getattr(problem_class, "conditions", None)
-    if conditions is None or not dataclasses.is_dataclass(conditions):
+    if (
+        conditions is None
+        or not dataclasses.is_dataclass(conditions)
+        or isinstance(conditions, type)
+    ):
         conditions = problem_class.Conditions()  # type: ignore[attr-defined]
-    return dataclasses.asdict(conditions)  # type: ignore[arg-type]
+    return dataclasses.asdict(conditions)
 
 
 def scalar_condition_keys(problem_class: type) -> list[str]:

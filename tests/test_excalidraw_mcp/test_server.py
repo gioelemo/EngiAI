@@ -24,12 +24,12 @@ from excalidraw_mcp_server.server import (
 def _stub_mcp_sdk_boundary():
     """Stub the SDK modules main() imports at call time."""
     transport_security = types.ModuleType("mcp.server.transport_security")
-    transport_security.TransportSecuritySettings = MagicMock()  # type: ignore[attr-defined]
+    transport_security.TransportSecuritySettings = MagicMock()
 
     mcpserver = types.ModuleType("mcp.server.mcpserver")
     fake_server = MagicMock()
     fake_server.sse_app = MagicMock(return_value=MagicMock())
-    mcpserver.MCPServer = MagicMock(return_value=fake_server)  # type: ignore[attr-defined]
+    mcpserver.MCPServer = MagicMock(return_value=fake_server)
 
     # .tool() records what it decorates and hands the function back unchanged,
     # so registration neither mangles the tool bodies nor hides their names.
@@ -45,9 +45,9 @@ def _stub_mcp_sdk_boundary():
     fake_server.tool = fake_tool
 
     mcp_stub = types.ModuleType("mcp")
-    mcp_stub.__path__ = []  # type: ignore[attr-defined]
+    mcp_stub.__path__ = []
     mcp_server_stub = types.ModuleType("mcp.server")
-    mcp_server_stub.__path__ = []  # type: ignore[attr-defined]
+    mcp_server_stub.__path__ = []
 
     with patch.dict(
         sys.modules,

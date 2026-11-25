@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import streamlit as st
-from streamlit_stl import stl_from_file  # type: ignore[import-untyped]
+from streamlit_stl import stl_from_file
 
 from src.ui.chat_management import get_db
 from src.ui.stl_view import render_view_controls

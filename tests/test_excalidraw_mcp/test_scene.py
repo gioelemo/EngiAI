@@ -68,7 +68,7 @@ def test_payload_over_the_byte_cap_is_rejected():
 @pytest.mark.unit
 def test_non_string_payload_is_rejected():
     with pytest.raises(SceneError, match="JSON array string"):
-        parse_elements([RECT])  # type: ignore[arg-type]
+        parse_elements([RECT])
 
 
 # --------------------------------------------------------------------------

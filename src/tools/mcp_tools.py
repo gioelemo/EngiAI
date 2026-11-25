@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 # flag stays the thing the branch keys on.
 nest_asyncio: Any
 try:
-    import nest_asyncio  # type: ignore[import-untyped,no-redef]
+    import nest_asyncio  # type: ignore[no-redef]
 
     NEST_ASYNCIO_AVAILABLE = True
 except ImportError:

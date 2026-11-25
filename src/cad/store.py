@@ -694,7 +694,7 @@ class PartStore:
         """The version whose spec an undo of ``version`` brings back, if any."""
         row = self._version_row(session, part_id, version)
         while row.origin == "undo":
-            row = self._version_row(session, part_id, int(row.restores_version))  # type: ignore[arg-type]
+            row = self._version_row(session, part_id, int(row.restores_version))
         return int(row.parent_version) if row.parent_version is not None else None
 
     def _copy(  # noqa: PLR0913

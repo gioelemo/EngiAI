@@ -427,4 +427,4 @@ class BaseAgent(ABC):
         Returns:
             Updated conversation state
         """
-        return self.agent.invoke(state, config)  # type: ignore[return-value]
+        return self.agent.invoke(state, config)

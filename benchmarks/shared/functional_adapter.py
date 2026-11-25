@@ -45,7 +45,7 @@ class AgentInterfaceError(RuntimeError):
     """
 
 
-def route_conditions(conditions_tensor, layout: str):  # type: ignore[no-untyped-def]
+def route_conditions(conditions_tensor, layout: str):
     """Reshape the raw ``(B, n_conds)`` conditions into the contract's declared layout.
 
     The agent's ``sample()`` receives conditioning in the shape its model expects:
@@ -79,7 +79,7 @@ def route_conditions(conditions_tensor, layout: str):  # type: ignore[no-untyped
     raise AgentInterfaceError(msg)
 
 
-def harness_bindings(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+def harness_bindings(  # noqa: PLR0913
     model,
     conditions_tensor,
     *,
@@ -106,7 +106,7 @@ def harness_bindings(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     }
 
 
-def bind_sample_args(sampler, available: dict[str, Any]) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+def bind_sample_args(sampler, available: dict[str, Any]) -> dict[str, Any]:
     """Map ``available`` harness values onto ``sampler``'s parameters, by name.
 
     Inspects the sampler's real signature so a subset / reordering / the ``conditions``
@@ -162,7 +162,7 @@ def bind_sample_args(sampler, available: dict[str, Any]) -> dict[str, Any]:  # t
     return bound
 
 
-def build_model_from_contract(  # type: ignore[no-untyped-def]
+def build_model_from_contract(
     model_cls,
     *,
     latent_dim: int,
