@@ -121,3 +121,15 @@ def test_the_lock_is_committed_for_the_supported_environments() -> None:
     # so compare what they cover rather than their text.
     assert platforms(lock["supported-markers"]) == platforms(environments)
     assert all("< '3.14'" in m for m in lock["supported-markers"])
+
+
+@pytest.mark.unit
+def test_the_docs_build_ignores_the_projects_uv_settings() -> None:
+    """[tool.uv] required-version refuses an older uv outright, as Vercel's is.
+
+    The docs install docs/requirements.txt, not the lock, so the build runs uv
+    without the project's settings; without that, every uv command in it fails.
+    """
+    script = (REPO_ROOT / "docs" / "build-vercel.sh").read_text()
+
+    assert re.search(r"^export UV_NO_CONFIG=1$", script, re.MULTILINE)

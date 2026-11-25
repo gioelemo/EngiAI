@@ -21,10 +21,28 @@ jobs:
       # maintenance-only mode, and its bundled actions/cache@v4 targets the
       # deprecated Node 20, so every run warned. Same install, cache and run.
       - run: python -m pip install pre-commit
+      # restore-keys falls back to the newest earlier cache when the config
+      # changed. pre-commit keeps each hook repository by revision, so a config
+      # edit that moves no hook's rev needs nothing downloaded. That matters for
+      # the commit linter's hook, which comes from gitlab.ethz.ch: GitLab
+      # rate-limits anonymous clones (HTTP 429), and a failed clone saves no
+      # cache, so every later run would clone again.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-3|${{ env.pythonLocation }}|${{ hashFiles('.pre-commit-config.yaml') }}
+          restore-keys: |
+            pre-commit-3|${{ env.pythonLocation }}|
+      # On a cache that is cold after all, retry the downloads with growing
+      # waits instead of failing on the first 429.
+      - name: Install the hook environments
+        run: |
+          for wait in 0 30 60 120 240; do
+            sleep "$wait"
+            pre-commit install-hooks && exit 0
+            echo "Installing the hooks failed; retrying."
+          done
+          exit 1
       - run: pre-commit run --show-diff-on-failure --color=always --all-files
 
   conventional-commits:

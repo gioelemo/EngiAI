@@ -27,6 +27,12 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 export LANG=C.UTF-8
 
+# Run uv without the project's [tool.uv] settings. Its required-version, which
+# uv.lock needs, refuses the older uv on Vercel's build image outright: every
+# uv command run in the repository fails before doing anything. The docs
+# install docs/requirements.txt, not the lock, so none of those settings apply.
+export UV_NO_CONFIG=1
+
 VENV=".venv"
 REQS="docs/requirements.txt"
 
