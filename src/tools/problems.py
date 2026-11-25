@@ -31,16 +31,16 @@ from importlib.util import find_spec
 from typing import TYPE_CHECKING, Literal, get_args
 
 if TYPE_CHECKING:
-    from engibench.problems.beams2d.v1 import Beams2D  # type: ignore[import-untyped]
-    from engibench.problems.beams3d.v0 import Beams3D  # type: ignore[import-untyped]
+    from engibench.problems.beams2d.v1 import Beams2D
+    from engibench.problems.beams3d.v0 import Beams3D
     from engibench.problems.photonics2d.v1 import (
-        Photonics2D,  # type: ignore[import-untyped]
+        Photonics2D,
     )
     from engibench.problems.thermoelastic2d.v0 import (
-        ThermoElastic2D,  # type: ignore[import-untyped]
+        ThermoElastic2D,
     )
     from engibench.problems.thermoelastic3d.v0 import (
-        ThermoElastic3D,  # type: ignore[import-untyped]
+        ThermoElastic3D,
     )
 
 logger = logging.getLogger(__name__)
@@ -134,7 +134,7 @@ def __getattr__(name: str) -> type:
     if module_path is None:
         msg = f"module {__name__!r} has no attribute {name!r}"
         raise AttributeError(msg)
-    return getattr(import_module(module_path), name)  # type: ignore[no-any-return]
+    return getattr(import_module(module_path), name)
 
 
 # Supported problem types - automatically derived from the Literals above

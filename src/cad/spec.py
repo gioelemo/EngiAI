@@ -1024,7 +1024,7 @@ def _instances(positions: dict[str, Any]) -> list[tuple[float, float]]:
     if _has_nan(positions) or any(not float(c).is_integer() or c < 1 for c in counts):
         return []
     if positions.get("points") is not None:
-        return [tuple(p) for p in positions["points"]]  # type: ignore[misc]
+        return [tuple(p) for p in positions["points"]]
     if positions.get("grid") is not None:
         g = positions["grid"]
         nu, nv = int(g["count_u"]), int(g["count_v"])

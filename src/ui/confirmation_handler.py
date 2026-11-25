@@ -53,7 +53,7 @@ def check_streamlit_interrupt() -> tuple[bool, str]:
         Tuple of (is_interrupted, user_request)
     """
     try:
-        snapshot = st.session_state.agent.graph.get_state(st.session_state.config)  # type: ignore[attr-defined]
+        snapshot = st.session_state.agent.graph.get_state(st.session_state.config)
         if hasattr(snapshot, "next") and snapshot.next:
             next_nodes = str(snapshot.next)
 
@@ -267,7 +267,7 @@ def handle_confirmation_response(user_input: str) -> None:
             activity = ActivityTracker(st.status("Running the command…", expanded=True))
             run_config = {**st.session_state.config, "callbacks": [activity]}
             try:
-                result = st.session_state.agent.invoke(None, run_config)  # type: ignore[arg-type]
+                result = st.session_state.agent.invoke(None, run_config)
                 st.session_state.waiting_for_confirmation = False
                 st.session_state.agent_state = result
                 activity_record = activity.finish()

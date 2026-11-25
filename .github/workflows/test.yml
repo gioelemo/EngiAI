@@ -21,6 +21,12 @@ jobs:
       run: |
         pipx install uv
         uv pip install --system --prerelease=allow -e .[all]
+    # mypy runs here rather than in its own job so that it sees the installed
+    # dependencies, as `make lint` does. With the same packages and the same
+    # mypy (pinned in the dev extra) in both, `warn_unused_ignores` can be on:
+    # a `# type: ignore` that silences nothing fails here and locally alike.
+    - name: Type-check with dependencies installed (mypy)
+      run: mypy
     # pre-commit runs pyright too, but that job installs no project
     # dependencies and reportMissingImports is off, so third-party types are
     # Unknown there and nothing that uses them is checked. Here they are

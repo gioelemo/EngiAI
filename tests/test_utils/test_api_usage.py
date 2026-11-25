@@ -137,7 +137,7 @@ def test_get_tavily_usage_no_api_key():
     result = get_tavily_usage("")
     assert result is None
 
-    result = get_tavily_usage(None)  # type: ignore[arg-type]
+    result = get_tavily_usage(None)
     assert result is None
 
 

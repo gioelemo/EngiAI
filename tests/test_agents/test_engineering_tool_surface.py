@@ -102,7 +102,7 @@ def _router_schema(supervisor: SupervisorAgent) -> str:
     Its title, docstring and every field's description and enum reach the router
     on every turn, so they are as much part of the benchmark as the prompts.
     """
-    bound = supervisor.llm.with_structured_output.call_args.args[0]  # type: ignore[attr-defined]
+    bound = supervisor.llm.with_structured_output.call_args.args[0]
     return json.dumps(bound.model_json_schema(), sort_keys=True)
 
 

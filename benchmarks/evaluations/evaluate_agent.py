@@ -1052,7 +1052,7 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
         run_label = "Run" if args.run is not None else "Seed"
         print(f"{run_label}: {args.run_id}")
     print(f"Scorer Set: {args.scorers}")
-    print(f"Active Scorers: {[s.__name__ for s in scorers]}")  # type: ignore[attr-defined]
+    print(f"Active Scorers: {[s.__name__ for s in scorers]}")
 
     # Debug: print the expected trace names
     safe_model = model_name.replace("/", "_").replace(":", "_")
@@ -1167,7 +1167,7 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
     evaluation = weave.Evaluation(
         name=eval_type_name,
         dataset=dataset,
-        scorers=scorers,  # type: ignore[arg-type]
+        scorers=scorers,
     )
 
     # Create contextual evaluation run name

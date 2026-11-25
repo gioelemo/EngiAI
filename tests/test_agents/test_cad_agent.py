@@ -120,7 +120,7 @@ def test_the_supervisor_routes_with_the_chat_schema_and_scopes_the_conversation(
         store,
     )
     supervisor = _supervisor(agent)
-    bound = supervisor.llm.with_structured_output.call_args.args[0]  # type: ignore[attr-defined]
+    bound = supervisor.llm.with_structured_output.call_args.args[0]
     supervisor.routing_llm = MagicMock()
     supervisor.routing_llm.invoke.return_value = bound(
         agent="cad_agent", reasoning="the user wants a part"

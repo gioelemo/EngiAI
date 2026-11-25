@@ -815,11 +815,11 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
 
             # Optimization history
             opt_history = output_quality.get("optimization_history")
-            result["optimization_history"] = opt_history or []  # type: ignore[assignment]
+            result["optimization_history"] = opt_history or []
 
             # Conditions (constraints, loads, etc.)
             conditions = output_quality.get("conditions")
-            result["conditions"] = conditions or {}  # type: ignore[assignment]
+            result["conditions"] = conditions or {}
 
             # Problem type
             result["problem_type"] = problem_type

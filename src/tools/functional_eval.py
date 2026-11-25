@@ -90,7 +90,7 @@ class FunctionalEvalError(RuntimeError):
 # ---------------------------------------------------------------------------
 
 
-def _select_device():  # type: ignore[no-untyped-def]
+def _select_device():
     """Pick mps > cuda > cpu, mirroring engiopt's ``engiopt.core.pick_device``."""
     import torch as th
 
@@ -101,7 +101,7 @@ def _select_device():  # type: ignore[no-untyped-def]
     return th.device("cpu")
 
 
-def _build_problem(problem_id: str, seed: int):  # type: ignore[no-untyped-def]
+def _build_problem(problem_id: str, seed: int):
     """Build + reset the real engibench problem (the oracle's reference world)."""
     import numpy as np
     import torch as th
@@ -122,7 +122,7 @@ def _build_problem(problem_id: str, seed: int):  # type: ignore[no-untyped-def]
     return problem
 
 
-def _sample_conditions(problem, n_samples: int, device, seed: int):  # type: ignore[no-untyped-def]
+def _sample_conditions(problem, n_samples: int, device, seed: int):
     """Harness-owned conditions + held-out reference designs (agent never sees these).
 
     Returns the conditions in their RAW ``(B, n_conds)`` shape. The caller routes them
@@ -167,7 +167,7 @@ def _download_checkpoint(  # noqa: PLR0913
     seed: int,
     wandb_entity: str | None,
     wandb_project: str,
-    device,  # type: ignore[no-untyped-def]
+    device,
 ) -> tuple[Any, int]:
     """Download the trained checkpoint from wandb; return ``(ckpt, latent_dim)``."""
     import torch as th
@@ -222,7 +222,7 @@ def _download_checkpoint(  # noqa: PLR0913
     return ckpt, latent_dim
 
 
-def _compute_metrics(  # type: ignore[no-untyped-def]
+def _compute_metrics(
     problem,
     gen_designs,
     dataset_designs,
@@ -265,7 +265,7 @@ def _compute_metrics(  # type: ignore[no-untyped-def]
     return _score_context(ctx, cheap_only=cheap_only)
 
 
-def _evaluation_context(  # type: ignore[no-untyped-def]
+def _evaluation_context(
     problem,
     gen_designs,
     dataset_designs,
@@ -346,7 +346,7 @@ def _score_context(ctx: Any, *, cheap_only: bool) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _build_and_load(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+def _build_and_load(  # noqa: PLR0913
     mod,
     *,
     contract: AlgorithmContract,
@@ -407,7 +407,7 @@ def _build_and_load(  # type: ignore[no-untyped-def]  # noqa: PLR0913
     return model
 
 
-def sample_designs(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+def sample_designs(  # noqa: PLR0913
     mod,
     model: nn.Module,
     conditions_tensor,
@@ -507,7 +507,7 @@ _DEGENERATE_COND_RESPONSE = 1e-2
 _COND_PROBE_SEED = 12345
 
 
-def _conditioning_response(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+def _conditioning_response(  # noqa: PLR0913
     mod,
     model: nn.Module,
     conditions_tensor,
@@ -583,7 +583,7 @@ def _degenerate(output_std: float, conditioning_response: float) -> bool:
     )
 
 
-def _write_metrics_csv(  # type: ignore[no-untyped-def]  # noqa: PLR0913
+def _write_metrics_csv(  # noqa: PLR0913
     output_csv: str,
     metrics_dict: dict[str, Any],
     *,

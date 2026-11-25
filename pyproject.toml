@@ -104,7 +104,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "mypy",
+  "mypy==2.4.1",
   "ruff>=0.16.0,<0.18",
   "pre-commit",
   "types-requests",
@@ -378,7 +378,7 @@ reportUnboundVariable = "warning"
 [tool.mypy]
 mypy_path = [".", "services"]
 warn_redundant_casts = true
-warn_unused_ignores = false
+warn_unused_ignores = true
 files = ["src/", "tests/", "scripts/", "benchmarks/", "services/"]
 exclude = [
   "build",
@@ -396,93 +396,37 @@ exclude = [
   "benchmarks/problems/training_code_photonics2d/templates",
 ]
 [[tool.mypy.overrides]]
+# Packages that ship no type information: no py.typed marker and no stubs.
+# mypy runs with the project's dependencies installed, in `make lint` and in
+# linux-test alike, so a new one fails both with [import-untyped] and goes here.
+# A typed package needs no entry.
 module = [
-  # Streamlit's charting dependency (src/ui/charts.py); not installed in CI mypy.
-  "altair",
-  "altair.*",
+  "OCP.*",
   "arxiv",
-  "bs4",
-  # The cad extra's parametric builder (src/cad/builder.py); not installed in CI mypy.
-  "build123d",
-  "build123d.*",
-  "benchmarks.shared.metrics",
-  "cryptography.*",
   "datasets",
-  "diffusers",
-  "dotenv",
-  "ddgs",
-  "ddgs.*",
-  "elevenlabs",
-  "elevenlabs.*",
+  "engibench",
   "engibench.*",
+  "engiopt",
   "engiopt.*",
   "fabric",
-  "flask",
-  # The CI mypy job installs only a minimal subset of runtime dependencies and
-  # runs bare `mypy`, so google.genai is a missing import there even though it
-  # ships py.typed locally. "google" itself is needed as well, not just the
-  # submodules: the import is `from google import genai`, which mypy resolves
-  # against the `google` namespace package.
-  "google",
-  "google.genai",
-  "google.genai.*",
-  "gymnasium",
-  "gymnasium.*",
-  "langchain.*",
-  "langchain_core.*",
-  "langchain_tavily.*",
-  "langgraph.*",
-  "matplotlib",
-  "matplotlib.*",
-  "mcp",
-  "mcp.*",
   "mpl_toolkits.*",
   "nest_asyncio",
-  "OCP",
-  "OCP.*",
-  "openai",
-  "openai.*",
-  "pandas",
-  "pandas.*",
-  "PIL",
-  "playwright.*",
   "prusa_mcp.*",
-  "pydantic",
-  "reportlab",
+  "skfem",
+  "skfem.*",
+  "streamlit_adjustable_columns",
+  "streamlit_stl",
+  "xeltofab",
+  # Typed only by separate stub packages the project does not install yet
+  # (pandas-stubs, scipy-stubs, types-seaborn, types-shapely, types-reportlab,
+  # types-PyYAML).
+  "pandas",
   "reportlab.*",
   "scipy",
   "scipy.*",
   "seaborn",
-  "seaborn.*",
   "shapely",
   "shapely.*",
-  "skfem",
-  "skfem.*",
-  "sqlalchemy",
-  "sqlalchemy.*",
-  "streamlit_excalidraw",
-  "streamlit_excalidraw.*",
-  "streamlit",
-  # Submodules need the wildcard as well as the bare name: the CI mypy job
-  # installs only mypy/numpy/pytest/types-requests/langchain-core, so
-  # `streamlit.testing.v1` (tests/test_ui/test_settings_apptest.py) is a missing
-  # import there even though streamlit ships py.typed locally. Same reason as
-  # google.genai above, and the bare "streamlit" entry does not cover it.
-  "streamlit.*",
-  "streamlit_adjustable_columns",
-  "streamlit_stl",
-  "st_copy",
-  "torch",
-  "trimesh",
-  "trimesh.*",
-  "tyro",
-  "uvicorn",
-  "wandb",
-  "wandb.*",
-  "weave",
-  "weave.*",
-  "xeltofab",
-  "xeltofab.*",
   "yaml",
 ]
 ignore_missing_imports = true
