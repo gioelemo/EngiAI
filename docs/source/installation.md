@@ -148,18 +148,19 @@ conda activate engiai
 #### Step 4: Install Dependencies
 
 ```bash
-pip install -e ".[dev,test]"
+make install
 ```
 
-This installs the package in editable mode along with all dependencies from
-`pyproject.toml`. The `dev` extra brings the lint and type-check tooling, `test`
-brings the pytest runner; quote the argument so zsh does not glob the brackets.
+This installs every dependency at the version `uv.lock` pins, the same versions
+CI and the Docker image run, with the package itself in editable mode. It
+includes the `dev` extra (lint and type-check tooling), `test` (the pytest
+runner) and `cad` (STEP export). It needs [uv](https://docs.astral.sh/uv/)
+0.13.10 or newer; `uv self update` gets it.
 
 ```{note}
-`.[all]` is defined as `engiai[dev,test,docs]`, a PEP 508 self-reference, so it
-needs pip 21.2 or newer (`pip install --upgrade pip`). uv resolves it too. Any
-pip recent enough to install this project already qualifies; the note is here
-only for very old environments.
+`pip install -e ".[dev,test]"` still works, but it resolves the ranges in
+`pyproject.toml` instead of the lock, so it can install other versions than CI
+and Docker run. Quote the argument so zsh does not glob the brackets.
 ```
 
 #### Step 5: Install Pre-commit Hooks

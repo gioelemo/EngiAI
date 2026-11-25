@@ -1,0 +1,123 @@
+"""Every install of the project's dependencies goes through ``uv.lock``.
+
+Before the lock, each install resolved ``pyproject.toml``'s ranges on its own:
+a Docker image built a day after a CI run already differed from it in seven
+packages, and a Mac whose packages pip never upgraded differed in 181, numpy,
+scipy and diffusers among them. CI, the chatbot image and ``make install`` now
+install the versions ``uv.lock`` pins. These tests keep it that way: an install
+that goes back to resolving the ranges itself still works, so nothing else
+would notice.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+import yaml
+from packaging.specifiers import SpecifierSet
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+ACTION = REPO_ROOT / ".github" / "actions" / "install-locked" / "action.yml"
+INSTALL_ACTION = "./.github/actions/install-locked"
+
+# Every job that installs the project's dependencies.
+INSTALLING_JOBS = [
+    ("test.yml", "linux-test"),
+    ("e2e.yml", "e2e"),
+    ("slow-tests.yml", "quick"),
+    ("slow-tests.yml", "expensive"),
+]
+
+
+def _jobs(workflow: str) -> dict:
+    return yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("workflow", "job"), INSTALLING_JOBS)
+def test_ci_jobs_install_through_the_locked_action(workflow: str, job: str) -> None:
+    steps = _jobs(workflow)[job]["steps"]
+
+    assert any(step.get("uses") == INSTALL_ACTION for step in steps), (
+        f"{workflow}:{job} no longer installs through {INSTALL_ACTION}"
+    )
+
+
+@pytest.mark.unit
+def test_no_workflow_installs_the_project_from_its_ranges() -> None:
+    """``pip install -e .[all]`` and the like resolve pyproject.toml, not the lock."""
+    unlocked = re.compile(r"pip install[^\n]*(?:-e \.|\"?\.\[)")
+    offenders = [
+        path.name
+        for path in sorted(WORKFLOWS.glob("*.y*ml"))
+        if unlocked.search(path.read_text())
+    ]
+
+    assert not offenders, f"these install from pyproject.toml's ranges: {offenders}"
+
+
+@pytest.mark.unit
+def test_ci_refuses_a_stale_lock() -> None:
+    assert "uv export --locked" in ACTION.read_text()
+
+
+@pytest.mark.unit
+def test_the_image_and_make_install_use_the_lock() -> None:
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text()
+    makefile = (REPO_ROOT / "Makefile").read_text()
+
+    assert re.search(r"^COPY pyproject\.toml uv\.lock \./$", dockerfile, re.MULTILINE)
+    assert "uv export --frozen" in dockerfile
+    assert "uv export --locked" in makefile
+    assert re.search(r"^install:.*\n\t\$\(call install-locked,", makefile, re.MULTILINE)
+
+
+@pytest.mark.unit
+def test_ci_and_the_image_run_one_uv_within_the_required_version() -> None:
+    """A newer uv may write the lock differently, so the two installs must agree."""
+    action = re.findall(r"uv==(\d+\.\d+\.\d+)", ACTION.read_text())
+    image = re.findall(
+        r"ghcr\.io/astral-sh/uv:(\d+\.\d+\.\d+)", (REPO_ROOT / "Dockerfile").read_text()
+    )
+    required = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["uv"][
+        "required-version"
+    ]
+
+    assert len(set(action)) == 1, f"the install action pins uv {action}"
+    assert image == action, f"the Dockerfile copies uv {image}, CI installs {action}"
+    assert action[0] in SpecifierSet(required), (
+        f"uv {action[0]} does not satisfy [tool.uv] required-version {required!r}"
+    )
+
+
+@pytest.mark.unit
+def test_dependabot_updates_the_lock() -> None:
+    """Its "pip" ecosystem bumps pyproject.toml alone, which CI then refuses."""
+    updates = yaml.safe_load((REPO_ROOT / ".github" / "dependabot.yml").read_text())[
+        "updates"
+    ]
+    root = [u["package-ecosystem"] for u in updates if u["directory"] == "/"]
+
+    assert "uv" in root
+    assert "pip" not in root
+
+
+@pytest.mark.unit
+def test_the_lock_is_committed_for_the_supported_environments() -> None:
+    lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text())
+    environments = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"][
+        "uv"
+    ]["environments"]
+
+    def platforms(markers: list[str]) -> set[str]:
+        return {p for m in markers for p in re.findall(r"sys_platform == '(\w+)'", m)}
+
+    assert lock["package"], "uv.lock lists no packages"
+    # uv drops the half of each marker that requires-python already implies,
+    # so compare what they cover rather than their text.
+    assert platforms(lock["supported-markers"]) == platforms(environments)
+    assert all("< '3.14'" in m for m in lock["supported-markers"])

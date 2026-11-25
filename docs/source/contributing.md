@@ -14,7 +14,7 @@ Thank you for your interest in contributing to EngiAI! This document provides gu
    ```bash
    conda create -n engiai python=3.13 -y
    conda activate engiai
-   pip install -e ".[dev,test]"
+   make install   # the versions uv.lock pins; needs uv 0.13.10 or newer
    ```
 
 ## Development Workflow

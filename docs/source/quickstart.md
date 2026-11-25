@@ -66,7 +66,7 @@ If you haven't already, set up the conda environment:
 ```bash
 conda create -n engiai python=3.13 -y
 conda activate engiai
-pip install -e ".[dev,test]"
+make install
 pre-commit install
 ```
 

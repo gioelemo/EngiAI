@@ -9,12 +9,11 @@ EngiAI is an AI-powered multi-agent system for mechanical engineering design, fe
 ## Development Commands
 
 ```bash
-# Install dependencies
-make install              # pip install -e ".[dev,test,cad]"
-pip install -e ".[all]"   # dev + test + docs (all = engiai[dev,test,docs])
-# engibench/engiopt are git-commit pins whose version never changes, so after a
-# pin change `make install` silently keeps the OLD code. Force the new commit:
-pip install --force-reinstall --no-deps "engiopt @ git+https://github.com/IDEALLab/EngiOpt.git@<sha>"
+# Install dependencies at the versions uv.lock pins (see Dependencies below)
+make install                # dev + test + cad extras, into the `python` on PATH
+make install PYTHON=<path>  # into another interpreter
+uv lock                     # after editing a dependency in pyproject.toml
+uv lock --upgrade-package numpy   # move one package to the newest its range allows
 
 # Run tests
 pytest                              # All tests
@@ -79,6 +78,33 @@ merge a major release. Never edit the two version strings by hand. The
 milestone tags (`IDETC-*`, `JMD-*`) are not `v*` and are ignored. To preview
 the next version, run `semantic-release --noop version --print` on `main` with
 `python-semantic-release==10.7.0` installed; it is not a project dependency.
+
+## Dependencies
+
+`pyproject.toml` gives each dependency's allowed range; `uv.lock` pins the
+exact versions, for CPython 3.13 on macOS and Linux (`[tool.uv] environments`).
+Everything installs from the lock: CI through
+`.github/actions/install-locked`, the chatbot image in its `Dockerfile`, and
+`make install` locally. Before the lock each of them resolved the ranges on its
+own, and a local environment drifted: the day the lock came in, the Mac's
+differed from it in 181 packages.
+
+- **A dependency change is two files.** Edit the range, run `uv lock`, commit
+  both. CI installs with `--locked` and fails a pull request whose lock is out
+  of date. `uv lock --upgrade-package <name>` moves one package within its
+  range.
+- **uv must be at least `[tool.uv] required-version`** (`uv self update`). CI
+  and the image pin one uv, which `tests/test_scripts/test_lockfile.py` keeps
+  equal and within that range.
+- **Dependabot uses its `uv` ecosystem**, which updates the lock with
+  `pyproject.toml`. Its `pip` ecosystem would bump `pyproject.toml` alone.
+- **`make install` adds and moves packages, never removes them**, so a package
+  dropped from the lock stays in a local environment until removed by hand.
+  It does move git-pinned engibench/engiopt to the locked commit although their
+  version never changes, which pip did not.
+- **The demo images (`Dockerfile.demo*`) still resolve `pyproject.toml`
+  themselves.** The GPU one needs PyTorch's CUDA index, which the lock does not
+  use.
 
 ## Architecture
 

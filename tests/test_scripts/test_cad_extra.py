@@ -40,21 +40,28 @@ def test_the_extra_pins_the_build_without_vtk() -> None:
 
 @pytest.mark.unit
 def test_ci_and_local_installs_include_the_extra() -> None:
-    """CI installs [all]; `make install` is the local install."""
+    """CI installs every extra from the lock; `make install` is the local install."""
     extras = re.search(
         r"engiai\[([^\]]+)\]",
         _pyproject()["project"]["optional-dependencies"]["all"][0],
     )
     assert extras is not None
     assert "cad" in extras.group(1).split(",")
-    assert 'pip install -e ".[dev,test,cad]"' in (REPO / "Makefile").read_text()
+    action = (
+        REPO / ".github" / "actions" / "install-locked" / "action.yml"
+    ).read_text()
+    assert "--all-extras" in action
+    makefile = (REPO / "Makefile").read_text()
+    install = re.search(r"^install:.*\n\t(.+)$", makefile, re.MULTILINE)
+    assert install is not None
+    assert "--extra cad" in install.group(1)
 
 
 @pytest.mark.unit
 def test_the_chatbot_image_installs_the_extra_and_libgl() -> None:
     """`import OCP` fails with "libGL.so.1: cannot open shared object file" without it."""
     dockerfile = (REPO / "Dockerfile").read_text()
-    assert 'pip3 install --no-cache-dir ".[cad]"' in dockerfile
+    assert re.search(r"^RUN uv export --frozen .*--extra cad", dockerfile, re.MULTILINE)
     assert re.search(r"^\s+libgl1 \\$", dockerfile, re.MULTILINE)
 
 

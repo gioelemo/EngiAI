@@ -1,0 +1,17 @@
+name: Install the locked dependencies
+description: >-
+  Install every dependency at the version uv.lock pins, all extras included,
+  into the job's Python, then this project in editable mode.
+runs:
+  using: composite
+  steps:
+    # --locked fails the job when uv.lock is out of date with pyproject.toml,
+    # rather than installing versions nobody locked. The uv version is pinned
+    # here and in the Dockerfile; tests/test_scripts/test_lockfile.py keeps the
+    # two equal and within [tool.uv] required-version.
+    - shell: bash
+      run: |
+        pipx install uv==0.13.10
+        uv export --locked --all-extras --no-emit-project --format requirements.txt -o "$RUNNER_TEMP/requirements.txt"
+        uv pip install --system -r "$RUNNER_TEMP/requirements.txt"
+        uv pip install --system --no-deps -e .
