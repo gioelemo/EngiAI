@@ -18,8 +18,21 @@ help:  ## Show this help message
 	@echo "Available commands:"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
-install:  ## Install dependencies (dev tooling, test runner, STEP export)
-	pip install -e ".[dev,test,cad]"
+# Installs dependencies at the versions uv.lock pins, into $(PYTHON). --locked
+# refuses a lock that is out of date with pyproject.toml: run `uv lock` first.
+# $(1) are the extras; the project itself goes in editable. The exported list
+# is kept in build/ (ignored by git) and rewritten on every run.
+PYTHON ?= $(shell command -v python)
+LOCKED_REQUIREMENTS := build/locked-requirements.txt
+define install-locked
+	@mkdir -p build
+	uv export --locked --no-emit-project $(1) --format requirements.txt -o $(LOCKED_REQUIREMENTS)
+	uv pip install --python "$(PYTHON)" -r $(LOCKED_REQUIREMENTS)
+	uv pip install --python "$(PYTHON)" --no-deps -e .
+endef
+
+install:  ## Install the locked dependencies (dev tooling, test runner, STEP export)
+	$(call install-locked,--extra dev --extra test --extra cad)
 
 test:  ## Run all tests
 	pytest
@@ -185,8 +198,8 @@ docs-serve:  ## Serve the built docs locally (DOCS_PORT, default 8001)
 docs-clean:  ## Clean documentation build files
 	cd docs && $(MAKE) clean
 
-install-docs:  ## Install documentation dependencies
-	pip install -e ".[docs]"
+install-docs:  ## Install the locked documentation dependencies
+	$(call install-locked,--extra docs)
 
 check-all: lint test  ## Run all checks (lint + test)
 	@echo "\n✓ All checks passed!"

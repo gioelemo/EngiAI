@@ -32,6 +32,9 @@ repos:
         # placeholders that aren't syntactically valid Python yet.
         exclude: ^benchmarks/spikes/
       - id: check-added-large-files
+        # The lock is text that is meant to be committed, and grows with the
+        # dependency tree (1.1 MB for 346 packages).
+        exclude: ^uv\.lock$
       - id: check-merge-conflict
       - id: check-executables-have-shebangs
       # The bundle's .slurm files carry a shebang because sbatch needs one, but

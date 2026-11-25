@@ -375,6 +375,17 @@ reportMissingModuleSource = "none"  # CI doesn't install all optional deps
 reportGeneralTypeIssues = "none"  # -> commented out raises a lot of errors
 reportUnboundVariable = "warning"
 
+[tool.uv]
+# uv.lock pins every dependency, for what the project runs on: CPython 3.13
+# (.python-version) on macOS for development and on Linux for Docker and CI.
+# Edit the ranges above, run `uv lock`, and commit both files; CI installs
+# with --locked, so a stale lock fails there.
+environments = [
+  "sys_platform == 'darwin' and python_full_version >= '3.13' and python_full_version < '3.14'",
+  "sys_platform == 'linux' and python_full_version >= '3.13' and python_full_version < '3.14'",
+]
+required-version = ">=0.13.10"
+
 [tool.mypy]
 mypy_path = [".", "services"]
 warn_redundant_casts = true

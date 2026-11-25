@@ -16,15 +16,25 @@ RUN apt-get update && apt-get install -y \
     libgl1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy only dependency files first for better layer caching
-COPY pyproject.toml ./
+# uv installs exactly the versions uv.lock pins. The same uv as CI's
+# (.github/actions/install-locked); tests/test_scripts/test_lockfile.py keeps
+# the two equal.
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /usr/local/bin/uv
 
-# Install Python dependencies
-# Use pip with pyproject.toml (poetry not required for installation)
+# Copy only dependency files first for better layer caching
+COPY pyproject.toml uv.lock ./
+
 # The cad extra is the STEP export's OpenCascade; it loads libGL.so.1 on import,
 # which is what libgl1 above is for -- without it, `import OCP` fails.
-RUN pip3 install --no-cache-dir --upgrade pip && \
-    pip3 install --no-cache-dir ".[cad]"
+# --frozen installs the lock as committed: CI's --locked install already fails
+# a pull request whose lock is out of date. The project itself goes in without
+# dependencies, as `pip install ".[cad]"` put it there before.
+# --compile-bytecode writes the .pyc files pip wrote by default (~570 MB);
+# without them each fresh container compiles its imports on first start.
+RUN uv export --frozen --no-emit-project --extra cad --format requirements.txt \
+        -o /tmp/locked-requirements.txt \
+ && uv pip install --system --no-cache --compile-bytecode -r /tmp/locked-requirements.txt \
+ && uv pip install --system --no-cache --no-deps .
 
 # Copy the rest of the application
 COPY . .

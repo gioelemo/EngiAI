@@ -55,10 +55,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      - name: Install dependencies
-        run: |
-          pipx install uv
-          uv pip install --system --prerelease=allow -e .[all]
+      - name: Install the locked dependencies
+        uses: ./.github/actions/install-locked
 
       # tests/e2e is excluded because e2e.yml owns it and it needs a browser.
       #
@@ -88,10 +86,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      - name: Install dependencies
-        run: |
-          pipx install uv
-          uv pip install --system --prerelease=allow -e .[all]
+      - name: Install the locked dependencies
+        uses: ./.github/actions/install-locked
       - name: Slow tests (expensive)
         run: |
           pytest -v -m slow --durations=5 \

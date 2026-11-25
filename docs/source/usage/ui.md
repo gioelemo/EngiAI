@@ -92,15 +92,14 @@ The canvas automatically clears after sending, and visual indicators show the cu
 
 > **Note:** The Excalidraw component is a standalone Streamlit package
 > ([gioelemo/streamlit-excalidraw](https://github.com/gioelemo/streamlit-excalidraw))
-> installed as a pip dependency from git. It is pulled in automatically by
-> `pip install -e ".[dev,test]"`; no submodule initialization is required.
+> installed as a dependency from git. It is pulled in automatically by
+> `make install`; no submodule initialization is required.
 >
-> The dependency is pinned to a **tag** (`@v0.2.0`). The package ships a compiled
-> frontend bundle and pip caches by version, so an environment created before a
-> bump keeps the old build with no warning. After the pin changes, run
-> `pip install --force-reinstall --no-deps "streamlit-excalidraw @ git+https://github.com/gioelemo/streamlit-excalidraw.git@v0.2.0"`
-> (or recreate the venv) and check
-> with `python -c "import streamlit_excalidraw as m; print(m.__version__)"`.
+> The dependency is pinned to a **tag** (`@v0.2.0`), which `uv.lock` resolves to
+> its commit. After a pin bump and `uv lock`, `make install` reinstalls the
+> package because the locked commit changed. pip would not: it goes by version,
+> so an environment it built keeps the old frontend bundle with no warning.
+> Check with `python -c "import streamlit_excalidraw as m; print(m.__version__)"`.
 
 ### 6. Voice Interaction
 

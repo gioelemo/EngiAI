@@ -41,7 +41,9 @@ def _runs_mypy(step: dict) -> bool:
 def test_mypy_runs_after_the_dependencies_are_installed() -> None:
     steps = _steps("test.yml", "linux-test")
     install = next(
-        i for i, s in enumerate(steps) if "-e .[all]" in str(s.get("run", ""))
+        i
+        for i, s in enumerate(steps)
+        if s.get("uses") == "./.github/actions/install-locked"
     )
     mypy = [i for i, s in enumerate(steps) if _runs_mypy(s)]
 

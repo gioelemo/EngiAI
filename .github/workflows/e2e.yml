@@ -31,10 +31,8 @@ jobs:
         with:
           python-version-file: .python-version
 
-      - name: Install dependencies
-        run: |
-          pipx install uv
-          uv pip install --system --prerelease=allow -e .[all]
+      - name: Install the locked dependencies
+        uses: ./.github/actions/install-locked
 
       - name: Get Playwright version
         id: pw-version
