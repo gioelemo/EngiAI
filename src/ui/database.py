@@ -14,7 +14,6 @@ from langchain_core.messages.base import BaseMessage
 from sqlalchemy import (
     JSON,
     Boolean,
-    Column,
     DateTime,
     Index,
     Integer,
@@ -28,7 +27,7 @@ from sqlalchemy import (
     inspect,
     text,
 )
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
 logger = logging.getLogger(__name__)
@@ -81,18 +80,18 @@ def _serialize_messages(messages: list[BaseMessage]) -> list[dict]:
     """
     serialized = []
     for msg in messages:
-        msg_dict = {
+        msg_dict: dict[str, Any] = {
             "type": msg.__class__.__name__,
             "content": msg.content,
         }
 
         # Add additional fields if present
         if hasattr(msg, "additional_kwargs") and msg.additional_kwargs:
-            msg_dict["additional_kwargs"] = msg.additional_kwargs  # type: ignore[assignment]
+            msg_dict["additional_kwargs"] = msg.additional_kwargs
         if hasattr(msg, "response_metadata") and msg.response_metadata:
-            msg_dict["response_metadata"] = msg.response_metadata  # type: ignore[assignment]
+            msg_dict["response_metadata"] = msg.response_metadata
         if hasattr(msg, "id"):
-            msg_dict["id"] = msg.id  # type: ignore[assignment]
+            msg_dict["id"] = msg.id
         if hasattr(msg, "tool_calls") and msg.tool_calls:
             msg_dict["tool_calls"] = msg.tool_calls
         if hasattr(msg, "tool_call_id") and msg.tool_call_id:
@@ -150,23 +149,33 @@ def _deserialize_messages(messages_data: list[dict[Any, Any]]) -> list[BaseMessa
     return messages
 
 
+# Every column states its nullability, so the annotation never decides it: the
+# schema is what it was when these used bare Column(). A few columns are
+# nullable in the schema but always filled by a default (created_at,
+# updated_at, counters, flags); they are annotated without None, which holds
+# for every row the app writes. Making them NOT NULL would need a migration.
+# JSON columns hold lists or dicts depending on the column, so they are Any.
+
+
 class Conversation(Base):
     """Model for storing conversation metadata."""
 
     __tablename__ = "conversations"
 
-    id = Column(String, primary_key=True)  # UUID as session_id
-    name = Column(String, nullable=False)
-    created_at = Column(DateTime, default=_utc_now)
-    updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
-    message_count = Column(Integer, default=0)
-    pinned = Column(Boolean, default=False)
-    voice_id = Column(
-        String, nullable=True
-    )  # Voice name (e.g. "George" for ElevenLabs, "alloy" for OpenAI, "Kore" for Google)
-    voice_provider = Column(
-        String, nullable=True
-    )  # Voice provider: "elevenlabs", "openai" or "google"
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # UUID as session_id
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now, onupdate=_utc_now
+    )
+    message_count: Mapped[int] = mapped_column(Integer, nullable=True, default=0)
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=True, default=False)
+    # Voice name (e.g. "George" for ElevenLabs, "alloy" for OpenAI, "Kore" for Google)
+    voice_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Voice provider: "elevenlabs", "openai" or "google"
+    voice_provider: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class Message(Base):
@@ -174,28 +183,30 @@ class Message(Base):
 
     __tablename__ = "messages"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, nullable=False)  # Foreign key to conversation
-    role = Column(String, nullable=False)  # 'user' or 'assistant'
-    content = Column(Text, nullable=False)
-    images = Column(JSON, nullable=True)  # List of image data (base64 encoded)
-    suggested_prompts = Column(
-        JSON, nullable=True
-    )  # List of suggested follow-up prompts
-    audio = Column(
-        JSON, nullable=True
-    )  # Audio data (base64 encoded) for voice messages
-    activity = Column(
-        JSON, nullable=True
-    )  # What the run did: summary and steps (src/ui/activity.py)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Foreign key to conversation
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False)
+    role: Mapped[str] = mapped_column(String, nullable=False)  # 'user' or 'assistant'
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    # List of image data (base64 encoded)
+    images: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # List of suggested follow-up prompts
+    suggested_prompts: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # Audio data (base64 encoded) for voice messages
+    audio: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # What the run did: summary and steps (src/ui/activity.py)
+    activity: Mapped[Any] = mapped_column(JSON, nullable=True)
     # The user's rating of an answer: 1 thumbs up, 0 thumbs down, NULL unrated
-    feedback = Column(Integer, nullable=True)
-    model = Column(String(200), nullable=True)  # The model that wrote the answer
-    charts = Column(JSON, nullable=True)  # Convergence charts (src/ui/charts.py)
-    cad = Column(
-        JSON, nullable=True
-    )  # Parts the answer made or changed (src/ui/cad_card.py)
-    created_at = Column(DateTime, default=_utc_now)
+    feedback: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The model that wrote the answer
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Convergence charts (src/ui/charts.py)
+    charts: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # Parts the answer made or changed (src/ui/cad_card.py)
+    cad: Mapped[Any] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now
+    )
 
     # get_messages filters on conversation_id and orders by created_at, so the
     # index covers both. create_all() builds this on new databases; existing
@@ -211,11 +222,17 @@ class ConversationState(Base):
 
     __tablename__ = "conversation_states"
 
-    conversation_id = Column(String, primary_key=True)
-    agent_state = Column(JSON, nullable=False)  # Store agent messages as JSON
-    config = Column(JSON, nullable=False)  # Store LangGraph config
-    waiting_for_confirmation = Column(Integer, default=0)  # Boolean as int
-    updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
+    conversation_id: Mapped[str] = mapped_column(String, primary_key=True)
+    # Store agent messages as JSON
+    agent_state: Mapped[Any] = mapped_column(JSON, nullable=False)
+    config: Mapped[Any] = mapped_column(JSON, nullable=False)  # Store LangGraph config
+    # Boolean as int
+    waiting_for_confirmation: Mapped[int] = mapped_column(
+        Integer, nullable=True, default=0
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now, onupdate=_utc_now
+    )
 
 
 class Settings(Base):
@@ -223,10 +240,13 @@ class Settings(Base):
 
     __tablename__ = "settings"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    key = Column(String, unique=True, nullable=False)
-    value = Column(JSON, nullable=False)  # Store any type of value as JSON
-    updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    # Store any type of value as JSON
+    value: Mapped[Any] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now, onupdate=_utc_now
+    )
 
 
 # --- Parametric parts (src/cad/store.py reads and writes these) -----------------------------
@@ -237,16 +257,21 @@ class CadPart(Base):
 
     __tablename__ = "cad_parts"
 
-    id = Column(String, primary_key=True)
-    conversation_id = Column(String, nullable=False, index=True)
-    name = Column(String, nullable=False)
-    current_version = Column(Integer, nullable=False)
-    created_by = Column(String, nullable=False)  # "user" or "agent"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    current_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_by: Mapped[str] = mapped_column(String, nullable=False)  # "user" or "agent"
     # The last event the agent has been told about: user edits after it are news.
-    agent_synced_event_id = Column(Integer, nullable=True)
-    source = Column(JSON, nullable=True)  # reserved for parts made from a design
-    created_at = Column(DateTime, default=_utc_now)
-    updated_at = Column(DateTime, default=_utc_now, onupdate=_utc_now)
+    agent_synced_event_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # reserved for parts made from a design
+    source: Mapped[Any] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now, onupdate=_utc_now
+    )
 
 
 class CadPartVersion(Base):
@@ -254,19 +279,26 @@ class CadPartVersion(Base):
 
     __tablename__ = "cad_part_versions"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    part_id = Column(String, nullable=False, index=True)
-    version = Column(Integer, nullable=False)
-    origin = Column(String, nullable=False)  # create, edit, undo, restore or accept
-    parent_version = Column(Integer, nullable=True)  # the version it was made from
-    restores_version = Column(Integer, nullable=True)  # an undo's or restore's source
-    spec = Column(JSON, nullable=False)
-    spec_hash = Column(String(64), nullable=False)
-    geometry_key = Column(String(64), nullable=False)
-    metrics = Column(JSON, nullable=False)
-    actor = Column(String, nullable=False)  # who wrote the spec: "user" or "agent"
-    approved_by = Column(String, nullable=True)  # "user" for an accepted proposal
-    created_at = Column(DateTime, default=_utc_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    part_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    # create, edit, undo, restore or accept
+    origin: Mapped[str] = mapped_column(String, nullable=False)
+    # the version it was made from
+    parent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # an undo's or restore's source
+    restores_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    spec: Mapped[Any] = mapped_column(JSON, nullable=False)
+    spec_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    geometry_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    metrics: Mapped[Any] = mapped_column(JSON, nullable=False)
+    # who wrote the spec: "user" or "agent"
+    actor: Mapped[str] = mapped_column(String, nullable=False)
+    # "user" for an accepted proposal
+    approved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now
+    )
 
     __table_args__ = (
         UniqueConstraint("part_id", "version", name="uq_cad_part_versions_version"),
@@ -278,25 +310,34 @@ class CadPartEvent(Base):
 
     __tablename__ = "cad_part_events"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, nullable=False, index=True)
-    part_id = Column(String, nullable=True, index=True)  # None for a failed create
-    kind = Column(String, nullable=False)
-    actor = Column(String, nullable=False)  # "user", "agent" or "system"
-    version = Column(Integer, nullable=True)  # the version it made, if any
-    base_version = Column(Integer, nullable=True)  # the version it was made from
-    proposal_id = Column(Integer, nullable=True)
-    changes = Column(JSON, nullable=True)  # the edit operations, as given
-    diff = Column(JSON, nullable=True)  # what changed, one line each
-    summary = Column(Text, nullable=True)
-    error = Column(JSON, nullable=True)
-    mode = Column(String, nullable=True)  # the edit mode in force: apply or propose
-    model = Column(String(200), nullable=True)
-    message_id = Column(Integer, nullable=True)
-    client_session = Column(String, nullable=True)
-    elapsed_ms = Column(Integer, nullable=True)
-    spec_hash = Column(String(64), nullable=True)
-    created_at = Column(DateTime, default=_utc_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    # None for a failed create
+    part_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    # "user", "agent" or "system"
+    actor: Mapped[str] = mapped_column(String, nullable=False)
+    # the version it made, if any
+    version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # the version it was made from
+    base_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    proposal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # the edit operations, as given
+    changes: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # what changed, one line each
+    diff: Mapped[Any] = mapped_column(JSON, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # the edit mode in force: apply or propose
+    mode: Mapped[str | None] = mapped_column(String, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    client_session: Mapped[str | None] = mapped_column(String, nullable=True)
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    spec_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now
+    )
 
 
 class CadProposal(Base):
@@ -304,23 +345,25 @@ class CadProposal(Base):
 
     __tablename__ = "cad_proposals"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    part_id = Column(String, nullable=False, index=True)
-    conversation_id = Column(String, nullable=False, index=True)
-    base_version = Column(Integer, nullable=False)
-    spec = Column(JSON, nullable=False)
-    spec_hash = Column(String(64), nullable=False)
-    geometry_key = Column(String(64), nullable=False)
-    metrics = Column(JSON, nullable=False)
-    changes = Column(JSON, nullable=True)
-    diff = Column(JSON, nullable=True)
-    summary = Column(Text, nullable=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    part_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    base_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    spec: Mapped[Any] = mapped_column(JSON, nullable=False)
+    spec_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    geometry_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    metrics: Mapped[Any] = mapped_column(JSON, nullable=False)
+    changes: Mapped[Any] = mapped_column(JSON, nullable=True)
+    diff: Mapped[Any] = mapped_column(JSON, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     # pending, accepted, rejected, superseded (by a newer one) or stale (the part moved on)
-    status = Column(String, nullable=False)
-    model = Column(String(200), nullable=True)
-    resolved_by = Column(String, nullable=True)
-    created_at = Column(DateTime, default=_utc_now)
-    resolved_at = Column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class CadDesign(Base):
@@ -332,14 +375,18 @@ class CadDesign(Base):
 
     __tablename__ = "cad_designs"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, nullable=False, index=True)
-    design_id = Column(String(16), nullable=False, index=True)
-    problem = Column(String, nullable=False)
-    data = Column(LargeBinary, nullable=False)  # the array, as np.save writes it
-    conditions = Column(JSON, nullable=True)  # what it was optimized under
-    source_path = Column(String, nullable=True)
-    created_at = Column(DateTime, default=_utc_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    design_id: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    problem: Mapped[str] = mapped_column(String, nullable=False)
+    # the array, as np.save writes it
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # what it was optimized under
+    conditions: Mapped[Any] = mapped_column(JSON, nullable=True)
+    source_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=True, default=_utc_now
+    )
 
     __table_args__ = (
         UniqueConstraint("conversation_id", "design_id", name="uq_cad_designs_design"),
@@ -662,8 +709,8 @@ class DatabaseManager:
             # Update conversation message count and timestamp
             conv = session.query(Conversation).filter_by(id=conversation_id).first()
             if conv:
-                conv.message_count = int((conv.message_count or 0) + 1)  # type: ignore[assignment]
-                conv.updated_at = _utc_now()  # type: ignore[assignment]
+                conv.message_count = int((conv.message_count or 0) + 1)
+                conv.updated_at = _utc_now()
             else:
                 # Expected for the opening exchange of a new chat, which is
                 # written before the conversation row exists; create_conversation
@@ -676,7 +723,7 @@ class DatabaseManager:
                 )
 
             session.commit()
-            return int(message.id)
+            return message.id
 
     def recount_conversation_messages(self) -> dict[str, tuple[int, int]]:
         """Reset every conversation's message_count to its real message total.
@@ -704,10 +751,10 @@ class DatabaseManager:
             }
 
             for conv in session.query(Conversation).all():
-                actual = actual_counts.get(str(conv.id), 0)
+                actual = actual_counts.get(conv.id, 0)
                 stored = int(conv.message_count or 0)
                 if stored != actual:
-                    corrected[str(conv.id)] = (stored, actual)
+                    corrected[conv.id] = (stored, actual)
 
                     # Correcting a count is maintenance, not conversation
                     # activity, so updated_at must not move: get_all_conversations
@@ -719,7 +766,7 @@ class DatabaseManager:
                     # UPDATE, and the column's onupdate fires anyway. Marking it
                     # modified forces the original value into the statement.
                     previous_updated_at = conv.updated_at
-                    conv.message_count = actual  # type: ignore[assignment]
+                    conv.message_count = actual
                     conv.updated_at = previous_updated_at
                     flag_modified(conv, "updated_at")
 
@@ -767,7 +814,7 @@ class DatabaseManager:
         with self.get_session() as session:
             message = session.query(Message).filter_by(id=message_id).first()
             if message:
-                message.feedback = feedback  # type: ignore[assignment]
+                message.feedback = feedback
                 session.commit()
 
     def get_rated_answers(self) -> list[dict[str, Any]]:
@@ -814,10 +861,10 @@ class DatabaseManager:
 
             if state:
                 # Update existing state
-                state.agent_state = serializable_state  # type: ignore[assignment]
-                state.config = config  # type: ignore[assignment]
-                state.waiting_for_confirmation = 1 if waiting_for_confirmation else 0  # type: ignore[assignment]
-                state.updated_at = _utc_now()  # type: ignore[assignment]
+                state.agent_state = serializable_state
+                state.config = config
+                state.waiting_for_confirmation = 1 if waiting_for_confirmation else 0
+                state.updated_at = _utc_now()
             else:
                 # Create new state
                 state = ConversationState(
@@ -892,7 +939,7 @@ class DatabaseManager:
                 .filter_by(conversation_id=conversation_id)
                 .all()
             )
-            part_ids = [str(row.id) for row in part_rows]
+            part_ids = [row.id for row in part_rows]
             if part_ids:
                 session.query(CadPartVersion).filter(
                     CadPartVersion.part_id.in_(part_ids)
@@ -917,8 +964,8 @@ class DatabaseManager:
         with self.get_session() as session:
             conv = session.query(Conversation).filter_by(id=conversation_id).first()
             if conv:
-                conv.name = name  # type: ignore[assignment]
-                conv.updated_at = _utc_now()  # type: ignore[assignment]
+                conv.name = name
+                conv.updated_at = _utc_now()
                 session.commit()
 
     def update_conversation_voice(
@@ -937,10 +984,10 @@ class DatabaseManager:
         with self.get_session() as session:
             conv = session.query(Conversation).filter_by(id=conversation_id).first()
             if conv:
-                conv.voice_id = voice_id  # type: ignore[assignment]
+                conv.voice_id = voice_id
                 if voice_provider is not None:
-                    conv.voice_provider = voice_provider  # type: ignore[assignment]
-                conv.updated_at = _utc_now()  # type: ignore[assignment]
+                    conv.voice_provider = voice_provider
+                conv.updated_at = _utc_now()
                 session.commit()
 
     def get_setting(self, key: str, default: Any = None) -> Any:
@@ -972,7 +1019,7 @@ class DatabaseManager:
             if setting:
                 # Update existing setting
                 setting.value = value
-                setting.updated_at = _utc_now()  # type: ignore[assignment]
+                setting.updated_at = _utc_now()
             else:
                 # Create new setting
                 setting = Settings(key=key, value=value)
@@ -993,7 +1040,7 @@ class DatabaseManager:
             conv = session.query(Conversation).filter_by(id=conversation_id).first()
             if conv:
                 new_status = not conv.pinned
-                conv.pinned = new_status  # type: ignore[assignment]
+                conv.pinned = new_status
                 session.commit()
                 return new_status
         return False

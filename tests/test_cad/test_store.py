@@ -7,6 +7,7 @@ import sqlite3
 import threading
 
 import pytest
+from sqlalchemy import text
 
 from src.cad.spec import load_spec, spec_hash
 from src.cad.store import (
@@ -185,6 +186,21 @@ def test_undo_must_also_start_from_the_current_version(store, part):
 
     with pytest.raises(VersionConflict):
         store.undo(part.id, 1, USER)
+
+
+def test_an_undo_row_that_names_no_version_is_reported(store, db, part):
+    """Every undo the store writes names what it restores; a damaged row says so."""
+    store.change(part.id, 1, _built(120), USER)
+    store.undo(part.id, 2, USER)  # v3, restoring v1
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE cad_part_versions SET restores_version = NULL WHERE version = 3"
+            )
+        )
+
+    with pytest.raises(LookupError, match="v3 is an undo with no version to restore"):
+        store.undo_target(part.id)
 
 
 # --- Proposals ------------------------------------------------------------------------------
