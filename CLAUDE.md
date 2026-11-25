@@ -130,6 +130,13 @@ src/
   also be copied by `_to_display_message` in `chat_management.py`, or a
   reopened chat silently loses it, as the part cards did in v2.16.0;
   `test_answer_ratings.py` checks every added column.
+- **Model columns state their nullability.** The models use
+  `Mapped[...] = mapped_column(...)`, and every column passes `nullable=`
+  explicitly, because an annotation without `None` would otherwise make it
+  `NOT NULL`. That matters for an added column: `create_all` would build it
+  `NOT NULL` on a new database while `_ensure_columns` adds it nullable to an
+  old one. Columns that are nullable in the schema but always filled by a
+  default (`created_at`, counters, flags) are annotated without `None`.
 
 ### EngiBench Problems
 

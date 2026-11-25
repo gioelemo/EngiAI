@@ -308,7 +308,7 @@ class PartStore:
             current = self._version_row(session, part_id, base_version)
             for old in self._pending(session, part_id):
                 self._close(session, old, "superseded", SYSTEM, "supersede")
-            diff = _diff(current.spec, built.spec)  # type: ignore[arg-type]
+            diff = _diff(current.spec, built.spec)
             proposal = CadProposal(
                 part_id=part_id,
                 conversation_id=part.conversation_id,
@@ -327,12 +327,12 @@ class PartStore:
             session.flush()
             self._event(
                 session,
-                str(part.conversation_id),
+                part.conversation_id,
                 "propose",
                 by,
                 part_id=part_id,
                 base_version=base_version,
-                proposal_id=int(proposal.id),
+                proposal_id=proposal.id,
                 changes=changes,
                 diff=diff,
                 summary=summary,
@@ -340,7 +340,7 @@ class PartStore:
                 spec_hash=built.spec_hash,
             )
             session.commit()
-            proposal_id = int(proposal.id)
+            proposal_id = proposal.id
         return self._proposal(proposal_id)
 
     def accept(self, proposal_id: int, by: By) -> Version:
@@ -351,43 +351,43 @@ class PartStore:
         """
         with self._session() as session:
             proposal = self._open_proposal(session, proposal_id)
-            part_id = str(proposal.part_id)
+            part_id = proposal.part_id
             part = session.get(CadPart, part_id)
             if part is None or part.current_version != proposal.base_version:
                 self._close(session, proposal, "stale", SYSTEM, "stale")
                 session.commit()
                 raise VersionConflict(
                     part_id,
-                    int(proposal.base_version),
-                    int(part.current_version) if part else 0,
+                    proposal.base_version,
+                    part.current_version if part else 0,
                 )
             built = Built(
-                proposal.spec,  # type: ignore[arg-type]
-                str(proposal.spec_hash),
-                str(proposal.geometry_key),
-                proposal.metrics,  # type: ignore[arg-type]
+                proposal.spec,
+                proposal.spec_hash,
+                proposal.geometry_key,
+                proposal.metrics,
             )
-            proposal.status = "accepted"  # type: ignore[assignment]
-            proposal.resolved_by = by.actor  # type: ignore[assignment]
-            proposal.resolved_at = _utc_now()  # type: ignore[assignment]
+            proposal.status = "accepted"
+            proposal.resolved_by = by.actor
+            proposal.resolved_at = _utc_now()
             version = self._add_version(
                 session,
                 part_id,
-                int(proposal.base_version),
+                proposal.base_version,
                 built,
                 origin="accept",
                 actor="agent",
                 approved_by=by.actor,
                 event_by=By(
                     by.actor,
-                    model=proposal.model,  # type: ignore[arg-type]
+                    model=proposal.model,
                     mode=by.mode,
                     message_id=by.message_id,
                     client_session=by.client_session,
                 ),
                 proposal_id=proposal_id,
                 changes=proposal.changes,
-                summary=proposal.summary,  # type: ignore[arg-type]
+                summary=proposal.summary,
             )
             session.commit()
         return self._version(part_id, version)
@@ -430,7 +430,7 @@ class PartStore:
                 elapsed_ms=elapsed_ms,
             )
             session.commit()
-            return int(event.id)
+            return event.id
 
     def mark_agent_synced(self, part_id: str, event_id: int) -> None:
         """The agent has been told about everything up to ``event_id``."""
@@ -489,11 +489,11 @@ class PartStore:
             if row is None:
                 return None
             return Design(
-                str(row.design_id),
-                str(row.problem),
-                decode(row.data),  # type: ignore[arg-type]
-                row.conditions,  # type: ignore[arg-type]
-                row.source_path,  # type: ignore[arg-type]
+                row.design_id,
+                row.problem,
+                decode(row.data),
+                row.conditions,
+                row.source_path,
             )
 
     def attach_message(
@@ -534,7 +534,7 @@ class PartStore:
                 session.query(CadPartEvent)
                 .filter(
                     CadPartEvent.conversation_id == conversation_id,
-                    CadPartEvent.id > event_id,  # type: ignore[arg-type]
+                    CadPartEvent.id > event_id,
                 )
                 .order_by(CadPartEvent.id)
                 .all()
@@ -563,7 +563,7 @@ class PartStore:
                 part = session.get(CadPart, part_id)
                 if part is None:
                     return None
-                version = int(part.current_version)
+                version = part.current_version
             row = (
                 session.query(CadPartVersion)
                 .filter_by(part_id=part_id, version=version)
@@ -612,7 +612,7 @@ class PartStore:
             part = session.get(CadPart, part_id)
             if part is None:
                 return None
-            return self._undo_target(session, part_id, int(part.current_version))
+            return self._undo_target(session, part_id, part.current_version)
 
     def unsynced_user_changes(self, part_id: str) -> list[Event]:
         """What the user did to the part since the agent was last told."""
@@ -626,7 +626,7 @@ class PartStore:
                     CadPartEvent.part_id == part_id,
                     CadPartEvent.actor == "user",
                     CadPartEvent.kind.in_(PART_CHANGES),
-                    CadPartEvent.id > int(part.agent_synced_event_id or 0),  # type: ignore[arg-type]
+                    CadPartEvent.id > int(part.agent_synced_event_id or 0),
                 )
                 .order_by(CadPartEvent.id)
                 .all()
@@ -657,7 +657,7 @@ class PartStore:
             msg = f"no part {part_id}"
             raise LookupError(msg)
         if part.current_version != base_version:
-            raise VersionConflict(part_id, base_version, int(part.current_version))
+            raise VersionConflict(part_id, base_version, part.current_version)
         return part
 
     @staticmethod
@@ -687,15 +687,18 @@ class PartStore:
             msg = f"no proposal {proposal_id}"
             raise LookupError(msg)
         if proposal.status != "pending":
-            raise ProposalClosed(proposal_id, str(proposal.status))
+            raise ProposalClosed(proposal_id, proposal.status)
         return proposal
 
     def _undo_target(self, session: Session, part_id: str, version: int) -> int | None:
         """The version whose spec an undo of ``version`` brings back, if any."""
         row = self._version_row(session, part_id, version)
         while row.origin == "undo":
-            row = self._version_row(session, part_id, int(row.restores_version))
-        return int(row.parent_version) if row.parent_version is not None else None
+            if row.restores_version is None:
+                msg = f"part {part_id} v{row.version} is an undo with no version to restore"
+                raise LookupError(msg)
+            row = self._version_row(session, part_id, row.restores_version)
+        return row.parent_version
 
     def _copy(  # noqa: PLR0913
         self,
@@ -708,10 +711,10 @@ class PartStore:
     ) -> int:
         row = self._version_row(session, part_id, source)
         built = Built(
-            row.spec,  # type: ignore[arg-type]
-            str(row.spec_hash),
-            str(row.geometry_key),
-            row.metrics,  # type: ignore[arg-type]
+            row.spec,
+            row.spec_hash,
+            row.geometry_key,
+            row.metrics,
         )
         return self._add_version(
             session,
@@ -760,9 +763,9 @@ class PartStore:
                 part_id, base_version, current.current_version if current else 0
             )
         row = _version_row(part_id, version, origin, built, actor)
-        row.parent_version = base_version  # type: ignore[assignment]
-        row.restores_version = restores_version  # type: ignore[assignment]
-        row.approved_by = approved_by  # type: ignore[assignment]
+        row.parent_version = base_version
+        row.restores_version = restores_version
+        row.approved_by = approved_by
         session.add(row)
         try:
             session.flush()
@@ -772,10 +775,10 @@ class PartStore:
             raise VersionConflict(
                 part_id, base_version, current.current_version if current else 0
             ) from None
-        diff = _diff(previous.spec, built.spec)  # type: ignore[arg-type]
+        diff = _diff(previous.spec, built.spec)
         self._event(
             session,
-            str(part.conversation_id),
+            part.conversation_id,
             origin,
             event_by,
             part_id=part_id,
@@ -801,17 +804,17 @@ class PartStore:
         by: By,
         kind: str,
     ) -> None:
-        proposal.status = status  # type: ignore[assignment]
-        proposal.resolved_by = by.actor  # type: ignore[assignment]
-        proposal.resolved_at = _utc_now()  # type: ignore[assignment]
+        proposal.status = status
+        proposal.resolved_by = by.actor
+        proposal.resolved_at = _utc_now()
         self._event(
             session,
-            str(proposal.conversation_id),
+            proposal.conversation_id,
             kind,
             by,
-            part_id=str(proposal.part_id),
-            base_version=int(proposal.base_version),
-            proposal_id=int(proposal.id),
+            part_id=proposal.part_id,
+            base_version=proposal.base_version,
+            proposal_id=proposal.id,
         )
 
     @staticmethod
