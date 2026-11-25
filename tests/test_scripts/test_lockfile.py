@@ -94,6 +94,24 @@ def test_ci_and_the_image_run_one_uv_within_the_required_version() -> None:
     )
 
 
+# The uv Dependabot's update jobs ran, from their log on 2026-11-25. They refuse
+# every update when [tool.uv] required-version excludes it.
+DEPENDABOT_UV = "0.13.7"
+
+
+@pytest.mark.unit
+def test_dependabots_uv_meets_the_required_version() -> None:
+    """With the floor at 0.13.10, Dependabot updated nothing, and said so only in Actions."""
+    required = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["uv"][
+        "required-version"
+    ]
+
+    assert DEPENDABOT_UV in SpecifierSet(required), (
+        f"Dependabot runs uv {DEPENDABOT_UV}, which required-version {required!r} "
+        "refuses: every Dependabot update would fail with tool_version_not_supported"
+    )
+
+
 @pytest.mark.unit
 def test_dependabot_updates_the_lock() -> None:
     """Its "pip" ecosystem bumps pyproject.toml alone, which CI then refuses."""
