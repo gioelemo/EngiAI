@@ -40,7 +40,7 @@ dependencies = [
     # and client and server must agree. The MCP client is built on the SDK
     # directly (`from mcp import ClientSession`), not through an adapter layer.
     "mcp>=2,<3",
-    "langchain-ollama==1.1.0",
+    "langchain-ollama==1.2.0",
     "langchain-openai==1.8.5",
     "langchain-tavily==0.2.18",
     "langgraph==1.2.24",
