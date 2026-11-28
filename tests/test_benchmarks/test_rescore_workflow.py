@@ -337,6 +337,60 @@ def test_rescore_record_compares_with_the_sampled_row(dataset, monkeypatch) -> N
     assert out["combined_overall_score"] == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize(
+    ("export_params", "expected"),
+    [
+        # A validated export is regenerated with the agent's own parameters.
+        (
+            {
+                "stl_threshold_actual": 0.5,
+                "stl_scale_xy_actual": 1.0,
+                "stl_scale_z_actual": 5.0,
+                "stl_mirror_y_actual": False,
+            },
+            True,
+        ),
+        # An unprompted export recorded no parameters: its old-exporter value is
+        # dropped rather than reported beside regenerated meshes.
+        ({}, None),
+    ],
+)
+def test_watertightness_is_regenerated_or_dropped(
+    dataset, monkeypatch, export_params: dict[str, Any], expected: bool | None
+) -> None:
+    rows, conditions, targets = dataset
+    seed, example_id = 3, 2
+    row = drawn_row(seed, example_id)
+    categories = {
+        "design_quality": 0.65,
+        "tool_efficiency": 0.20,
+        "task_completion": 0.15,
+    }
+    record = scored_record(
+        seed=seed,
+        example_id=example_id,
+        prompt_style="full",
+        design=rows[row]["optimal_design"],
+        target_compliance=rows[row]["c"],
+        is_watertight=False,  # what the old exporter reported for every mesh
+        **export_params,
+    )
+    record["design_quality_score"] = rw.design_quality(
+        record, rw.SUBMITTED_DESIGN_QUALITY_WEIGHTS
+    )
+    record["combined_overall_score"] = rw.combined_score(
+        record, record["design_quality_score"], categories
+    )
+    monkeypatch.setattr(rw, "reexport_watertight", lambda *_: True)
+
+    out = rw.rescore_record(
+        record, prompt_for(rows, row), "beams2d", rows, conditions, targets
+    )
+
+    assert out["is_watertight"] is expected
+    assert out["is_watertight_submitted"] is False
+
+
 def test_rescore_record_rejects_a_prompt_from_another_trial(dataset) -> None:
     rows, conditions, targets = dataset
     record = scored_record(seed=3, example_id=2, target_compliance=999.0)
@@ -358,3 +412,86 @@ def test_reexport_of_a_solid_block_is_watertight() -> None:
     params = {"threshold": 0.5, "scale_xy": 1.0, "scale_z": 5.0, "mirror_y": False}
 
     assert rw.reexport_watertight(design, "beams2d", params)
+
+
+# ------------------------------------------------------------------ swapped designs
+
+SWAP_A = ("model", "beams2d", "workflow-conditional", 3, 3)
+SWAP_B = ("model", "beams2d", "workflow-derived-params", 3, 0)
+PROMPT_VOLFRAC = {SWAP_A: 0.15, SWAP_B: 0.25}
+
+
+def uniform_design(volfrac: float) -> list[list[float]]:
+    """A design whose volume fraction (its mean density) is ``volfrac``."""
+    return np.full(SHAPE, volfrac).tolist()
+
+
+def swap_prompt(style: str, seed: int, example_id: int) -> dict[str, Any]:
+    key = next(k for k in PROMPT_VOLFRAC if k[2:] == (style, seed, example_id))
+    return {"conditions": {"volfrac": PROMPT_VOLFRAC[key]}}
+
+
+def test_swapped_designs_are_put_back(monkeypatch) -> None:
+    monkeypatch.setattr(rw, "SWAPPED_DESIGNS", ((SWAP_A, SWAP_B),))
+    records = {
+        SWAP_A: {"design": uniform_design(0.25)},  # holds B's design
+        SWAP_B: {"design": uniform_design(0.15)},  # holds A's design
+    }
+
+    rw.restore_swapped_designs(records, swap_prompt)
+
+    assert np.mean(records[SWAP_A]["design"]) == pytest.approx(0.15)
+    assert np.mean(records[SWAP_B]["design"]) == pytest.approx(0.25)
+    assert records[SWAP_A]["design_restored_from"] == list(SWAP_B)
+
+
+def test_designs_that_are_not_swapped_are_refused(monkeypatch) -> None:
+    monkeypatch.setattr(rw, "SWAPPED_DESIGNS", ((SWAP_A, SWAP_B),))
+    records = {
+        SWAP_A: {"design": uniform_design(0.15)},  # already its own
+        SWAP_B: {"design": uniform_design(0.25)},
+    }
+
+    with pytest.raises(rw.RescoreError, match="not the swapped one"):
+        rw.restore_swapped_designs(records, swap_prompt)
+
+    assert np.mean(records[SWAP_A]["design"]) == pytest.approx(0.15)
+
+
+def test_restored_design_gets_its_own_constraint_and_connectivity(dataset) -> None:
+    rows, conditions, targets = dataset
+    seed, example_id = 3, 2
+    row = drawn_row(seed, example_id)
+    categories = {
+        "design_quality": 0.65,
+        "tool_efficiency": 0.20,
+        "task_completion": 0.15,
+    }
+    design = np.zeros(SHAPE)
+    design[1:3, 1:5] = 1.0  # one solid block: connected
+    record = scored_record(
+        seed=seed,
+        example_id=example_id,
+        prompt_style="full",
+        design=design.tolist(),
+        target_compliance=rows[row]["c"],
+        constraint_score=0.01,  # computed on the other trial's design
+        connected_design=False,
+        design_restored_from=list(SWAP_B),
+    )
+    record["design_quality_score"] = rw.design_quality(
+        record, rw.SUBMITTED_DESIGN_QUALITY_WEIGHTS
+    )
+    record["combined_overall_score"] = rw.combined_score(
+        record, record["design_quality_score"], categories
+    )
+    prompt = prompt_for(rows, row)
+
+    out = rw.rescore_record(record, prompt, "beams2d", rows, conditions, targets)
+
+    expected, _ = rw._calculate_constraint_score(
+        design, prompt["conditions"], rw.get_problem_config("beams2d"), example_id
+    )
+    assert out["connected_design"] is True
+    assert out["constraint_score"] == pytest.approx(expected)
+    assert out["constraint_score"] != 0.01

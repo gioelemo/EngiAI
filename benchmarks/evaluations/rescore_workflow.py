@@ -42,7 +42,7 @@ import csv
 import json
 import logging
 import sys
-from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +52,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from benchmarks.shared.problem_registry import get_problem_config
 from benchmarks.shared.scorers.output_quality_scorer import (
+    _calculate_constraint_score,
     _calculate_design_metrics,
+    _check_design_connectivity,
 )
 from benchmarks.shared.scorers.task_completion_scorer import (
     _resolve_conditional_params,
@@ -305,6 +307,13 @@ def rescore_record(  # noqa: PLR0913
         array = array[0] if array.ndim == 3 else array  # noqa: PLR2004
         reference = np.asarray(dataset[row]["optimal_design"], dtype=float)
         out.update(_calculate_design_metrics(array, reference))
+        if record.get("design_restored_from"):
+            # The recorded constraint and connectivity were computed on the other
+            # trial's design; recompute them on this one, as the scorer does.
+            out.update(_check_design_connectivity(array))
+            out["constraint_score"], _ = _calculate_constraint_score(
+                array, _as_dict(prompt["conditions"]), config, example_id
+            )
 
     if record.get("prompt_style") == "workflow-conditional":
         out["task_completion_score"], out["conditional_branch_from_agent"] = (
@@ -315,6 +324,12 @@ def rescore_record(  # noqa: PLR0913
     params = first_export_params(record)
     if params is not None and array is not None:
         out["is_watertight"] = reexport_watertight(array, problem, params)
+    elif record.get("is_watertight") is not None:
+        # An export the scorer did not validate (an unprompted one in Full, say)
+        # left no parameters, so it cannot be regenerated. Its recorded value came
+        # from the old exporter, which made no closed mesh for anyone; reported
+        # next to regenerated meshes it would read as a result, so drop it.
+        out["is_watertight"] = None
 
     out["design_quality_score"] = (
         design_quality(out, weights) if design is not None else None
@@ -323,6 +338,66 @@ def rescore_record(  # noqa: PLR0913
         out, out["design_quality_score"], category_weights
     )
     return out
+
+
+# Records whose stored designs were exchanged in storage, as pairs of
+# (model, problem, style, seed, example_id). Each holds, byte for byte, the design
+# every model produced for the other's prompt, while its own simulated compliance
+# matches its own prompt: the optimization was right, the stored array is not.
+# Found by comparing every stored design with the designs all models produced for
+# each prompt; these were the only matches to another prompt, on either problem.
+SWAPPED_DESIGNS: tuple[tuple[tuple[str, str, str, int, int], ...], ...] = (
+    (
+        (
+            "google_genai_gemini-3-flash-preview",
+            "beams2d",
+            "workflow-conditional",
+            3,
+            3,
+        ),
+        (
+            "google_genai_gemini-3-flash-preview",
+            "beams2d",
+            "workflow-derived-params",
+            3,
+            0,
+        ),
+    ),
+)
+VOLFRAC_ATOL = 1e-3
+
+
+def restore_swapped_designs(
+    records: dict[tuple[str, str, str, int, int], dict[str, Any]],
+    prompt_for: Callable[[str, int, int], dict[str, Any]],
+) -> None:
+    """Put the designs listed in ``SWAPPED_DESIGNS`` back, after checking the swap.
+
+    Each design's volume fraction must equal the other record's prompt and differ
+    from its own, or nothing is changed. The record keeps a note of the swap.
+    """
+    for first, second in SWAPPED_DESIGNS:
+        if first not in records or second not in records:
+            continue
+        pair = (records[first], records[second])
+        for (key, record), other in zip(
+            ((first, pair[0]), (second, pair[1])), (second, first), strict=True
+        ):
+            stored = float(np.asarray(record["design"], dtype=float).mean())
+            own = float(
+                _as_dict(prompt_for(key[2], key[3], key[4])["conditions"])["volfrac"]
+            )
+            theirs = float(
+                _as_dict(prompt_for(other[2], other[3], other[4])["conditions"])[
+                    "volfrac"
+                ]
+            )
+            if abs(stored - theirs) > VOLFRAC_ATOL or abs(stored - own) <= VOLFRAC_ATOL:
+                msg = f"{key}: stored volume fraction {stored} is not the swapped one ({theirs})"
+                raise RescoreError(msg)
+        pair[0]["design"], pair[1]["design"] = pair[1]["design"], pair[0]["design"]
+        pair[0]["design_restored_from"] = list(second)
+        pair[1]["design_restored_from"] = list(first)
 
 
 def _load_dataset(problem: str) -> tuple[Any, np.ndarray, np.ndarray]:
@@ -339,6 +414,24 @@ def _load_dataset(problem: str) -> tuple[Any, np.ndarray, np.ndarray]:
         [np.asarray(test[k], dtype=float) for k in condition_keys]
     )
     return test, conditions, np.asarray(test[objective_column], dtype=float)
+
+
+class PromptFiles:
+    """The stored prompt files of one problem, read on first use."""
+
+    def __init__(self, root: Path, problem: str) -> None:
+        self._dir = root / problem / "data" / "generated"
+        self._template = get_problem_config(problem).prompt_file_template
+        self._files: dict[tuple[str, int], list[dict[str, Any]]] = {}
+
+    def __call__(self, style: str, seed: int, example_id: int) -> dict[str, Any]:
+        """The prompt of one trial."""
+        if (style, seed) not in self._files:
+            name = self._template.format(
+                n_samples=N_SAMPLES, split="test", style=style, seed=seed
+            )
+            self._files[style, seed] = json.loads((self._dir / name).read_text())
+        return self._files[style, seed][example_id]
 
 
 def _summary_row(
@@ -395,39 +488,46 @@ def main(argv: list[str] | None = None) -> int:
     summary: list[dict[str, Any]] = []
     for problem in args.problem:
         dataset, conditions, targets = _load_dataset(problem)
-        template = get_problem_config(problem).prompt_file_template
-        for path in sorted(
-            args.results_dir.glob(f"*/{problem}/*/no_rag/design_data.json")
-        ):
+        prompt_for = PromptFiles(args.prompts_root, problem)
+
+        cells = {
+            path: json.loads(path.read_text())
+            for path in sorted(
+                args.results_dir.glob(f"*/{problem}/*/no_rag/design_data.json")
+            )
+        }
+        by_key = {
+            (
+                path.parts[-5],
+                problem,
+                path.parts[-3],
+                int(r["seed"]),
+                int(r["example_id"]),
+            ): r
+            for path, records in cells.items()
+            for r in records
+        }
+        restore_swapped_designs(by_key, prompt_for)
+
+        for path, records in cells.items():
             model, style = path.parts[-5], path.parts[-3]
-            prompts: dict[int, list[dict[str, Any]]] = {}
-            rescored = []
-            for record in json.loads(path.read_text()):
-                seed = int(record["seed"])
-                if seed not in prompts:
-                    name = template.format(
-                        n_samples=N_SAMPLES, split="test", style=style, seed=seed
-                    )
-                    prompts[seed] = json.loads(
-                        (
-                            args.prompts_root / problem / "data" / "generated" / name
-                        ).read_text()
-                    )
-                prompt = prompts[seed][int(record["example_id"])]
-                rescored.append(
-                    rescore_record(
-                        record, prompt, problem, dataset, conditions, targets
-                    )
+            rescored = [
+                rescore_record(
+                    record,
+                    prompt_for(style, int(record["seed"]), int(record["example_id"])),
+                    problem,
+                    dataset,
+                    conditions,
+                    targets,
                 )
+                for record in records
+            ]
             out_path = args.out_dir / path.relative_to(args.results_dir)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(json.dumps(rescored))
             summary.append(_summary_row(model, problem, style, rescored))
             print(f"{problem:12} {style:26} {model:40} n={len(rescored)}")
 
-    by_problem: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in summary:
-        by_problem[row["problem"]].append(row)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     with (args.out_dir / "rescore_summary.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(summary[0]))
