@@ -36,6 +36,8 @@ from benchmarks.evaluations.plots.utils import (
 )
 from benchmarks.shared.utils import get_hf_dataset
 
+RESULTS_DIR = MODELS_DIR  # overridden by --results-dir
+
 
 def load_all_design_data() -> dict[tuple, dict]:
     """Load all design_data.json files from the results directory.
@@ -44,10 +46,10 @@ def load_all_design_data() -> dict[tuple, dict]:
         Dict mapping (model_dir_name, style, example_id, seed) to design entry.
     """
     all_data: dict[tuple, dict] = {}
-    if not MODELS_DIR.exists():
+    if not RESULTS_DIR.exists():
         return all_data
 
-    for model_dir in sorted(MODELS_DIR.iterdir()):
+    for model_dir in sorted(RESULTS_DIR.iterdir()):
         if not model_dir.is_dir():
             continue
         beams_dir = model_dir / "beams2d"
@@ -72,6 +74,27 @@ def load_all_design_data() -> dict[tuple, dict]:
                 all_data[key] = entry
 
     return all_data
+
+
+def _reference_design(entry_a: dict, entry_b: dict) -> np.ndarray:
+    """The dataset design the trial's prompt was generated from.
+
+    ``example_id`` is the prompt's position in its file, not its dataset row, so
+    reading ``dataset[example_id]`` shows another prompt's optimum. The row is the
+    ``dataset_row`` that ``rescore_workflow.py`` records.
+    """
+    gt_raw = entry_a.get("gt_design") or entry_b.get("gt_design")
+    if gt_raw is not None:
+        return np.array(gt_raw)
+    row = entry_a.get("dataset_row", entry_b.get("dataset_row"))
+    if row is None:
+        msg = (
+            "design_data has no dataset_row, so the reference design is unknown; "
+            "rescore the results with benchmarks/evaluations/rescore_workflow.py"
+        )
+        raise SystemExit(msg)
+    dataset = get_hf_dataset("IDEALLab/beams_2d_50_100_v0", split="test")
+    return np.array(dataset[int(row)]["optimal_design"])
 
 
 def find_best(top_n: int = 10):
@@ -182,14 +205,7 @@ def generate_figure(  # noqa: PLR0913, PLR0915
     design_a = np.array(entry_a["design"])
     design_b = np.array(entry_b["design"])
 
-    # Load ground truth: prefer stored, fall back to HuggingFace dataset
-    gt_raw = entry_a.get("gt_design") or entry_b.get("gt_design")
-    if gt_raw is not None:
-        gt = np.array(gt_raw)
-    else:
-        print(f"Loading ground truth from HuggingFace for example_id={example_id}...")
-        dataset = get_hf_dataset("IDEALLab/beams_2d_50_100_v0", split="test")
-        gt = np.array(dataset[example_id]["optimal_design"])
+    gt = _reference_design(entry_a, entry_b)
 
     tc_a = entry_a.get("task_completion_score", 0) or 0
     tc_b = entry_b.get("task_completion_score", 0) or 0
@@ -340,13 +356,7 @@ def _load_example_data(model_a, model_b, style, seed, example_id):
     design_a = np.array(entry_a["design"])
     design_b = np.array(entry_b["design"])
 
-    gt_raw = entry_a.get("gt_design") or entry_b.get("gt_design")
-    if gt_raw is not None:
-        gt = np.array(gt_raw)
-    else:
-        print(f"Loading ground truth from HuggingFace for example_id={example_id}...")
-        dataset = get_hf_dataset("IDEALLab/beams_2d_50_100_v0", split="test")
-        gt = np.array(dataset[example_id]["optimal_design"])
+    gt = _reference_design(entry_a, entry_b)
 
     tc_a = entry_a.get("task_completion_score", 0) or 0
     tc_b = entry_b.get("task_completion_score", 0) or 0
@@ -759,7 +769,15 @@ def main():
         default="paper-revision/asmeconf/figures/benchmarks/comparison_connected.pdf",
         help="Output path",
     )
+    parser.add_argument(
+        "--results-dir",
+        type=Path,
+        default=MODELS_DIR,
+        help="Directory holding the per-model result trees (default: results/models)",
+    )
     args = parser.parse_args()
+    global RESULTS_DIR  # noqa: PLW0603 - every loader reads this one setting
+    RESULTS_DIR = args.results_dir
 
     if args.find_best:
         find_best(top_n=args.top_n)
