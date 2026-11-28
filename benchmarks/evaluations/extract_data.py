@@ -248,11 +248,12 @@ def _compute_combined_overall_score(  # noqa: PLR0912
     falls back to beams2d weights.
 
     Category weights typically include:
-    - design_quality: (IoU, pixel_accuracy, constraint, objective, connectivity, watertightness)
+    - design_quality: (IoU, pixel_accuracy, constraint, objective, connectivity)
     - tool_efficiency: (efficiency_ratio)
     - task_completion: (success_rate)
 
-    Note: Printability metrics (connectivity, watertightness) are now part of design_quality.
+    Note: Connectivity is part of design_quality; watertightness is reported but not
+    scored, since it measures the STL exporter rather than the agent.
     Tool ordering is NOT scored as multiple valid orderings exist.
 
     Args:
