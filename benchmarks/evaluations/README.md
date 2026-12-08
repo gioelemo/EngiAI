@@ -83,7 +83,7 @@ python evaluate_agent.py \
 | `--algorithm` | Source algorithm for `training_code_*` problems; ignored by other problems | `cgan_cnn_2d` |
 | `--max-submit-jobs` | Per-trial cap on full training-job submissions for `training_code_*` problems | `3` |
 | `--skip-preflight` | Skip the training-run credential/W&B preflight check | Off |
-| `--agent-config` | `supervisor` (the multi-agent system) or `scripted` (no LLM; `beams2d`/`photonics2d` only, see below) | `supervisor` |
+| `--agent-config` | `supervisor` (the multi-agent system), `single` (one agent, no supervisor) or `scripted` (no LLM); see the baselines below | `supervisor` |
 
 ## Scripted Baseline
 
@@ -103,6 +103,30 @@ reproduce the dataset's reference design.
 ```bash
 python evaluate_agent.py --problem beams2d --agent-config scripted \
   --samples 5 --seed 1 --prompt-style workflow-conditional
+```
+
+## Single-Agent Baseline
+
+`--agent-config single` (`single_agent.py`) removes the supervisor. One agent gets
+the tools of every specialist the supervisor could delegate to in the run, each
+once, and a system prompt made of each specialist's own prompt under a short
+header. The prompts, model settings and step limit are the harness's, so a
+comparison with `supervisor` isolates the routing and the specialists' smaller tool
+sets. It runs on `beams2d`, `photonics2d` and `rag_beams2d`.
+
+The specialists are taken from a supervisor built for the same run, with the gates
+its nodes apply: agents without tools are left out, as are search and arXiv when
+`SKIP_SEARCH`/`SKIP_ARXIV` turn them off. The CLI agent is always left out, because
+the supervisor runs a command only after a person confirms it.
+
+Its runs carry the model's own name, so it requires `EVAL_RESULTS_BASE_DIR`, and it
+needs its own `WEAVE_PROJECT` for extraction to keep the two configurations apart:
+
+```bash
+WEAVE_PROJECT=engiai_baseline_single_agent \
+EVAL_RESULTS_BASE_DIR=benchmarks/evaluations/results/baseline_single_agent \
+python evaluate_agent.py --problem beams2d --agent-config single \
+  --model openai:gpt-5-mini --samples 5 --seed 1 --prompt-style workflow-random
 ```
 
 ## Results Organization
