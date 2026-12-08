@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.21.5 (2026-12-08)
+
+### Bug Fixes
+
+- **hpc**: Stop mailing a hard-coded address from generated job scripts
+  ([`ea42985`](https://github.com/gioelemo/EngiAI/commit/ea429855452f0ddcdd10233572913611582caf4f))
+
+
 ## v2.21.4 (2026-11-24)
 
 ### Bug Fixes
