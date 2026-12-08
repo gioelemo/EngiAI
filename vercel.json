@@ -3,6 +3,7 @@
   "framework": null,
   "installCommand": "true",
   "buildCommand": "bash docs/build-vercel.sh",
+  "ignoreCommand": "bash docs/vercel-ignore.sh",
   "outputDirectory": "docs/build/dirhtml",
   "trailingSlash": true
 }
