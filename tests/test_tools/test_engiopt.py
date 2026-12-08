@@ -1085,6 +1085,63 @@ def test_build_slurm_script():
 
 
 @pytest.mark.unit
+def test_build_slurm_script_omits_mail_without_an_address(monkeypatch):
+    """No configured address means no mail directives, never a fallback address.
+
+    The script used to fall back to a hard-coded third-party address, so every
+    job submitted without a configured email notified a stranger.
+    """
+    monkeypatch.delenv("SKIP_SLURM_EMAIL", raising=False)
+    cfg = TrainingConfig(algorithm="cgan_cnn_2d", problem_id="beams2d", seed=42)
+    slurm = {
+        "ntasks": "1",
+        "cpus_per_task": "4",
+        "mem_per_cpu": "7GB",
+        "gpus": "rtx_4090:1",
+        "time": "04:00:00",
+        "email_user": "",
+    }
+
+    result = _build_slurm_script(cfg, slurm, "python train.py")
+
+    assert "--mail-user" not in result
+    assert "--mail-type" not in result
+    assert "no SLURM email address configured" in result
+
+
+@pytest.mark.unit
+def test_build_slurm_script_keeps_a_configured_address(monkeypatch):
+    """A configured address still gets END,FAIL notifications."""
+    monkeypatch.delenv("SKIP_SLURM_EMAIL", raising=False)
+    cfg = TrainingConfig(algorithm="cgan_cnn_2d", problem_id="beams2d", seed=42)
+    slurm = {
+        "ntasks": "1",
+        "cpus_per_task": "4",
+        "mem_per_cpu": "7GB",
+        "gpus": "rtx_4090:1",
+        "time": "04:00:00",
+        "email_user": "someone@example.org",
+    }
+
+    result = _build_slurm_script(cfg, slurm, "python train.py")
+
+    assert "#SBATCH --mail-type=END,FAIL" in result
+    assert "#SBATCH --mail-user=someone@example.org" in result
+
+
+@pytest.mark.unit
+def test_resolve_slurm_config_has_no_fallback_address(monkeypatch):
+    """Without a stored setting the resolved address is empty."""
+    monkeypatch.setattr(
+        "config.get_setting_from_db", lambda _key, default=None: default
+    )
+
+    result = _resolve_slurm_config(TrainingConfig())
+
+    assert result["email_user"] == ""
+
+
+@pytest.mark.unit
 def test_build_slurm_script_propagates_training_exit_code():
     """The job's exit code must reflect the training command, not a trailing echo.
 

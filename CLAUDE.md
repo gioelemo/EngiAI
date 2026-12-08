@@ -68,8 +68,12 @@ Releases are automatic. On every push to `main` that passes `linux-test`, the
 conventional commits since the last `v*` tag and picks the bump: `feat` →
 minor, `fix`/`perf` → patch, `!` or `BREAKING CHANGE` → major, anything else →
 no release. Then it bumps the version in `pyproject.toml`, `src/__init__.py`
-and `docs/source/conf.py`, prepends `CHANGELOG.md`, tags, and publishes a
-GitHub Release. The release commit is authored as whoever merged, because
+and `docs/source/conf.py`, updates `engiai`'s own entry in `uv.lock`, prepends
+`CHANGELOG.md`, tags, and publishes a GitHub Release. The lock update is its
+`build_command`, which installs CI's uv inside the action's container first:
+`uv.lock` records the project's version, so a release without it breaks every
+later `--locked` install, as v2.21.5 did. The release commit is authored as
+whoever merged, because
 Vercel blocks deployments of commits whose author is not a team member.
 
 So **commit types now decide version numbers**. Every commit in a merged PR
@@ -381,7 +385,9 @@ is the canvas's pattern again, plus one more pinned surface:
   (`_live_messages` in `src/ui/cad_card.py`), and older answers get snapshots.
   The live card is a fragment, and its Apply, Undo and Restore act in
   `on_click` callbacks rather than rerunning: `st.rerun(scope="fragment")`
-  raises during a full-app run, and every AppTest click is one.
+  raises during a full-app run. Before Streamlit 1.68 every AppTest click was
+  one; since then a click inside a fragment reruns only the fragment, as in the
+  browser.
 - **The user's edits reach the agent as a note.** `user_changes_note` puts a
   `[CAD update, not typed by the user]` message in the agent's history before
   the next user message, never in the transcript. Both the card and the tools
@@ -438,9 +444,11 @@ changing it:
   setting on every run, or two popovers would contradict each other.
 - **Job badges** (`src/ui/job_badges.py`): "Finished" means the job left
   `squeue`, which cannot say whether it succeeded.
-- **The sidebar menu's dialogs** (rename, export, delete) can only be clicked
-  through in Playwright: AppTest reruns the whole script, and a dialog opened by
-  a menu's one-shot value is gone by then.
+- **The sidebar menu's dialogs** (rename, export, delete) are tested in AppTest
+  (`test_app_shell_apptest.py`), buttons and forms included. That needs
+  Streamlit 1.68 or later, whose AppTest reruns only the dialog a click lands
+  in. Before, the whole script reran, the menu's one-shot value was gone and
+  the dialog with it, so these were Playwright tests.
 - **A refused or cut-off answer gets a note** (`answer_refusal`,
   `answer_cut_off` in `src/utils/response_text.py`). A refusal often has no
   text, so `_extract_messages_from_list` takes an empty `AIMessage` as the
@@ -635,7 +643,7 @@ so they run in the `linux-test` PR job. This is where widget defaults,
 reveal-on-toggle behaviour and page copy belong. `AppTest.from_file` resolves relative paths
 against the *calling* file, so pass an absolute path.
 
-**Playwright** (`tests/e2e/`, 26 tests, ~50s) covers only what AppTest cannot
+**Playwright** (`tests/e2e/`, 25 tests, ~50s) covers only what AppTest cannot
 reach: the whiteboard's custom component in its iframe, the tab title from
 `st.set_page_config`, routing and sidebar chrome, and the chat page. Before adding
 a browser test, check it is not really an AppTest — the download test was the last

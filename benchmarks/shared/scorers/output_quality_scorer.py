@@ -582,9 +582,15 @@ def _compute_hierarchical_score(
 
     Categories:
     1. Design Quality: IoU, pixel accuracy, constraint match, objective match,
-                       connectivity, watertightness
+                       connectivity
     2. Tool Efficiency: efficiency ratio (from metadata, tool ordering not scored)
     3. Task Completion: whether the task was completed successfully
+
+    Design quality is the weighted mean of its terms: the weighted sum divided by
+    the sum of the weights, so it stays in [0, 1] whichever terms a problem
+    weights. Watertightness is not a term. Every agent that passes the same
+    export parameters gets the same mesh, so it measures the exporter rather than
+    the agent; it is still reported (``is_watertight``), just not scored.
 
     Args:
         problem_config: Problem configuration with score_categories
@@ -593,7 +599,6 @@ def _compute_hierarchical_score(
             - constraint_score: float
             - objective_score: float
             - connectivity_metrics: dict with connected_design, num_components
-            - watertightness_metrics: dict with is_watertight, etc.
         metadata: Metadata dict (may contain tool_calls_info from tool_use_scorer)
 
     Returns:
@@ -604,25 +609,26 @@ def _compute_hierarchical_score(
     constraint_score = metrics_data.get("constraint_score", 0.0)
     objective_score = metrics_data.get("objective_score", 0.0)
     connectivity_metrics = metrics_data.get("connectivity_metrics", {})
-    watertightness_metrics = metrics_data.get("watertightness_metrics", {})
 
     category_scores = {}
 
-    # 1. Design Quality Category (includes printability metrics)
+    # 1. Design Quality Category
     dq_weights = problem_config.get_metric_weights("design_quality")
     if dq_weights:
-        # Convert boolean printability metrics to 0/1
         connected = 1.0 if connectivity_metrics.get("connected_design", False) else 0.0
-        watertight = 1.0 if watertightness_metrics.get("is_watertight", False) else 0.0
-
+        terms = {
+            "iou": design_metrics.get("iou", 0.0),
+            "pixel_accuracy": design_metrics.get("pixel_accuracy", 0.0),
+            "constraint_match": constraint_score,
+            "objective_match": objective_score,
+            "connectivity": connected,
+        }
+        total_weight = sum(dq_weights.get(name, 0.0) for name in terms)
         design_quality_score = (
-            dq_weights.get("iou", 0.0) * design_metrics.get("iou", 0.0)
-            + dq_weights.get("pixel_accuracy", 0.0)
-            * design_metrics.get("pixel_accuracy", 0.0)
-            + dq_weights.get("constraint_match", 0.0) * constraint_score
-            + dq_weights.get("objective_match", 0.0) * objective_score
-            + dq_weights.get("connectivity", 0.0) * connected
-            + dq_weights.get("watertightness", 0.0) * watertight
+            sum(dq_weights.get(name, 0.0) * value for name, value in terms.items())
+            / total_weight
+            if total_weight > 0
+            else 0.0
         )
         category_scores["design_quality"] = float(design_quality_score)
 

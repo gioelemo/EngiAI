@@ -261,6 +261,14 @@ The published docs are built by Vercel on every push. `vercel.json` runs
 `dirhtml` output, and Vercel serves `docs/build/dirhtml/`. There is no GitHub
 Pages or Read the Docs deployment to maintain.
 
+Pull requests get a preview build only when they touch something the docs
+read: `docs/`, `assets/`, the modules autodoc imports (`src/`, `services/`,
+`benchmarks/`, `config.py`) or the Vercel configuration. `vercel.json`'s
+`ignoreCommand` runs `docs/vercel-ignore.sh`, which compares the pull request
+with the last commit Vercel deployed on its branch, or with `main` on its first
+push. Dependency bumps, tests and CI changes skip the build. Deployments of
+`main` always build, and so does any case the script cannot decide.
+
 ## Tips
 
 1. **Preview changes**: Use `make docs-serve` to preview locally

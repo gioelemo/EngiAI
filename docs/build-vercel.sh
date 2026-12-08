@@ -36,13 +36,23 @@ export UV_NO_CONFIG=1
 VENV=".venv"
 REQS="docs/requirements.txt"
 
+# Build with the project's Python, not whatever is newest on the image. Left to
+# choose, uv took CPython 3.15 once Vercel's image shipped it (Dec 2026), and
+# orjson 3.13.0, pulled in by langchain-core through langsmith, has no 3.15
+# wheel yet: uv fell back to compiling it, which needs rustc 1.95 against the
+# image's 1.92, and every deployment failed before Sphinx ran. uv downloads this
+# version if the image lacks it. Keep it equal to requires-python's lower bound,
+# which tests/test_scripts/test_lockfile.py checks.
+PYTHON_VERSION="3.13"
+
 if command -v uv >/dev/null 2>&1; then
-    echo "--> uv found; creating $VENV with uv"
-    uv venv "$VENV"
+    echo "--> uv found; creating $VENV with Python $PYTHON_VERSION"
+    uv venv --python "$PYTHON_VERSION" "$VENV"
     uv pip install --python "$VENV/bin/python" -r "$REQS"
 else
-    echo "--> no uv; falling back to python3 -m venv"
-    python3 -m venv "$VENV"
+    PYBIN="$(command -v "python$PYTHON_VERSION" || command -v python3)"
+    echo "--> no uv; falling back to $PYBIN -m venv"
+    "$PYBIN" -m venv "$VENV"
     "$VENV/bin/python" -m pip install --upgrade pip --quiet
     "$VENV/bin/python" -m pip install -r "$REQS"
 fi
