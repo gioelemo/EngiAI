@@ -151,3 +151,21 @@ def test_the_docs_build_ignores_the_projects_uv_settings() -> None:
     script = (REPO_ROOT / "docs" / "build-vercel.sh").read_text()
 
     assert re.search(r"^export UV_NO_CONFIG=1$", script, re.MULTILINE)
+
+
+@pytest.mark.unit
+def test_the_docs_build_uses_the_projects_python() -> None:
+    """The docs venv is pinned to requires-python's lower bound.
+
+    Unpinned, uv picked the newest Python on Vercel's image (3.15), where a
+    docs dependency had no wheel and its source build failed, so every
+    deployment did.
+    """
+    script = (REPO_ROOT / "docs" / "build-vercel.sh").read_text()
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+    lower = re.search(r">=\s*(\d+\.\d+)", pyproject["project"]["requires-python"])
+
+    pinned = re.search(r'^PYTHON_VERSION="(\d+\.\d+)"$', script, re.MULTILINE)
+    assert lower and pinned, "requires-python or PYTHON_VERSION not found"
+    assert pinned.group(1) == lower.group(1)
+    assert 'uv venv --python "$PYTHON_VERSION" "$VENV"' in script
