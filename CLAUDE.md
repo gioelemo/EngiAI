@@ -68,8 +68,12 @@ Releases are automatic. On every push to `main` that passes `linux-test`, the
 conventional commits since the last `v*` tag and picks the bump: `feat` →
 minor, `fix`/`perf` → patch, `!` or `BREAKING CHANGE` → major, anything else →
 no release. Then it bumps the version in `pyproject.toml`, `src/__init__.py`
-and `docs/source/conf.py`, prepends `CHANGELOG.md`, tags, and publishes a
-GitHub Release. The release commit is authored as whoever merged, because
+and `docs/source/conf.py`, updates `engiai`'s own entry in `uv.lock`, prepends
+`CHANGELOG.md`, tags, and publishes a GitHub Release. The lock update is its
+`build_command`, which installs CI's uv inside the action's container first:
+`uv.lock` records the project's version, so a release without it breaks every
+later `--locked` install, as v2.21.5 did. The release commit is authored as
+whoever merged, because
 Vercel blocks deployments of commits whose author is not a team member.
 
 So **commit types now decide version numbers**. Every commit in a merged PR

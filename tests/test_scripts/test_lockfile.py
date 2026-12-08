@@ -94,6 +94,36 @@ def test_ci_and_the_image_run_one_uv_within_the_required_version() -> None:
     )
 
 
+@pytest.mark.unit
+def test_a_release_updates_the_lock_with_the_uv_ci_runs() -> None:
+    """The release commit carries uv.lock with the version it stamps.
+
+    uv.lock records the project's own version and CI installs with --locked, so
+    a release that bumps pyproject.toml alone fails every later job, as v2.21.5
+    did. The PSR action's container has no uv, so build_command installs one; a
+    different uv may write the lock differently, so it must be CI's.
+    """
+    psr = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"][
+        "semantic_release"
+    ]
+    build = psr["build_command"]
+    action = re.findall(r"uv==(\d+\.\d+\.\d+)", ACTION.read_text())
+
+    assert re.findall(r"uv==(\d+\.\d+\.\d+)", build) == action[:1]
+    assert 'uv lock --upgrade-package "$PACKAGE_NAME"' in build
+    assert "git add uv.lock" in build
+
+
+@pytest.mark.unit
+def test_the_lock_records_the_projects_version() -> None:
+    """Fails locally on the mismatch that otherwise surfaces only in CI's --locked."""
+    project = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]
+    lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text())
+    entry = next(p for p in lock["package"] if p["name"] == project["name"])
+
+    assert entry["version"] == project["version"]
+
+
 # The uv Dependabot's update jobs ran, from their log on 2026-11-25. They refuse
 # every update when [tool.uv] required-version excludes it.
 DEPENDABOT_UV = "0.13.7"
