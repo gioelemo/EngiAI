@@ -11,6 +11,14 @@ from benchmarks.shared.problem_config import (
 )
 
 # Registry of all available problems
+
+
+def _normalized(**weights: float) -> dict[str, float]:
+    """``weights`` rescaled to sum to one, keeping their ratios."""
+    total = sum(weights.values())
+    return {name: weight / total for name, weight in weights.items()}
+
+
 PROBLEMS: dict[str, ProblemConfig] = {
     "beams2d": ProblemConfig(
         name="beams2d",
@@ -38,13 +46,17 @@ PROBLEMS: dict[str, ProblemConfig] = {
         ],
         score_categories={
             "design_quality": {
-                "weight": 0.65,  # Merged with printability (0.50 + 0.15)
-                "iou": 0.31,
-                "pixel_accuracy": 0.19,
-                "constraint_match": 0.12,
-                "objective_match": 0.15,
-                "connectivity": 0.12,
-                "watertightness": 0.11,
+                "weight": 0.65,
+                # Watertightness is reported, not scored: it measures the
+                # exporter, not the agent. The remaining weights keep their
+                # ratios and are rescaled to sum to one.
+                **_normalized(
+                    iou=0.31,
+                    pixel_accuracy=0.19,
+                    constraint_match=0.12,
+                    objective_match=0.15,
+                    connectivity=0.12,
+                ),
             },
             "tool_efficiency": {
                 "weight": 0.20,
@@ -91,13 +103,17 @@ PROBLEMS: dict[str, ProblemConfig] = {
         ],
         score_categories={
             "design_quality": {
-                "weight": 0.65,  # Merged with printability (0.50 + 0.15)
-                "iou": 0.31,
-                "pixel_accuracy": 0.19,
-                "constraint_match": 0.12,  # No constraints, but keep structure
-                "objective_match": 0.15,
-                "connectivity": 0.12,
-                "watertightness": 0.11,
+                "weight": 0.65,
+                # Watertightness is reported, not scored: it measures the
+                # exporter, not the agent. The remaining weights keep their
+                # ratios and are rescaled to sum to one.
+                **_normalized(
+                    iou=0.31,
+                    pixel_accuracy=0.19,
+                    constraint_match=0.12,  # No constraints, but keep structure
+                    objective_match=0.15,
+                    connectivity=0.12,
+                ),
             },
             "tool_efficiency": {
                 "weight": 0.20,
@@ -183,13 +199,17 @@ PROBLEMS: dict[str, ProblemConfig] = {
         ],
         score_categories={
             "design_quality": {
-                "weight": 0.65,  # Merged with printability (0.50 + 0.15)
-                "iou": 0.31,
-                "pixel_accuracy": 0.19,
-                "constraint_match": 0.0,  # No constraints to check
-                "objective_match": 0.27,  # Higher weight for multi-objective matching
-                "connectivity": 0.12,
-                "watertightness": 0.11,
+                "weight": 0.65,
+                # Watertightness is reported, not scored: it measures the
+                # exporter, not the agent. The remaining weights keep their
+                # ratios and are rescaled to sum to one.
+                **_normalized(
+                    iou=0.31,
+                    pixel_accuracy=0.19,
+                    constraint_match=0.0,  # No constraints to check
+                    objective_match=0.27,  # Higher weight for multi-objective matching
+                    connectivity=0.12,
+                ),
             },
             "tool_efficiency": {
                 "weight": 0.20,
