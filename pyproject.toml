@@ -97,7 +97,7 @@ dependencies = [
     # structural_check.py). Pure Python on numpy and scipy, so a main dependency.
     "scikit-fem>=12",
     "xeltofab==0.3.7",
-    "wandb==0.31.2",
+    "wandb==0.31.3",
     "watchdog==7.1.1",
     "weave==0.54.1",
 ]
