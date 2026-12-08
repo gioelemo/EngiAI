@@ -178,12 +178,13 @@ The problem is configured in `benchmarks/shared/problem_registry.py`:
     score_categories={
         "design_quality": {
             "weight": 0.65,
-            "iou": 0.31,
-            "pixel_accuracy": 0.19,
-            "constraint_match": 0.0,
-            "objective_match": 0.27,
-            "connectivity": 0.12,
-            "watertightness": 0.11,
+            **_normalized(
+                iou=0.31,
+                pixel_accuracy=0.19,
+                constraint_match=0.0,
+                objective_match=0.27,
+                connectivity=0.12,
+            ),
         },
         "tool_efficiency": {"weight": 0.20, "efficiency_ratio": 1.0},
         "task_completion": {"weight": 0.15, "success_rate": 1.0},

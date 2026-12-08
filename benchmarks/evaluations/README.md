@@ -83,6 +83,27 @@ python evaluate_agent.py \
 | `--algorithm` | Source algorithm for `training_code_*` problems; ignored by other problems | `cgan_cnn_2d` |
 | `--max-submit-jobs` | Per-trial cap on full training-job submissions for `training_code_*` problems | `3` |
 | `--skip-preflight` | Skip the training-run credential/W&B preflight check | Off |
+| `--agent-config` | `supervisor` (the multi-agent system) or `scripted` (no LLM; `beams2d`/`photonics2d` only, see below) | `supervisor` |
+
+## Scripted Baseline
+
+`--agent-config scripted` answers the `beams2d` and `photonics2d` prompts without
+an LLM (`scripted_workflow.py`). It calls the tools each style expects, in order,
+with the parameters stored with the prompt. In `workflow-conditional` it picks the
+branch from its own `simulate_design` result, and in `natural` it asks for
+clarification. Its trace has the agents' message format, so it is scored, extracted
+and plotted unchanged, under the model name `scripted:workflow`
+(`results/models/scripted_workflow/`).
+
+Its scores are what an error-free execution receives. Every trial should complete;
+one that does not points at the scorer, not at an agent. Its design quality is the
+ceiling the optimizer allows, which is below 1.0 wherever the optimizer does not
+reproduce the dataset's reference design.
+
+```bash
+python evaluate_agent.py --problem beams2d --agent-config scripted \
+  --samples 5 --seed 1 --prompt-style workflow-conditional
+```
 
 ## Results Organization
 
@@ -324,12 +345,14 @@ PROBLEMS = {
         score_categories={
             "design_quality": {
                 "weight": 0.65,
-                "iou": 0.31,
-                "pixel_accuracy": 0.19,
-                "constraint_match": 0.12,
-                "objective_match": 0.15,
-                "connectivity": 0.12,
-                "watertightness": 0.11,
+                # Term weights must sum to one; _normalized rescales them.
+                **_normalized(
+                    iou=0.31,
+                    pixel_accuracy=0.19,
+                    constraint_match=0.12,
+                    objective_match=0.15,
+                    connectivity=0.12,
+                ),
             },
             "tool_efficiency": {"weight": 0.20, "efficiency_ratio": 1.0},
             "task_completion": {"weight": 0.15, "success_rate": 1.0},

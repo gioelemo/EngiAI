@@ -1862,14 +1862,15 @@ def _resolve_slurm_config(cfg: TrainingConfig) -> dict[str, str]:
     """Load and normalize SLURM settings, applying overrides."""
     from config import get_setting_from_db
 
-    # Get email from settings database (fresh read)
-    slurm_email = get_setting_from_db("slurm_email_user", "alpha@gmail.com")
+    # Get email from settings database (fresh read). No fallback address: with
+    # none configured, the job script carries no mail directives.
+    slurm_email = get_setting_from_db("slurm_email_user", "")
 
     slurm = {
         "ntasks": os.getenv("SLURM_NTASKS", "1"),
         "cpus_per_task": os.getenv("SLURM_CPUS_PER_TASK", "4"),
         "mem_per_cpu": os.getenv("SLURM_MEM_PER_CPU", "7GB"),
-        "email_user": slurm_email or "alpha@gmail.com",
+        "email_user": (slurm_email or "").strip(),
     }
 
     # GPUs
@@ -1936,6 +1937,8 @@ def _build_slurm_script(
 
     if os.getenv("SKIP_SLURM_EMAIL", "false").lower() == "true":
         mail_lines = "# Mail notifications disabled (SKIP_SLURM_EMAIL)"
+    elif not slurm.get("email_user"):
+        mail_lines = "# Mail notifications off (no SLURM email address configured)"
     else:
         mail_lines = (
             f"#SBATCH --mail-type=END,FAIL\n#SBATCH --mail-user={slurm['email_user']}"
