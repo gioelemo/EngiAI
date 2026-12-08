@@ -71,9 +71,11 @@ Weights come from the registry, so they are the values actually applied:
 
 **Design optimization** — `design_quality` 0.65, `tool_efficiency` 0.20,
 `task_completion` 0.15. Within design quality: IoU 0.31, pixel accuracy 0.19,
-objective match 0.15, constraint match 0.12, connectivity 0.12, watertightness
-0.11. (`thermoelastic2d` shifts constraint match to 0 and objective match to
-0.27.)
+objective match 0.15, constraint match 0.12 and connectivity 0.12, rescaled to sum
+to one (each divided by 0.89). (`thermoelastic2d` shifts constraint match to 0 and
+objective match to 0.27.) Watertightness of the exported STL is reported but not
+scored: every agent that passes the same export parameters gets the same mesh, so
+it measures the exporter rather than the agent.
 
 **RAG retrieval** — a single `rag_accuracy` term. Parameter accuracy is only
 credited when the RAG tool was actually called, so a lucky guess scores nothing.

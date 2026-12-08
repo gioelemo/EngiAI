@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v2.22.0 (2026-12-08)
+
+### Bug Fixes
+
+- **benchmarks**: Restore two swapped designs before rescoring
+  ([`7816e5f`](https://github.com/gioelemo/EngiAI/commit/7816e5f52e5bdf8d89616c26ae58ce0c75e427c9))
+
+- **plots**: Compare designs with the reference row they were prompted with
+  ([`746a5b1`](https://github.com/gioelemo/EngiAI/commit/746a5b1d17fb272b1cd2e81425b38bb9a046f504))
+
+- **scoring**: Leave watertightness out of design quality
+  ([`112dc3f`](https://github.com/gioelemo/EngiAI/commit/112dc3f1aebddef2e4176e985a5f9d173b0bd4fc))
+
+### Features
+
+- **benchmarks**: Rescore stored workflow trials offline
+  ([`534067d`](https://github.com/gioelemo/EngiAI/commit/534067deab448f75c492bba1cf82dcbdb20eda3a))
+
+
+## v2.21.5 (2026-12-08)
+
+### Bug Fixes
+
+- **hpc**: Stop mailing a hard-coded address from generated job scripts
+  ([`ea42985`](https://github.com/gioelemo/EngiAI/commit/ea429855452f0ddcdd10233572913611582caf4f))
+
+
 ## v2.21.4 (2026-11-24)
 
 ### Bug Fixes

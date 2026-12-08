@@ -275,28 +275,12 @@ def _clean_app_state(
 
 
 @pytest.fixture
-def two_chats(_clean_app_state: None, e2e_db_path: Path) -> dict[str, str]:
-    """Two conversations with a message each, stored before the page loads.
-
-    Request it before ``live_page``: the app lists conversations once, when the
-    browser session starts. Returns title -> conversation id.
-    """
-    from src.ui.database import DatabaseManager
-
-    db = DatabaseManager(database_url=f"sqlite:///{e2e_db_path}")
-    ids = {}
-    for name in ("Beam study", "Photonics run"):
-        ids[name] = db.create_conversation(name)
-        db.add_message(ids[name], "user", f"First message of {name}")
-    return ids
-
-
-@pytest.fixture
 def answered_chat(_clean_app_state: None, e2e_db_path: Path) -> dict[str, int | str]:
     """A conversation whose answer recorded its model, so it can be rated.
 
-    Request it before ``live_page``, like ``two_chats``. Returns the
-    conversation id (``chat``) and the answer's row id (``answer``).
+    Request it before ``live_page``: the app lists conversations once, when the
+    browser session starts. Returns the conversation id (``chat``) and the
+    answer's row id (``answer``).
     """
     from src.ui.database import DatabaseManager
 

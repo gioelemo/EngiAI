@@ -345,12 +345,14 @@ PROBLEMS = {
         score_categories={
             "design_quality": {
                 "weight": 0.65,
-                "iou": 0.31,
-                "pixel_accuracy": 0.19,
-                "constraint_match": 0.12,
-                "objective_match": 0.15,
-                "connectivity": 0.12,
-                "watertightness": 0.11,
+                # Term weights must sum to one; _normalized rescales them.
+                **_normalized(
+                    iou=0.31,
+                    pixel_accuracy=0.19,
+                    constraint_match=0.12,
+                    objective_match=0.15,
+                    connectivity=0.12,
+                ),
             },
             "tool_efficiency": {"weight": 0.20, "efficiency_ratio": 1.0},
             "task_completion": {"weight": 0.15, "success_rate": 1.0},

@@ -438,5 +438,5 @@ For issues and support:
 ## Version
 
 The authoritative version is `version` in `pyproject.toml`; semantic-release
-stamps it and `release` in `docs/source/conf.py` on every release, so never
-edit either by hand.
+stamps it, `release` in `docs/source/conf.py` and the project's own entry in
+`uv.lock` on every release, so never edit any of them by hand.

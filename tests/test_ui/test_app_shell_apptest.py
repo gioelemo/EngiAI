@@ -147,32 +147,60 @@ def test_menus_offer_delete_and_the_pin_state_they_would_change(
 
 
 @pytest.mark.unit
-def test_delete_asks_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Choosing Delete opens a confirmation and deletes nothing yet.
+def _row_titles(app: AppTestType, ids: dict[str, str]) -> dict[str, str]:
+    """The sidebar row label of each seeded chat that still has a row."""
+    keys = {f"chat_{chat_id}": name for name, chat_id in ids.items()}
+    return {keys[b.key]: b.label for b in app.sidebar.button if b.key in keys}
 
-    What the confirmation's own buttons do is a browser test: AppTest reruns
-    the whole script, so a dialog opened by a menu is gone before its buttons
-    can be clicked (tests/e2e covers them).
+
+def _open_from_menu(app: AppTestType, chat_id: str, action: str) -> None:
+    app.sidebar.menu_button(key=f"menu_{chat_id}").click(action).run()
+
+
+def _stored_title(db: DatabaseManager, chat_id: str) -> str:
+    conversation = db.get_conversation(chat_id)
+    assert conversation is not None, f"chat {chat_id} is not stored"
+    return str(conversation["name"])
+
+
+@pytest.mark.unit
+def test_delete_asks_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Delete opens a confirmation; Cancel keeps the chat, Delete removes it.
+
+    The confirmation's buttons became testable here with Streamlit 1.68, whose
+    AppTest reruns only the dialog a click lands in, as the browser does. Before
+    that, the click reran the whole script, the menu's one-shot value was gone,
+    and the dialog with it.
     """
     app_test = _app(tmp_path, monkeypatch)
     ids = _seed(tmp_path, "Beam study", "Photonics run")
+    beam = ids["Beam study"]
+    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")
     app = app_test.run()
 
-    app.sidebar.menu_button(key=f"menu_{ids['Beam study']}").click(
-        ":material/delete: Delete"
-    ).run()
+    _open_from_menu(app, beam, ":material/delete: Delete")
 
     assert not app.exception
     assert any(
         m.value == "**Beam study** and all its messages will be deleted."
         for m in app.markdown
     )
-    assert {b.key for b in app.button} >= {
-        f"cancel_delete_{ids['Beam study']}",
-        f"confirm_delete_{ids['Beam study']}",
-    }
-    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")
-    assert db.get_conversation(ids["Beam study"]) is not None
+    assert db.get_conversation(beam) is not None
+
+    app.button(key=f"cancel_delete_{beam}").click().run()
+
+    assert not app.exception
+    assert f"confirm_delete_{beam}" not in {b.key for b in app.button}
+    assert db.get_conversation(beam) is not None
+    assert set(_row_titles(app, ids)) == {"Beam study", "Photonics run"}
+
+    _open_from_menu(app, beam, ":material/delete: Delete")
+    app.button(key=f"confirm_delete_{beam}").click().run()
+
+    assert not app.exception
+    assert f"confirm_delete_{beam}" not in {b.key for b in app.button}
+    assert db.get_conversation(beam) is None
+    assert set(_row_titles(app, ids)) == {"Photonics run"}
 
 
 @pytest.mark.unit
@@ -183,12 +211,55 @@ def test_rename_opens_with_the_current_name(
     ids = _seed(tmp_path, "Beam study", "Photonics run")
     app = app_test.run()
 
-    app.sidebar.menu_button(key=f"menu_{ids['Beam study']}").click(
-        ":material/edit: Rename"
-    ).run()
+    _open_from_menu(app, ids["Beam study"], ":material/edit: Rename")
 
     assert not app.exception
     assert [t.value for t in app.text_input if t.label == "Name"] == ["Beam study"]
+
+
+@pytest.mark.unit
+def test_renaming_saves_and_relabels_the_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Save stores the new name, closes the dialog and relabels the sidebar row.
+
+    The dialog is a form, so in a browser Enter saves as well; that is the
+    form's own behaviour, and the Save click below goes through the same submit.
+    """
+    app_test = _app(tmp_path, monkeypatch)
+    ids = _seed(tmp_path, "Beam study", "Photonics run")
+    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")
+    app = app_test.run()
+
+    _open_from_menu(app, ids["Beam study"], ":material/edit: Rename")
+    next(t for t in app.text_input if t.label == "Name").set_value("Cantilever study")
+    next(b for b in app.button if b.label == "Save").click().run()
+
+    assert not app.exception
+    assert not [t for t in app.text_input if t.label == "Name"]
+    assert _stored_title(db, ids["Beam study"]) == "Cantilever study"
+    assert _row_titles(app, ids)["Beam study"] == "Cantilever study"
+    assert _row_titles(app, ids)["Photonics run"] == "Photonics run"
+
+
+@pytest.mark.unit
+def test_renaming_to_a_blank_name_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blank name keeps the dialog open with a warning and changes nothing."""
+    app_test = _app(tmp_path, monkeypatch)
+    ids = _seed(tmp_path, "Beam study", "Photonics run")
+    db = DatabaseManager(database_url=f"sqlite:///{tmp_path / 'shell.db'}")
+    app = app_test.run()
+
+    _open_from_menu(app, ids["Beam study"], ":material/edit: Rename")
+    next(t for t in app.text_input if t.label == "Name").set_value("   ")
+    next(b for b in app.button if b.label == "Save").click().run()
+
+    assert not app.exception
+    assert "A chat needs a name." in [w.value for w in app.warning]
+    assert _stored_title(db, ids["Beam study"]) == "Beam study"
+    assert _row_titles(app, ids)["Beam study"] == "Beam study"
 
 
 @pytest.mark.unit
