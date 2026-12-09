@@ -36,6 +36,11 @@ choice list automatically. New CLIs must keep that true by passing
 `choices=list_problems()`; a test enforces it.
 ```
 
+For `beams2d` and `photonics2d`, `--agent-config scripted` runs a baseline with
+no LLM: the tools each prompt style expects, in order, with the prompt's own
+parameters. It is scored like the agents, so its scores show what an error-free
+execution receives, and a trial it fails points at the scorer.
+
 ## The four families
 
 | Family | Problems | What it measures |

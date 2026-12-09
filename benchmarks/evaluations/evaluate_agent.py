@@ -72,6 +72,11 @@ def _get_rag_dir(rag_mode: str) -> str:
 
 
 # Import output quality scorers
+from benchmarks.evaluations.scripted_workflow import (  # noqa: E402
+    SCRIPTED_MODEL_NAME,
+    SCRIPTED_PROBLEMS,
+    ScriptedWorkflowModel,
+)
 from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
     DEFAULT_ALGORITHM as TRAINING_CODE_DEFAULT_ALGORITHM,
 )
@@ -345,6 +350,99 @@ PROBLEM_CONFIGS: dict[str, ProblemConfig] = {
 logger = logging.getLogger(__name__)
 
 
+def build_predict_output(
+    messages: list[Any],
+    *,
+    model_name: str,
+    temperature: float,
+    llm_seed: int | None,
+    response_override: str | None = None,
+) -> dict[str, Any]:
+    """Assemble the predict() result dict from a message history.
+
+    Shared by the normal path and the recursion-limit salvage path so a
+    churned-out trial is still scored, not dropped. ``response_override`` supplies
+    the response text when there is no clean final AI message (salvage).
+    """
+    final_message = messages[-1] if messages else None
+
+    # Extract the final response text from messages.
+    response_content: str
+    if response_override is not None:
+        response_content = response_override
+    elif final_message is not None:
+        content = final_message.content
+        # content can be None, a list of content blocks, or a str; normalise
+        if content is None:
+            response_content = ""
+        elif isinstance(content, list):
+            response_content = " ".join(
+                block.get("text", "") if isinstance(block, dict) else str(block)
+                for block in content
+            )
+        else:
+            response_content = content
+    else:
+        response_content = ""
+
+    # Extract tool calls (debug info + downstream design/param extraction).
+    tool_calls_info = [
+        {
+            "name": tool_call.get("name", "unknown"),
+            "args": tool_call.get("args", {}),
+        }
+        for msg in messages
+        if hasattr(msg, "tool_calls") and msg.tool_calls
+        for tool_call in msg.tool_calls
+    ]
+
+    # Log optimize_design calls to see what config is being passed.
+    for tc in tool_calls_info:
+        if tc["name"] == "optimize_design":
+            args = tc["args"]
+            # Check for config: either problem_config dict or flat parameters
+            problem_config = args.get("problem_config", None)
+            # Flat config params (LLM may use aliases)
+            flat_config_keys = {
+                "volume_fraction",
+                "volfrac",
+                "force_distribution",
+                "forcedist",
+                "rmin",
+                "lambda1",
+                "lambda2",
+                "blur_radius",
+                "weight",
+            }
+            has_flat_params = any(args.get(k) is not None for k in flat_config_keys)
+
+            logger.debug(
+                "optimize_design called with problem_config=%s, flat_params=%s",
+                problem_config,
+                {k: args.get(k) for k in flat_config_keys if args.get(k) is not None},
+            )
+            if problem_config is None and not has_flat_params:
+                logger.warning(
+                    "NO CONFIG - agent is not passing configuration parameters!"
+                )
+
+    # On the salvage path there is no real agent response, so report length 0 --
+    # the synthetic marker would otherwise read like a tiny genuine reply.
+    response_length = 0 if response_override is not None else len(response_content)
+
+    return {
+        "response": response_content,
+        "model": model_name,
+        "temperature": temperature,
+        "llm_seed": llm_seed,
+        "response_length": response_length,
+        "agent_type": getattr(final_message, "name", "unknown"),
+        # Full message history for design extraction
+        "messages": messages,
+        "tool_calls_info": tool_calls_info,  # Debug info
+    }
+
+
 class EngineeringAgent(weave.Model):
     """Weave Model wrapper for the multi-agent supervisor system."""
 
@@ -451,93 +549,14 @@ class EngineeringAgent(weave.Model):
     def _build_predict_output(
         self, messages: list[Any], response_override: str | None = None
     ) -> dict[str, Any]:
-        """Assemble the predict() result dict from a message history.
-
-        Shared by the normal path and the recursion-limit salvage path so a
-        churned-out trial is still scored, not dropped. ``response_override`` supplies
-        the response text when there is no clean final AI message (salvage).
-        """
-        final_message = messages[-1] if messages else None
-
-        # Extract the final response text from messages.
-        response_content: str
-        if response_override is not None:
-            response_content = response_override
-        elif final_message is not None:
-            content = final_message.content
-            # content can be None, a list of content blocks, or a str; normalise
-            if content is None:
-                response_content = ""
-            elif isinstance(content, list):
-                response_content = " ".join(
-                    block.get("text", "") if isinstance(block, dict) else str(block)
-                    for block in content
-                )
-            else:
-                response_content = content
-        else:
-            response_content = ""
-
-        # Extract tool calls (debug info + downstream design/param extraction).
-        tool_calls_info = [
-            {
-                "name": tool_call.get("name", "unknown"),
-                "args": tool_call.get("args", {}),
-            }
-            for msg in messages
-            if hasattr(msg, "tool_calls") and msg.tool_calls
-            for tool_call in msg.tool_calls
-        ]
-
-        # Log optimize_design calls to see what config is being passed.
-        for tc in tool_calls_info:
-            if tc["name"] == "optimize_design":
-                args = tc["args"]
-                # Check for config: either problem_config dict or flat parameters
-                problem_config = args.get("problem_config", None)
-                # Flat config params (LLM may use aliases)
-                flat_config_keys = {
-                    "volume_fraction",
-                    "volfrac",
-                    "force_distribution",
-                    "forcedist",
-                    "rmin",
-                    "lambda1",
-                    "lambda2",
-                    "blur_radius",
-                    "weight",
-                }
-                has_flat_params = any(args.get(k) is not None for k in flat_config_keys)
-
-                logger.debug(
-                    "optimize_design called with problem_config=%s, flat_params=%s",
-                    problem_config,
-                    {
-                        k: args.get(k)
-                        for k in flat_config_keys
-                        if args.get(k) is not None
-                    },
-                )
-                if problem_config is None and not has_flat_params:
-                    logger.warning(
-                        "NO CONFIG - agent is not passing configuration parameters!"
-                    )
-
-        # On the salvage path there is no real agent response, so report length 0 --
-        # the synthetic marker would otherwise read like a tiny genuine reply.
-        response_length = 0 if response_override is not None else len(response_content)
-
-        return {
-            "response": response_content,
-            "model": self.model_name,
-            "temperature": self.temperature,
-            "llm_seed": self.llm_seed,
-            "response_length": response_length,
-            "agent_type": getattr(final_message, "name", "unknown"),
-            # Full message history for design extraction
-            "messages": messages,
-            "tool_calls_info": tool_calls_info,  # Debug info
-        }
+        """Assemble the predict() result dict from a message history."""
+        return build_predict_output(
+            messages,
+            model_name=self.model_name,
+            temperature=self.temperature,
+            llm_seed=self.llm_seed,
+            response_override=response_override,
+        )
 
 
 def prepare_evaluation_dataset(
@@ -606,6 +625,16 @@ def prepare_evaluation_dataset(
         )
 
     return eval_dataset
+
+
+AGENT_CONFIGS = ("supervisor", "scripted")
+
+
+def resolve_model_name(args: argparse.Namespace) -> str:
+    """The model name a run is recorded under, which also names its results folder."""
+    if getattr(args, "agent_config", "supervisor") == "scripted":
+        return SCRIPTED_MODEL_NAME
+    return args.model or config.llm_model
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -753,7 +782,21 @@ def parse_arguments() -> argparse.Namespace:
             "provider LLM key, or empty wandb entity); only bypass it deliberately."
         ),
     )
+    parser.add_argument(
+        "--agent-config",
+        choices=AGENT_CONFIGS,
+        default="supervisor",
+        help=(
+            "What answers the prompts: 'supervisor' (the multi-agent system, as in the "
+            "paper) or 'scripted' (no LLM: the expected tools in order with the prompt's "
+            "own parameters; workflow problems only, results under scripted_workflow/)."
+        ),
+    )
     args = parser.parse_args()
+    if args.agent_config == "scripted" and args.problem not in SCRIPTED_PROBLEMS:
+        parser.error(
+            f"--agent-config scripted supports {', '.join(SCRIPTED_PROBLEMS)} only"
+        )
 
     # --run = tracking identifier (1, 2, 3, …) with a fixed optimization seed.
     # --seed = optimization seed that also serves as tracking identifier.
@@ -944,9 +987,7 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
 
     # Set results directory for evaluate_model tool so HPC training CSVs
     # land in the per-model/prompt-style directory instead of the flat results/ root.
-    model_safe_env = (
-        (args.model or config.llm_model).replace("/", "_").replace(":", "_")
-    )
+    model_safe_env = resolve_model_name(args).replace("/", "_").replace(":", "_")
     rag_dir_env = _get_rag_dir(args.rag_mode)
     eval_results_dir = str(
         RESULTS_BASE_DIR.joinpath(
@@ -961,7 +1002,7 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
 
     # Get problem configuration
     problem_config = PROBLEM_CONFIGS[args.problem]
-    model_name = args.model or config.llm_model
+    model_name = resolve_model_name(args)
     temperature = (
         args.temperature if args.temperature is not None else config.llm_temperature
     )
@@ -1148,14 +1189,19 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
     print()
 
     # Create agent model
-    print("🤖 Creating multi-agent system...")
-    agent = EngineeringAgent(
-        model_name=model_name,
-        temperature=temperature,
-        llm_seed=llm_seed,
-        problem_type=args.problem,
-        rag_read_only=args.problem == "rag_beams2d",
-    )
+    agent: weave.Model
+    if args.agent_config == "scripted":
+        print("🤖 Creating the scripted workflow baseline (no LLM)...")
+        agent = ScriptedWorkflowModel(problem_type=args.problem)
+    else:
+        print("🤖 Creating multi-agent system...")
+        agent = EngineeringAgent(
+            model_name=model_name,
+            temperature=temperature,
+            llm_seed=llm_seed,
+            problem_type=args.problem,
+            rag_read_only=args.problem == "rag_beams2d",
+        )
     print()
 
     # Define evaluation
