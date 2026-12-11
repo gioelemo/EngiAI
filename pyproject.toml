@@ -135,7 +135,7 @@ docs = [
 # ~140 MB; build123d 0.13 requires exactly this OCP series (>=8.0,<8.1). Both
 # pinned exactly, like xeltofab: OCP's API moves between releases (OCP 8
 # renamed TopoDS casts and collections), and the builder relies on build123d's.
-cad = ["cadquery-ocp-novtk==8.0.1.1.0", "build123d==0.13.0"]
+cad = ["cadquery-ocp-novtk==8.0.1.1.0", "build123d==0.14.0"]
 # Composed from the other extras rather than restating them. The previous hand
 # written copy had drifted: it shipped sphinx-rtd-theme while docs/source/conf.py
 # asks for sphinx_book_theme, so `pip install -e ".[all]"` produced an

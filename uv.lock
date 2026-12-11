@@ -498,7 +498,7 @@ pymoo = [
 
 [[package]]
 name = "build123d"
-version = "0.13.0"
+version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anytree" },
@@ -513,18 +513,16 @@ dependencies = [
     { name = "ocpsvg" },
     { name = "py-lib3mf", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "requests" },
-    { name = "scikit-learn" },
     { name = "scipy" },
     { name = "svgpathtools" },
-    { name = "sympy" },
     { name = "threejs-materials" },
     { name = "trianglesolver" },
     { name = "typing-extensions" },
     { name = "webcolors" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4b/6c/47b531b579d5238e4627b5113375d8f7a7145a24b3447413be318422ee71/build123d-0.13.0.tar.gz", hash = "sha256:97c5577a777ff7219714b10f70f253c7109e84bb3ec621eea5d4597b4c7656b4", size = 22965578, upload-time = "2026-09-21T20:24:40.284Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/a7/535fc195d42ccee97c90f37826cfe487b405125e31d4ba0f1a5ad9d0f966/build123d-0.14.0.tar.gz", hash = "sha256:6bece327297389b99d176c55116fb0a1f637692fbb7a31b9674cd13a72e35332", size = 26093781, upload-time = "2026-12-04T22:14:46.055Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/16/a2/da58cdab8a6978376d66c909b06f4a1c9aafbd23163540741c75a51b675e/build123d-0.13.0-py3-none-any.whl", hash = "sha256:177f114e5f0514054189134346d386c7004048f8e58430b9b84b74a04fbc94fe", size = 387753, upload-time = "2026-09-21T20:24:37.877Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/54/7fe391c5e36fb89b672cbda86694595d29d95d7e0e9d11b10d2f599f5a3a/build123d-0.14.0-py3-none-any.whl", hash = "sha256:d1707697e439dc0479e435caf44c1898dbaa435c896f063e13c4aad09e87edd6", size = 554524, upload-time = "2026-12-04T22:14:43.861Z" },
 ]
 
 [[package]]
@@ -1403,7 +1401,7 @@ test = [
 requires-dist = [
     { name = "arxiv", specifier = "==4.1.0" },
     { name = "beautifulsoup4", specifier = "==4.15.0" },
-    { name = "build123d", marker = "extra == 'cad'", specifier = "==0.13.0" },
+    { name = "build123d", marker = "extra == 'cad'", specifier = "==0.14.0" },
     { name = "cadquery-ocp-novtk", marker = "extra == 'cad'", specifier = "==8.0.1.1.0" },
     { name = "cryptography", specifier = "==51.0.1" },
     { name = "cvxopt" },
