@@ -1271,9 +1271,10 @@ wheels = [
 
 [[package]]
 name = "elevenlabs"
-version = "2.81.0"
+version = "2.83.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pydantic-core" },
@@ -1281,9 +1282,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/6a/52091f841964e3706576d8bd77738f1f1c8be7a97c5ea7c146d823d77807/elevenlabs-2.81.0.tar.gz", hash = "sha256:c9904c72d1ee4c9fa282a936a47e4ef991f8e5a96a32331cb055cebccfcaa4ad", size = 1189427, upload-time = "2026-12-02T00:10:31.476Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/39/07/76a78552ee16b885501ed5b49504b5ad6d0f327920133c3a7f8acda295ad/elevenlabs-2.83.0.tar.gz", hash = "sha256:44eda26607f083fe69ff622ae66f1baf52bdc8df2c5fb7a7950f9d6afb452e16", size = 1236770, upload-time = "2026-12-14T23:37:13.901Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d8/6d/c914cc7c95b9a5c1acbed3eaefdad83e15dd45d8beca158663bd0bb354f7/elevenlabs-2.81.0-py3-none-any.whl", hash = "sha256:f786a54bd69b51f855fa7ae7b344a28e8e203ff1e50ec6680d2053429a5a3192", size = 2978683, upload-time = "2026-12-02T00:10:29.458Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/7a/1badc2914c15c18038175aee5094b12e53db90ffa9788a083d96a03446ed/elevenlabs-2.83.0-py3-none-any.whl", hash = "sha256:cbec037c79d7a3d189b06dfe8826e8f37b5413afd89a16542472eefc1870071e", size = 3107045, upload-time = "2026-12-14T23:37:11.923Z" },
 ]
 
 [[package]]
