@@ -41,6 +41,11 @@ no LLM: the tools each prompt style expects, in order, with the prompt's own
 parameters. It is scored like the agents, so its scores show what an error-free
 execution receives, and a trial it fails points at the scorer.
 
+`--agent-config single` removes the supervisor instead: one agent receives every
+specialist's tools and prompts, so a comparison with the supervisor isolates the
+routing. It runs on `beams2d`, `photonics2d` and `rag_beams2d` and needs its own
+`EVAL_RESULTS_BASE_DIR`.
+
 ## The four families
 
 | Family | Problems | What it measures |

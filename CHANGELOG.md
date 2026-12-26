@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.24.0 (2026-12-26)
+
+### Features
+
+- **benchmarks**: Add a single-agent baseline without the supervisor
+  ([`3da0081`](https://github.com/gioelemo/EngiAI/commit/3da0081578aaaed0f46b38a4e274d2b8128a6c0c))
+
+
 ## v2.23.0 (2026-12-08)
 
 
