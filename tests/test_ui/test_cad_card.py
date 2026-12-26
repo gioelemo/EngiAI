@@ -109,8 +109,9 @@ def test_a_card_shows_the_part_its_size_and_its_downloads(store):
     app = _render([{"part_id": part.id, "version": 1}])
 
     assert not app.exception
-    assert app.markdown[0].value == "**Plate** · v1"
-    assert app.caption[0].value == (
+    card = app.card[0]
+    assert (card.label, card.icon) == ("Plate · v1", ":material/view_in_ar:")
+    assert card.caption_text == (
         "By the agent · 100 × 60 × 5 mm · 30.0 cm³ · 37 g of PLA"  # noqa: RUF001
     )
     assert app.expander[0].label == "Dimensions"
@@ -125,7 +126,7 @@ def test_an_older_answer_shows_its_own_version_and_what_is_current(store):
 
     app = _render([{"part_id": part.id, "version": 1}])
 
-    assert app.caption[0].value.endswith("· now at v2")
+    assert app.card[0].caption_text.endswith("· now at v2")
     assert "| Length | 100 mm |" in app.expander[0].markdown[0].value
 
 
@@ -150,7 +151,7 @@ def test_a_part_made_from_an_optimized_design_says_which(store):
     app = _render([{"part_id": part.id, "version": 1}])
 
     assert not app.exception
-    assert app.caption[1].value == (
+    assert app.card[0].caption[0].value == (
         "From beams2d_design_optimized_20261109_120000_000_0.npy, mirrored"
     )
 
@@ -210,12 +211,20 @@ def test_only_the_latest_answer_that_shows_a_part_gets_its_live_card(store):
     app = _open(_answer(part.id, 1), _answer(part.id, 2))
 
     assert not app.exception
-    assert [m.value for m in app.markdown if m.value.startswith("**Plate**")] == [
-        "**Plate** · v1",
-        "**Plate** · v2",
-    ]
-    assert app.caption[0].value.endswith("· now at v2")
+    assert [card.label for card in app.card] == ["Plate · v1", "Plate · v2"]
+    # The live card is the raised one.
+    assert [card.elevated for card in app.card] == [False, True]
+    assert app.card[0].caption_text.endswith("· now at v2")
     assert [b.label for b in app.button if b.label == "Apply"] == ["Apply"]
+
+
+def test_the_view_controls_are_in_the_card_header(store):
+    part, _ = store.create("chat-1", _plate(), By("agent"))
+
+    app = _open(_answer(part.id, 1))
+
+    assert not app.exception
+    assert len(app.card[0].header_extras.get("popover")) == 1
 
 
 def test_applying_a_dimension_stores_the_users_version(store):
@@ -235,8 +244,8 @@ def test_applying_a_dimension_stores_the_users_version(store):
         "tab-3",
         ["length: 100 → 120"],
     )
-    assert "**Plate** · v2" in [m.value for m in app.markdown]
-    assert app.caption[0].value.startswith("By you")
+    assert app.card[0].label == "Plate · v2"
+    assert app.card[0].caption_text.startswith("By you")
     assert app.number_input(key=f"cad_part_{part.id}_length").value == 120.0
 
 
@@ -411,7 +420,7 @@ def test_accepting_makes_the_agents_version_with_the_users_approval(store):
     assert not app.exception
     version = store.version(part.id)
     assert (version.version, version.actor, version.approved_by) == (2, "agent", "user")
-    assert app.caption[0].value.startswith("By the agent, accepted by you")
+    assert app.card[0].caption_text.startswith("By the agent, accepted by you")
     assert not [m for m in app.markdown if "The agent proposes" in m.value]
 
 
