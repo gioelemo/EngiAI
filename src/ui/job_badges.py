@@ -54,9 +54,9 @@ def job_state_badge(status: dict[str, Any]) -> Badge:
             "help": "No longer in the queue. Check the job's output for its exit status.",
         }
     state = status["state"]
-    label, icon, color = _JOB_STATE_BADGES.get(
-        state, (state, ":material/info:", "gray")
-    )
+    # Annotated, or mypy 2.5 infers the fallback's colour as plain str.
+    unknown: tuple[str, str, BadgeColor] = (state, ":material/info:", "gray")
+    label, icon, color = _JOB_STATE_BADGES.get(state, unknown)
     return {
         "label": label,
         "icon": icon,
