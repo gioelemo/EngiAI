@@ -392,7 +392,10 @@ is the canvas's pattern again, plus one more pinned surface:
   `on_click` callbacks rather than rerunning: `st.rerun(scope="fragment")`
   raises during a full-app run. Before Streamlit 1.68 every AppTest click was
   one; since then a click inside a fragment reruns only the fragment, as in the
-  browser.
+  browser. Both kinds are `st.card`s (Streamlit 1.69), the live one elevated:
+  in AppTest their title and summary are the card's `label` and
+  `caption_text`, not markdown or caption elements, and the View popover is in
+  its `header_extras`.
 - **The user's edits reach the agent as a note.** `user_changes_note` puts a
   `[CAD update, not typed by the user]` message in the agent's history before
   the next user message, never in the transcript. Both the card and the tools

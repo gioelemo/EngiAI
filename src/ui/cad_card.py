@@ -11,7 +11,8 @@ shows the part as it is now, and is where the user changes it: its dimensions
 in a form, Undo, and its history with Restore. After an agent's edit it says
 what the agent changed, next to the Undo. It runs as a fragment, so applying
 a change reruns the card and not the chat. Older answers keep a small
-**snapshot** of the version they made.
+**snapshot** of the version they made. Both are ``st.card``s with the part and
+its version as the title; the live one is raised, so it stands out.
 
 In "Ask me first" mode the agent's edits arrive as a proposal in the live
 card, with what would change and Accept or Reject; nothing changes until the
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import re
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -36,6 +38,9 @@ from src.ui.chat_management import get_db
 from src.ui.stl_view import render_view_controls
 
 if TYPE_CHECKING:
+    from streamlit.delta_generator import DeltaGenerator
+    from streamlit.elements.lib.card_container import CardContainer
+
     from src.cad.service import Outcome
     from src.cad.store import By, Event, Part, PartStore, Proposal, Version
 
@@ -214,15 +219,14 @@ def _snapshot(store: PartStore, ref: dict[str, Any], key: str) -> None:
     if part is None or version is None:
         st.caption("This part has been deleted.")
         return
-    with st.container(border=True):
-        st.markdown(f"**{version.spec['name']}** · v{version.version}")
-        st.caption(_summary(part, version))
+    card = _card(part, version, key=f"{key}_card")
+    with card:
         _source(store, version.spec)
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
             preview = st.toggle("Preview", key=f"{key}_preview")
             _downloads(part, version, key)
         if preview:
-            _preview(part.id, version.spec, key)
+            _preview(part.id, version.spec, key, controls=card.header_extras)
         with st.expander("Dimensions", icon=":material/straighten:"):
             st.markdown(_dimensions(version.spec))
 
@@ -238,9 +242,8 @@ def _live_card(part_id: str) -> None:
         return
     key = f"cad_part_{part_id}"
     events = store.events(part_id=part_id)
-    with st.container(border=True, key=key):
-        st.markdown(f"**{version.spec['name']}** · v{version.version}")
-        st.caption(_summary(part, version))
+    card = _card(part, version, key=key, elevated=True)
+    with card:
         _source(store, version.spec)
         _show_notice(key)
         agent_edit = _agent_edit(events, version)
@@ -249,7 +252,7 @@ def _live_card(part_id: str) -> None:
         proposal = store.pending_proposal(part_id)
         if proposal is not None:
             _proposal(part, proposal, key)
-        _preview(part.id, version.spec, key)
+        _preview(part.id, version.spec, key, controls=card.header_extras)
         _editor(version, key)
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
             if agent_edit is None:
@@ -258,6 +261,19 @@ def _live_card(part_id: str) -> None:
             _downloads(part, version, key)
         if history:
             _history(store, version, events, key)
+
+
+def _card(
+    part: Part, version: Version, *, key: str, elevated: bool = False
+) -> CardContainer:
+    """A part's card: its name and version as the title, the summary below it."""
+    return st.card(
+        f"{version.spec['name']} · v{version.version}",
+        icon=":material/view_in_ar:",
+        caption=_summary(part, version),
+        key=key,
+        elevated=elevated,
+    )
 
 
 def _agent_edit(events: list[Event], version: Version) -> Event | None:
@@ -608,11 +624,22 @@ def _when(created_at: datetime) -> str:
     return created_at.strftime("%d %b %Y")
 
 
-def _preview(part_id: str, spec: dict[str, Any], key: str) -> None:
-    """The STL in the chat's viewer, with the user's look and the View popover."""
+def _preview(
+    part_id: str,
+    spec: dict[str, Any],
+    key: str,
+    *,
+    controls: DeltaGenerator | None = None,
+) -> None:
+    """The STL in the chat's viewer, with the user's look and the View popover.
+
+    The popover goes in ``controls`` (a card's header) when given, else above
+    the viewer.
+    """
     from src.cad.files import ensure_stl  # noqa: PLC0415
 
-    with st.popover("View", icon=":material/tune:"):
+    place = controls if controls is not None else nullcontext()
+    with place, st.popover("View", icon=":material/tune:"):
         render_view_controls(f"{key}_view")
     stl_from_file(
         file_path=str(ensure_stl(part_id, spec, designs=_store())),
