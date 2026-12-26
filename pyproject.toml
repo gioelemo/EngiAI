@@ -132,10 +132,12 @@ docs = [
 # (src/cad/). An extra, not a main dependency: OpenCascade ships binary wheels
 # for CPython 3.13 only, so on any other interpreter the tools are simply not
 # offered. The -novtk build, because plain cadquery-ocp pins vtk and adds
-# ~140 MB; build123d 0.13 requires exactly this OCP series (>=8.0,<8.1). Both
+# ~140 MB; build123d 0.14 requires exactly this OCP series (>=8.0,<8.1). Both
 # pinned exactly, like xeltofab: OCP's API moves between releases (OCP 8
 # renamed TopoDS casts and collections), and the builder relies on build123d's.
-cad = ["cadquery-ocp-novtk==8.0.1.1.0", "build123d==0.13.0"]
+# build123d 0.15 left OCP for its own binding, nanocct, whose shapes OCP's
+# functions refuse; .github/dependabot.yml holds it back (see CLAUDE.md).
+cad = ["cadquery-ocp-novtk==8.0.1.1.0", "build123d==0.14.0"]
 # Composed from the other extras rather than restating them. The previous hand
 # written copy had drifted: it shipped sphinx-rtd-theme while docs/source/conf.py
 # asks for sphinx_book_theme, so `pip install -e ".[all]"` produced an

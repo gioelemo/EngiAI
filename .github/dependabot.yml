@@ -18,6 +18,11 @@ updates:
       - dependency-name: "torch"
       - dependency-name: "torchvision"
       - dependency-name: "torchaudio"
+      # build123d 0.15 moved off OCP onto its own binding, nanocct, whose shapes
+      # OCP's functions refuse, and src/cad and step_export call OCP directly:
+      # #622's 0.15 bump failed every CAD build. Lift this with that migration.
+      - dependency-name: "build123d"
+        versions: [">=0.15"]
     groups:
       langchain-ecosystem:
         patterns:

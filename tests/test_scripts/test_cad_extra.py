@@ -29,12 +29,13 @@ def _pyproject() -> dict:
 def test_the_extra_pins_the_build_without_vtk() -> None:
     """Plain cadquery-ocp pins vtk and adds ~140 MB; OCP's API moves between releases.
 
-    build123d 0.13 accepts only OCP 8.0.x, so a bump of either needs the other's
-    range checked, and the builder's geometry tests rerun.
+    build123d 0.14 accepts only OCP 8.0.x, so a bump of either needs the other's
+    range checked, and the builder's geometry tests rerun. 0.15 is not a bump:
+    it moved onto nanocct, and the repo's own OCP calls refuse its shapes.
     """
     assert _pyproject()["project"]["optional-dependencies"]["cad"] == [
         "cadquery-ocp-novtk==8.0.1.1.0",
-        "build123d==0.13.0",
+        "build123d==0.14.0",
     ]
 
 

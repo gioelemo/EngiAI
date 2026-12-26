@@ -7,7 +7,7 @@ holes, fillets). Our own builder turns that into geometry, so nothing a model
 writes is ever executed, and every dimension is something a person can edit.
 
 This package imports nothing heavy at module level: build123d pulls in
-IPython, sklearn and more, and is imported inside the builder's functions.
+IPython, scipy and more, and is imported inside the builder's functions.
 """
 
 from __future__ import annotations

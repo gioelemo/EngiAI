@@ -310,10 +310,15 @@ things keep it that way or keep them honest:
 
 A part is a spec (`spec.py`): named parameters and an ordered list of
 features, checked in three passes and built by `builder.py` on build123d.
-Nothing a model writes is executed. build123d 0.13 is in the `cad` extra,
+Nothing a model writes is executed. build123d 0.14 is in the `cad` extra,
 pinned exactly; it accepts only OCP 8.0.x, so bump the two together.
 
-- **Imports stay lazy.** build123d pulls in IPython and sklearn (~1.8 s), and
+- **build123d 0.15 is a migration, not a bump.** It moved off OCP onto its
+  own binding, `nanocct`, and OCP's functions refuse nanocct shapes
+  (`BRepCheck_Analyzer(...)`: "incompatible constructor arguments"). The
+  builder, `selectors.py` and `step_export.py` call OCP directly, so every one
+  of those calls moves with it; Dependabot ignores 0.15 and later until then.
+- **Imports stay lazy.** build123d pulls in IPython and scipy (~0.8 s), and
   `test_import_cost.py` checks that `src.cad.builder` imports neither it nor OCP.
 - **A face's frame comes from its feature's own bounding box**, on global
   axes (the table in `selectors.py`), so later features never move it. The
