@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.25.0 (2026-12-26)
+
+### Features
+
+- **ui**: Show the CAD part cards as st.card
+  ([`f057a19`](https://github.com/gioelemo/EngiAI/commit/f057a19ef5502f4742df78c2b0517a0929e7aed1))
+
+
 ## v2.24.0 (2026-12-26)
 
 ### Features
