@@ -12,7 +12,7 @@ Every tool a feature cuts with starts ``EPSILON`` outside the face it cuts
 into, so no face of a tool is coplanar with a face of the part, and all of a
 feature's tools are removed in one boolean.
 
-build123d's import is heavy (IPython, sklearn), so it happens inside functions,
+build123d's import is heavy (IPython, scipy), so it happens inside functions,
 like OCP's. Builds hold ``_BUILD_LOCK``; a STEP write inside one then takes
 ``step_export._STEP_LOCK``, always in that order.
 

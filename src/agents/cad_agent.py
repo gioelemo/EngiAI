@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 def _warm_up() -> None:
-    """Import build123d ahead of the first part, which would otherwise wait ~1.5 s for it."""
+    """Import build123d ahead of the first part, which would otherwise wait ~0.8 s for it."""
     try:
         importlib.import_module("build123d")
     except ImportError:

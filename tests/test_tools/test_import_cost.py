@@ -24,7 +24,7 @@ HEAVY = (
     "datasets",
     "OCP",
     "skfem",
-    # Pulls in IPython and sklearn: ~1.8 s on a Mac.
+    # Pulls in IPython and scipy: ~0.8 s on a Mac.
     "build123d",
 )
 
