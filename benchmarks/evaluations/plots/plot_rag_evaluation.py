@@ -20,6 +20,7 @@ Usage:
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
@@ -59,7 +60,8 @@ _PROMPT_LABELS = {
 }
 
 # ── RAG status display labels and styles ───────────────────────────────────────
-_RAG_DISPLAY = {
+# Values mix str and float; typed so a lookup's style["label"] is not object.
+_RAG_DISPLAY: dict[str, dict[str, Any]] = {
     "rag": {"label": "RAG on", "hatch": "", "alpha": 0.85},
     "empty_rag": {"label": "Empty RAG", "hatch": "..", "alpha": 0.70},
     "no_rag": {"label": "RAG off", "hatch": "//", "alpha": 0.55},
