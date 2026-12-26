@@ -77,6 +77,10 @@ from benchmarks.evaluations.scripted_workflow import (  # noqa: E402
     SCRIPTED_PROBLEMS,
     ScriptedWorkflowModel,
 )
+from benchmarks.evaluations.single_agent import (  # noqa: E402
+    SINGLE_AGENT_PROBLEMS,
+    SingleAgent,
+)
 from benchmarks.problems.training_code_beams2d.generate_prompts import (  # noqa: E402
     DEFAULT_ALGORITHM as TRAINING_CODE_DEFAULT_ALGORITHM,
 )
@@ -109,6 +113,7 @@ from benchmarks.shared.scorers.training_code_scorer import (  # noqa: E402
 )
 from config import config, get_setting_from_db  # noqa: E402
 from src.agents.supervisor_agent import SupervisorAgent  # noqa: E402
+from src.models.state import MessagesState  # noqa: E402
 from src.tools.algorithms import ALGORITHM_IDS  # noqa: E402
 from src.tools.engibench import clear_session_state, set_session_id  # noqa: E402
 from src.tools.hpc import (  # noqa: E402
@@ -444,13 +449,19 @@ def build_predict_output(
 
 
 class EngineeringAgent(weave.Model):
-    """Weave Model wrapper for the multi-agent supervisor system."""
+    """Weave Model wrapper for the multi-agent supervisor system.
+
+    ``agent_config="single"`` runs the single-agent baseline instead
+    (``single_agent.py``) through the same trial handling: session state, step
+    limit, salvage and job cleanup.
+    """
 
     model_name: str
     temperature: float = 0.7
     llm_seed: int | None = None
     problem_type: str = "beams2d"
     rag_read_only: bool = False
+    agent_config: str = "supervisor"
 
     @weave.op()
     def predict(self, prompt: str) -> dict[str, Any]:
@@ -472,8 +483,11 @@ class EngineeringAgent(weave.Model):
         reset_submit_count(thread_id)
 
         try:
-            # Initialize the supervisor agent with the configured model
-            supervisor = SupervisorAgent(
+            # Initialize the supervisor (or the single agent) with the configured model
+            system_class = (
+                SingleAgent if self.agent_config == "single" else SupervisorAgent
+            )
+            supervisor = system_class(
                 model_name=self.model_name,
                 temperature=self.temperature,
                 seed=self.llm_seed,
@@ -481,8 +495,7 @@ class EngineeringAgent(weave.Model):
             )
 
             # Convert prompt to message format
-            messages = [HumanMessage(content=prompt)]
-            state = {"messages": messages}
+            state = MessagesState(messages=[HumanMessage(content=prompt)])
 
             # Set recursion_limit to prevent infinite loops (e.g., models repeatedly
             # calling ask_human_for_clarification without stopping).
@@ -528,7 +541,7 @@ class EngineeringAgent(weave.Model):
             reset_submit_count(thread_id)
 
     def _salvage_messages(
-        self, supervisor: SupervisorAgent, config_dict: dict[str, Any]
+        self, supervisor: SupervisorAgent | SingleAgent, config_dict: dict[str, Any]
     ) -> list[Any]:
         """Best-effort recovery of a trial's messages after a recursion-limit abort.
 
@@ -627,7 +640,7 @@ def prepare_evaluation_dataset(
     return eval_dataset
 
 
-AGENT_CONFIGS = ("supervisor", "scripted")
+AGENT_CONFIGS = ("supervisor", "single", "scripted")
 
 
 def resolve_model_name(args: argparse.Namespace) -> str:
@@ -788,8 +801,11 @@ def parse_arguments() -> argparse.Namespace:
         default="supervisor",
         help=(
             "What answers the prompts: 'supervisor' (the multi-agent system, as in the "
-            "paper) or 'scripted' (no LLM: the expected tools in order with the prompt's "
-            "own parameters; workflow problems only, results under scripted_workflow/)."
+            "paper), 'single' (one agent with every specialist's tools and no "
+            "supervisor; workflow and retrieval problems only, needs "
+            "EVAL_RESULTS_BASE_DIR) or 'scripted' (no LLM: the expected tools in order "
+            "with the prompt's own parameters; workflow problems only, results under "
+            "scripted_workflow/)."
         ),
     )
     args = parser.parse_args()
@@ -797,6 +813,18 @@ def parse_arguments() -> argparse.Namespace:
         parser.error(
             f"--agent-config scripted supports {', '.join(SCRIPTED_PROBLEMS)} only"
         )
+    if args.agent_config == "single":
+        if args.problem not in SINGLE_AGENT_PROBLEMS:
+            parser.error(
+                f"--agent-config single supports {', '.join(SINGLE_AGENT_PROBLEMS)} only"
+            )
+        # Its runs carry the model's own name, so without a separate results root
+        # they would land in, and overwrite, the supervisor's folder for that model.
+        if not os.getenv("EVAL_RESULTS_BASE_DIR"):
+            parser.error(
+                "--agent-config single needs EVAL_RESULTS_BASE_DIR, so that its "
+                "results do not overwrite the supervisor's for the same model"
+            )
 
     # --run = tracking identifier (1, 2, 3, …) with a fixed optimization seed.
     # --seed = optimization seed that also serves as tracking identifier.
@@ -1194,13 +1222,18 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
         print("🤖 Creating the scripted workflow baseline (no LLM)...")
         agent = ScriptedWorkflowModel(problem_type=args.problem)
     else:
-        print("🤖 Creating multi-agent system...")
+        print(
+            "🤖 Creating the single agent (no supervisor)..."
+            if args.agent_config == "single"
+            else "🤖 Creating multi-agent system..."
+        )
         agent = EngineeringAgent(
             model_name=model_name,
             temperature=temperature,
             llm_seed=llm_seed,
             problem_type=args.problem,
             rag_read_only=args.problem == "rag_beams2d",
+            agent_config=args.agent_config,
         )
     print()
 
@@ -1247,6 +1280,7 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
             "timestamp_utc": datetime.now(UTC).isoformat(),
             "problem": args.problem,
             "model": model_name,
+            "agent_config": args.agent_config,
             "prompt_style": args.prompt_style,
             "algorithm": getattr(args, "algorithm", None),
             "rag_mode": args.rag_mode,
