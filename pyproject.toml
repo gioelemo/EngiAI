@@ -87,7 +87,7 @@ dependencies = [
     # serving the cached build and we would be back to the original failure
     # with no signal. Acceptable because we own that repo and treat its tags as
     # immutable; a commit SHA is the option if that ever stops holding.
-    "streamlit-excalidraw @ git+https://github.com/gioelemo/streamlit-excalidraw.git@v0.2.0",
+    "streamlit-excalidraw @ git+https://github.com/gioelemo/streamlit-excalidraw.git@v0.2.1",
     "streamlit-adjustable-columns==0.2.1",
     "streamlit-stl==0.0.6",
     "torch==2.8.0",

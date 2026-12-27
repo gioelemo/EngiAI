@@ -95,7 +95,7 @@ The canvas automatically clears after sending, and visual indicators show the cu
 > installed as a dependency from git. It is pulled in automatically by
 > `make install`; no submodule initialization is required.
 >
-> The dependency is pinned to a **tag** (`@v0.2.0`), which `uv.lock` resolves to
+> The dependency is pinned to a **tag** (`@v0.2.1`), which `uv.lock` resolves to
 > its commit. After a pin bump and `uv lock`, `make install` reinstalls the
 > package because the locked commit changed. pip would not: it goes by version,
 > so an environment it built keeps the old frontend bundle with no warning.

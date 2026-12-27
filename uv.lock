@@ -1457,7 +1457,7 @@ requires-dist = [
     { name = "st-copy", specifier = "==2.0.0" },
     { name = "streamlit", specifier = "==1.69.0" },
     { name = "streamlit-adjustable-columns", specifier = "==0.2.1" },
-    { name = "streamlit-excalidraw", git = "https://github.com/gioelemo/streamlit-excalidraw.git?rev=v0.2.0" },
+    { name = "streamlit-excalidraw", git = "https://github.com/gioelemo/streamlit-excalidraw.git?rev=v0.2.1" },
     { name = "streamlit-stl", specifier = "==0.0.6" },
     { name = "torch", specifier = "==2.8.0" },
     { name = "torchvision", specifier = "==0.23.0" },
@@ -5968,8 +5968,8 @@ wheels = [
 
 [[package]]
 name = "streamlit-excalidraw"
-version = "0.2.0"
-source = { git = "https://github.com/gioelemo/streamlit-excalidraw.git?rev=v0.2.0#cd8da9bafd4fd6db95f1d885158d02c49a66206b" }
+version = "0.2.1"
+source = { git = "https://github.com/gioelemo/streamlit-excalidraw.git?rev=v0.2.1#00cba4645495b600092236527d6810b0d02c9b62" }
 dependencies = [
     { name = "streamlit" },
 ]
