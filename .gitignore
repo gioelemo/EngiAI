@@ -255,3 +255,9 @@ papers/letto/
 # Guarded by tests/test_scripts/test_no_sync_conflict_files.py.
 * 2.*
 * 3.*
+
+# Streamlit's agent skill, installed by `streamlit skills`. In project mode
+# these are symlinks into the local Python environment, wrong on any other
+# machine. See docs/source/contributing.md.
+/.agents/
+/.claude/skills/developing-with-streamlit
