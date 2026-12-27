@@ -814,6 +814,11 @@ def _process_score_call_for_complete_data(  # noqa: PLR0911, PLR0912, PLR0913, P
             # Design found flag
             result["design_found"] = output_quality.get("design_found", False)
 
+            # The dataset row the design was scored against. Absent in trials
+            # scored before the scorer recorded it; global metrics then skip
+            # the reference comparison rather than use example_id.
+            result["dataset_row"] = output_quality.get("dataset_row")
+
             # Optimization history
             opt_history = output_quality.get("optimization_history")
             result["optimization_history"] = opt_history or []

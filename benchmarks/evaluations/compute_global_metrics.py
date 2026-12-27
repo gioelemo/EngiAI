@@ -60,17 +60,23 @@ def load_design_data(json_path: str) -> list[dict[str, Any]]:
 
 def extract_valid_designs(
     design_data: list[dict[str, Any]],
-) -> tuple[list[np.ndarray], list[int], list[dict], list[list[dict]], int]:
+) -> tuple[
+    list[np.ndarray], list[int], list[int | None], list[dict], list[list[dict]], int
+]:
     """Extract valid designs and associated data.
 
     Args:
         design_data: List of design data dictionaries
 
     Returns:
-        Tuple of (designs, example_ids, conditions_list, optimization_histories, n_failed)
+        Tuple of (designs, example_ids, reference_rows, conditions_list,
+        optimization_histories, n_failed). A reference row is the entry's
+        ``dataset_row``, the dataset row its prompt was built from, or None
+        for trials scored before it was recorded.
     """
     designs = []
     example_ids = []
+    reference_rows: list[int | None] = []
     conditions_list = []
     optimization_histories = []
     n_failed = 0
@@ -94,6 +100,7 @@ def extract_valid_designs(
         # Extract metadata
         example_id = entry.get("example_id", 0)
         example_ids.append(example_id)
+        reference_rows.append(entry.get("dataset_row"))
 
         # Extract conditions
         conditions = entry.get("conditions", {})
@@ -104,7 +111,14 @@ def extract_valid_designs(
         optimization_histories.append(opt_history)
 
     print(f"Extracted {len(designs)} valid designs ({n_failed} failed)")
-    return designs, example_ids, conditions_list, optimization_histories, n_failed
+    return (
+        designs,
+        example_ids,
+        reference_rows,
+        conditions_list,
+        optimization_histories,
+        n_failed,
+    )
 
 
 def compute_mmd_and_dpp(
@@ -168,7 +182,7 @@ def compute_mmd_and_dpp(
 
 def compute_optimality_gaps(  # noqa: PLR0912, PLR0915
     optimization_histories: list[list[dict]],
-    example_ids: list[int],
+    reference_rows: list[int | None],
     dataset_name: str,
     problem_name: str,
     split: str = "test",
@@ -177,7 +191,10 @@ def compute_optimality_gaps(  # noqa: PLR0912, PLR0915
 
     Args:
         optimization_histories: List of optimization histories per design
-        example_ids: List of example IDs corresponding to designs
+        reference_rows: Dataset row each design's prompt was built from, or
+            None when not recorded. Not the example_id: prompt generation draws
+            rows with replacement, so dataset[example_id] is another prompt's
+            reference objective. Designs without a row are left out.
         dataset_name: HuggingFace dataset name for reference objectives
         problem_name: Problem name to get objective field names
         split: Dataset split to use (default: "test")
@@ -225,6 +242,7 @@ def compute_optimality_gaps(  # noqa: PLR0912, PLR0915
     iog_list = []
     cog_list = []
     fog_list = []
+    n_without_row = 0
 
     # Simple class to mimic OptiStep for compatibility
     class OptiStep:
@@ -235,13 +253,16 @@ def compute_optimality_gaps(  # noqa: PLR0912, PLR0915
         if not opt_history or len(opt_history) == 0:
             continue
 
-        example_id = example_ids[i]
+        row = reference_rows[i]
+        if row is None:
+            n_without_row += 1
+            continue
 
         # Get reference objective value from dataset
         try:
-            if example_id >= len(hf_dataset):
+            if not 0 <= row < len(hf_dataset):
                 continue
-            reference_obj = hf_dataset[example_id].get(dataset_field)
+            reference_obj = hf_dataset[row].get(dataset_field)
             if reference_obj is None:
                 continue
         except Exception:
@@ -270,6 +291,12 @@ def compute_optimality_gaps(  # noqa: PLR0912, PLR0915
             fog_list.append(gaps[-1])  # Final optimality gap
         except Exception:
             continue
+
+    if n_without_row:
+        print(
+            f"⚠️  {n_without_row} design(s) have no dataset_row and were left out of the gaps: "
+            "they were scored before the scorer recorded the reference row"
+        )
 
     # Compute averages
     average_iog = float(np.mean(iog_list)) if len(iog_list) > 0 else None
@@ -478,6 +505,7 @@ def main() -> None:  # noqa: PLR0912, PLR0915
         (
             generated_designs,
             example_ids,
+            reference_rows,
             conditions_list,
             optimization_histories,
             n_failed,
@@ -500,7 +528,11 @@ def main() -> None:  # noqa: PLR0912, PLR0915
         print("OPTIMALITY GAPS (IOG/COG/FOG)")
         print("-" * 60)
         iog, cog, fog = compute_optimality_gaps(
-            optimization_histories, example_ids, dataset_name, args.problem, args.split
+            optimization_histories,
+            reference_rows,
+            dataset_name,
+            args.problem,
+            args.split,
         )
 
         # Compute RVC
