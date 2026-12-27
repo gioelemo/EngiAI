@@ -69,7 +69,7 @@ Beyond the chat pipeline, five modules back distinct features:
 | `voices.py` | Voice provider registry: the single file to update when adding a provider. Holds each provider's voices, TTS models, audio format and speech-to-text fallbacks, plus pure helpers (voice/model resolution, PCM→WAV, input truncation). Reads the environment at import, makes no API calls. | `VOICE_PROVIDER` (default `elevenlabs`), plus the provider's API key |
 | `pdf_export.py` | "Export conversation to PDF". Renders messages with ReportLab, embeds uploaded and path-referenced images, and rasterises STL files to a 3D matplotlib preview. | `reportlab`, `matplotlib` (both project dependencies) |
 | `canvas_sync.py` | Moves whiteboard scenes between the canvas MCP server and the UI: pushes what the user sent before a turn, pulls what the assistant drew after one. Every call is fail-soft — a canvas outage costs a drawing, never an answer. | `src.tools.mcp_client` |
-| `canvas_bridge.py` | The Excalidraw whiteboard. Converts an export into a file object the normal chat image path accepts, so a drawing enters the conversation like an upload. Also normalises the component's return value, which became `{png, elements, exported_at}` in 0.2.0. | `streamlit-excalidraw` (pinned `@v0.2.0`) |
+| `canvas_bridge.py` | The Excalidraw whiteboard. Converts an export into a file object the normal chat image path accepts, so a drawing enters the conversation like an upload. Also normalises the component's return value, which became `{png, elements, exported_at}` in 0.2.0. | `streamlit-excalidraw` (pinned `@v0.2.1`) |
 | `wandb_report.py` | The **W&B Report** page — embeds a Weights & Biases report in an iframe. | `WANDB_REPORT_URL` |
 
 ## Configuration
