@@ -530,15 +530,35 @@ def _validate_inputs(
 def _load_dataset_and_ground_truth(
     metadata: dict[str, Any],
     problem_config: Any,
-    example_id: int,
     design_array: np.ndarray,
-) -> tuple[Any, np.ndarray] | dict[str, Any]:
-    """Load dataset and ground truth, validate shape.
+) -> tuple[Any, np.ndarray, int] | dict[str, Any]:
+    """Load the dataset row the prompt was built from, and validate its shape.
 
-    Returns (hf_dataset, ground_truth) or error dict.
+    The row is ``metadata["dataset_row"]``, never ``example_id``: that is the
+    prompt's position, and prompt generation draws rows with replacement, so
+    ``dataset[example_id]`` is another prompt's reference. Scoring against it
+    is what made the stored IoU and pixel accuracy wrong until #601 rescored
+    them. A prompt file generated before the row was recorded fails here
+    rather than being scored against the wrong design.
+
+    Returns (hf_dataset, ground_truth, row) or error dict.
     """
     dataset_name = metadata.get("dataset_name", problem_config.dataset_name)
     dataset_split = metadata.get("dataset_split", "test")
+
+    row = metadata.get("dataset_row")
+    if row is None:
+        return _create_error_result(
+            {
+                "design_found": True,
+                "reason": (
+                    "No dataset_row in the metadata, so the reference design is "
+                    "unknown. The prompt file predates it: regenerate the prompts "
+                    "with the problem's generate_prompts.py."
+                ),
+            }
+        )
+    row = int(row)
 
     try:
         hf_dataset = get_hf_dataset(dataset_name, split=dataset_split)
@@ -550,15 +570,15 @@ def _load_dataset_and_ground_truth(
             }
         )
 
-    if example_id >= len(hf_dataset):
+    if not 0 <= row < len(hf_dataset):
         return _create_error_result(
             {
                 "design_found": True,
-                "reason": f"Invalid example_id: {example_id} for split: {dataset_split}",
+                "reason": f"Invalid dataset_row: {row} for split: {dataset_split}",
             }
         )
 
-    ground_truth = np.array(hf_dataset[example_id][problem_config.design_field])
+    ground_truth = np.array(hf_dataset[row][problem_config.design_field])
 
     if design_array.shape != ground_truth.shape:
         return _create_error_result(
@@ -570,7 +590,7 @@ def _load_dataset_and_ground_truth(
             }
         )
 
-    return hf_dataset, ground_truth
+    return hf_dataset, ground_truth, row
 
 
 def _compute_hierarchical_score(
@@ -745,12 +765,12 @@ def score_output_quality(
 
     # Load dataset and ground truth
     dataset_result = _load_dataset_and_ground_truth(
-        metadata, problem_config, example_id, design_array
+        metadata, problem_config, design_array
     )
     if isinstance(dataset_result, dict):
         return dataset_result
 
-    hf_dataset, ground_truth = dataset_result
+    hf_dataset, ground_truth, row = dataset_result
 
     # Calculate design metrics (universal)
     design_metrics = _calculate_design_metrics(design_array, ground_truth)
@@ -767,7 +787,7 @@ def score_output_quality(
     # Fallback: HuggingFace dataset row (which stores conditions as flat fields).
     conditions = metadata.get("conditions", {})
     if not conditions:
-        conditions = dict(hf_dataset[example_id])
+        conditions = dict(hf_dataset[row])
 
     # Calculate constraint matching score
     constraint_score, constraint_metrics = _calculate_constraint_score(
@@ -789,7 +809,7 @@ def score_output_quality(
 
         # If not in target, try dataset row directly
         if value is None:
-            value = hf_dataset[example_id].get(obj_config.target_field)
+            value = hf_dataset[row].get(obj_config.target_field)
 
         target_objectives[obj_config.name] = value
 
@@ -823,7 +843,9 @@ def score_output_quality(
         "problem_type": problem_name,
         "constraint_score": float(constraint_score),
         "objective_score": float(objective_score),
-        "example_id": example_id,  # Store for correct mapping in global metrics
+        "example_id": example_id,
+        # The reference row, for global metrics and for checking a stored trial.
+        "dataset_row": row,
         "design": design_array.tolist(),  # Store design for global metrics computation
         "optimization_history": optimization_history,  # Store for optimality gap metrics
         # Category scores

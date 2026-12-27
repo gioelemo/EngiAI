@@ -39,7 +39,7 @@ def generate_prompts_from_huggingface(
     - Loading the dataset from HuggingFace
     - Randomly sampling the requested number of examples (for variability)
     - Iterating and creating prompts with progress updates
-    - Adding metadata (example_id, dataset_split)
+    - Adding metadata (example_id, dataset_row, dataset_split)
 
     Args:
         problem_name: Name of the problem (e.g., 'beams2d', 'photonics2d')
@@ -75,16 +75,24 @@ def generate_prompts_from_huggingface(
         # Sample with replacement to match: rng.choice(len(dataset), n_samples, replace=True)
         indices = rng.choice(len(dataset), num_samples, replace=True)
         dataset = dataset.select(indices)
+        rows = [int(row) for row in indices]
         print(f"📊 Randomly selected {num_samples} samples (with replacement)")
     else:
+        rows = list(range(len(dataset)))
         print(f"📊 Using all {len(dataset)} samples")
 
     prompts = []
-    for i, example in enumerate(dataset):
+    for i, (example, row) in enumerate(zip(dataset, rows, strict=True)):
         # Add loop index to example dict so prompt creator can use it for random generation
         example["example_id"] = i
         prompt_data = prompt_creator_func(example, include_targets, prompt_style, seed)
         prompt_data["example_id"] = i
+        # The dataset row this prompt was built from, which the scorer compares
+        # the agent's design against. example_id is only the prompt's position:
+        # rows are drawn with replacement, so dataset[example_id] is another
+        # prompt's row. Kept separate because example_id seeds each prompt's
+        # random parameters, and changing it would change the prompts.
+        prompt_data["dataset_row"] = row
         prompt_data["dataset_split"] = dataset_split
         prompts.append(prompt_data)
 

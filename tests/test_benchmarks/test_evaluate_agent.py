@@ -36,6 +36,7 @@ def prepare_evaluation_dataset(
             "metadata": {
                 **prompt_data.get("metadata", {}),
                 "example_id": prompt_data.get("example_id", i),
+                "dataset_row": prompt_data.get("dataset_row"),
                 "dataset_split": prompt_data.get("dataset_split", "test"),
                 "problem_type": problem_type,
                 "dataset_name": dataset_name,
@@ -171,6 +172,7 @@ class TestScorerIntegration:
 
         metadata = {
             "example_id": 0,
+            "dataset_row": 0,
             "problem_type": "beams2d",
             "dataset_name": "IDEALLab/beams_2d_50_100_v0",
         }
@@ -232,6 +234,7 @@ class TestScorerIntegration:
 
         metadata = {
             "example_id": 0,
+            "dataset_row": 0,
             "problem_type": "photonics2d",
             "dataset_name": "IDEALLab/photonics_2d_120_120_v1",
         }

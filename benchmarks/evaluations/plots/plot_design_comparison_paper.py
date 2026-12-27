@@ -81,7 +81,8 @@ def _reference_design(entry_a: dict, entry_b: dict) -> np.ndarray:
 
     ``example_id`` is the prompt's position in its file, not its dataset row, so
     reading ``dataset[example_id]`` shows another prompt's optimum. The row is the
-    ``dataset_row`` that ``rescore_workflow.py`` records.
+    ``dataset_row`` that the scorer records, or ``rescore_workflow.py`` for trials
+    scored before it did.
     """
     gt_raw = entry_a.get("gt_design") or entry_b.get("gt_design")
     if gt_raw is not None:

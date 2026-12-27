@@ -807,6 +807,15 @@ each sample's supports and loads, so the agent optimizes EngiBench's default
 layout, which no `thermoelastic_2d_v0` test sample uses. The fix is the v1
 dataset plus `boundary_conditions="<split>:<index>"` in each prompt.
 
+**A design prompt's reference is `dataset_row`, never `example_id`.** Prompts
+draw test rows with replacement, and `example_id` is only the prompt's position;
+it also seeds each prompt's random parameters, so it must not change. Until the
+row was recorded, the scorer compared designs with `dataset[example_id]`,
+another prompt's optimum, and #601 rescored the stored trials. The scorer now
+refuses a prompt without `dataset_row`, and `evaluate_agent.py` refuses such a
+prompt file before any agent runs, whatever `--skip-preflight` says.
+Regenerating with the same seed draws the same rows.
+
 ### Training-Code Generation (journal extension)
 
 The agent authors the missing parts of an EngiOpt training script, validates it,

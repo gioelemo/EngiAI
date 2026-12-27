@@ -246,6 +246,38 @@ def _preflight_baseline_coverage(
     return False
 
 
+def _prompts_record_dataset_rows(
+    problem: str, dataset_name: str, prompts: list[dict[str, Any]], n_eval: int
+) -> bool:
+    """Every design prompt about to run must name the dataset row it was built from.
+
+    The output-quality scorer compares the agent's design with that row, and
+    refuses a prompt without one: ``example_id`` is only the prompt's position,
+    and reading the dataset there compared designs with another prompt's
+    reference (fixed for the stored trials by #601). A prompt file generated
+    before the row was recorded would score every trial 0 on design quality,
+    so it is refused here, before any agent runs. Problems without a dataset
+    have no reference design and are not checked.
+
+    Returns ``True`` if the run may proceed.
+    """
+    if not dataset_name:
+        return True
+    missing = sum(1 for p in prompts[:n_eval] if p.get("dataset_row") is None)
+    if not missing:
+        return True
+    print(
+        f"❌ {missing} of {min(n_eval, len(prompts))} prompts name no dataset_row, "
+        "so their designs cannot be scored against the right reference."
+    )
+    print(
+        "    The prompt file predates it. Regenerate it with "
+        f"benchmarks/problems/{problem}/generate_prompts.py: the same seed draws "
+        "the same rows and parameters."
+    )
+    return False
+
+
 def _preflight_training_run(model_name: str) -> bool:
     """Fail-fast credential / wandb-routing checks for training-code + HPC runs.
 
@@ -617,6 +649,15 @@ def prepare_evaluation_dataset(
                 "metadata": {
                     **prompt_data.get("metadata", {}),
                     "example_id": prompt_data.get("example_id", i),
+                    # The row the scorer compares the design with. Only
+                    # design prompts have one; adding a None to the others
+                    # would change their metadata and republish their Weave
+                    # datasets for nothing.
+                    **(
+                        {"dataset_row": prompt_data["dataset_row"]}
+                        if "dataset_row" in prompt_data
+                        else {}
+                    ),
                     "dataset_split": prompt_data.get("dataset_split", "test"),
                     **eval_metadata,  # Include all evaluation metadata
                     # Efficiency scoring: optimal tool call info
@@ -1177,6 +1218,13 @@ async def main() -> None:  # noqa: PLR0911, PLR0912, PLR0915
     n_eval = min(args.samples, len(prompts))
     print(f"✅ Loaded {len(prompts)} prompts")
     print(f"📊 Evaluating on {n_eval} samples")
+
+    # Not behind --skip-preflight: that skips probes of the environment, and
+    # skipping this one only gets a run whose design scores are all 0.
+    if not _prompts_record_dataset_rows(
+        args.problem, problem_config["dataset_name"], prompts, n_eval
+    ):
+        return
 
     # Baseline coverage is only knowable once the prompts (and so the per-example
     # seeds) are loaded, which is why this sits here rather than beside the
