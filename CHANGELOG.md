@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v2.25.4 (2026-12-27)
+
+### Bug Fixes
+
+- **tools**: Log the traceback when a tool catches an unexpected error
+  ([`c15189b`](https://github.com/gioelemo/EngiAI/commit/c15189ba0dc43151b368d43bdcd65c7fc61656d1))
+
+- **tools**: Stop substituting another model or repeating a tool call
+  ([`9e7426e`](https://github.com/gioelemo/EngiAI/commit/9e7426efed0053d9d7df852a16caf7f6ef41a3f2))
+
+
 ## v2.25.3 (2026-12-27)
 
 ### Bug Fixes
