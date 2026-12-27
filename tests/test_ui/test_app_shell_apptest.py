@@ -81,6 +81,33 @@ def test_app_starts_with_a_conversation_and_a_sidebar(
 
 
 @pytest.mark.unit
+def test_an_unreachable_database_is_reported_not_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No page renders without the database the app was given.
+
+    It used to open a local SQLite file instead, and showed an empty history
+    while the real one was intact (#534). The working directory is the test's,
+    so such a file would be found here.
+    """
+    monkeypatch.chdir(tmp_path)
+    app = _app(
+        tmp_path,
+        monkeypatch,
+        DATABASE_URL="postgresql://engiai:secret@127.0.0.1:1/engiai",
+    ).run()
+
+    assert not app.exception
+    assert [e.value.split(": ", 1)[0] for e in app.error] == [
+        "Could not open the database at postgresql://engiai:***@127.0.0.1:1/engiai"
+    ]
+    assert "secret" not in app.error[0].value
+    assert not app.chat_input
+    assert not app.sidebar.button
+    assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.unit
 def test_each_conversation_gets_its_own_menu(app_shell: AppTestType) -> None:
     """Every conversation row must carry a title and a menu keyed to that chat.
 

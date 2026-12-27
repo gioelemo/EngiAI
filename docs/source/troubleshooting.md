@@ -311,14 +311,17 @@ docker volume rm engiai_postgres_data
 ./docker-compose-wrapper.sh up -d
 ```
 
-### The app says "Falling back to SQLite" and every conversation is gone
+### The app says "Could not open the database"
 
-**Symptom**: the UI starts but the chat list is empty, and the logs show:
+**Symptom**: every page shows only an error like:
 
 ```
-Could not connect to database (... FATAL: password authentication failed
-for user "engiai_user"). Falling back to SQLite.
+Could not open the database at postgresql://engiai_user:***@postgres:5432/engineer_assistant:
+(psycopg.OperationalError) ... FATAL: password authentication failed for user "engiai_user"
 ```
+
+Older versions showed no error here: they switched to an empty SQLite
+database, so the chat list looked empty instead.
 
 **Cause**: `POSTGRES_PASSWORD` and the password inside `DATABASE_URL` disagree.
 The first is what `initdb` gave the role **when the volume was created**; the
@@ -326,8 +329,7 @@ second is what the app connects with. They can diverge for months without
 symptoms — the running database still has the old password — and the mismatch
 only appears once the volume is recreated.
 
-Nothing is actually lost: the Postgres data is still in its volume, and the
-empty database you are looking at is a fresh SQLite file.
+Nothing is lost: the conversations are still in the Postgres volume.
 
 **Solution**: make them match in `.env`, then recreate the volume so `initdb`
 applies the intended password:

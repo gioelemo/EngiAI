@@ -198,7 +198,7 @@ The model and temperature are not on the Settings page. `LLM_MODEL` sets the def
 
 The UI automatically saves:
 
-- Chat history (in the database — PostgreSQL via `DATABASE_URL`, or the SQLite fallback at `data/conversations.db`)
+- Chat history (in the database — PostgreSQL via `DATABASE_URL`, or SQLite at `data/conversations.db` when it is unset)
 - User preferences (in the same database, via the `settings` table)
 - MMORE document tracking (in database)
 
