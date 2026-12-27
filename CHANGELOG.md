@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.25.3 (2026-12-27)
+
+### Bug Fixes
+
+- **ui**: Report an unreachable database instead of switching to SQLite
+  ([`730f664`](https://github.com/gioelemo/EngiAI/commit/730f664ce201dd8c3976d4c4ca8555214a04bcaf))
+
+
 ## v2.25.2 (2026-12-27)
 
 ### Bug Fixes
