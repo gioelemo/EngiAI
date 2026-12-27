@@ -228,7 +228,9 @@ Per-design metrics are automatically saved to a single JSON file for granular an
 
 The `design_data.json` file contains an array with per-example metrics from all seeds:
 - `seed` - Random seed used
-- `example_id` - Problem instance identifier
+- `example_id` - The prompt's position in its prompt file
+- `dataset_row` - The test-split row the design was scored against. Rows are drawn
+  with replacement, so it is not `example_id`. Absent for trials scored before v2.25.1
 - `problem` - Problem type
 - `model` - Model name
 - **`combined_overall_score`** - True weighted overall score combining all scorers (0-1) [**RECOMMENDED**]
@@ -307,7 +309,10 @@ Global metrics computed offline after evaluation completes, by `compute_global_m
 - **COG** (Cumulative Optimality Gap) - Average gap accumulated across all optimization iterations
 - **FOG** (Final Optimality Gap) - Average gap between final design objective and optimal objective
 
-These metrics use all generated designs vs. the full ground truth dataset.
+MMD and DPP compare all generated designs with the whole dataset. IOG, COG and FOG
+compare each design's optimization history with the optimal objective of its own
+prompt's row (`dataset_row`); trials scored before v2.25.1 have none and are left
+out, with a warning.
 
 ## Weave Integration
 

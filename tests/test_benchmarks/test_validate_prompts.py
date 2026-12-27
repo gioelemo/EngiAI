@@ -85,9 +85,12 @@ def _prompt(style, volfrac=0.175):
         "optimal_design": np.zeros((10, 10)),
         "example_id": 0,
     }
-    return create_prompt_from_conditions(
+    prompt = create_prompt_from_conditions(
         example, include_target=True, prompt_style=style, seed=42
     )
+    # generate_prompts_from_huggingface adds the row after the creator returns.
+    prompt["dataset_row"] = 7
+    return prompt
 
 
 @pytest.mark.unit
@@ -108,3 +111,21 @@ def test_numerical_check_catches_a_value_the_prompt_does_not_state():
 
     assert not result["passed"]
     assert result["errors"] == ["Volume fraction 0.3 not found in prompt text"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("row", ["absent", None])
+def test_completeness_requires_the_dataset_row(row):
+    """A file evaluate_agent.py would refuse does not pass validation either."""
+    prompt = _prompt("full")
+    if row == "absent":
+        del prompt["dataset_row"]
+    else:
+        prompt["dataset_row"] = row
+
+    result = validate_prompts.validate_completeness(prompt)
+
+    assert not result["passed"]
+    assert result["errors"] == [
+        "Missing required field: dataset_row (the file predates it: regenerate it)"
+    ]
