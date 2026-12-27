@@ -12,7 +12,6 @@ dependencies = [
     "arxiv==4.1.1",
     "beautifulsoup4==4.15.0",
     "cryptography==51.0.1",
-    "cvxopt",
     "ddgs==9.16.1",
     "elevenlabs>=1.0.0",
     # EngiBench and EngiOpt are pinned to specific commits for reproducibility and because the required fixes are not yet available in a tagged release.
@@ -97,7 +96,6 @@ dependencies = [
     "scikit-fem>=12",
     "xeltofab==0.3.8",
     "wandb==0.32.0",
-    "watchdog==7.1.1",
     "weave==0.54.1",
 ]
 
@@ -116,7 +114,6 @@ test = [
   # to match the form declared in [tool.pytest.ini_options] below.
   "pytest>=9.0.0",
   "pytest-cov>=4.1.0",
-  "pytest-mock>=3.12.0",
   "pytest-playwright>=0.6.0",
 ]
 docs = [
