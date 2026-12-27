@@ -112,20 +112,14 @@ class MCPSSEClient:
                 logger.info(f"No active session for tool '{tool_name}', connecting...")
                 await self.connect()
 
-            # Try the tool call, reconnect once if it fails
-            try:
-                logger.debug(f"Calling tool '{tool_name}' with arguments: {arguments}")
-                result = await self.session.call_tool(tool_name, arguments)  # type: ignore[union-attr]
-                logger.debug(f"Tool '{tool_name}' result: {result}")
-            except Exception as e:
-                logger.warning(f"Tool call failed, attempting to reconnect: {e}")
-                # Disconnect and reconnect
-                await self.disconnect()
-                await self.connect()
-                # Retry the call
-                logger.debug(f"Retrying tool '{tool_name}' with arguments: {arguments}")
-                result = await self.session.call_tool(tool_name, arguments)  # type: ignore[union-attr]
-                logger.debug(f"Tool '{tool_name}' result after retry: {result}")
+            # One attempt, never a retry. A call that fails may still have
+            # reached the server (a timeout, a dropped stream), and repeating
+            # it would run the tool twice: a second print from one
+            # confirmation. Stale sessions are not a reason to retry either,
+            # since call_tool_sync opens a fresh connection for every call.
+            logger.debug(f"Calling tool '{tool_name}' with arguments: {arguments}")
+            result = await self.session.call_tool(tool_name, arguments)  # type: ignore[union-attr]
+            logger.debug(f"Tool '{tool_name}' result: {result}")
 
             if result.content:
                 return "\n".join(

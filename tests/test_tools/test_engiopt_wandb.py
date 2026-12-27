@@ -51,12 +51,14 @@ class _Artifact:
 class _Api:
     """Serves artifacts by their full path; anything else is 'not found'."""
 
-    def __init__(self, artifacts: dict[str, _Artifact]) -> None:
+    def __init__(self, artifacts: dict[str, Any]) -> None:
         self.artifacts = artifacts
         self.requested: list[str] = []
 
     def artifact(self, path, type=None):
         self.requested.append(path)
+        if isinstance(self.artifacts.get(path), Exception):
+            raise self.artifacts[path]
         if path not in self.artifacts:
             raise ValueError(f"artifact {path} not found")
         return self.artifacts[path]
@@ -138,6 +140,73 @@ def test_with_neither_it_takes_latest(tmp_path, monkeypatch):
     assert result["success"]
     assert api.requested[-1] == _artifact_path("latest")
     assert result["artifact_path"].endswith(":latest")
+    assert result["requested_version"] == "seed_9"
+    assert result["artifact_version"] == "latest"
+    assert result["version_fallback"] is True
+    assert (
+        "`seed_9` does not exist in this project; `latest` was downloaded"
+        in (result["message"])
+    )
+
+
+@pytest.mark.unit
+def test_the_requested_seed_is_not_reported_as_a_fallback(tmp_path, monkeypatch):
+    _install(monkeypatch, {_artifact_path("seed_1"): _Artifact(_CKPT, _Run({}))})
+
+    result = _download(tmp_path)
+
+    assert result["version_fallback"] is False
+    assert result["artifact_version"] == result["requested_version"] == "seed_1"
+    assert "was downloaded instead" not in result["message"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionError("connection reset by peer"),
+        wandb.errors.CommError("HTTP 500: internal server error"),
+        wandb.errors.AuthenticationError("API key rejected"),
+        ValueError("Could not determine entity."),
+    ],
+    ids=["network", "server", "login", "other-value-error"],
+)
+def test_a_failed_lookup_is_an_error_not_a_reason_to_take_another_model(
+    tmp_path, monkeypatch, error
+):
+    """Only "not found" moves on. `latest` exists here and must stay untouched."""
+    api = _install(
+        monkeypatch,
+        {
+            _artifact_path("seed_3"): error,
+            _artifact_path("v3"): _Artifact(_CKPT, _Run({"seed": 7})),
+            _artifact_path("latest"): _Artifact(_CKPT, _Run({"seed": 8})),
+        },
+    )
+
+    result = _download(tmp_path, seed=3)
+
+    assert result["success"] is False
+    assert str(error) in result["error"]
+    assert api.requested == [_artifact_path("seed_3")]
+    assert not (tmp_path / "dl").exists()
+
+
+@pytest.mark.unit
+def test_an_older_wandb_says_not_found_with_a_comm_error(tmp_path, monkeypatch):
+    api = _install(
+        monkeypatch,
+        {
+            _artifact_path("seed_3"): wandb.errors.CommError("artifact not found"),
+            _artifact_path("v3"): _Artifact(_CKPT, _Run({"seed": 3})),
+        },
+    )
+
+    result = _download(tmp_path, seed=3)
+
+    assert result["success"]
+    assert api.requested == [_artifact_path("seed_3"), _artifact_path("v3")]
+    assert result["version_fallback"] is True
 
 
 @pytest.mark.unit

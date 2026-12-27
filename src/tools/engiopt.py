@@ -300,6 +300,21 @@ def _validate_download_inputs(problem_id: str, algorithm: str) -> dict[str, Any]
     return None
 
 
+def _artifact_is_missing(error: Exception) -> bool:
+    """Whether W&B's error says the artifact version does not exist.
+
+    wandb 0.32 raises ``ValueError("artifact membership ... not found ...")``
+    for that; older releases raised ``CommError`` with the same words. Anything
+    else (no network, a rejected key, a timeout) is a failed lookup, not an
+    answer.
+    """
+    from wandb.errors import CommError
+
+    return isinstance(error, (ValueError, CommError)) and (
+        "not found" in str(error).lower()
+    )
+
+
 def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
     problem_id: str,
     algorithm: str,
@@ -340,7 +355,6 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
         )
 
         # Construct the artifact path
-        # Try seed_X format first, then fall back to vX or latest
         artifact_version = f"seed_{seed}"
         artifact_path = f"{wandb_project}/{artifact_name}:{artifact_version}"
         logger.info(f"[DOWNLOAD] Full artifact path: {artifact_path}")
@@ -353,26 +367,26 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
         # Determine display name for logging
         display_name = "model" if algorithm == "diffusion_2d_cond" else model_type
 
-        # Download the artifact - try seed_X first, then v{X}, then latest
         logger.info(f"[DOWNLOAD] Attempting to fetch artifact: {artifact_path}")
         logger.info(
             f"Downloading {display_name} ({algorithm}) from WandB: {artifact_path}"
         )
-        try:
-            artifact = api.artifact(artifact_path, type="model")
-        except Exception as e:
-            # Try vX format as fallback
-            logger.debug(f"Version 'seed_{seed}' not found: {e}")
-            logger.info(f"Trying 'v{seed}' format...")
+        # The seed alias first, then the version number, then latest. Only a
+        # version W&B says does not exist moves on to the next: a network or
+        # login error on `seed_3` must not come back as another seed's model.
+        artifact = None
+        versions = (f"seed_{seed}", f"v{seed}", "latest")
+        for position, version in enumerate(versions):
+            artifact_path = f"{wandb_project}/{artifact_name}:{version}"
             try:
-                artifact_path = f"{wandb_project}/{artifact_name}:v{seed}"
                 artifact = api.artifact(artifact_path, type="model")
-            except Exception as e2:
-                # Try latest as last resort
-                logger.debug(f"Version 'v{seed}' not found: {e2}")
-                logger.info("Trying 'latest' version...")
-                artifact_path = f"{wandb_project}/{artifact_name}:latest"
-                artifact = api.artifact(artifact_path, type="model")
+                break
+            except Exception as e:
+                if not _artifact_is_missing(e) or position == len(versions) - 1:
+                    raise
+                logger.info(f"Version '{version}' not found, trying the next: {e}")
+        assert artifact is not None  # the loop breaks with one or raises
+        version_fallback = version != artifact_version
 
         # Download to specified directory or default cache
         logger.info(f"Found artifact: {artifact_path}")
@@ -459,6 +473,11 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
             )
         else:
             seed_info = f"\n- Seed: {seed}"
+        if version_fallback:
+            seed_info += (
+                f"\n- Note: `{artifact_version}` does not exist in this project; "
+                f"`{actual_version}` was downloaded instead"
+            )
 
         success_message = (
             f"✅ **Successfully downloaded {display_name} model!**\n\n"
@@ -475,6 +494,9 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
         return {
             "success": True,
             "artifact_path": artifact_path,
+            "requested_version": artifact_version,
+            "artifact_version": actual_version,
+            "version_fallback": version_fallback,
             "download_path": artifact_dir,
             "checkpoint_path": str(checkpoint_path),
             "model_type": actual_model_type,
