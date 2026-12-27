@@ -249,31 +249,31 @@ def test_call_tool_no_content():
 
 
 @pytest.mark.unit
-def test_call_tool_reconnects_on_failure():
-    """Test that call_tool reconnects and retries on failure."""
+def test_a_failed_call_is_not_sent_again():
+    """The server may have run it: a second attempt could print twice."""
 
     async def run_test():
         client = MCPSSEClient()
 
-        mock_content = MagicMock()
-        mock_content.text = "Retry result"
-
-        mock_result = MagicMock()
-        mock_result.content = [mock_content]
-
         mock_session = AsyncMock()
-        mock_session.call_tool.side_effect = [Exception("Connection lost"), mock_result]
-
+        mock_session.call_tool.side_effect = [
+            TimeoutError("no response"),
+            MagicMock(content=[MagicMock(text="second attempt")]),
+        ]
         client.session = mock_session
 
         with (
-            patch.object(client, "disconnect", new_callable=AsyncMock),
-            patch.object(client, "connect", new_callable=AsyncMock),
+            patch.object(client, "disconnect", new_callable=AsyncMock) as disconnect,
+            patch.object(client, "connect", new_callable=AsyncMock) as connect,
         ):
-            result = await client.call_tool("test_tool", {})
+            with pytest.raises(TimeoutError, match="no response"):
+                await client.call_tool("start_print", {"file": "part.gcode"})
 
-        assert result == "Retry result"
-        assert mock_session.call_tool.call_count == 2
+        mock_session.call_tool.assert_awaited_once_with(
+            "start_print", {"file": "part.gcode"}
+        )
+        connect.assert_not_awaited()
+        disconnect.assert_not_awaited()
 
     asyncio.run(run_test())
 
@@ -464,31 +464,6 @@ def test_call_tool_sync_loop_exists_not_running():
         result = client.call_tool_sync("test_tool")
 
     assert "Non-running loop result" in result or "Error" in result
-
-
-@pytest.mark.unit
-def test_call_tool_raises_exception():
-    """Test that call_tool re-raises exceptions after logging."""
-
-    async def run_test():
-        client = MCPSSEClient()
-
-        mock_session = AsyncMock()
-        mock_session.call_tool.side_effect = [
-            Exception("First failure"),
-            Exception("Second failure"),
-        ]
-
-        client.session = mock_session
-
-        with (
-            patch.object(client, "disconnect", new_callable=AsyncMock),
-            patch.object(client, "connect", new_callable=AsyncMock),
-        ):
-            with pytest.raises(Exception, match="Second failure"):
-                await client.call_tool("test_tool", {})
-
-    asyncio.run(run_test())
 
 
 # ============================================================================
