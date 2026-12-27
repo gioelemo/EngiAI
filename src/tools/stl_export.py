@@ -7,6 +7,7 @@ marching-cubes pipeline. Suitable for 3D printing or CAD.
 """
 
 import functools
+import logging
 import math
 from importlib.util import find_spec
 from pathlib import Path
@@ -16,6 +17,8 @@ import numpy as np
 from langchain_core.tools import tool
 
 from src.tools.engibench import _build_versioned_path
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import trimesh
@@ -633,6 +636,7 @@ def convert_design_to_stl(  # noqa: PLR0913
             "error": f"STL conversion failed: {e!s}",
         }
     except Exception as e:
+        logger.exception("convert_design_to_stl failed")
         return {"success": False, "error": f"STL conversion failed: {e!s}"}
 
 

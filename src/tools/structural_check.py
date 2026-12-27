@@ -24,6 +24,7 @@ their load, and photonics2d is not structural.
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass, field
 from importlib.util import find_spec
@@ -36,6 +37,8 @@ from langchain_core.tools import tool
 from src.tools.design_conditions import load_conditions
 from src.tools.problem_conditions import build_problem_config, scalar_condition_keys
 from src.tools.problems import PROBLEM_CLASSES
+
+logger = logging.getLogger(__name__)
 
 STRUCTURAL_PROBLEMS = ("beams2d", "beams3d")
 # The independent solver must reproduce EngiBench's compliance this closely
@@ -606,5 +609,6 @@ def check_design_stiffness(  # noqa: PLR0911, PLR0913, PLR0912, PLR0915
         result["message"] = message + "".join(f" {w}" for w in warnings)
         result["elapsed_s"] = round(time.perf_counter() - started, 2)
     except Exception as e:
+        logger.exception("check_design_stiffness failed")
         return {"success": False, "error": f"Stiffness check failed: {e!s}"}
     return result

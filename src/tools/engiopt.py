@@ -735,6 +735,7 @@ def load_wandb_model(  # noqa: PLR0913
         }
 
     except Exception as e:
+        logger.exception("load_wandb_model failed")
         return {
             "success": False,
             "error": f"Failed to load model checkpoint: {e!s}",
@@ -1026,6 +1027,7 @@ def _load_diffusion_model(
         sampler = DiffusionSampler(num_timesteps, betas)
 
     except Exception as e:
+        logger.exception("_load_diffusion_model failed")
         return (
             None,
             None,
@@ -1869,6 +1871,7 @@ def sample_designs_from_model(  # noqa: PLR0913, PLR0911, PLR0915, PLR0912
         }
 
     except Exception as e:
+        logger.exception("sample_designs_from_model failed")
         return {
             "success": False,
             "error": f"Failed to generate designs: {e!s}",
@@ -2511,6 +2514,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
                 output_csv=output_csv,
             )
         except Exception as e:
+            logger.exception("evaluate_model failed")
             return {
                 "success": False,
                 "error": f"MMD-only evaluation failed: {e!s}",
@@ -2620,6 +2624,7 @@ def _run_canonical_eval(  # noqa: PLR0913
             problem_id, seed, package_dir.with_name(f"{package_dir.name}_spec.json")
         )
     except Exception as exc:
+        logger.exception("_run_canonical_eval failed")
         _discard_staged(package_dir, spec_file)
         return {
             "success": False,
@@ -2703,6 +2708,7 @@ def _run_canonical_eval(  # noqa: PLR0913
             "error": "Evaluation timed out after 30 minutes",
         }
     except Exception as e:
+        logger.exception("_run_canonical_eval failed")
         return {
             "success": False,
             "error": f"Failed to run evaluation: {e!s}",

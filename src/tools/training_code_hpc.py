@@ -240,6 +240,7 @@ def _prepare_training_slurm(  # noqa: PLR0913
         hpc.ensure_remote_dir(_REMOTE_SCRIPT_DIR)
         hpc.put_file(str(local_path), remote_upload)
     except Exception as e:
+        logger.exception("_prepare_training_slurm failed")
         return {
             "success": False,
             "error": f"Failed to upload training script to {host_alias}: {e}",
@@ -537,6 +538,7 @@ def dryrun_training_script(
     try:
         job_id = hpc.submit_job(result["slurm_file"])
     except Exception as e:
+        logger.exception("dryrun_training_script failed")
         return {
             "success": False,
             "error": f"1-epoch dryrun built but submission failed: {e}",
@@ -708,6 +710,7 @@ def diagnose_job_failure(
         hpc = create_hpc_connection(host_alias)
         sacct, log_text = hpc.get_job_diagnostics(job_id, remote_dir)
     except Exception as e:
+        logger.exception("diagnose_job_failure failed")
         return {
             "success": False,
             "error": f"Failed to fetch job logs from {host_alias}: {e}",

@@ -192,6 +192,7 @@ def execute_cli_command(
     except subprocess.TimeoutExpired:
         return f"Error: Command timed out after {timeout} seconds"
     except Exception as e:
+        logger.exception("execute_cli_command failed")
         return f"Error executing command: {e!s}"
 
 
@@ -304,4 +305,5 @@ def open_gui_application(
     except FileNotFoundError:
         return f"Error: Application '{app_name}' not found. Please provide the full path or ensure it's installed."
     except Exception as e:
+        logger.exception("open_gui_application failed")
         return f"Error opening application: {e!s}"

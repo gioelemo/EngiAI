@@ -351,6 +351,7 @@ def create_problem(
             "error": "engibench not installed. Install with: pip install engibench",
         }
     except Exception as e:
+        logger.exception("create_problem failed")
         return {"success": False, "error": f"Failed to create problem: {e!s}"}
     else:
         return result
@@ -498,6 +499,7 @@ def simulate_design(  # noqa: PLR0913
             "error": "engibench not installed. Install with: pip install engibench",
         }
     except Exception as e:
+        logger.exception("simulate_design failed")
         return {"success": False, "error": f"Simulation failed: {e!s}"}
     else:
         return result
@@ -653,6 +655,7 @@ def optimize_design(  # noqa: PLR0913
             "error": "engibench not installed. Install with: pip install engibench",
         }
     except Exception as e:
+        logger.exception("optimize_design failed")
         return {"success": False, "error": f"Optimization failed: {e!s}"}
     else:
         return result
@@ -986,6 +989,7 @@ def render_design(  # noqa: PLR0913
             "error": "engibench not installed. Install with: pip install engibench",
         }
     except Exception as e:
+        logger.exception("render_design failed")
         return {"success": False, "error": f"Rendering failed: {e!s}"}
     else:
         return result
@@ -1070,6 +1074,7 @@ def get_problem_details(problem_type: str = "beams2d") -> dict[str, Any]:
             "error": "engibench not installed. Install with: pip install engibench",
         }
     except Exception as e:
+        logger.exception("get_problem_details failed")
         return {"success": False, "error": f"Failed to get problem details: {e!s}"}
     else:
         return details
@@ -1155,4 +1160,5 @@ def get_dataset_info(problem_type: str = "beams2d") -> dict[str, Any]:
             "error": "engibench not installed. Install with: pip install engibench",
         }
     except Exception as e:
+        logger.exception("get_dataset_info failed")
         return {"success": False, "error": f"Failed to get dataset info: {e!s}"}

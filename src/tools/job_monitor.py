@@ -216,6 +216,7 @@ def monitor_job_until_complete(
                 time.sleep(check_interval)
 
     except Exception as e:
+        logger.exception("monitor_job_until_complete failed")
         return {
             "status": "failed",
             "job_id": job_id,
@@ -319,6 +320,7 @@ def check_job_status_change(
             result["notification"] = None
 
     except Exception as e:
+        logger.exception("check_job_status_change failed")
         return {
             "status": "failed",
             "job_id": job_id,
@@ -358,6 +360,7 @@ def get_active_jobs_summary(
         job_count = len(lines) - 1 if len(lines) > 1 else 0
 
     except Exception as e:
+        logger.exception("get_active_jobs_summary failed")
         return {
             "status": "failed",
             "message": f"Error getting jobs summary: {e}",

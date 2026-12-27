@@ -476,6 +476,7 @@ def test_hpc_connection(host_alias: str | None = None) -> dict[str, Any]:
         hpc = create_hpc_connection(host_alias)
         output = hpc.get_remote_directory()
     except Exception as e:
+        logger.exception("test_hpc_connection failed")
         return {
             "status": "failed",
             "message": f"SSH connection failed: {e}",
@@ -540,6 +541,7 @@ def submit_slurm_job(
         hpc = create_hpc_connection(host_alias)
         job_id = hpc.submit_job(slurm_file, remote_dir=remote_dir)
     except Exception as e:
+        logger.exception("submit_slurm_job failed")
         return {
             "status": "failed",
             "message": f"Failed to submit job: {e}",
@@ -584,6 +586,7 @@ def get_slurm_job_status(
         hpc = create_hpc_connection(host_alias)
         status = hpc.get_job_status(job_id)
     except Exception as e:
+        logger.exception("get_slurm_job_status failed")
         return {
             "status": "failed",
             "job_id": job_id,
@@ -622,6 +625,7 @@ def cancel_slurm_job(
         hpc = create_hpc_connection(host_alias)
         hpc.cancel_job(job_id)
     except Exception as e:
+        logger.exception("cancel_slurm_job failed")
         return {
             "status": "failed",
             "job_id": job_id,
@@ -665,6 +669,7 @@ def download_job_outputs(
         hpc = create_hpc_connection(host_alias)
         hpc.get_job_output(job_id, remote_dir=remote_dir, local_dir=local_dir)
     except Exception as e:
+        logger.exception("download_job_outputs failed")
         return {
             "status": "failed",
             "job_id": job_id,
