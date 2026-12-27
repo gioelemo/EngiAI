@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.25.2 (2026-12-27)
+
+### Bug Fixes
+
+- **benchmarks**: Require dataset_row when validating prompts
+  ([`14f5462`](https://github.com/gioelemo/EngiAI/commit/14f546220ca30df67c96237a750e76e5fc9468e0))
+
+
 ## v2.25.1 (2026-12-27)
 
 ### Bug Fixes
