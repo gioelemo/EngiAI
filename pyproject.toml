@@ -178,12 +178,6 @@ exclude = [
     # reproducibility bundle. Verbatim model output, and the object of study --
     # linting it would mean editing a result.
     "paper_data/agent_scripts",
-    # Agent skill vendored verbatim from the installed streamlit package,
-    # including its example apps. Upstream's code, written to upstream's style,
-    # so linting it here would only mean editing files we do not own and
-    # re-breaking on the next re-vendor.
-    ".claude/skills/developing-with-streamlit",
-    ".agents",
 ]
 
 # Same as Black.

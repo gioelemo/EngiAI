@@ -16,6 +16,15 @@ Thank you for your interest in contributing to EngiAI! This document provides gu
    conda activate engiai
    make install   # the versions uv.lock pins; needs uv 0.13.10 or newer
    ```
+4. **Optional, if you work with a coding agent**: install Streamlit's own
+   agent skill, which ships inside the `streamlit` package:
+   ```bash
+   streamlit skills --global --yes
+   ```
+   It finds each project's installed Streamlit at run time, so it follows
+   every Streamlit upgrade. The repository used to carry a copy of the skill,
+   which went stale; `.gitignore` now keeps a project-mode install
+   (`streamlit skills`, symlinks into your environment) out of commits.
 
 ## Development Workflow
 
