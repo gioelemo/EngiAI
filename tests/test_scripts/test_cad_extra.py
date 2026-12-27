@@ -34,7 +34,7 @@ def test_the_extra_pins_the_build_without_vtk() -> None:
     it moved onto nanocct, and the repo's own OCP calls refuse its shapes.
     """
     assert _pyproject()["project"]["optional-dependencies"]["cad"] == [
-        "cadquery-ocp-novtk==8.0.1.1.0",
+        "cadquery-ocp-novtk==8.0.1.2.0",
         "build123d==0.14.0",
     ]
 
