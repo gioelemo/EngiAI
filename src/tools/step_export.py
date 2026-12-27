@@ -19,6 +19,7 @@ and the collection types live in `OCP.OCP.collections`.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -33,6 +34,8 @@ import numpy as np
 from langchain_core.tools import tool
 
 from src.tools.stl_export import _build_mesh, _export_path, _prepare_field
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import trimesh
@@ -579,6 +582,7 @@ def export_design_to_step(  # noqa: PLR0911, PLR0913
             "message": message,
         }
     except Exception as e:
+        logger.exception("export_design_to_step failed")
         return {"success": False, "error": f"STEP export failed: {e!s}"}
 
 
