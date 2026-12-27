@@ -70,10 +70,12 @@ DATABASE_URL=postgresql://engiai_user:your_password@localhost:5432/engineer_assi
 ### 4. Install Dependencies
 
 ```bash
-pip install -e .
+make install
 ```
 
-This will install `psycopg2-binary` and `sqlalchemy` from `pyproject.toml`.
+This installs the versions `uv.lock` pins, among them `sqlalchemy` and the
+PostgreSQL driver, `psycopg` (version 3). SQLAlchemy uses it for any
+`postgresql://` URL, so the URL needs no driver name.
 
 ### 5. Run the Application
 
@@ -246,9 +248,9 @@ psql -U engiai_user engineer_assistant < backup.sql
 
 ### "No module named 'psycopg2'"
 
-```bash
-pip install psycopg2-binary
-```
+`DATABASE_URL` names the old driver, `postgresql+psycopg2://`, which the
+project no longer installs. Drop the driver name: `postgresql://` uses
+`psycopg`, which is installed.
 
 ### "could not connect to server"
 
