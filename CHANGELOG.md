@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.25.1 (2026-12-27)
+
+### Bug Fixes
+
+- **benchmarks**: Score designs against the prompt's dataset row
+  ([`f810179`](https://github.com/gioelemo/EngiAI/commit/f810179bf2b3ed1b99b1d0d06542cdad2ea374e0))
+
+
 ## v2.25.0 (2026-12-26)
 
 ### Features
