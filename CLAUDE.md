@@ -106,6 +106,12 @@ differed from it in 181 packages.
   red only under Actions. Raise the floor only past a uv Dependabot ships.
 - **Dependabot uses its `uv` ecosystem**, which updates the lock with
   `pyproject.toml`. Its `pip` ecosystem would bump `pyproject.toml` alone.
+- **Dependabot never refreshes the lock within ranges.** A package whose range
+  already allows its newest release (`psycopg[binary]>=3.2.0`) is
+  `update_not_possible`, and transitive packages are not looked at, so 73
+  packages had drifted by 2026-12-27. Run `uv lock --upgrade` in its own PR
+  now and then. Dependabot also holds back releases a few days old, although
+  `dependabot.yml` sets no cooldown.
 - **`make install` adds and moves packages, never removes them**, so a package
   dropped from the lock stays in a local environment until removed by hand.
   It does move git-pinned engibench/engiopt to the locked commit although their
