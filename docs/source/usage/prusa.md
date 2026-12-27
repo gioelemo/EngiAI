@@ -19,7 +19,7 @@ The Prusa Agent communicates with Prusa Connect via an MCP (Model Context Protoc
   needs system WebKit2GTK — on Debian/Ubuntu:
   `sudo apt install gir1.2-webkit2-4.1 libgirepository1.0-dev`.
 - MCP server — installed as a pip dependency from git
-  (`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@3ad22b143a02d6a3d25da262667a47bf3d06064b`,
+  (`prusa-mcp @ git+https://github.com/gioelemo/prusa-mcp.git@1155c6f8c2dece7dd9975647cbba240f2a9acf91`,
   pinned to a commit), declared in
   `services/prusa_mcp_server/requirements-mcp.txt`. No submodule
   initialization is required; `services/prusa_mcp_server/run.sh` and the
