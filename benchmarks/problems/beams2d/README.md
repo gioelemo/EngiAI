@@ -33,6 +33,11 @@ including the supported `--style` values.
 - Loads beam design examples from the HuggingFace dataset
 - Converts technical parameters to natural language
 - Creates evaluation prompts with ground truth targets
+- Records each prompt's dataset row as `dataset_row`, which the scorer compares
+  the design with. `example_id` is only the prompt's position, since rows are
+  drawn with replacement. `evaluate_agent.py` refuses a prompt file generated
+  before v2.25.1, which lacks it: regenerate it, and the same seed draws the
+  same rows
 - Saves the prompts locally as JSON under `data/generated/`
 
 ### `validate_prompts.py`
@@ -48,7 +53,7 @@ python validate_prompts.py --samples 5 --style full
 **Output:** `data/validated/beams2d_validation_report_{samples}_samples_{split}.json`
 
 **Checks:**
-- Required fields present
+- Required fields present, `dataset_row` included
 - Parameter ranges valid
 - Ground truth data complete
 - Prompt quality and clarity

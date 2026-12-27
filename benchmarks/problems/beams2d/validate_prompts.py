@@ -162,6 +162,13 @@ def validate_completeness(prompt_data: dict[str, Any]) -> dict[str, Any]:
         if field not in prompt_data
     )
 
+    # The row the scorer compares the design with. evaluate_agent.py refuses a
+    # file without it, so a file generated before it was recorded fails here too.
+    if prompt_data.get("dataset_row") is None:
+        errors.append(
+            "Missing required field: dataset_row (the file predates it: regenerate it)"
+        )
+
     # Check conditions fields
     if "conditions" in prompt_data:
         required_conditions = ["volfrac", "rmin", "forcedist"]
