@@ -166,7 +166,8 @@ src/
   table, so a new nullable column on `messages` also goes in
   `_ADDED_MESSAGE_COLUMNS` in `src/ui/database.py`. Otherwise every message
   query on an existing database fails. `_ensure_columns` never raises: a raise
-  there would send `DatabaseManager` to its SQLite fallback. The column must
+  there would stop the app from opening, for a problem that only affects
+  loading messages. The column must
   also be copied by `_to_display_message` in `chat_management.py`, or a
   reopened chat silently loses it, as the part cards did in v2.16.0;
   `test_answer_ratings.py` checks every added column.
@@ -507,7 +508,10 @@ changing it:
   published on loopback only since it takes unauthenticated writes. `scene.py` and
   `tools.py` import nothing from the MCP SDK, so the logic is testable without it.
   Disable with `SKIP_CANVAS=true`; `SKIP_MCP=true` disables it as well.
-- **PostgreSQL**: Conversation persistence (fallback: SQLite)
+- **PostgreSQL**: Conversation persistence. With `DATABASE_URL` unset the app
+  uses SQLite at `data/conversations.db`. A configured database it cannot open
+  raises `DatabaseUnavailableError`, which the app shows instead of a page; it
+  never switches to SQLite, which made history look deleted in #534.
 
 Compose publishes every service on loopback by default (`POSTGRES_BIND`,
 `MMORE_BIND`, `PRUSA_MCP_BIND`; the canvas is fixed at `127.0.0.1`). The

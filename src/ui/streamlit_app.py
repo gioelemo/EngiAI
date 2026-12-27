@@ -85,7 +85,7 @@ from src.ui.confirmation_handler import (  # noqa: E402
     handle_confirmation_response,
     show_confirmation_prompt,
 )
-from src.ui.database import DatabaseManager  # noqa: E402
+from src.ui.database import DatabaseManager, DatabaseUnavailableError  # noqa: E402
 from src.ui.file_processing import (  # noqa: E402
     process_uploaded_images,
 )
@@ -1991,6 +1991,14 @@ def main() -> None:
         """,
         unsafe_allow_html=True,
     )
+
+    # Every page needs the database. If it cannot be opened, say so and stop
+    # before any page renders: reloading tries again once it is up.
+    try:
+        get_db()
+    except DatabaseUnavailableError as e:
+        st.error(str(e), icon=":material/database_off:")
+        st.stop()
 
     # Initialize session state
     initialize_session_state()

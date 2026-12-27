@@ -6,8 +6,8 @@ accepted, rejected or exported, and every build that failed, with who did it,
 which model, the edit mode, the browser session and the answer it belongs to.
 The columns are in ``src/cad/study_export.py``.
 
-Reads the database the app uses (``DATABASE_URL``, else the SQLite fallback),
-and says which one it reached.
+Reads the database the app uses (``DATABASE_URL``, else SQLite at
+``data/conversations.db``), and says which one it reached.
 
 Usage:
     python scripts/export_cad_log.py --all --out cad_log.csv
@@ -42,8 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     db = DatabaseManager()
-    # DatabaseManager falls back to SQLite when PostgreSQL is unreachable; an
-    # empty log from the wrong database would otherwise look like no events.
+    # With DATABASE_URL unset this is the local SQLite file; an empty log from
+    # the wrong database would otherwise look like no events.
     logger.info("Connected to: %s", db.engine.url.render_as_string(hide_password=True))
 
     store = PartStore(db)

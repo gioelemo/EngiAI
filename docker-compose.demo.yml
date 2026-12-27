@@ -7,9 +7,9 @@ name: engiai-demo
 # service. `<<:` is a plain YAML merge key and is SHALLOW: a service that
 # declares its own `environment:` replaces this list wholesale instead of
 # appending to it, which would silently drop DATABASE_URL and every API key.
-# The symptom is not an error -- the app logs "Falling back to SQLite" and
-# serves an empty database. All three are inert without an NVIDIA runtime, so
-# sharing them costs the CPU variant nothing.
+# The symptom is not an error -- without DATABASE_URL the app uses a local
+# SQLite file and serves an empty database. All three are inert without an
+# NVIDIA runtime, so sharing them costs the CPU variant nothing.
 #
 # (Compose's own override files -- docker-compose.gpu.yml -- deep-merge and do
 # not have this hazard. The two mechanisms differ.)

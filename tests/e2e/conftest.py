@@ -198,7 +198,7 @@ def streamlit_server(e2e_db_path: Path):
         "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY", "sk-e2e-placeholder"),
         "GOOGLE_API_KEY": os.environ.get("GOOGLE_API_KEY", "fake-google-key"),
         "TAVILY_API_KEY": os.environ.get("TAVILY_API_KEY", "tvly-e2e-placeholder"),
-        # Use a temp SQLite file (app falls back to SQLite automatically anyway)
+        # A throwaway SQLite file, never the developer's database
         "DATABASE_URL": f"sqlite:///{tmp_db}",
         # Disable Weave tracing to avoid auth errors with placeholder keys
         "USE_WEAVE": "false",

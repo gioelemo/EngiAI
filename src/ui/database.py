@@ -27,6 +27,7 @@ from sqlalchemy import (
     inspect,
     text,
 )
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -38,9 +39,9 @@ load_dotenv()
 _MESSAGES_CONVERSATION_INDEX = "ix_messages_conversation_id_created_at"
 
 # Databases whose indexes have already been checked this process, keyed by
-# engine URL. Keyed rather than a bare boolean because DatabaseManager has a
-# PostgreSQL path and a SQLite fallback: a flag set by one would skip the check
-# for the other, and for test databases.
+# engine URL. Keyed rather than a bare boolean because one process can open
+# several databases, test databases among them: a flag set by one would skip
+# the check for the others.
 _indexes_ensured: set[str] = set()
 
 # Columns added to ``messages`` after databases already existed. create_all()
@@ -398,21 +399,40 @@ def canvas_scene_key(conversation_id: str) -> str:
     return f"canvas_scene:{conversation_id}"
 
 
+class DatabaseUnavailableError(RuntimeError):
+    """The configured database could not be opened.
+
+    The message names the database with its password hidden, and says what to
+    check. The app shows it instead of a page.
+    """
+
+    def __init__(self, database_url: str, cause: Exception):
+        try:
+            shown = make_url(database_url).render_as_string(hide_password=True)
+        except Exception:
+            shown = "DATABASE_URL"
+        super().__init__(
+            f"Could not open the database at {shown}: {cause}. Check that it is "
+            "running and that DATABASE_URL is right; unset, the app uses SQLite "
+            "at data/conversations.db."
+        )
+
+
 class DatabaseManager:
     """Manager class for database operations."""
 
     def __init__(self, database_url: str | None = None):
-        """Initialize database connection.
+        """Open the database, creating its tables if they are missing.
 
         Args:
-            database_url: PostgreSQL connection URL. If None, uses DATABASE_URL env var
-                         or falls back to SQLite for development
+            database_url: SQLAlchemy URL. If None, DATABASE_URL, or SQLite at
+                data/conversations.db when that is unset.
+
+        Raises:
+            DatabaseUnavailableError: The database cannot be opened.
         """
         if database_url is None:
-            database_url = os.getenv(
-                "DATABASE_URL",
-                "sqlite:///data/conversations.db",  # Fallback to SQLite
-            )
+            database_url = os.getenv("DATABASE_URL", "sqlite:///data/conversations.db")
 
         # Ensure directory exists for file-based SQLite databases
         if database_url.startswith("sqlite:///") and not database_url.endswith(
@@ -423,67 +443,35 @@ class DatabaseManager:
             if str(db_dir) not in ("", ".") and not db_dir.exists():
                 db_dir.mkdir(parents=True, exist_ok=True)
 
-        # Try to connect and create tables
+        # A database that was asked for and cannot be opened is an error, never a
+        # reason to use another one. The app used to switch to a local SQLite
+        # file here, which looked like every conversation had vanished (#534).
         try:
             self.engine = create_engine(database_url, echo=False)
             self.SessionLocal = sessionmaker(bind=self.engine)
 
-            # Create tables if they don't exist
-            # Handle race condition where multiple processes try to create tables simultaneously
+            # Several processes may create the tables at once; losing that race
+            # is fine.
             try:
                 Base.metadata.create_all(self.engine)
             except Exception as create_error:
-                # Check if it's a "table already exists" error (race condition)
-                error_msg = str(create_error).lower()
-                if "already exists" in error_msg:
-                    logger.debug(
-                        "Tables already exist (likely created by another process). Continuing..."
-                    )
-                else:
-                    # Re-raise if it's a different error
+                if "already exists" not in str(create_error).lower():
                     raise
-
-            self._ensure_columns()
-            self._ensure_indexes()
+                logger.debug("Tables already exist (created by another process)")
         except Exception as e:
-            # If PostgreSQL fails (permissions, connection, etc), fall back to SQLite
-            logger.warning(
-                f"Could not connect to database ({e}). Falling back to SQLite."
-            )
-            sqlite_url = "sqlite:///data/conversations.db"
+            raise DatabaseUnavailableError(database_url, e) from e
 
-            # Ensure directory exists for fallback SQLite database
-            db_path = sqlite_url.replace("sqlite:///", "")
-            db_dir = Path(db_path).parent
-            if str(db_dir) not in ("", ".") and not db_dir.exists():
-                db_dir.mkdir(parents=True, exist_ok=True)
-
-            self.engine = create_engine(sqlite_url, echo=False)
-            self.SessionLocal = sessionmaker(bind=self.engine)
-
-            # Handle race condition for fallback SQLite as well
-            try:
-                Base.metadata.create_all(self.engine)
-            except Exception as create_error:
-                error_msg = str(create_error).lower()
-                if "already exists" in error_msg:
-                    logger.debug(
-                        "Tables already exist (likely created by another process). Continuing..."
-                    )
-                else:
-                    raise
-
-            self._ensure_columns()
-            self._ensure_indexes()
+        self._ensure_columns()
+        self._ensure_indexes()
 
     def _ensure_columns(self) -> None:
         """Add columns missing from an already-existing ``messages`` table.
 
         Unlike a missing index, this is not optional: the model maps the column,
         so every query on an older table fails until it exists. It still never
-        raises, because a raise here sends the constructor to its SQLite
-        fallback, and the user's conversations would seem to vanish. The
-        failure is logged instead, and the queries then fail naming the column.
+        raises: a raise here would stop the app from opening at all, for a
+        problem that only affects loading messages. The failure is logged
+        instead, and the queries then fail naming the column.
         """
         url = str(self.engine.url)
         if url in _columns_ensured:

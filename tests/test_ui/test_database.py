@@ -6,13 +6,12 @@ These tests use SQLite in-memory database for fast, isolated testing.
 
 import time
 import uuid
-from unittest.mock import patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import create_engine, text
 
-from src.ui.database import Conversation, DatabaseManager
+from src.ui.database import Conversation, DatabaseManager, DatabaseUnavailableError
 
 # ============================================================================
 # FIXTURES
@@ -160,8 +159,7 @@ def test_older_messages_table_gains_the_activity_column(tmp_path):
     ``create_all`` leaves an existing table alone, so without ``_ensure_columns``
     every message query on it would fail on the missing column. That is the
     case for every deployment older than the activity panel. The URL check
-    matters too: a failure during setup sends the constructor to its SQLite
-    fallback, which would also "pass" by silently using a different database.
+    pins that the database upgraded is the one asked for.
     """
     url = f"sqlite:///{tmp_path / 'before_activity.db'}"
     engine = create_engine(url)
@@ -464,23 +462,40 @@ def test_setting_different_types(db_manager):
 
 
 # ============================================================================
-# DATABASE FALLBACK TESTS
+# UNAVAILABLE DATABASE TESTS
 # ============================================================================
+
+# Port 1 refuses at once, so this is a real failed connection, not a mock.
+_UNREACHABLE = "postgresql://engiai:secret@127.0.0.1:1/engiai"
 
 
 @pytest.mark.unit
-def test_database_fallback_to_sqlite():
-    """Test that database falls back to SQLite on connection failure."""
-    with patch("src.ui.database.create_engine") as mock_create_engine:
-        # First call fails (PostgreSQL), second succeeds (SQLite)
-        mock_create_engine.side_effect = [
-            Exception("Connection refused"),
-            mock_create_engine.return_value,
-        ]
+def test_an_unreachable_database_raises_instead_of_switching_to_sqlite(
+    tmp_path, monkeypatch
+):
+    """The app used to open a local SQLite file here instead, and the user saw
+    every conversation gone (#534). Now it says which database failed."""
+    monkeypatch.chdir(tmp_path)
 
-        # Should fall back to SQLite without raising
-        db = DatabaseManager(database_url="postgresql://bad_url")
-        assert db is not None
+    with pytest.raises(DatabaseUnavailableError) as raised:
+        DatabaseManager(database_url=_UNREACHABLE)
+
+    message = str(raised.value)
+    assert message.startswith(
+        "Could not open the database at postgresql://engiai:***@127.0.0.1:1/engiai: "
+    )
+    assert "secret" not in message
+    assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.unit
+def test_a_url_that_does_not_parse_is_named_by_its_variable():
+    """A malformed URL is not echoed: it may hold a password in an odd place."""
+    with pytest.raises(DatabaseUnavailableError) as raised:
+        DatabaseManager(database_url="not a url:secret")
+
+    assert str(raised.value).startswith("Could not open the database at DATABASE_URL: ")
+    assert "secret" not in str(raised.value).split(": ", 1)[0]
 
 
 @pytest.mark.unit
