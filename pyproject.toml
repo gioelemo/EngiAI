@@ -69,7 +69,6 @@ dependencies = [
     "pillow==13.0.0",
     "psycopg[binary]>=3.2.0",
     "reportlab==5.2.0",
-    "psycopg2-binary==2.9.13",
     "pyyaml>=6.0",
     "python-dotenv==1.2.4",
     "requests==2.34.2",
