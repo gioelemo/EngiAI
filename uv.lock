@@ -1468,7 +1468,7 @@ requires-dist = [
     { name = "wandb", specifier = "==0.32.0" },
     { name = "watchdog", specifier = "==7.1.1" },
     { name = "weave", specifier = "==0.54.1" },
-    { name = "xeltofab", specifier = "==0.3.7" },
+    { name = "xeltofab", specifier = "==0.3.8" },
 ]
 provides-extras = ["dev", "test", "docs", "cad", "all"]
 
@@ -6738,7 +6738,7 @@ wheels = [
 
 [[package]]
 name = "xeltofab"
-version = "0.3.7"
+version = "0.3.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -6754,9 +6754,9 @@ dependencies = [
     { name = "shapely" },
     { name = "trimesh" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4a/73/d78ea305686e2ea4e9b742a2396bd5b30dd7dde9086c907521746146c32d/xeltofab-0.3.7.tar.gz", hash = "sha256:c510663355acd7271709ecc5bd5142632b620700b14e4ee7c67d9cfa7cc0a532", size = 33174823, upload-time = "2026-10-01T09:00:01.505Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ef/23/1bb131e4ea09a8eefb91a7c0f671f98e6879a4a9737c928ad7821e9951ba/xeltofab-0.3.8.tar.gz", hash = "sha256:b43bda42d73cd7826c55b26d260272d2fae9e279fec7ec52a5efecf47c87cae3", size = 33187317, upload-time = "2026-12-18T08:45:27.539Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/18/de/b9219720f4911f704b21beea334cbb3a80a5c29a3782fccc520cb9ad65c0/xeltofab-0.3.7-py3-none-any.whl", hash = "sha256:d939101aecc44872416fbf3d137b348883ceab5ac43a7648234076973f4700aa", size = 49702, upload-time = "2026-10-01T08:59:59.532Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/17/7485b7eaa8bb5ffa0678e62513f37e4f036d2df5e60480c24832d46ebac9/xeltofab-0.3.8-py3-none-any.whl", hash = "sha256:4c1808f89e6b603dbf3c62b780940819b9574c21b2000ae008b2bca07162af74", size = 49715, upload-time = "2026-12-18T08:45:25.417Z" },
 ]
 
 [[package]]

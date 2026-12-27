@@ -96,7 +96,7 @@ dependencies = [
     # The stiffness check's independent finite-element solver (src/tools/
     # structural_check.py). Pure Python on numpy and scipy, so a main dependency.
     "scikit-fem>=12",
-    "xeltofab==0.3.7",
+    "xeltofab==0.3.8",
     "wandb==0.32.0",
     "watchdog==7.1.1",
     "weave==0.54.1",
