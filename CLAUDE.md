@@ -690,7 +690,7 @@ release and after any Streamlit bump:
 
 ```bash
 python -m playwright install chromium
-SKIP_MCP=true SKIP_MMORE=true TESTING=true pytest tests/e2e/ -m e2e
+SKIP_MCP=true SKIP_MMORE=true pytest tests/e2e/ -m e2e
 ```
 
 The suite starts its own app on port 8502 (`E2E_PORT` moves it), and fails at
