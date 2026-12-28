@@ -5,10 +5,11 @@ This module provides functions to check API usage for various external services.
 """
 
 import logging
-import os
 from dataclasses import dataclass
 
 import requests
+
+from config import config
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ def get_tavily_usage(api_key: str) -> TavilyUsageStats | None:
           }
         }
     """
-    if os.getenv("SKIP_SEARCH", "false").lower() == "true":
+    if config.skip_search:
         return None
 
     if not is_api_key_configured(api_key):

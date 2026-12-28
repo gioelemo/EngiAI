@@ -29,9 +29,9 @@ Run it through the evaluation harness with ``--agent-config single``.
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
+from config import config
 from src.agents.base_agent import BaseAgent
 from src.agents.supervisor_agent import SupervisorAgent
 from src.utils.prompts import _is_eval_mode, strip_suggested_prompts
@@ -46,18 +46,14 @@ receives for its tools. Use the tools the request needs, in the order it needs
 them, and answer the user when the request is done."""
 
 
-def _skipped(name: str) -> bool:
-    return os.getenv(name, "false").lower() == "true"
-
-
 def available_specialists(supervisor: SupervisorAgent) -> list[tuple[str, BaseAgent]]:
     """The specialists the supervisor could delegate to in this run, with a title."""
     candidates: list[tuple[str, BaseAgent | None]] = [
         ("Engineering design", supervisor.engineering_agent),
         ("HPC cluster", supervisor.hpc_agent),
-        ("Web search", None if _skipped("SKIP_SEARCH") else supervisor.search_agent),
+        ("Web search", None if config.skip_search else supervisor.search_agent),
         ("Document retrieval", supervisor.rag_agent),
-        ("arXiv papers", None if _skipped("SKIP_ARXIV") else supervisor.arxiv_agent),
+        ("arXiv papers", None if config.skip_arxiv else supervisor.arxiv_agent),
         ("3D printing", supervisor.prusa_agent),
         ("Whiteboard", supervisor._canvas_available()),
         ("Parametric CAD", supervisor._cad_available()),

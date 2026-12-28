@@ -2020,7 +2020,7 @@ def main() -> None:
         )
 
     # Warn only when Tavily was explicitly selected without a usable key.
-    _skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
+    _skip_search = config.skip_search
     if (
         config.search_provider == "tavily"
         and not is_api_key_configured(config.tavily_api_key)

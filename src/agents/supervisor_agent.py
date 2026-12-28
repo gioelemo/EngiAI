@@ -7,7 +7,6 @@ sub-agents (Engineering, Search, etc.) rather than having all tools directly.
 
 import contextlib
 import logging
-import os
 import uuid
 from typing import Annotated, Any, Literal, cast, get_args
 
@@ -261,7 +260,7 @@ class SupervisorAgent:
         self.hpc_agent = HPCAgent(
             model_name=self.model_name, temperature=self.temperature, seed=self.seed
         )
-        skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
+        skip_search = config.skip_search
         self.search_agent: SearchAgent | None = None
         if not skip_search and config.search_available:
             self.search_agent = SearchAgent(
@@ -437,7 +436,7 @@ class SupervisorAgent:
             Routing prompt from centralized prompts file
         """
         prompt = SUPERVISOR_AGENT_SYSTEM_PROMPT
-        if os.getenv("SKIP_ARXIV", "false").lower() == "true":
+        if config.skip_arxiv:
             prompt += (
                 "\n\nIMPORTANT: ArXiv search is currently unavailable. "
                 "Do NOT route to arxiv_agent under any circumstances. "
@@ -450,7 +449,7 @@ class SupervisorAgent:
                 "numeric values needed for the next step."
             )
         prompt = self._strip_disabled_capabilities(prompt)
-        if os.getenv("SKIP_SEARCH", "false").lower() == "true":
+        if config.skip_search:
             prompt += (
                 "\n\nIMPORTANT: Web search is currently unavailable. "
                 "Do NOT route to search_agent under any circumstances. "
@@ -733,10 +732,7 @@ class SupervisorAgent:
 
     def _search_node(self, state: SupervisorState):
         """Delegate to search agent."""
-        if (
-            os.getenv("SKIP_SEARCH", "false").lower() == "true"
-            or self.search_agent is None
-        ):
+        if config.skip_search or self.search_agent is None:
             self._last_delegation_had_tools = True
             return {
                 "messages": [
@@ -769,7 +765,7 @@ class SupervisorAgent:
 
     def _arxiv_node(self, state: SupervisorState):
         """Delegate to ArXiv agent for paper search and analysis."""
-        if os.getenv("SKIP_ARXIV", "false").lower() == "true":
+        if config.skip_arxiv:
             # System bypass, not an idle agent — supervisor should re-route
             # (typically to rag_agent), so mark as "productive".
             self._last_delegation_had_tools = True

@@ -22,6 +22,11 @@ SUPPORTED_SEARCH_PROVIDERS = {"duckduckgo", "tavily"}
 HTTP_OK = 200
 
 
+def _env_flag(name: str) -> bool:
+    """Whether an on/off environment variable is set to "true", in any case."""
+    return os.getenv(name, "false").lower() == "true"
+
+
 def get_setting_from_db(key: str, default: Any = None) -> Any:
     """
     Get a setting value from the database.
@@ -232,11 +237,10 @@ class Config:
                 f"with LLM_MODEL='{self.llm_model}'. Please set one in your .env file."
             )
 
-        skip_search = os.getenv("SKIP_SEARCH", "false").lower() == "true"
         if (
             self.search_provider == "tavily"
             and not self.tavily_api_key
-            and not skip_search
+            and not self.skip_search
         ):
             logger.warning(
                 "SEARCH_PROVIDER is set to Tavily, but TAVILY_API_KEY is not set. "
@@ -331,10 +335,7 @@ class Config:
         ``canvas_enabled`` is, because harnesses set the environment after
         this singleton is built.
         """
-        return not (
-            os.getenv("EVAL_MODE", "false").lower() == "true"
-            or os.getenv("SKIP_CAD_TOOLS", "false").lower() == "true"
-        )
+        return not (_env_flag("EVAL_MODE") or _env_flag("SKIP_CAD_TOOLS"))
 
     @property
     def canvas_enabled(self) -> bool:
@@ -345,10 +346,36 @@ class Config:
         untouched -- they already set SKIP_MCP, and none of them wants an agent
         reaching for a canvas server that is not running.
         """
-        return not (
-            os.getenv("SKIP_CANVAS", "false").lower() == "true"
-            or os.getenv("SKIP_MCP", "false").lower() == "true"
-        )
+        return not (_env_flag("SKIP_CANVAS") or self.skip_mcp)
+
+    # The SKIP_* switches. Each is read from the environment on every access,
+    # never stored: the eval harness and the tests set them after this
+    # singleton is built, and between runs in one process.
+
+    @property
+    def skip_mcp(self) -> bool:
+        """SKIP_MCP: no Prusa agent tools, and no whiteboard canvas either."""
+        return _env_flag("SKIP_MCP")
+
+    @property
+    def skip_mmore(self) -> bool:
+        """SKIP_MMORE: the RAG and arXiv agents get no MMORE client."""
+        return _env_flag("SKIP_MMORE")
+
+    @property
+    def skip_search(self) -> bool:
+        """SKIP_SEARCH: the supervisor builds and offers no search agent."""
+        return _env_flag("SKIP_SEARCH")
+
+    @property
+    def skip_arxiv(self) -> bool:
+        """SKIP_ARXIV: the supervisor does not route to the arXiv agent."""
+        return _env_flag("SKIP_ARXIV")
+
+    @property
+    def skip_slurm_email(self) -> bool:
+        """SKIP_SLURM_EMAIL: generated SLURM scripts ask for no mail."""
+        return _env_flag("SKIP_SLURM_EMAIL")
 
     @property
     def mmore_enabled(self) -> bool:
@@ -364,7 +391,7 @@ class Config:
             return self._mmore_enabled
 
         # Check if SKIP_MMORE is set to true
-        skip_mmore = os.getenv("SKIP_MMORE", "false").lower() == "true"
+        skip_mmore = self.skip_mmore
         if skip_mmore:
             logger.info("MMORE disabled via SKIP_MMORE=true")
             self._mmore_enabled = False
