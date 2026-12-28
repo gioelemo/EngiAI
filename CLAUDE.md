@@ -773,6 +773,12 @@ Required environment variables (see `.env.example`):
   mmore-rebuild` / `docker-up` / `docker-rebuild`, which then recreate the
   container without the device reservation.
 - `DATABASE_URL` - Persistence (PostgreSQL or SQLite)
+- `PAPERS_SOURCE_DIR` - Host folder of PDFs, mounted at `/app/papers`. The
+  wrapper checks that it exists and mounts `./papers` with a warning when it
+  does not, but **exports nothing otherwise**: Compose gives a shell variable
+  priority over `.env`, so the default it used to export hid any path set only
+  in `.env`. `tests/test_scripts/test_compose_wrapper.py` runs the wrapper
+  against a stand-in `docker`.
 
 Optional feature flags:
 - `SKIP_MCP=true` - Disable **both** MCP integrations (Prusa and the whiteboard canvas)
