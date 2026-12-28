@@ -10,7 +10,6 @@ from benchmarks.shared.problem_config import (
 from benchmarks.shared.problem_registry import (
     get_problem_config,
     list_problems,
-    register_problem,
 )
 
 
@@ -204,29 +203,3 @@ class TestProblemRegistry:
         """Test that getting unknown problem raises error."""
         with pytest.raises(ValueError, match="Unknown problem"):
             get_problem_config("nonexistent_problem")
-
-    def test_register_new_problem(self):
-        """Test registering a new problem."""
-        new_config = ProblemConfig(
-            name="test_problem",
-            dataset_name="test/dataset",
-            objectives=[
-                ObjectiveConfig(
-                    name="test_obj",
-                    field_name="test",
-                    target_field="test",
-                )
-            ],
-        )
-
-        register_problem(new_config)
-        assert "test_problem" in list_problems()
-
-        retrieved = get_problem_config("test_problem")
-        assert retrieved.name == "test_problem"
-
-    def test_duplicate_registration_fails(self):
-        """Test that registering duplicate problem raises error."""
-        config = get_problem_config("beams2d")
-        with pytest.raises(ValueError, match="already registered"):
-            register_problem(config)

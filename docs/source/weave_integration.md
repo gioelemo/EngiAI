@@ -338,10 +338,11 @@ def custom_optimization(design: dict, constraints: dict) -> dict:
 Check if Weave is enabled before Weave-specific operations:
 
 ```python
-from src.utils.weave_integration import is_weave_enabled
 import weave
 
-if is_weave_enabled():
+from config import config
+
+if config.use_weave:
     dataset = weave.Dataset(name="my_dataset", rows=data)
     weave.publish(dataset)
 else:

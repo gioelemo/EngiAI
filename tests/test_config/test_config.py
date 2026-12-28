@@ -523,5 +523,3 @@ def test_config_wandb_configuration():
 
         assert config.wandb_entity == "test-entity"
         assert config.wandb_report_url == "https://wandb.ai/test"
-        assert isinstance(config.wandb_personal_project, str)
-        assert isinstance(config.wandb_official_project, str)

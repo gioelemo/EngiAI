@@ -8,8 +8,7 @@ Agent-side, hence its home next to :mod:`src.tools.mcp_tools`. It used to
 live in ``services/prusa_mcp_server/`` despite being imported only by the
 agent and never by anything inside that server's image -- so the canvas
 agent would have had to import its MCP client from the *printer's*
-package. ``prusa_mcp_server.client`` re-exports both names for anything
-still importing from there.
+package.
 """
 
 import asyncio
@@ -218,10 +217,3 @@ class MCPSSEClient:
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """Async context manager exit."""
         await self.disconnect()
-
-
-# Backwards-compatible alias. The class is not Prusa-specific -- only its
-# default port is -- and the canvas MCP server now uses it too. Keeping the
-# old name avoids churning ~45 references across tests and the agent for a
-# rename that changes no behaviour.
-PrusaMCPClient = MCPSSEClient

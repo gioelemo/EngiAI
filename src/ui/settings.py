@@ -38,7 +38,6 @@ from src.tools.hpc import (  # noqa: E402
 )
 from src.ui.answer_ratings import render_answer_ratings  # noqa: E402
 from src.ui.chat_export import (  # noqa: E402
-    sanitize_for_json,
     to_json,
     to_markdown,
     to_pdf,
@@ -292,11 +291,6 @@ def _get_pdf_export_data() -> tuple[str, datetime | None]:
             created_at = conv.get("created_at")
 
     return conversation_name, created_at
-
-
-def _sanitize_for_json(messages):
-    """Remove non-JSON-serializable data like bytes objects."""
-    return sanitize_for_json(messages)
 
 
 def _get_json_export_data(has_messages: bool) -> str:

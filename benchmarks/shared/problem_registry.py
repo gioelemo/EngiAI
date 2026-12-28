@@ -450,19 +450,3 @@ def get_problem_config(problem_name: str) -> ProblemConfig:
 def list_problems() -> list[str]:
     """Get list of all registered problem names."""
     return sorted(PROBLEMS.keys())
-
-
-def register_problem(config: ProblemConfig) -> None:
-    """Register a new problem configuration.
-
-    This allows dynamic registration of problems at runtime.
-
-    Args:
-        config: ProblemConfig to register
-
-    Raises:
-        ValueError: If a problem with this name already exists
-    """
-    if config.name in PROBLEMS:
-        raise ValueError(f"Problem '{config.name}' already registered.")
-    PROBLEMS[config.name] = config

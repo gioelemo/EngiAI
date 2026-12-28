@@ -219,7 +219,7 @@ curl http://localhost:8765/sse
 
 **2. Test from Python:**
 ```python
-from prusa_mcp_server.client import MCPSSEClient
+from src.tools.mcp_client import MCPSSEClient
 import asyncio
 
 

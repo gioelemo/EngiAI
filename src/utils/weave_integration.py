@@ -26,21 +26,3 @@ def init_weave() -> bool:
         True if Weave was successfully initialized, False otherwise.
     """
     return config.setup_weave_tracing()
-
-
-def is_weave_enabled() -> bool:
-    """
-    Check if Weave tracing is enabled.
-
-    Returns:
-        True if Weave is enabled and available, False otherwise.
-    """
-    if not config.use_weave:
-        return False
-
-    try:
-        import weave  # noqa: PLC0415, F401
-    except ImportError:
-        return False
-    else:
-        return True

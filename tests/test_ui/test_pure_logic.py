@@ -2,7 +2,7 @@
 Tests for pure-logic functions in UI modules that don't require Streamlit runtime.
 
 Covers: streamlit_app.py (extract_job_id, usage status, usage text)
-        settings.py (_count_files, _get_file_age_hours, _sanitize_for_json, export data)
+        settings.py (_count_files, _get_file_age_hours, export data)
 """
 
 import json
@@ -28,7 +28,6 @@ from src.ui.settings import (  # noqa: E402
     _get_file_age_hours,
     _get_json_export_data,
     _get_markdown_export_data,
-    _sanitize_for_json,
 )
 from src.ui.streamlit_app import (  # noqa: E402
     _format_usage_text,
@@ -165,37 +164,6 @@ def test_get_file_age_hours_exists(tmp_path):
 @pytest.mark.unit
 def test_get_file_age_hours_missing():
     assert _get_file_age_hours(Path("/nonexistent/file.txt")) == 0.0
-
-
-# ============================================================================
-# settings.py — _sanitize_for_json
-# ============================================================================
-
-
-@pytest.mark.unit
-def test_sanitize_for_json_removes_audio_bytes():
-    msgs = [
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "text", "text": "hello"},
-                {"audio": b"\x00\x01\x02", "type": "audio"},
-            ],
-        }
-    ]
-    result = _sanitize_for_json(msgs)
-    assert len(result) == 1
-    # Audio item with bytes should be filtered out
-    assert all(
-        not isinstance(item.get("audio"), bytes) for item in result[0]["content"]
-    )
-
-
-@pytest.mark.unit
-def test_sanitize_for_json_keeps_text():
-    msgs = [{"role": "user", "content": "hello"}]
-    result = _sanitize_for_json(msgs)
-    assert result == msgs
 
 
 # ============================================================================

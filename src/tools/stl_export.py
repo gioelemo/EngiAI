@@ -218,40 +218,6 @@ def _check_design_connectivity(
     return num_components == 1, int(num_components)
 
 
-def _get_versioned_filename(base_path: Path) -> Path:
-    """
-    Generate a unique filename by adding version number if file exists.
-
-    Args:
-        base_path: The desired file path
-
-    Returns:
-        A unique file path with version number if needed (e.g., file_v1.stl, file_v2.stl)
-    """
-    if not base_path.exists():
-        return base_path
-
-    # File exists, create versioned name
-    stem = base_path.stem
-    suffix = base_path.suffix
-    parent = base_path.parent
-
-    # Check if the stem already has a version
-    version = 1
-    if "_v" in stem:
-        parts = stem.rsplit("_v", 1)
-        if len(parts) == 2 and parts[1].isdigit():  # noqa: PLR2004
-            stem = parts[0]
-            version = int(parts[1])
-
-    # Find next available version
-    while True:
-        versioned_path = parent / f"{stem}_v{version}{suffix}"
-        if not versioned_path.exists():
-            return versioned_path
-        version += 1
-
-
 def _mirror_beam_along_y(data: np.ndarray) -> np.ndarray:
     """
     Mirror a half-beam design along the Y-axis to create a full symmetric beam.
@@ -621,7 +587,6 @@ def convert_design_to_stl(  # noqa: PLR0913
 __all__ = [
     "CELL_THRESHOLD",
     "_check_design_connectivity",
-    "_get_versioned_filename",
     "_mirror_beam_along_y",
     "convert_design_to_stl",
 ]

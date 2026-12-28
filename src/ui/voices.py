@@ -544,13 +544,3 @@ def truncate_for_tts(text: str, limit: int) -> tuple[str, bool]:
     if cut <= 0:
         cut = limit
     return window[:cut].rstrip(), True
-
-
-# ===== Backward Compatibility (deprecated) =====
-# These alias ElevenLabs unconditionally, which is wrong whenever another
-# provider is selected. Nothing under src/ routes through them any more -- the
-# registry above replaced every use. Kept for out-of-tree importers.
-VOICE_IDS = ELEVENLABS_VOICE_IDS
-DEFAULT_VOICE = ELEVENLABS_DEFAULT_VOICE
-STT_MODEL = ELEVENLABS_STT_MODEL
-TTS_MODEL = ELEVENLABS_TTS_MODEL

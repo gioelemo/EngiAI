@@ -19,7 +19,6 @@ from xeltofab import extrude
 
 from src.tools.stl_export import (
     _check_design_connectivity,
-    _get_versioned_filename,
     _mirror_beam_along_y,
     convert_design_to_stl,
     outline_2d,
@@ -897,39 +896,6 @@ def test_watertight_across_configurations(tmp_path, monkeypatch, config, field_f
 
     reloaded = trimesh.load_mesh(result["stl_path"])
     assert reloaded.is_watertight, f"Reloaded STL not watertight for config {config}"
-
-
-# ============================================================================
-# _get_versioned_filename
-# ============================================================================
-
-
-@pytest.mark.unit
-def test_versioned_filename_nonexistent_file(tmp_path):
-    p = tmp_path / "beam.stl"
-    assert _get_versioned_filename(p) == p
-
-
-@pytest.mark.unit
-def test_versioned_filename_adds_v1(tmp_path):
-    p = tmp_path / "beam.stl"
-    p.touch()
-    assert _get_versioned_filename(p) == tmp_path / "beam_v1.stl"
-
-
-@pytest.mark.unit
-def test_versioned_filename_increments_existing_version(tmp_path):
-    p = tmp_path / "beam_v2.stl"
-    p.touch()
-    assert _get_versioned_filename(p) == tmp_path / "beam_v3.stl"
-
-
-@pytest.mark.unit
-def test_versioned_filename_skips_taken_versions(tmp_path):
-    (tmp_path / "beam.stl").touch()
-    (tmp_path / "beam_v1.stl").touch()
-    (tmp_path / "beam_v2.stl").touch()
-    assert _get_versioned_filename(tmp_path / "beam.stl") == tmp_path / "beam_v3.stl"
 
 
 # ============================================================================
