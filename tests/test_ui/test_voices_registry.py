@@ -310,14 +310,6 @@ def test_unknown_voice_provider_env_falls_back_to_the_default():
     assert reloaded.VOICE_PROVIDER == DEFAULT_VOICE_PROVIDER
 
 
-@pytest.mark.unit
-def test_backward_compat_aliases_still_point_at_elevenlabs():
-    assert voices.VOICE_IDS == voices.ELEVENLABS_VOICE_IDS
-    assert voices.DEFAULT_VOICE == voices.ELEVENLABS_DEFAULT_VOICE
-    assert voices.STT_MODEL == voices.ELEVENLABS_STT_MODEL
-    assert voices.TTS_MODEL == voices.ELEVENLABS_TTS_MODEL
-
-
 # --- shared settings defaults ---
 
 

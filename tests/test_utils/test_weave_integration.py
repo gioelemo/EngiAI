@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.utils.weave_integration import init_weave, is_weave_enabled
+from src.utils.weave_integration import init_weave
 
 # ============================================================================
 # INIT_WEAVE TESTS
@@ -41,46 +41,6 @@ def test_init_weave_success(mock_config):
 
 
 # ============================================================================
-# IS_WEAVE_ENABLED TESTS
-# ============================================================================
-
-
-@pytest.mark.unit
-@patch("src.utils.weave_integration.config")
-def test_is_weave_enabled_false_when_disabled(mock_config):
-    """Test is_weave_enabled returns False when Weave is disabled."""
-    mock_config.use_weave = False
-
-    result = is_weave_enabled()
-
-    assert result is False
-
-
-@pytest.mark.unit
-@patch("src.utils.weave_integration.config")
-def test_is_weave_enabled_false_when_not_installed(mock_config):
-    """Test is_weave_enabled returns False when Weave is not installed."""
-    mock_config.use_weave = True
-
-    with patch("builtins.__import__", side_effect=ImportError):
-        result = is_weave_enabled()
-
-    assert result is False
-
-
-@pytest.mark.unit
-@patch("src.utils.weave_integration.config")
-def test_is_weave_enabled_true(mock_config):
-    """Test is_weave_enabled returns True when enabled and available."""
-    mock_config.use_weave = True
-
-    with patch.dict("sys.modules", {"weave": "mock_weave_module"}):
-        result = is_weave_enabled()
-
-    assert result is True
-
-
-# ============================================================================
 # INTEGRATION TESTS
 # ============================================================================
 
@@ -94,11 +54,9 @@ def test_full_initialization_workflow(mock_config):
     mock_config.setup_weave_tracing.return_value = False
 
     assert init_weave() is False
-    assert is_weave_enabled() is False
 
     # Test enabled state
     mock_config.use_weave = True
     mock_config.setup_weave_tracing.return_value = True
 
     assert init_weave() is True
-    assert is_weave_enabled() is True

@@ -508,35 +508,6 @@ def test_nest_asyncio_import():
     assert isinstance(NEST_ASYNCIO_AVAILABLE, bool)
 
 
-# ============================================================================
-# NAMING
-# ============================================================================
-
-
-@pytest.mark.unit
-def test_the_old_import_path_still_works():
-    """services/prusa_mcp_server/client.py re-exports after the move.
-
-    The implementation is agent-side and now lives in src/tools/, but the old
-    module stays as a shim so external imports keep working. Both names must
-    resolve to the same class -- not a copy, not a subclass.
-    """
-    from prusa_mcp_server.client import MCPSSEClient as ShimGeneric
-    from prusa_mcp_server.client import PrusaMCPClient as ShimLegacy
-
-    assert ShimGeneric is MCPSSEClient
-    assert ShimLegacy is MCPSSEClient
-
-
-@pytest.mark.unit
-def test_the_legacy_name_is_an_alias_not_a_subclass():
-    """Nothing here is Prusa-specific but the default port, and the canvas
-    agent constructs it against a different one."""
-    from src.tools.mcp_client import PrusaMCPClient
-
-    assert PrusaMCPClient is MCPSSEClient
-
-
 @pytest.mark.unit
 def test_reconnect_helper_uses_the_configured_url():
     """call_tool_sync builds a fresh client per call -- it must not lose the URL.

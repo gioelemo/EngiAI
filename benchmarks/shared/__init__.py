@@ -12,7 +12,6 @@ from benchmarks.shared.problem_config import (
 from benchmarks.shared.problem_registry import (
     get_problem_config,
     list_problems,
-    register_problem,
 )
 from benchmarks.shared.scorers import score_output_quality
 from benchmarks.shared.utils import (
@@ -32,6 +31,5 @@ __all__ = [
     "get_hf_dataset",
     "get_problem_config",
     "list_problems",
-    "register_problem",
     "score_output_quality",
 ]

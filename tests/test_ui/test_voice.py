@@ -137,7 +137,6 @@ def test_voice_provider_with_message_attachments(db_manager):
 def test_voice_configuration_imports():
     """Test that voice configuration imports work correctly."""
     from src.ui.voices import (
-        DEFAULT_VOICE,
         ELEVENLABS_DEFAULT_VOICE,
         ELEVENLABS_STT_MODEL,
         ELEVENLABS_TTS_MODEL,
@@ -148,7 +147,6 @@ def test_voice_configuration_imports():
         OPENAI_TTS_VOICE,
         OPENAI_TTS_VOICES,
         PROVIDERS,
-        VOICE_IDS,
         VOICE_PROVIDER,
     )
 
@@ -167,10 +165,6 @@ def test_voice_configuration_imports():
     assert OPENAI_TTS_MODEL in OPENAI_TTS_MODELS
     assert OPENAI_TTS_VOICE in OPENAI_TTS_VOICES
     assert OPENAI_STT_MODEL == "whisper-1"
-
-    # Test backward compatibility
-    assert VOICE_IDS == ELEVENLABS_VOICE_IDS
-    assert DEFAULT_VOICE == ELEVENLABS_DEFAULT_VOICE
 
     # Test provider selection
     assert VOICE_PROVIDER in PROVIDERS
