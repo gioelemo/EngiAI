@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.25.6 (2026-12-28)
+
+### Bug Fixes
+
+- **tools**: Stop four quiet fallbacks to default values
+  ([`a9db83c`](https://github.com/gioelemo/EngiAI/commit/a9db83c3bf1e3b515cb66fd4e0f0f3c5fadad8b6))
+
+
 ## v2.25.5 (2026-12-28)
 
 ### Bug Fixes
