@@ -14,7 +14,7 @@ Thank you for your interest in contributing to EngiAI! This document provides gu
    ```bash
    conda create -n engiai python=3.13 -y
    conda activate engiai
-   make install   # the versions uv.lock pins; needs uv 0.13.10 or newer
+   make install   # the versions uv.lock pins; needs uv 0.13.7 or newer
    ```
 4. **Optional, if you work with a coding agent**: install Streamlit's own
    agent skill, which ships inside the `streamlit` package:

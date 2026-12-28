@@ -62,17 +62,7 @@ python inspect_mmore.py --sources
 python inspect_mmore.py --list
 ```
 
-**Note**: MMORE replaces the legacy ChromaDB-based vector store with a more powerful multimodal RAG service.
-
 **See [Paper Import Guide](../docs/source/paper_import_guide.md) for detailed documentation.**
-
----
-
-### 1. Architecture Diagram Generator (`generate_architecture_diagram.py`)
-
-**Purpose**: Generate visual architecture diagrams of the multi-agent system.
-
-> **Note**: For converting topology-optimization arrays to STL, use the `convert_design_to_stl` chatbot tool in [src/tools/stl_export.py](../src/tools/stl_export.py) — it wraps xeltofab's `extrude_2d` and produces watertight meshes directly. The standalone 2D/3D heatmap-to-STL scripts that used to live here have been retired.
 
 ---
 
@@ -81,11 +71,20 @@ python inspect_mmore.py --list
 The following scripts live in this directory but are not detailed above. Run each with `-h`/`--help` for usage. They are grouped by purpose:
 
 **Diagrams & figures:**
+- `generate_architecture_diagram.py` — architecture diagram of the multi-agent
+  system; writes `assets/architecture_simplified.png`, which the docs embed
 - `generate_design_process_diagram.py` — design-process flow diagram
 - `generate_deployment_diagram.py`, `generate_deployment_full_diagram.py`,
   `generate_deployment_simplified_diagram.py` — deployment topology diagrams
 - `ahp_design_weights.py` — AHP weight computation for the design-quality scorer
 - `ahp_training_code_weights.py` — AHP weight computation for the training-code composite (Eq. A5)
+
+**Checks against real models** (run by hand; no test or workflow calls a model):
+- `smoke_tool_calling.py` — one tool call and its follow-up turn per cloud
+  model, checking argument names, values and types. Run it before trusting a
+  LangChain bump; costs two API calls per model
+- `smoke_model_profiles.py` — qualifies a local (Ollama) model against the real
+  tool surface. Run it inside the chatbot container, so service URLs match
 
 **Paper import & MMORE management:**
 - `upload_url_to_mmore.py` — upload a URL-hosted paper to the MMORE RAG service

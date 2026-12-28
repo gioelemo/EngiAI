@@ -10,7 +10,7 @@ This guide helps you diagnose and fix common issues with EngiAI.
 
 **Check logs**:
 ```bash
-docker-compose logs -f chatbot
+docker compose logs -f chatbot
 ```
 
 **Common Causes**:
@@ -42,7 +42,7 @@ docker-compose logs -f chatbot
 **Steps**:
 1. Check containers are running:
    ```bash
-   docker-compose ps
+   docker compose ps
    ```
    All containers should show "Up" status
 
@@ -166,7 +166,7 @@ docker rmi $(docker images -q)
 
 3. Reinstall package:
    ```bash
-   pip install -e .
+   make install
    ```
 
 ### Streamlit Command Not Found
@@ -249,7 +249,7 @@ cat .env | grep API_KEY
 1. Check PostgreSQL is running:
    ```bash
    # Docker
-   docker-compose ps postgres
+   docker compose ps postgres
 
    # Local (macOS)
    brew services list | grep postgresql
@@ -461,7 +461,7 @@ Remove it from your `.env`. MMORE now runs from a pinned upstream image; see
 **Check MCP server is running**:
 ```bash
 # For Docker deployment
-docker-compose ps prusa-mcp-server
+docker compose ps prusa-mcp-server
 
 # Test connection
 curl http://localhost:8765/sse
@@ -741,7 +741,7 @@ pytest -m "not slow"
 
 **Ensure package is installed**:
 ```bash
-pip install -e .
+make install
 ```
 
 ## Common Error Messages
@@ -750,7 +750,7 @@ pip install -e .
 
 **Solution**: Install package in development mode:
 ```bash
-pip install -e .
+make install
 ```
 
 ### ValueError at startup

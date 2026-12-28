@@ -261,7 +261,7 @@ the database. Back up first — see below.
 
 ```bash
 # Backup database
-docker-compose exec postgres pg_dump -U engiai_user engineer_assistant > backup.sql
+docker compose exec postgres pg_dump -U engiai_user engineer_assistant > backup.sql
 
 # Backup data directory
 tar -czf data-backup-$(date +%Y%m%d).tar.gz data/
@@ -274,7 +274,7 @@ tar -czf outputs-backup-$(date +%Y%m%d).tar.gz outputs/
 
 ```bash
 # Restore database
-docker-compose exec -T postgres psql -U engiai_user engineer_assistant < backup.sql
+docker compose exec -T postgres psql -U engiai_user engineer_assistant < backup.sql
 
 # Restore data directory
 tar -xzf data-backup-20250117.tar.gz
@@ -426,7 +426,7 @@ Set up a cron job for automated backups:
 crontab -e
 
 # Add this line to backup daily at 2 AM
-0 2 * * * cd ~/deployments/engiai && docker-compose exec -T postgres pg_dump -U engiai_user engineer_assistant > ~/backups/db-backup-$(date +\%Y\%m\%d).sql
+0 2 * * * cd ~/deployments/engiai && docker compose exec -T postgres pg_dump -U engiai_user engineer_assistant > ~/backups/db-backup-$(date +\%Y\%m\%d).sql
 ```
 
 ## Support

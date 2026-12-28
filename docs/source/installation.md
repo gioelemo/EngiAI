@@ -113,15 +113,6 @@ For developers who want to modify the code or run without Docker.
 - Git installed on your system
 - VS Code (recommended) with Python extension
 
-### One-Command Setup
-
-**First, navigate to the project directory:**
-```bash
-cd EngiAI
-```
-
-**Then follow the manual installation steps below.** Automated setup scripts are not currently provided.
-
 ### Manual Installation
 
 #### Step 1: Clone the Repository
@@ -155,7 +146,7 @@ This installs every dependency at the version `uv.lock` pins, the same versions
 CI and the Docker image run, with the package itself in editable mode. It
 includes the `dev` extra (lint and type-check tooling), `test` (the pytest
 runner) and `cad` (STEP export). It needs [uv](https://docs.astral.sh/uv/)
-0.13.10 or newer; `uv self update` gets it.
+0.13.7 or newer; `uv self update` gets it.
 
 ```{note}
 `pip install -e ".[dev,test]"` still works, but it resolves the ranges in
@@ -273,7 +264,7 @@ If you get import errors when running Python:
 
 1. Make sure the environment is activated: `conda activate engiai`
 2. Verify you're in the project root directory
-3. Try reinstalling: `pip install -e .`
+3. Try reinstalling: `make install`
 
 #### Pre-commit hooks fail
 
