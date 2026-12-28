@@ -210,18 +210,6 @@ DATABASE_URL=postgresql://username:password@host:port/database_name
 DATABASE_URL=postgresql://username:password@host:port/database_name?sslmode=require
 ```
 
-## Migrating from Pickle Files
-
-If you were using the previous version with pickle files (`data/chats/*.pkl`), those files are no longer used. To migrate:
-
-1. **Option 1**: Start fresh (conversations will be empty)
-   - Just start using the new version
-   - Old pickle files can be deleted
-
-2. **Option 2**: Manual migration (if you need old conversations)
-   - This requires writing a custom migration script
-   - Contact support or check for migration tools in the repository
-
 ## Backup and Recovery
 
 ### SQLite Backup
@@ -284,34 +272,6 @@ For PostgreSQL:
 - Consider connection pooling for high traffic
 
 ## Production Deployment
-
-### Using Heroku
-
-1. Add Heroku Postgres addon
-2. Heroku automatically sets `DATABASE_URL`
-3. Deploy your app
-
-### Using Railway/Render
-
-1. Create PostgreSQL database
-2. Copy connection string to `DATABASE_URL`
-3. Deploy app
-
-### Using Docker
-
-```dockerfile
-# In Dockerfile
-ENV DATABASE_URL=postgresql://user:pass@db:5432/engineer_assistant
-
-# In docker-compose.yml
-services:
-  db:
-    image: postgres:17
-    environment:
-      POSTGRES_DB: engineer_assistant
-      POSTGRES_USER: engiai_user
-      POSTGRES_PASSWORD: your_password
-```
 
 ### Upgrading the PostgreSQL major version
 
