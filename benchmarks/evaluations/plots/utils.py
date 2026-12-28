@@ -28,7 +28,6 @@ from benchmarks.shared.problem_registry import PROBLEMS as _PROBLEMS
 from benchmarks.shared.scorers.rag_scorer import RAG_OUTPUT_FIELDS
 
 # Constants
-DEFAULT_N_SAMPLES = 10
 MIN_CORRELATION_SAMPLES = 2
 
 
@@ -865,19 +864,6 @@ def get_problem_prompt_output_dir(
         output_dir = OUTPUT_DIR / problem / prompt_style
     output_dir.mkdir(parents=True, exist_ok=True)
     return output_dir
-
-
-def is_baseline(model_name: str) -> bool:
-    """Check if a model name refers to a baseline (not an LLM agent).
-
-    Args:
-        model_name: Model name to check
-
-    Returns:
-        True if the model is a baseline
-    """
-    baseline_patterns = ["cGAN", "cgan", "CNN", "baseline"]
-    return any(pattern.lower() in model_name.lower() for pattern in baseline_patterns)
 
 
 def save_figure(fig, filename, output_dir=None, save_pdf=True):

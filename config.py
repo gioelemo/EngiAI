@@ -125,8 +125,6 @@ class Config:
 
         # HPC/SLURM configuration
         self.hpc_host_alias: str = os.getenv("HPC_HOST_ALIAS", "")
-        self.hpc_hostname: str = os.getenv("HPC_HOSTNAME", "")
-        self.hpc_username: str = os.getenv("HPC_USERNAME", "")
 
         # Initialize with env vars - database lookups are deferred to avoid circular imports
         self._slurm_email_user: str | None = None

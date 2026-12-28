@@ -5,8 +5,8 @@ This is the SINGLE FILE to update when adding a new problem type:
 2. Add the engibench import path to _PROBLEM_IMPORTS
 3. Add to ProblemId only once the EngiOpt training pipeline supports it
 
-Everything else (DESIGN_PROBLEMS, SUPPORTED_PROBLEMS, PROBLEM_CLASSES, the
-problem-class re-exports such as ``Beams2D``) is derived automatically.
+Everything else (DESIGN_PROBLEMS, SUPPORTED_PROBLEMS, PROBLEM_CLASSES) is
+derived automatically.
 
 There are two lists because two parts of the agent use them. The EngiBench
 design tools (create, simulate, optimize, render) can drive any problem in
@@ -28,20 +28,7 @@ import os
 from collections.abc import Iterator, Mapping
 from importlib import import_module
 from importlib.util import find_spec
-from typing import TYPE_CHECKING, Literal, get_args
-
-if TYPE_CHECKING:
-    from engibench.problems.beams2d.v1 import Beams2D
-    from engibench.problems.beams3d.v0 import Beams3D
-    from engibench.problems.photonics2d.v1 import (
-        Photonics2D,
-    )
-    from engibench.problems.thermoelastic2d.v0 import (
-        ThermoElastic2D,
-    )
-    from engibench.problems.thermoelastic3d.v0 import (
-        ThermoElastic3D,
-    )
+from typing import Literal, get_args
 
 logger = logging.getLogger(__name__)
 
@@ -72,8 +59,7 @@ DesignProblemId = Literal[
 ]
 
 # Where each problem class lives: {problem_id: (module, class name)}, one entry
-# per DesignProblemId. The class name doubles as the lazily re-exported module
-# attribute (``from src.tools.problems import Beams2D`` keeps working).
+# per DesignProblemId.
 _PROBLEM_IMPORTS: dict[str, tuple[str, str]] = {
     "beams2d": ("engibench.problems.beams2d.v1", "Beams2D"),
     "photonics2d": ("engibench.problems.photonics2d.v1", "Photonics2D"),
@@ -123,20 +109,6 @@ class _LazyProblemClasses(Mapping[str, type]):
 # Map problem IDs to their class implementations (lazy - see above)
 PROBLEM_CLASSES: Mapping[str, type] = _LazyProblemClasses()
 
-_CLASS_EXPORTS = {
-    class_name: module_path for module_path, class_name in _PROBLEM_IMPORTS.values()
-}
-
-
-def __getattr__(name: str) -> type:
-    """Lazily resolve the re-exported problem classes (PEP 562)."""
-    module_path = _CLASS_EXPORTS.get(name)
-    if module_path is None:
-        msg = f"module {__name__!r} has no attribute {name!r}"
-        raise AttributeError(msg)
-    return getattr(import_module(module_path), name)
-
-
 # Supported problem types - automatically derived from the Literals above
 SUPPORTED_PROBLEMS = list(get_args(ProblemId))
 DESIGN_PROBLEMS = list(get_args(DesignProblemId))
@@ -184,18 +156,12 @@ def harness_problem_id(problem_id: str) -> str:
     return override
 
 
-# Export problem classes for type hints
 __all__ = [
     "DESIGN_PROBLEMS",
     "PROBLEM_CLASSES",
     "PROBLEM_ID_ENV_VAR",
     "SUPPORTED_PROBLEMS",
-    "Beams2D",
-    "Beams3D",
     "DesignProblemId",
-    "Photonics2D",
     "ProblemId",
-    "ThermoElastic2D",
-    "ThermoElastic3D",
     "harness_problem_id",
 ]

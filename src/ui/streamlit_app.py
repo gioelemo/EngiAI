@@ -190,10 +190,6 @@ def initialize_session_state() -> None:
     if not st.session_state.chats:
         create_new_chat()
 
-    # Page navigation
-    if "current_page" not in st.session_state:
-        st.session_state.current_page = "chat"
-
     # Initialize session ID for SSH credential isolation
     if "session_id" not in st.session_state:
         st.session_state.session_id = secrets.token_hex(16)

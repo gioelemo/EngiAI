@@ -106,9 +106,6 @@ _OPENAI_LEGACY_VOICES = (
 # Every OpenAI voice, in the order shown in the UI.
 OPENAI_TTS_VOICES = [*_OPENAI_LEGACY_VOICES, "ballad", "verse", "marin", "cedar"]
 
-# OpenAI STT models (Speech-to-Text via Whisper)
-OPENAI_STT_MODELS = ["whisper-1"]
-
 # OpenAI default configurations from env
 OPENAI_TTS_MODEL = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
 OPENAI_TTS_VOICE = os.getenv("OPENAI_TTS_VOICE", "alloy")

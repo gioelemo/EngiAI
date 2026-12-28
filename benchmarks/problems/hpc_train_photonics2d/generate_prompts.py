@@ -40,8 +40,6 @@ ALGORITHM_DISPLAY_NAMES: dict[str, str] = {
     "diffusion_2d_cond": "conditional diffusion 2D",
 }
 
-ALGO_SHORT: dict[str, str] = {"cgan_cnn_2d": "cgan", "diffusion_2d_cond": "diff"}
-
 SEEDS = list(range(1, 11))  # 1..10
 EPOCHS = 100  # Fixed — matches official baselines
 
@@ -105,10 +103,6 @@ class TrainingConfig(TypedDict):
 def get_training_configs(algorithm: str) -> list[TrainingConfig]:
     """Build training configs for the given algorithm (10 seeds, fixed epochs)."""
     return [{"seed": seed, "epochs": EPOCHS, "algorithm": algorithm} for seed in SEEDS]
-
-
-# Default configs used by plotting and other importers.
-TRAINING_CONFIGS: list[TrainingConfig] = get_training_configs(ALGORITHMS[0])
 
 
 def _build_prompt(seed: int, epochs: int, algorithm: str) -> str:

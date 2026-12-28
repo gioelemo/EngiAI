@@ -83,9 +83,7 @@ LLM_ROUTER_TEMPERATURE=0.1
 LLM_TEMPERATURE=0.7       # Temperature for responses (0.0-2.0)
 
 # HPC Cluster Configuration
-HPC_HOST_ALIAS=euler              # SSH alias for your HPC cluster
-HPC_HOSTNAME=euler.ethz.ch        # Cluster hostname
-HPC_USERNAME=username              # Your cluster username
+HPC_HOST_ALIAS=euler              # SSH alias for your HPC cluster (from ~/.ssh/config)
 
 # Weights & Biases (for ML tracking)
 WANDB_API_KEY=your-wandb-key
@@ -387,8 +385,6 @@ For cluster computing features:
 3. Set in `.env`:
    ```bash
    HPC_HOST_ALIAS=euler
-   HPC_HOSTNAME=euler.ethz.ch
-   HPC_USERNAME=your-username
    ```
 
 ### Fabric Configuration

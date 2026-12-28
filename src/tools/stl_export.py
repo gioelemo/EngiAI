@@ -54,28 +54,6 @@ for _required in ("xeltofab", "trimesh", "scipy"):
         raise ImportError(_msg)
 
 
-def __getattr__(name: str) -> Any:
-    """Lazily resolve the ``trimesh`` re-export (PEP 562).
-
-    This serves *attribute access on the module object* only, i.e.
-    ``src.tools.stl_export.trimesh`` from outside the module.
-    It is not consulted for a bare ``trimesh`` name used inside this file: PEP
-    562 hooks module attribute lookup, not global name resolution.
-
-    So code added below must import trimesh inside its own function. Writing a
-    bare ``trimesh.load_mesh(...)`` here would raise NameError, and the broad
-    ``except Exception`` in convert_design_to_stl would report that as an
-    ordinary tool failure -- which the benchmark scorer records as the agent's
-    score. Same trap the find_spec guard above exists to close.
-    """
-    if name == "trimesh":
-        import trimesh as _trimesh  # noqa: PLC0415
-
-        return _trimesh
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
-
-
 def extrude_2d(  # noqa: PLR0913
     field: np.ndarray,
     thickness: float,
@@ -640,12 +618,10 @@ def convert_design_to_stl(  # noqa: PLR0913
         return {"success": False, "error": f"STL conversion failed: {e!s}"}
 
 
-# Re-export for legacy imports (trimesh is the runtime mesh type)
 __all__ = [
     "CELL_THRESHOLD",
     "_check_design_connectivity",
     "_get_versioned_filename",
     "_mirror_beam_along_y",
     "convert_design_to_stl",
-    "trimesh",
 ]
