@@ -201,7 +201,6 @@ select = [
     "B",    # flake8-bugbear
     "C4",   # flake8-comprehensions
     "PIE",  # flake8-pie
-    # "T20",  # flake8-print - disabled for example scripts
     "SIM",  # flake8-simplify
     "ARG",  # flake8-unused-arguments
     "PTH",  # flake8-use-pathlib
@@ -220,17 +219,7 @@ select = [
 ]
 
 ignore = [
-    "E501",  # line too long, handled by black
     "B008",  # do not perform function calls in argument defaults
-    "C901",  # too complex
-    "W191",  # indentation contains tabs
-    "D100",  # Missing docstring in public module
-    "D101",  # Missing docstring in public class
-    "D102",  # Missing docstring in public method
-    "D103",  # Missing docstring in public function
-    "D104",  # Missing docstring in public package
-    "D105",  # Missing docstring in magic method
-    "D107",  # Missing docstring in __init__
     "TRY003", # long messages outside the exception class
     "PLR0917", # too-many-positional-arguments (stabilized out of preview in ruff 0.16; pervasive in existing signatures, sibling PLR0913 already tolerated)
 ]
@@ -248,28 +237,22 @@ known-first-party = ["src", "config", "prusa_mcp_server", "excalidraw_mcp_server
 # as first-party (which reorders imports differently from CI's clean checkout).
 known-third-party = ["wandb", "weave"]
 
-[tool.ruff.lint.mccabe]
-max-complexity = 10
-
 [tool.ruff.lint.pylint]
 max-args = 5
 
 [tool.ruff.lint.per-file-ignores]
-# Tests can use magic values, assertions, relative imports, imports in functions, unused args, and many args
+# Tests can use magic values, imports in functions, unused args, and many args
 "tests/**/*" = [
     "PLR2004",  # magic-value-comparison
-    "S101",     # assert
-    "TID252",   # relative-imports
     "PLC0415",  # import-outside-toplevel - test imports intentionally inside functions
     "ARG002",   # unused-method-argument - mock parameters required by @patch decorators
     "PLR0913",  # too-many-arguments - pytest fixtures can have many parameters
-    "N806",     # non-lowercase-variable-in-function - mock variables use PascalCase
     "F841",     # unused-variable - some test fixtures create variables for mocking
     "SIM117",   # multiple-with-statements - sometimes clearer as nested in tests
 ]
-# Allow print statements, numeric module names, and intentional import-in-function
-# (scripts defer heavy/optional imports like torch/wandb for fast --help startup)
-"scripts/**/*" = ["T20", "N999", "PLC0415"]
+# Intentional import-in-function: scripts defer heavy/optional imports like
+# torch/wandb for fast --help startup.
+"scripts/**/*" = ["PLC0415"]
 # Prompt generation uses keyword-only args with sensible defaults, 6 params is reasonable
 "benchmarks/shared/prompt_generation.py" = ["PLR0913"]
 # Drawing primitives: a rectangle genuinely needs id, x, y, w, h, label and

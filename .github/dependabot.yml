@@ -17,7 +17,6 @@ updates:
     ignore:
       - dependency-name: "torch"
       - dependency-name: "torchvision"
-      - dependency-name: "torchaudio"
       # build123d 0.15 moved off OCP onto its own binding, nanocct, whose shapes
       # OCP's functions refuse, and src/cad and step_export call OCP directly:
       # #622's 0.15 bump failed every CAD build. Lift this with that migration.
@@ -32,7 +31,6 @@ updates:
         patterns:
           - "torch"
           - "torchvision"
-          - "torchaudio"
 
   # The `rev:` of each hook in .pre-commit-config.yaml, in one grouped PR.
   # pyright's pin is a local hook's additional_dependencies, which Dependabot

@@ -193,7 +193,6 @@ def streamlit_server(e2e_db_path: Path):
         # Disable optional external integrations
         "SKIP_MCP": "true",
         "SKIP_MMORE": "true",
-        "TESTING": "true",
         # Real keys are used if available in the environment; otherwise placeholders
         "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY", "sk-e2e-placeholder"),
         "GOOGLE_API_KEY": os.environ.get("GOOGLE_API_KEY", "fake-google-key"),

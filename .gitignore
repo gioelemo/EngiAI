@@ -204,12 +204,10 @@ outputs/
 /artifacts/
 
 # Chat data (user conversations)
-data/chats/
 *.db
 
 # Paper import state and logs
 data/local_import_state.json
-data/connect_state.json
 data/prusa_tokens.json
 # Generated locally with `prusa-slicer --save`; a machine-specific test fixture.
 data/default_print_config.ini
@@ -245,7 +243,6 @@ assets/design_process.png
 papers/2508.00831v2.pdf
 papers/s00158-010-0594-7.pdf
 papers/2505.02438v1.pdf
-papers/letto/
 
 .env.bak
 

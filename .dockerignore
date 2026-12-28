@@ -39,12 +39,6 @@ venv.bak/
 *.iws
 .obsidian/
 
-# Node.js (will be installed fresh in Docker)
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
 # Testing
 .pytest_cache/
 .coverage
@@ -79,7 +73,6 @@ docs/
 # Generated outputs (reduce image size)
 outputs/
 artifacts/
-releases/
 
 # Data directory (mounted as volume at runtime - 5.8GB+ with MMORE cache)
 # Entire data/ directory is excluded since it's mounted at runtime
@@ -109,13 +102,3 @@ Dockerfile
 .dockerignore
 docker-compose*.yml
 !docker-entrypoint.sh
-
-# Batch/shell scripts (keep only what's needed for Docker)
-*.bat
-test.slurm
-setup.sh
-# run_ui.sh (removed - use make run-ui)
-# Keep docker-entrypoint.sh for Docker startup
-
-# Environment files (secrets should be provided at runtime)
-environment.yml
