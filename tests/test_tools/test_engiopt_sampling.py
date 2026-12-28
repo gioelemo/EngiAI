@@ -11,8 +11,10 @@ replaced at their two boundaries; the rest of that branch runs as is.
 from __future__ import annotations
 
 import dataclasses
+import logging
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -223,7 +225,7 @@ def test_n_conds_counts_only_the_conditions_the_dataset_has():
 
 
 @pytest.mark.unit
-def test_n_conds_falls_back_to_every_condition_without_a_dataset():
+def test_n_conds_falls_back_to_every_condition_without_a_dataset(caplog):
     class _NoDataset:
         problem_id = "unregistered2d"
         conditions = _Conditions()
@@ -233,9 +235,62 @@ def test_n_conds_falls_back_to_every_condition_without_a_dataset():
         def dataset(self):
             raise ConnectionError("offline")
 
-    assert engiopt._model_n_conds(_NoDataset()) == 3
+    with caplog.at_level(logging.WARNING, logger="src.tools.engiopt"):
+        assert engiopt._model_n_conds(_NoDataset()) == 3
+    # A guess, so it is said: the count is wrong for a problem whose declared
+    # conditions include solver settings.
+    (record,) = caplog.records
+    assert "assuming all 3 declared ones are model inputs" in record.getMessage()
+    assert record.exc_info is not None
+
+    caplog.clear()
     plain = SimpleNamespace(problem_id="unregistered2d", conditions=_Conditions())
     assert engiopt._model_n_conds(plain) == 3
+    assert not caplog.records
+
+
+# --- A design is never drawn under conditions it was not generated for ---------------
+
+
+class _Renders:
+    """A problem that draws a blank figure and records the conditions it had."""
+
+    drawn: ClassVar[list] = []
+
+    def __init__(self, seed=0, config=None):
+        if config and config.get("volfrac", 0) > 1:
+            raise ValueError("volfrac must be at most 1")
+        self.config = config
+
+    def render(self, design):
+        import matplotlib.pyplot as plt
+
+        type(self).drawn.append(self.config)
+        return plt.figure()
+
+
+@pytest.mark.unit
+def test_a_design_whose_conditions_cannot_be_applied_is_not_rendered(
+    tmp_path, monkeypatch
+):
+    _Renders.drawn = []
+    monkeypatch.setattr(engiopt, "PROBLEM_CLASSES", {"beams2d": _Renders})
+    designs = np.zeros((2, 4, 4))
+    conditions = [{"volfrac": 0.3}, {"volfrac": 7.0}]
+
+    design_files, render_files = engiopt._save_designs(
+        designs, 2, tmp_path, _Renders(), "beams2d", conditions
+    )
+
+    # Both designs are saved; only the first has a picture.
+    assert len(design_files) == 2
+    assert Path(render_files[0]).is_file()
+    assert render_files[1] == (
+        "ERROR: Not rendered, its conditions could not be applied: "
+        "volfrac must be at most 1"
+    )
+    # The default-condition problem was never used to draw the second one.
+    assert _Renders.drawn == [{"volfrac": 0.3}]
 
 
 # --- Regression: the conditioning width comes from the registered contract -----------

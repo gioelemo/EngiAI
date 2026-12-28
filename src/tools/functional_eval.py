@@ -302,15 +302,19 @@ def _load_spec(problem_id: str) -> Any | None:
     Missing specs are not an error: only the problems engiopt publishes a spec
     for get one, and a problem without one falls back to the previous defaults
     rather than refusing to score.
+
+    A spec that exists and cannot be read is an error, and raises: scoring with
+    the defaults would judge feasibility by other rules than the canonical
+    track, under the same metric names.
     """
     if not problem_id:
         return None
-    try:
-        from engiopt.evaluation.spec import EvalSpec
+    from engiopt.evaluation.spec import EvalSpec
 
+    try:
         return EvalSpec.load(f"{problem_id}/v1")
-    except Exception as exc:
-        logger.debug("No evaluation spec for %r: %s", problem_id, exc)
+    except FileNotFoundError:
+        logger.debug("No evaluation spec for %r", problem_id)
         return None
 
 

@@ -410,6 +410,7 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
 
         # Get run configuration if available
         run_config = {}
+        run_config_error: str | None = None
         try:
             run = artifact.logged_by()
             if run:
@@ -446,8 +447,12 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
                         logger.info(f"  {key}: {value}")
                     logger.info("=" * 60)
         except Exception as e:
-            # Silently skip if run config is not available - will use defaults
-            logger.debug(f"Note: Could not retrieve run configuration: {e}")
+            # The checkpoint is still usable, so the download succeeds. But the
+            # tools that take run_config fall back to default hyperparameters
+            # without it, so the result says that it is missing and why.
+            logger.warning("Could not read the run configuration", exc_info=True)
+            run_config = {}
+            run_config_error = str(e)
 
         # Determine actual model type for response
         actual_model_type = "model" if algorithm == "diffusion_2d_cond" else model_type
@@ -490,6 +495,12 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
             f"- Local path: `{checkpoint_path}`\n"
             f"- File size: {checkpoint_path.stat().st_size / (1024 * 1024):.1f} MB"
         )
+        if run_config_error is not None:
+            success_message += (
+                f"\n- Note: the run's configuration could not be read "
+                f"({run_config_error}), so `run_config` is empty and the "
+                f"model's hyperparameters are unknown"
+            )
 
         return {
             "success": True,
@@ -502,6 +513,7 @@ def _download_from_wandb(  # noqa: PLR0913, PLR0912, PLR0915
             "model_type": actual_model_type,
             "algorithm_info": SUPPORTED_ALGORITHMS[algorithm],
             "run_config": run_config,
+            "run_config_error": run_config_error,
             "message": success_message,
         }
 
@@ -854,7 +866,15 @@ def _model_n_conds(problem: Any) -> int:
         try:
             columns = set(problem.dataset["train"].column_names)
         except Exception:
-            return len(fields(problem.conditions))
+            declared = len(fields(problem.conditions))
+            logger.warning(
+                "Could not read the dataset of %r to count its conditions; "
+                "assuming all %d declared ones are model inputs",
+                getattr(problem, "problem_id", None),
+                declared,
+                exc_info=True,
+            )
+            return declared
         return sum(1 for k in keys if k in columns)
     return len(fields(problem.conditions))
 
@@ -1153,9 +1173,14 @@ def _save_designs(  # noqa: PLR0913
                 problem_class = PROBLEM_CLASSES[problem_id]
                 render_problem = problem_class(seed=0, config=conditions[i])
             except Exception as e:
-                logger.warning(
-                    f"  Failed to create problem with conditions: {e}, using default"
+                # Not rendered at all: a picture drawn for the problem's default
+                # conditions would show this design under conditions it was not
+                # generated for.
+                logger.exception(f"  Failed to apply the conditions of design {i}")
+                render_files.append(
+                    f"ERROR: Not rendered, its conditions could not be applied: {e}"
                 )
+                continue
 
         # Render and save visualization with descriptive filename
         render_filename = (
@@ -2206,13 +2231,16 @@ def _spec_sampling(problem_id: str) -> tuple[int | None, float | None]:
     These used to be CLI flags on the per-algorithm eval scripts. They now live
     in the spec so that two people evaluating the same checkpoint cannot quietly
     use different settings -- which is the point of freezing it.
-    """
-    try:
-        from engiopt.evaluation.spec import EvalSpec
 
+    ``(None, None)`` means the problem has no spec. A spec that exists and cannot
+    be read raises: the caller's settings are not a substitute for it.
+    """
+    from engiopt.evaluation.spec import EvalSpec
+
+    try:
         spec = EvalSpec.load(f"{problem_id}/v1")
-    except Exception as exc:
-        logger.debug("No evaluation spec for %r: %s", problem_id, exc)
+    except FileNotFoundError:
+        logger.debug("No evaluation spec for %r", problem_id)
         return None, None
     n = getattr(spec, "n_samples", None)
     sigma = getattr(spec, "sigma", None)
@@ -2553,7 +2581,7 @@ def evaluate_model(  # noqa: PLR0913, PLR0911
     )
 
 
-def _run_canonical_eval(  # noqa: PLR0913
+def _run_canonical_eval(  # noqa: PLR0913, PLR0911
     *,
     problem_id: str,
     algorithm: str,
@@ -2586,7 +2614,14 @@ def _run_canonical_eval(  # noqa: PLR0913
     # still accepted as arguments here because callers and the CSV schema use
     # them, and a mismatch against the spec is worth reporting rather than
     # silently ignoring.
-    spec_n_samples, spec_sigma = _spec_sampling(problem_id)
+    try:
+        spec_n_samples, spec_sigma = _spec_sampling(problem_id)
+    except Exception as exc:
+        logger.exception("_run_canonical_eval failed")
+        return {
+            "success": False,
+            "error": f"Could not read the evaluation spec of {problem_id}: {exc}",
+        }
     if spec_n_samples is not None and spec_n_samples != n_samples:
         logger.warning(
             "%s spec fixes n_samples=%s; the requested %s is ignored by "
