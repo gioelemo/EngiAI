@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextvars
 import dataclasses
 import datetime
+import itertools
 import logging
 import random
 from collections.abc import Mapping
@@ -55,10 +56,11 @@ _session_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "session_id", default=None
 )
 
-# Counter for generating unique filenames in parallel executions
-_filename_counter: contextvars.ContextVar[int] = contextvars.ContextVar(
-    "filename_counter", default=0
-)
+# Numbers the files this process writes, so that two written in the same
+# millisecond get different names. One counter for the whole process, on purpose:
+# as a context variable it never advanced, because each tool call runs in a copy
+# of its caller's context and the increment was lost with the copy.
+_filename_counter = itertools.count()
 
 # State management dictionary with session isolation.
 # Stores only designs (last_design, initial_design) per session and problem type.
@@ -701,19 +703,20 @@ def _build_versioned_path(base_path: Path, problem_type: str, suffix: str) -> Pa
     # This ensures optimize_design and render_design create matching filenames
     stem = f"{problem_type}_design"
 
-    # Add timestamp with microseconds and counter for uniqueness in parallel execution
     now = datetime.datetime.now()
     timestamp = now.strftime("%Y%m%d_%H%M%S")
-    microseconds = now.microsecond // 1000  # Convert to milliseconds (0-999)
+    milliseconds = now.microsecond // 1000
 
-    # Get and increment counter for this context (thread-safe via contextvars)
-    counter = _filename_counter.get()
-    _filename_counter.set(counter + 1)
-
-    return (
-        base_path.parent
-        / f"{stem}{suffix}_{timestamp}_{microseconds:03d}_{counter}{extension}"
-    )
+    # The counter separates this process's files. The existence check covers
+    # another process writing to the same folder in the same millisecond; the
+    # .npy is checked too because render_design saves one beside its image.
+    while True:
+        path = (
+            base_path.parent
+            / f"{stem}{suffix}_{timestamp}_{milliseconds:03d}_{next(_filename_counter)}{extension}"
+        )
+        if not path.exists() and not path.with_suffix(".npy").exists():
+            return path
 
 
 def _should_use_last_design(design_description: str) -> bool:
