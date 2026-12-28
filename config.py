@@ -149,15 +149,6 @@ class Config:
             "DATABASE_URL", "sqlite:///data/conversations.db"
         )
 
-        # LangSmith configuration
-        self.langchain_tracing = (
-            os.getenv("LANGCHAIN_TRACING", "false").lower() == "true"
-        )
-        self.langchain_endpoint = os.getenv(
-            "LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com"
-        )
-        self.langchain_project = os.getenv("LANGCHAIN_PROJECT")
-
         # Validate required configuration
         self._validate_config()
 
@@ -414,20 +405,6 @@ class Config:
         Call this after changing SKIP_MMORE env var at runtime.
         """
         self._mmore_enabled = None
-
-    def setup_langsmith_tracing(self, project_name: str) -> None:
-        """
-        Set up LangSmith tracing for a specific project.
-
-        Args:
-            project_name: Name of the project to trace in LangSmith
-        """
-        if not self.langchain_tracing:
-            return
-
-        os.environ["LANGCHAIN_TRACING_V2"] = "true"
-        os.environ["LANGCHAIN_ENDPOINT"] = self.langchain_endpoint
-        os.environ["LANGCHAIN_PROJECT"] = project_name
 
     def setup_weave_tracing(self) -> bool:
         """

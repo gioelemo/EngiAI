@@ -173,7 +173,6 @@ If you build the image on your local machine and want to deploy on Windows Serve
 - `DATABASE_URL`: Database connection string. Leave it unset under Docker Compose,
   which builds `postgresql://engiai_user:${POSTGRES_PASSWORD}@postgres:5432/engineer_assistant`;
   outside Docker the default is `sqlite:///data/conversations.db`
-- `LANGCHAIN_TRACING`: Enable LangSmith tracing (default: `false`)
 
 See `.env.example` in the project root for all available configuration options.
 
