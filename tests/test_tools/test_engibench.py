@@ -700,3 +700,77 @@ def test_thermoelastic3d_runs_on_a_sample_layout_and_simulates_on_it():
 
     assert "(on boundary_conditions 'test:0', as optimized)" in reused["message"]
     assert reused["structural_compliance"] != default["structural_compliance"]
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch):
+    """Every file name gets the same timestamp, as within one millisecond."""
+    import datetime as real_datetime
+
+    from src.tools import engibench
+
+    moment = real_datetime.datetime(2026, 12, 28, 12, 0, 0, 123000)
+
+    class Frozen(real_datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):  # noqa: ARG003
+            return moment
+
+    monkeypatch.setattr(engibench.datetime, "datetime", Frozen)
+
+
+@pytest.mark.unit
+def test_versioned_paths_differ_across_tool_calls(frozen_clock, tmp_path):  # noqa: ARG001
+    """Two tool calls in one millisecond must not share a file name.
+
+    LangGraph runs each tool call in a copy of its caller's context, in sequence
+    or on a thread pool. A counter kept in a context variable stayed at 0 in
+    every copy, so the second export overwrote the first.
+    """
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src.tools.engibench import _build_versioned_path
+
+    def one_call():
+        return _build_versioned_path(tmp_path / "x.stl", "beams2d", "_exported")
+
+    in_sequence = [contextvars.copy_context().run(one_call) for _ in range(3)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        in_parallel = list(
+            pool.map(lambda _: contextvars.copy_context().run(one_call), range(50))
+        )
+
+    names = [path.name for path in in_sequence + in_parallel]
+    assert len(set(names)) == len(names)
+    assert all(
+        name.startswith("beams2d_design_exported_20261228_120000_123_")
+        and name.endswith(".stl")
+        for name in names
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("taken_suffix", [".png", ".npy"])
+def test_versioned_path_skips_a_name_another_process_took(
+    frozen_clock,  # noqa: ARG001
+    tmp_path,
+    monkeypatch,
+    taken_suffix,
+):
+    """A name already on disk is skipped, and so is one whose .npy is there.
+
+    render_design saves the design as .npy beside its image, so an image name is
+    free only if both are.
+    """
+    import itertools
+
+    from src.tools import engibench
+
+    monkeypatch.setattr(engibench, "_filename_counter", itertools.count())
+    stem = "beams2d_design_initial_20261228_120000_123"
+    (tmp_path / f"{stem}_0{taken_suffix}").touch()
+
+    path = engibench._build_versioned_path(tmp_path / "x.png", "beams2d", "_initial")
+
+    assert path.name == f"{stem}_1.png"
