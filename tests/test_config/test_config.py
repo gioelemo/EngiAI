@@ -357,52 +357,6 @@ def test_config_property_hf_datasets_cache_remote():
 
 
 @pytest.mark.unit
-def test_config_setup_langsmith_tracing_enabled():
-    """Test LangSmith tracing setup when enabled."""
-    with patch.dict(
-        "os.environ",
-        {
-            "OPENAI_API_KEY": "test-key",
-            "TAVILY_API_KEY": "test-key",
-            "GOOGLE_API_KEY": "test-key",
-            "LANGCHAIN_TRACING": "true",
-            "LANGCHAIN_ENDPOINT": "https://test.api.com",
-        },
-        clear=True,
-    ):
-        config = Config()
-        config.setup_langsmith_tracing("test-project")
-
-        assert os.environ.get("LANGCHAIN_TRACING_V2") == "true"
-        assert os.environ.get("LANGCHAIN_ENDPOINT") == "https://test.api.com"
-        assert os.environ.get("LANGCHAIN_PROJECT") == "test-project"
-
-
-@pytest.mark.unit
-def test_config_setup_langsmith_tracing_disabled():
-    """Test LangSmith tracing setup when disabled."""
-    with patch.dict(
-        "os.environ",
-        {
-            "OPENAI_API_KEY": "test-key",
-            "TAVILY_API_KEY": "test-key",
-            "GOOGLE_API_KEY": "test-key",
-            "LANGCHAIN_TRACING": "false",
-        },
-        clear=True,
-    ):
-        config = Config()
-
-        # Clear any existing tracing env vars
-        os.environ.pop("LANGCHAIN_TRACING_V2", None)
-
-        config.setup_langsmith_tracing("test-project")
-
-        # Should not set tracing when disabled
-        assert os.environ.get("LANGCHAIN_TRACING_V2") != "true"
-
-
-@pytest.mark.unit
 def test_config_temperature_parsing():
     """Test that temperature is correctly parsed as float."""
     with patch.dict(

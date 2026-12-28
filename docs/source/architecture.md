@@ -305,7 +305,7 @@ HPC_HOST_ALIAS=euler       # SSH config alias
 ### Logging
 - Console output for development
 - File logs in `data/` directory
-- LangSmith tracing (optional)
+- Weave tracing (optional)
 
 ### Debugging Tools
 - Streamlit debug mode

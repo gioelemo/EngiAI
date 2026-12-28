@@ -207,21 +207,9 @@ PAPERS_STATE_FILE=data/local_import_state.json  # Tracks imported papers
 For monitoring and debugging:
 
 ```bash
-# LangSmith Tracing (optional)
-LANGCHAIN_TRACING=false  # Set to true to enable
-LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
-LANGSMITH_API_KEY=your-langsmith-key
-LANGCHAIN_PROJECT=engiai
-
 # Host Service (Docker GUI integration)
 HOST_SERVICE_PORT=9999  # Port for opening GUI apps from Docker
 ```
-
-**LangSmith Setup:**
-1. Create account at [smith.langchain.com](https://smith.langchain.com/)
-2. Get API key from settings
-3. Monitor LLM calls, costs, and performance
-4. Debug conversation flows and tool usage
 
 **Weave and log level:**
 
