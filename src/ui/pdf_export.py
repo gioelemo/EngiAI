@@ -34,7 +34,6 @@ logger = logging.getLogger(__name__)
 
 # Page configuration
 PAGE_WIDTH = A4[0]
-PAGE_HEIGHT = A4[1]
 MARGIN = 19 * mm  # approximately 0.75 inches
 CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN
 MAX_IMAGE_WIDTH = CONTENT_WIDTH * 0.8

@@ -73,8 +73,6 @@ Set up your HPC credentials in `.env`:
 
 ```bash
 HPC_HOST_ALIAS=euler
-HPC_HOSTNAME=euler.ethz.ch
-HPC_USERNAME=your_username
 ```
 
 And configure your SSH access:

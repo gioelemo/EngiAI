@@ -24,7 +24,6 @@ logger = logging.getLogger(__name__)
 
 # HTTP status codes
 HTTP_OK = 200
-HTTP_ACCEPTED = 202
 HTTP_CONFLICT = 409
 
 # Terminal states of a MMORE indexing job. Upstream's JobStatus enum is

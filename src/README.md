@@ -319,8 +319,6 @@ LLM_MODEL=openai:gpt-4.1  # or google_genai:gemini-2.5-flash, ollama:llama3
 
 # HPC Configuration
 HPC_HOST_ALIAS=euler
-HPC_HOSTNAME=euler.ethz.ch
-HPC_USERNAME=your_username
 
 # W&B Integration
 WANDB_REPORT_URL=https://wandb.ai/your-project/...

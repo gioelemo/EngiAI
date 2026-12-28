@@ -17,7 +17,6 @@ from PIL import Image
 matplotlib.use("Agg")
 
 # Debug output configuration
-DEBUG_PREVIEW_LENGTH = 200  # Characters to show in debug preview for design messages
 DEBUG_PREVIEW_SHORT = 150  # Characters to show in debug preview for other messages
 
 # Configure logger

@@ -464,25 +464,5 @@ def register_problem(config: ProblemConfig) -> None:
         ValueError: If a problem with this name already exists
     """
     if config.name in PROBLEMS:
-        raise ValueError(
-            f"Problem '{config.name}' already registered. "
-            f"Use update_problem() to modify existing configurations."
-        )
-    PROBLEMS[config.name] = config
-
-
-def update_problem(config: ProblemConfig) -> None:
-    """Update an existing problem configuration.
-
-    Args:
-        config: Updated ProblemConfig
-
-    Raises:
-        ValueError: If problem doesn't exist
-    """
-    if config.name not in PROBLEMS:
-        raise ValueError(
-            f"Problem '{config.name}' not found. "
-            f"Use register_problem() to add new problems."
-        )
+        raise ValueError(f"Problem '{config.name}' already registered.")
     PROBLEMS[config.name] = config

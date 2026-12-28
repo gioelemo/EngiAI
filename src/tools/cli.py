@@ -11,10 +11,6 @@ from shutil import which
 import requests
 from langchain_core.tools import tool
 
-# File size constants
-_KB = 1024
-_MB = 1024 * 1024
-
 # HTTP status codes
 HTTP_OK = 200
 
