@@ -14,6 +14,7 @@ line-for-line copies of the originals.
 import logging
 import os
 
+from config import config
 from src.agents.base_agent import BaseAgent
 from src.tools.mcp_client import MCPSSEClient
 from src.tools.mcp_tools import load_mcp_tools
@@ -44,7 +45,7 @@ class PrusaAgent(BaseAgent):
             temperature: Model temperature (defaults to config.llm_temperature)
             seed: Random seed for model (defaults to config.llm_seed)
         """
-        skip_mcp = skip_mcp or os.getenv("SKIP_MCP", "false").lower() == "true"
+        skip_mcp = skip_mcp or config.skip_mcp
         self.mcp_server_url = os.getenv("PRUSA_MCP_URL", "http://localhost:8765")
         # Must exist before super().__init__, which calls _create_tools().
         self.mcp_client = (

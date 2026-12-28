@@ -6,11 +6,11 @@ Now powered by MMORE for advanced multimodal document processing.
 """
 
 import logging
-import os
 from typing import Literal
 
 from langchain_core.messages import ToolMessage
 
+from config import config
 from src.agents.base_agent import BaseAgent
 from src.tools import MMOREClient
 from src.tools.rag_tools import create_rag_tools
@@ -47,7 +47,7 @@ class RAGAgent(BaseAgent):
         self.rag_read_only = rag_read_only
 
         # Check if MMORE should be skipped (e.g., during benchmarks)
-        skip_mmore = os.getenv("SKIP_MMORE", "false").lower() == "true"
+        skip_mmore = config.skip_mmore
 
         if skip_mmore:
             logger.info("SKIP_MMORE=true: RAG Agent initialized without MMORE client")

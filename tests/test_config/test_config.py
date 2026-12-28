@@ -477,3 +477,67 @@ def test_config_wandb_configuration():
 
         assert config.wandb_entity == "test-entity"
         assert config.wandb_report_url == "https://wandb.ai/test"
+
+
+SKIP_FLAGS = {
+    "skip_mcp": "SKIP_MCP",
+    "skip_mmore": "SKIP_MMORE",
+    "skip_search": "SKIP_SEARCH",
+    "skip_arxiv": "SKIP_ARXIV",
+    "skip_slurm_email": "SKIP_SLURM_EMAIL",
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("attribute", "variable"), SKIP_FLAGS.items())
+def test_skip_flags_follow_the_environment(monkeypatch, attribute, variable):
+    """A SKIP_* property is read on every access, not stored at start-up.
+
+    The eval harness sets these after the config singleton is built, and
+    changes SKIP_ARXIV and SKIP_SEARCH between problems in one process.
+    """
+    config = Config()
+
+    monkeypatch.delenv(variable, raising=False)
+    assert getattr(config, attribute) is False
+    monkeypatch.setenv(variable, "TRUE")
+    assert getattr(config, attribute) is True
+    monkeypatch.setenv(variable, "false")
+    assert getattr(config, attribute) is False
+    monkeypatch.setenv(variable, "1")
+    assert getattr(config, attribute) is False
+
+
+@pytest.mark.unit
+def test_skip_flags_are_read_only_in_config():
+    """Code asks ``config`` for a SKIP_* switch and never parses one itself.
+
+    Each place used to repeat ``os.getenv(...).lower() == "true"``, so a new
+    reader could spell the test differently and disagree with the others.
+    Setting a switch (``os.environ[...] = ...``) is not a read.
+    """
+    import re
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    tracked = subprocess.run(
+        ["git", "ls-files", "src", "benchmarks", "scripts"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split("\n")
+    read = re.compile(r"""(getenv|environ\.get)\(\s*["']SKIP_""")
+
+    offenders = [
+        f"{name}:{number}"
+        for name in tracked
+        if name.endswith(".py")
+        for number, line in enumerate(
+            (root / name).read_text(encoding="utf-8").splitlines(), start=1
+        )
+        if read.search(line)
+    ]
+
+    assert offenders == []

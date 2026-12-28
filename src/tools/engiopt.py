@@ -1950,7 +1950,7 @@ def _build_slurm_script(
     cfg: TrainingConfig, slurm: dict[str, str], command: str
 ) -> str:
     """Return formatted SLURM script for the given command."""
-    from config import get_setting_from_db
+    from config import config, get_setting_from_db
 
     modules = {
         "stack": os.getenv("SLURM_STACK_MODULE", "stack/2024-06"),
@@ -1985,7 +1985,7 @@ def _build_slurm_script(
     # Get logs directory from settings
     logs_dir = get_setting_from_db("slurm_logs_dir", "$SCRATCH/logs")
 
-    if os.getenv("SKIP_SLURM_EMAIL", "false").lower() == "true":
+    if config.skip_slurm_email:
         mail_lines = "# Mail notifications disabled (SKIP_SLURM_EMAIL)"
     elif not slurm.get("email_user"):
         mail_lines = "# Mail notifications off (no SLURM email address configured)"

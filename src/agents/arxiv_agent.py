@@ -5,8 +5,8 @@ This agent combines ArXiv search capabilities with MMORE RAG for paper analysis.
 """
 
 import logging
-import os
 
+from config import config
 from src.agents.base_agent import BaseAgent
 from src.tools import MMOREClient
 from src.tools.arxiv_tools import create_arxiv_tools
@@ -34,7 +34,7 @@ class ArXivAgent(BaseAgent):
             seed: Random seed for model (defaults to config.llm_seed)
         """
         # Check if MMORE should be skipped (e.g., during benchmarks)
-        skip_mmore = os.getenv("SKIP_MMORE", "false").lower() == "true"
+        skip_mmore = config.skip_mmore
 
         if skip_mmore:
             logger.info("SKIP_MMORE=true: ArXiv Agent initialized without MMORE client")
