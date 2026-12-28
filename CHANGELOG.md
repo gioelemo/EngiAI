@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.25.5 (2026-12-28)
+
+### Bug Fixes
+
+- **docker**: Use the papers folder set in .env
+  ([`81d3b83`](https://github.com/gioelemo/EngiAI/commit/81d3b83c3f8ec35a930c6d9c41b5e3e07294d41d))
+
+
 ## v2.25.4 (2026-12-27)
 
 ### Bug Fixes
