@@ -903,6 +903,19 @@ def test_load_spec_reads_the_v1_spec_and_tolerates_a_missing_one(monkeypatch):
 
 
 @pytest.mark.unit
+def test_a_spec_that_exists_but_cannot_be_read_is_an_error(monkeypatch):
+    """Scoring with the defaults would judge feasibility by other rules."""
+    from engiopt.evaluation.spec import EvalSpec
+
+    def _broken(_name):
+        raise TypeError("EvalSpec.__init__() got an unexpected keyword argument")
+
+    monkeypatch.setattr(EvalSpec, "load", staticmethod(_broken))
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        fe._load_spec("beams2d")
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("cheap_only", [True, False])
 def test_score_context_keeps_the_six_key_schema(monkeypatch, cheap_only):
     """Cheap mode leaves the simulator-backed gaps NaN rather than absent."""

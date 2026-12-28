@@ -119,3 +119,31 @@ def test_result_reports_the_settings_the_spec_imposed(staged, monkeypatch):
 
     assert res["success"], res
     assert "Samples: 40, Sigma: 5.0" in res["message"]
+
+
+# --- The spec: missing is fine, unreadable is not ------------------------------------
+
+
+@pytest.mark.unit
+def test_spec_sampling_reads_the_shipped_spec_and_tolerates_a_missing_one():
+    assert eng._spec_sampling("beams2d") == (50, 10.0)
+    assert eng._spec_sampling("no_such_problem") == (None, None)
+
+
+@pytest.mark.unit
+def test_an_unreadable_spec_fails_the_evaluation(staged, monkeypatch):
+    """The caller's n_samples and sigma are not a substitute for a broken spec."""
+    from engiopt.evaluation.spec import EvalSpec
+
+    def broken(_reference):
+        raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    monkeypatch.setattr(EvalSpec, "load", staticmethod(broken))
+    ran = []
+    monkeypatch.setattr("subprocess.run", lambda *a, **_k: ran.append(a))
+
+    res = _invoke(staged.out)
+
+    assert not res["success"]
+    assert res["error"].startswith("Could not read the evaluation spec of beams2d:")
+    assert not ran

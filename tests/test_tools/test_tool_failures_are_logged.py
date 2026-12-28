@@ -36,7 +36,6 @@ SILENT_ON_PURPOSE = {
     ("training_code_hpc.py", "validate_slurm_script"): (
         "sbatch --test-only failing is the validation's result"
     ),
-    ("engiopt.py", "_model_n_conds"): "falls back to counting the declared fields",
 }
 
 

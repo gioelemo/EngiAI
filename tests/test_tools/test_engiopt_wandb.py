@@ -232,6 +232,21 @@ def test_an_unreachable_run_still_downloads_the_checkpoint(tmp_path, monkeypatch
 
     result = _download(tmp_path)
     assert result["success"] and result["run_config"] == {}
+    # Without the config, later tools assume default hyperparameters, so the
+    # result has to say that it is missing, and why.
+    assert result["run_config_error"] == "run deleted"
+    assert "configuration could not be read (run deleted)" in result["message"]
+
+
+@pytest.mark.unit
+def test_a_readable_run_reports_no_config_error(tmp_path, monkeypatch):
+    run = _Run({"latent_dim": 8})
+    _install(monkeypatch, {_artifact_path("seed_1"): _Artifact(_CKPT, run)})
+
+    result = _download(tmp_path)
+    assert result["run_config"] == {"latent_dim": 8}
+    assert result["run_config_error"] is None
+    assert "could not be read" not in result["message"]
 
 
 @pytest.mark.unit
