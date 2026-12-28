@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.25.7 (2026-12-28)
+
+### Bug Fixes
+
+- **tools**: Give two files written in the same millisecond different names
+  ([`564a498`](https://github.com/gioelemo/EngiAI/commit/564a498d7bbc994f9122d690f944219595eb1b22))
+
+
 ## v2.25.6 (2026-12-28)
 
 ### Bug Fixes
