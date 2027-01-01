@@ -12,7 +12,7 @@ dependencies = [
     "arxiv==4.1.1",
     "beautifulsoup4==4.15.0",
     "cryptography==51.0.1",
-    "ddgs==9.16.1",
+    "ddgs==9.16.3",
     "elevenlabs>=1.0.0",
     # EngiBench and EngiOpt are pinned to specific commits for reproducibility and because the required fixes are not yet available in a tagged release.
     # When appropriate tagged versions are available, replace these with those tags (for example: engibench==<version>).
