@@ -1,0 +1,13 @@
+model,ladder,score,tiers,n_blocks,note,friedman_stat,friedman_p,page_L,page_p
+gemini-3-flash,difficulty,s_tc,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,26.435483870967765,2.5848672334636512e-05,608.5,0.9997026775223956
+gemini-3-flash,difficulty,stl_param_validation,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,8.0000000000004,0.09157819444365625,680.0,0.3981267073688196
+gemini-3-flash,difficulty,task_completion,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,3.9999999999997735,0.40600584970986886,677.5,0.4486394806300415
+gpt-5-mini,difficulty,s_tc,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,14.374501992031911,0.006190912374615433,645.0,0.9393323748207589
+gpt-5-mini,difficulty,stl_param_validation,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,3.000000000000683,0.5578254003709604,682.5,0.34926767915166934
+gpt-5-mini,difficulty,task_completion,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,3.9999999999997735,0.40600584970986886,680.0,0.3981267073688196
+qwen3-4b,difficulty,s_tc,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,17.480427046263348,0.0015586262051648276,656.0,0.8367420368485416
+qwen3-4b,difficulty,stl_param_validation,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,22.080000000000112,0.0001932036855311966,667.5,0.6507323208483307
+qwen3-4b,difficulty,task_completion,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",15,,29.06666666666672,7.577364721195646e-06,677.5,0.4486394806300415
+qwen3.5-4b,difficulty,s_tc,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",11,,6.235294117647028,0.1822519586992061,480.5,0.823217124304259
+qwen3.5-4b,difficulty,stl_param_validation,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",11,,9.818181818181756,0.04360432605982697,502.5,0.3489869677505034
+qwen3.5-4b,difficulty,task_completion,"workflow-random,workflow-derived-params,workflow-distractor,workflow-conditional,workflow-multi-export",11,,5.333333333333277,0.2547726544836108,490.0,0.6286599307385172

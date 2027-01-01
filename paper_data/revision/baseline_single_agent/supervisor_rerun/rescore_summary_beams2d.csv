@@ -1,0 +1,15 @@
+model,problem,style,n,iou_submitted,iou,pixel_accuracy_submitted,pixel_accuracy,task_completion_score_submitted,task_completion_score,is_watertight_submitted,is_watertight,design_quality_score_submitted,design_quality_score,combined_overall_score_submitted,combined_overall_score
+google_genai_gemini-3-flash-preview,beams2d,full,15,0.3919,0.5601,0.7258,0.8365,1.0,1.0,,,0.502,0.6462,0.6643,0.758
+google_genai_gemini-3-flash-preview,beams2d,natural,15,,,,,1.0,1.0,,,,,0.9867,0.9867
+google_genai_gemini-3-flash-preview,beams2d,workflow-conditional,15,0.3743,0.5598,0.7129,0.8236,0.8,1.0,1.0,1.0,0.6398,0.6835,0.7249,0.7833
+google_genai_gemini-3-flash-preview,beams2d,workflow-derived-params,15,0.3974,0.6339,0.7281,0.8616,1.0,1.0,1.0,1.0,0.6262,0.6909,0.7404,0.7824
+google_genai_gemini-3-flash-preview,beams2d,workflow-distractor,15,0.4024,0.6102,0.7307,0.8574,0.9333,0.9333,1.0,1.0,0.6489,0.7049,0.7038,0.7402
+google_genai_gemini-3-flash-preview,beams2d,workflow-multi-export,15,0.4121,0.5401,0.7386,0.8227,1.0,1.0,1.0,1.0,0.6369,0.6546,0.7613,0.7728
+google_genai_gemini-3-flash-preview,beams2d,workflow-random,15,0.4068,0.564,0.7335,0.8369,1.0,1.0,1.0,1.0,0.641,0.6735,0.7524,0.7735
+openai_gpt-5-mini-2025-08-07,beams2d,full,15,0.376,0.6264,0.7187,0.8618,0.9333,0.9333,1.0,,0.6299,0.7195,0.6615,0.7159
+openai_gpt-5-mini-2025-08-07,beams2d,natural,15,0.6296,0.6725,0.8366,0.8597,0.8667,0.8667,1.0,,0.6474,0.6237,0.9228,0.9207
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-conditional,15,0.399,0.6399,0.7292,0.8664,0.9333,1.0,1.0,1.0,0.6503,0.7203,0.7267,0.7822
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-derived-params,15,0.399,0.6399,0.7292,0.8664,1.0,1.0,1.0,1.0,0.6503,0.7203,0.7254,0.7708
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-distractor,15,0.399,0.6399,0.7292,0.8664,1.0,1.0,1.0,1.0,0.6503,0.7203,0.6878,0.7333
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-multi-export,15,0.399,0.6399,0.7292,0.8664,1.0,1.0,1.0,1.0,0.6503,0.7203,0.738,0.7835
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-random,15,0.399,0.6399,0.7292,0.8664,1.0,1.0,1.0,1.0,0.6503,0.7203,0.7267,0.7722

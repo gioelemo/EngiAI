@@ -1,0 +1,15 @@
+model,problem,style,n,iou_submitted,iou,pixel_accuracy_submitted,pixel_accuracy,task_completion_score_submitted,task_completion_score,is_watertight_submitted,is_watertight,design_quality_score_submitted,design_quality_score,combined_overall_score_submitted,combined_overall_score
+google_genai_gemini-3-flash-preview,beams2d,full,15,0.4037,0.6399,0.7272,0.8664,1.0,1.0,,,0.5414,0.7203,0.6952,0.8115
+google_genai_gemini-3-flash-preview,beams2d,natural,15,,,,,1.0,1.0,,,,,1.0,1.0
+google_genai_gemini-3-flash-preview,beams2d,workflow-conditional,15,0.3874,0.435,0.7247,0.7789,0.6,0.7333,1.0,1.0,0.6006,0.5794,0.6564,0.6626
+google_genai_gemini-3-flash-preview,beams2d,workflow-derived-params,15,0.3733,0.4828,0.7192,0.7962,1.0,1.0,1.0,1.0,0.5729,0.5747,0.6957,0.6969
+google_genai_gemini-3-flash-preview,beams2d,workflow-distractor,15,0.3983,0.6012,0.7281,0.8543,1.0,1.0,1.0,1.0,0.6415,0.6947,0.7116,0.7462
+google_genai_gemini-3-flash-preview,beams2d,workflow-multi-export,15,0.4051,0.5762,0.7342,0.8388,1.0,1.0,1.0,1.0,0.6426,0.6803,0.7606,0.7851
+google_genai_gemini-3-flash-preview,beams2d,workflow-random,15,0.4059,0.5152,0.7378,0.8082,1.0,1.0,1.0,1.0,0.6008,0.6045,0.7132,0.7156
+openai_gpt-5-mini-2025-08-07,beams2d,full,15,0.399,0.6399,0.7292,0.8664,0.8,0.8,,,0.5403,0.7203,0.6212,0.7382
+openai_gpt-5-mini-2025-08-07,beams2d,natural,15,,,,,1.0,1.0,,,,,1.0,1.0
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-conditional,15,0.399,0.6399,0.7292,0.8664,0.9333,1.0,1.0,1.0,0.6503,0.7203,0.736,0.7915
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-derived-params,15,0.399,0.6399,0.7292,0.8664,1.0,1.0,1.0,1.0,0.6503,0.7203,0.736,0.7815
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-distractor,15,0.399,0.6399,0.7292,0.8664,0.8667,0.8667,1.0,1.0,0.6503,0.7203,0.674,0.7195
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-multi-export,15,0.399,0.6399,0.7292,0.8664,1.0,1.0,1.0,1.0,0.6503,0.7203,0.754,0.7995
+openai_gpt-5-mini-2025-08-07,beams2d,workflow-random,15,0.399,0.6399,0.7292,0.8664,1.0,1.0,1.0,1.0,0.6503,0.7203,0.7474,0.7928

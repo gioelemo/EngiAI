@@ -1,0 +1,18 @@
+benchmark,model,trials,median_min,agent_h,in_tok_k_per_trial,cached_pct,out_tok_k_per_trial,total_tok_M,cost_per_trial_usd,cost_total_usd,gpu_h,specialists_per_trial,delegations_per_trial,tool_calls_per_trial,failed_calls_per_trial,retries_per_trial,rewrites_per_trial
+Workflow Beams2D,GPT-5-mini,105,1.8,3.2,54,89,6.6,6.4,0.016,1.68,0.0,1.00,1.00,4.02,0.00,0.00,
+Workflow Beams2D,Gemini-3-Flash,105,0.5,0.8,52,2,1.7,5.7,0.031,3.23,0.0,1.00,1.00,3.50,0.00,0.00,
+Workflow Beams2D,Qwen3-4B,105,5.4,9.0,52,,1.2,5.6,0.0,0.0,0.0,1.00,1.00,4.19,0.01,0.01,
+Workflow Beams2D,Qwen3.5-4B,101,8.9,20.0,57,,1.4,6.2,0.0,0.0,0.0,1.00,1.00,3.49,0.00,0.00,
+Workflow Photonics2D,GPT-5-mini,45,4.4,3.3,69,83,8.7,3.5,0.022,0.98,0.0,1.00,1.00,4.64,0.00,0.00,
+Workflow Photonics2D,Gemini-3-Flash,45,2.8,2.2,70,27,3.7,3.3,0.037,1.68,0.0,1.00,1.00,3.44,0.04,0.04,
+Workflow Photonics2D,Qwen3-4B,45,10.4,7.9,68,,1.3,3.1,0.0,0.0,0.0,1.00,1.00,4.27,0.09,0.07,
+Workflow Photonics2D,Qwen3.5-4B,45,13.0,9.4,72,,1.6,3.3,0.0,0.0,0.0,1.00,1.00,3.89,0.00,0.00,
+Retrieval,GPT-5-mini,35,1.2,0.7,37,69,4.0,1.5,0.011,0.41,0.0,1.43,1.43,2.54,0.00,0.00,
+Retrieval,Gemini-3-Flash,36,0.7,0.3,40,27,2.7,1.5,0.023,0.84,0.0,1.50,1.50,3.64,0.00,0.00,
+Retrieval,Qwen3-4B,36,1.1,1.0,18,,0.6,0.7,0.0,0.0,0.0,1.50,1.50,1.33,0.00,0.00,
+HPC,GPT-5-mini,30,7.6,5.9,66,72,9.6,2.3,0.025,0.75,2.94,1.93,2.50,5.37,0.10,0.07,
+HPC,Gemini-3-Flash,30,6.4,6.2,72,10,3.4,2.3,0.043,1.28,2.97,2.00,2.97,4.67,0.27,0.27,
+Training code Beams2D,GPT-5-mini,70,15.7,19.6,343,92,20.9,25.5,0.056,3.94,2.81,1.00,1.00,14.00,2.20,2.03,0.69
+Training code Beams2D,Gemini-3-Flash,70,13.6,17.8,358,71,21.1,26.5,0.128,8.96,3.12,1.00,1.00,11.01,1.73,1.71,0.97
+Training code Photonics2D,GPT-5-mini,30,7.3,4.6,295,92,19.9,9.4,0.052,1.57,0.65,1.00,1.00,12.93,2.37,2.17,0.43
+Training code Photonics2D,Gemini-3-Flash,30,5.7,3.6,386,71,18.6,12.1,0.126,3.77,0.63,1.00,1.00,12.13,1.70,1.67,0.53
