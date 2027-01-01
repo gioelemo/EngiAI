@@ -1,0 +1,13 @@
+model,ladder,score,tiers,n_blocks,note,friedman_stat,friedman_p,page_L,page_p
+gemini-3-flash,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,16.964285714285722,0.00020713436745541466,177.5,0.736594823327495
+gemini-3-flash,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,14.000000000000018,0.0009118819655545079,190.5,0.04120234698151788
+gemini-3-flash,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,degenerate (all equal),,,,
+gpt-5-mini,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,7.821428571428584,0.02002619152922411,168.0,0.9895143361767575
+gpt-5-mini,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,17.99999999999999,0.00012340980408668013,193.5,0.01048566382324165
+gpt-5-mini,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,,1.9999999999998845,0.3678794411714636,181.5,0.46404027481386484
+qwen3-4b,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,12.23728813559322,0.0022014389421822654,193.0,0.01048566382324165
+qwen3-4b,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,10.0,0.006737946999085468,187.5,0.11895214231572213
+qwen3-4b,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,,14.000000000000018,0.0009118819655545079,190.5,0.04120234698151788
+qwen3.5-4b,difficulty,s_tc,"workflow-random,workflow-distractor,workflow-conditional",15,,1.7551020408163311,0.41579995141379733,173.5,0.9137975817399822
+qwen3.5-4b,difficulty,stl_param_validation,"workflow-random,workflow-distractor,workflow-conditional",15,,16.000000000000014,0.0003354626279025092,192.0,0.01717659552714741
+qwen3.5-4b,difficulty,task_completion,"workflow-random,workflow-distractor,workflow-conditional",15,degenerate (all equal),,,,

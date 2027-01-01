@@ -12,12 +12,23 @@ per-trial `design_data.json` score records, and under `agent_scripts/` the
 training programs the agents wrote. Excluded: the raw design arrays and the
 rendered PNGs; see *What is not here* below.
 
+**The paper was revised after review, and the revision's data is in `revision/`.**
+Everything outside that directory is the data as submitted. Two scorer errors were
+corrected in the revision, so for the workflow benchmark (Tables 6 and 7) the
+submitted scores under `workflow_and_hpc/` are superseded by
+`revision/workflow_rescored/`. See *The revision* below. Table numbers in this file
+are the revised manuscript's.
+
 ## Which directory produces which table
 
 | Paper artifact | Directory |
 |---|---|
-| Table 6 — workflow, Beams2D | `workflow_and_hpc/<model>/beams2d/<style>/` |
-| Table 7 — workflow, Photonics2D | `workflow_and_hpc/<model>/photonics2d/<style>/` |
+| Table 6 — workflow, Beams2D | `revision/workflow_rescored/<model>/beams2d/<style>/` (as submitted: `workflow_and_hpc/<model>/beams2d/<style>/`) |
+| Table 6, Deterministic columns | `revision/baseline_deterministic/beams2d/<style>/` |
+| Table 7 — workflow, Photonics2D | `revision/workflow_rescored/<model>/photonics2d/<style>/` (as submitted: `workflow_and_hpc/<model>/photonics2d/<style>/`) |
+| Table 12 — supervisor versus single agent | `revision/baseline_single_agent/` |
+| Supp. Table 1 — runtime and cost | `revision/time_cost_by_benchmark_model.csv` |
+| Supp. Table 2 — workflow statistics | `revision/workflow_rescored/stats_workflow_<problem>/` |
 | Table 9 + Supp. Table 3 — HPC orchestration | `workflow_and_hpc/<model>/hpc_train_beams2d/<style>/` |
 | Table 10 — training code, Beams2D | `training_code_grid_100ep/<model>/training_code_beams2d/cgan_cnn_2d/<tier>/` |
 | Table 11 — training code, Photonics2D | `training_code_grid_100ep/<model>/training_code_photonics2d/cgan_cnn_2d/<tier>/` |
@@ -31,6 +42,70 @@ rendered PNGs; see *What is not here* below.
 `generate_latex_table.py` defaults to reading `benchmarks/evaluations/results/models/`,
 which is **not** where this data lives. Point it at the directory above, or set
 `EVAL_RESULTS_BASE_DIR`.
+
+## The revision — `revision/`
+
+Added for the revised manuscript. Nothing here re-ran a published trial: the
+workflow trials were rescored offline from their stored records, and the two
+baselines are new runs.
+
+```
+revision/
+├── workflow_rescored/            the 596 published workflow trials, corrected scorer
+│   ├── <model>/<problem>/<style>/no_rag/design_data.json
+│   ├── rescore_summary.csv       submitted and corrected means, per model and style
+│   └── stats_workflow_<problem>/ bootstrap CIs and pairwise tests on the corrected scores
+├── baseline_deterministic/       the workflow prompts executed without an LLM
+│   ├── beams2d/<style>/no_rag/design_data.json
+│   └── rescore_summary.csv
+├── baseline_single_agent/
+│   ├── single_agent/<model>/...      one agent with every specialist's tools
+│   ├── supervisor_rerun/<model>/...  the supervisor, rerun alongside it
+│   ├── single_agent_vs_supervisor_beams2d.csv
+│   └── single_agent_vs_supervisor_rag_beams2d.csv
+└── time_cost_by_benchmark_model.csv
+```
+
+**`workflow_rescored/`** holds the same trials as
+`workflow_and_hpc/<model>/{beams2d,photonics2d}/`, scored again by
+`benchmarks/evaluations/rescore_workflow.py`, whose docstring describes the two
+corrections (the dataset row a design is compared with, and the branch a
+`workflow-conditional` trial is judged against). Each record keeps its submitted
+value beside the corrected one, as `<metric>_submitted`: `iou`, `pixel_accuracy`,
+`mse`, `design_quality_score`, `task_completion_score`, `combined_overall_score`
+and `is_watertight`. `dataset_row` is the reference row the corrected scorer used.
+Averaging `task_completion_score` and `combined_overall_score` over a cell gives
+Tables 6 and 7. The statistics were computed from this directory:
+
+```bash
+python -m benchmarks.evaluations.stats.workflow_stats \
+  --grid paper_data/revision/workflow_rescored --problem beams2d
+```
+
+**`baseline_deterministic/`** is `--agent-config scripted`
+(`benchmarks/evaluations/scripted_workflow.py`) on the seven Beams2D styles, 15
+trials each, under the corrected scorer. Its `_submitted` columns show what the
+submitted scorer gave the same error-free execution, which is how the two errors
+were found.
+
+**`baseline_single_agent/`** compares `--agent-config single`
+(`benchmarks/evaluations/single_agent.py`) with the supervisor, both run on the same
+code with GPT-5-mini (`gpt-5-mini-2025-08-07`) and Gemini-3-Flash. Each has the
+seven Beams2D workflow styles (105 trials per model, corrected scorer) and the
+retrieval benchmark under `rag_beams2d/rag-eval/{rag,empty_rag,no_rag}/` (12 trials
+per model and condition; the retrieval scorer did not change). The two
+`single_agent_vs_supervisor_*.csv` files are the per-style and per-condition
+summaries behind Table 12; the rows labelled as the paper's repeat the published
+supervisor results for comparison.
+
+**`time_cost_by_benchmark_model.csv`** is Supplemental Table 1: per benchmark and
+model, the trials, median wall-clock time, tokens, API cost at list prices, GPU
+hours and tool-call counts per trial. It was compiled from the per-trial records
+and the logged agent traces, which are not in this bundle.
+
+As elsewhere in the bundle, `design_data.json` keeps every scalar and omits the raw
+`design` and `optimization_history` arrays. The rescoring itself needs those arrays,
+so it cannot be repeated from this bundle alone.
 
 ## Read this before recomputing a mean
 
