@@ -2016,7 +2016,7 @@ dependencies = [
     { name = "click" },
     { name = "filelock" },
     { name = "fsspec" },
-    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
+    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64' or (platform_machine == 'aarch64' and sys_platform == 'linux')" },
     { name = "httpx2" },
     { name = "packaging" },
     { name = "pyyaml" },
@@ -5276,15 +5276,15 @@ wheels = [
 
 [[package]]
 name = "scikit-fem"
-version = "13.0.0"
+version = "13.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/76/d9/16ca34208d448af2a6e3e233a8003db9f2b4ce943391311d5c3f4d9ba319/scikit_fem-13.0.0.tar.gz", hash = "sha256:de90709766d059938599e60308917059a6621a8514931a507e71dc9a68a6ce09", size = 304530, upload-time = "2026-12-25T22:51:12.388Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/1f/ca6476cdcf4630d629b4dd44fcacd38b6fefad959051a9de7929490b3840/scikit_fem-13.1.0.tar.gz", hash = "sha256:19b8b1e200145e9c1835eb1523cd9aec89d0e7c6ad5c482aa23539c62bc162e5", size = 277167, upload-time = "2026-12-29T17:23:29.618Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d2/de/3e3a73c3d2ca6fa5634d9ff01b70d5f9edfe7be27ce9662f5d0c8cb73efa/scikit_fem-13.0.0-py3-none-any.whl", hash = "sha256:0c86fdc9a3ca2ba0a74d5c9d60bde84e86f0b26ff90979bef0fa359224e0161c", size = 362304, upload-time = "2026-12-25T22:51:10.216Z" },
+    { url = "https://files.pythonhosted.org/packages/65/1b/7450fd35704df2b82dbde6562333754ff8b79992ee0819c275cbb99abda0/scikit_fem-13.1.0-py3-none-any.whl", hash = "sha256:23a31364db196614da9971a15a68f5d88567813ce26efd5ec66c77e8a032ccef", size = 333817, upload-time = "2026-12-29T17:23:27.022Z" },
 ]
 
 [[package]]
